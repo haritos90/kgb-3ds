@@ -78,6 +78,8 @@ pub struct SpyFs {
     pause: Mutex<Option<PauseHook>>,
     /// Lists without times, as the console does.
     pub hides_times: AtomicBool,
+    /// Gives no time when asked, as a game card does.
+    pub lacks_times: AtomicBool,
 }
 
 impl SpyFs {
@@ -88,6 +90,7 @@ impl SpyFs {
             starts: Arc::default(),
             pause: Mutex::default(),
             hides_times: AtomicBool::new(false),
+            lacks_times: AtomicBool::new(false),
         })
     }
 
@@ -130,6 +133,10 @@ impl Fs for SpyFs {
     fn stat(&self, path: &str) -> io::Result<Entry> {
         self.note("stat", path);
         self.inner.stat(path)
+    }
+
+    fn mtime(&self, path: &str) -> Option<u64> {
+        self.stat(path).ok().and_then(|entry| entry.mtime).filter(|_| !self.lacks_times.load(Ordering::Relaxed))
     }
 
     fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {

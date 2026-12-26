@@ -246,9 +246,9 @@ impl Details {
         for detail in found {
             if let Some(entry) = entries.iter().find(|entry| entry.name == detail.name) {
                 // A time that was not asked for stays as known.
-                let earlier = || self.known_of(entry).and_then(|known| known.mtime);
-                let mtime = detail.mtime.or_else(earlier).or(entry.mtime);
-                if self.wanted.has_times && mtime.is_none() && !detail.is_timed {
+                let earlier = self.known_of(entry);
+                let mtime = detail.mtime.or_else(|| earlier.and_then(|known| known.mtime)).or(entry.mtime);
+                if self.wanted.has_times && mtime.is_none() && !detail.is_timed && earlier.is_none() {
                     // Listed anew meanwhile, it is asked again.
                     continue;
                 }

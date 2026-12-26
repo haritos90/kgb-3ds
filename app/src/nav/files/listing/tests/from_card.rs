@@ -196,6 +196,36 @@ fn coming_back_counts_the_rows_again() {
 }
 
 #[test]
+fn a_folder_without_a_time_is_counted_once_a_visit() {
+    let (mut bench, spy) = next_run("files-card-timeless", &[("may", 1)]);
+    [&spy.hides_times, &spy.lacks_times].into_iter().for_each(|is_on| is_on.store(true, Ordering::Relaxed));
+    bench.nav.files.layout.has_dates = true;
+    open_notes(&mut bench);
+    settle(&mut bench);
+    bench.tap(Touch::Tab(Tab::Home));
+    add(spy.as_ref(), "may", 1);
+    spy.clear();
+
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let (hit, pause) = spy.pause_on("list", "/notes/may");
+    let held = pause.hold();
+    bench.tap(Touch::Tab(Tab::Files));
+    wait_until(
+        || {
+            bench.screens();
+            hit.load(Ordering::Acquire)
+        },
+        "may was not counted",
+    );
+    drop(held);
+    bench.fake.workers.settle();
+    assert_eq!(counts(&mut bench), ["2 items"], "the answer is kept");
+    bench.fake.workers.settle();
+    assert!(!list(&mut bench).is_busy);
+    assert_eq!(lists(&spy), ["may"], "asked once");
+}
+
+#[test]
 fn leaving_the_folder_stops_its_count() {
     let (mut bench, spy) = next_run("files-card-leave", &[("may", 1), ("nov", 1)]);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);

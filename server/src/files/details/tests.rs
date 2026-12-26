@@ -258,6 +258,28 @@ fn a_time_not_asked_for_is_asked_once_the_entry_has_none() {
 }
 
 #[test]
+fn an_entry_the_card_gives_no_time_for_is_asked_once_a_visit() {
+    let entries = [folder("sub"), folder("unread"), entry("a.txt", 1)];
+    let (mut details, dirs) = (Details::default(), DirStatsCache::default());
+    let viewport = Viewport { cursor: 0, first: 0, visible: 8 };
+    let mut visit = |items| {
+        details.look_again();
+        let asks = details.missing_visible("/a", &entries, BOTH, viewport, &dirs, Instant::now()).unwrap();
+        let answer = |ask: &Ask| {
+            let items = (ask.name == "sub").then_some(items);
+            Detail { is_timed: ask.needs_time, ..found(&ask.name, None, items) }
+        };
+        details.merge(asks.iter().map(answer).collect(), BOTH, &entries);
+        assert!(!details.has_pending("/a", &entries, BOTH, viewport, &dirs));
+        assert_eq!(details.missing_visible("/a", &entries, BOTH, viewport, &dirs, Instant::now()), None);
+        assert!(entries.iter().all(|entry| details.is_unknown(entry)));
+        assert_eq!((details.items(&entries[0]), details.items(&entries[1])), (Some(items), None));
+        asks.len()
+    };
+    assert_eq!([visit(2), visit(3), visit(3)], [3, 2, 2]);
+}
+
+#[test]
 fn a_kept_count_is_checked_on_screen_only_and_once() {
     const SIZES: Wanted = Wanted { has_times: false, has_items: true };
     let entries: Vec<Entry> = (0..12).map(|i| folder(&format!("{i:02}"))).collect();
