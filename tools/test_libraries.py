@@ -108,6 +108,26 @@ class Follows(unittest.TestCase):
         self.assertIn("more than one function is named _fwalk_sglue", self.refuse(base | {"h": ("bx lr",)}, names=names | {"h": "_fwalk_sglue"}))
         self.assertIn("_fwalk_sglue is called through a pointer too", self.refuse(base | {"g": ("ldr r3, =f",)}, names=names))
 
+    def test_each_caller_of_a_pointer_is_known_with_all_that_fill_it(self):
+        end = ("bx lr",)
+        for name, *fillers in (
+            ("__gnu_Unwind_Backtrace", ("_Unwind_Backtrace", 0)), ("unwind_phase2_forced", ("_Unwind_ForcedUnwind", 1)), ("_raise_r", ("signal", 1), ("_signal_r", 2)),
+            ("do_insert", ("rbtree_init", 1)), ("rbtree_find", ("rbtree_init", 1)), ("rbtree_remove", ("rbtree_remove", 2)),
+        ):
+            for filler, reg in fillers:
+                for given, said in ((reg, {"on"}), ((reg + 1) % 3, None)):
+                    code = {"f": ("ldr r3, [r0]", "blx r3"), "fills": end, "on": end, "app": (f"ldr r{given}, =on", "bl fills" if filler != name else "bl f")}
+                    names = {"f": name} | ({"fills": filler} if filler != name else {})
+                    if said:
+                        self.assertEqual(self.follow(code, names=names), said, filler)
+                    else:
+                        self.assertIn(f"app gives {filler} one that is not followed", self.refuse(code, names=names))
+        # A callback for each event, whoever puts it there.
+        events = {"f": ("ldr r3, =gspEventCb", "ldr r3, [r3, r4, lsl #2]", "uxtb r5, r5", "strne r5, [r2, r4, lsl #2]", "blx r3"), "on": end}
+        for code in ({"app": ("ldr r2, =gspEventCb", "ldr r1, =on", "str r1, [r2, r0, lsl #2]")}, {"app": ("ldr r1, =on", "b sets"), "sets": ("ldr ip, =gspEventCb", "str r1, [ip, r0, lsl #2]")}):
+            self.assertEqual(self.follow(events | code, {"gspEventCb": ()}), {"on"})
+        self.assertIn("app keeps one", self.refuse(events | {"app": ("ldr r2, =gspEventCb", "ldr r1, [sp]", "str r1, [r2, r0, lsl #2]")}, {"gspEventCb": ("on",)}))
+
     def test_a_static_leads_to_what_is_put_there(self):
         end = ("bx lr",)
         base = {"f": CALLS_STATIC, "on": end, "other": end}
@@ -170,6 +190,10 @@ class Follows(unittest.TestCase):
             self.assertEqual(self.follow(code, {static: ("read",)}, names={"f": name}), {"read"})
             self.assertEqual(self.follow(code, names={"f": name}), set())
             self.assertIn(f"{maker} makes others like {static}", self.refuse(code | {maker: end}, {static: ("read",)}, names={"f": name}))
+        for maker in ("_fmemopen_r", "_fopencookie_r", "_funopen_r", "internal_open_memstream_r"):
+            self.assertIn(maker, self.refuse(code | {maker: end}, {"__sf": ("read",)}, names={"f": "_fclose_r"}))
+        for maker in ("_duplocale_r", "_newlocale_r"):
+            self.assertIn(maker, self.refuse(code | {maker: end}, {"__global_locale": ("read",)}, names={"f": "get_arg"}))
 
     def test_a_function_handed_in_memory_is_one_that_the_caller_holds(self):
         code = {"f": ("ldr r3, [sp, #32]", "blx r3"), "app": ("ldr r3, =compare", "str r3, [sp]", "bl f"), "compare": ("bx lr",)}

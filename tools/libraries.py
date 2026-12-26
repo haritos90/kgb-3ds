@@ -3,6 +3,7 @@
 import functools
 import re
 from collections import Counter
+from itertools import starmap
 
 import call_sites
 import elf_read
@@ -10,16 +11,16 @@ import stack_rules
 
 # These lead to no function as long as nobody can call what fills them.
 FILLED_BY = {"gspEventCb": "gspSetEventCallback", "ndspMaster": "ndspSetCallback"}
-# These call what a function was handed, in the same way.
+# These call what some functions were handed, each in one register.
 GIVEN = {
-    "__gnu_Unwind_Backtrace": ("_Unwind_Backtrace", 0),
-    "_fwalk_sglue": ("_fwalk_sglue", 1),
-    "_raise_r": ("_signal_r", 2),
-    "do_insert": ("rbtree_init", 1),
-    "gspEventThreadMain": ("gspSetEventCallback", 1),
-    "rbtree_find": ("rbtree_init", 1),
-    "rbtree_remove": ("rbtree_remove", 2),
-    "unwind_phase2_forced": ("_Unwind_ForcedUnwind", 1),
+    "__gnu_Unwind_Backtrace": {"_Unwind_Backtrace": 0},
+    "_fwalk_sglue": {"_fwalk_sglue": 1},
+    # The compiler puts a copy of the first into the second.
+    "_raise_r": {"_signal_r": 2, "signal": 1},
+    "do_insert": {"rbtree_init": 1},
+    "rbtree_find": {"rbtree_init": 1},
+    "rbtree_remove": {"rbtree_remove": 2},
+    "unwind_phase2_forced": {"_Unwind_ForcedUnwind": 1},
 }
 # These call what the callers of a function hold, and give in memory.
 IN_MEMORY = {"_Unwind_DeleteException": "_Unwind_RaiseException", "bsearch": "bsearch"}
@@ -36,7 +37,7 @@ DEVICE_RE = re.compile(r"devoptab$|^dotab_", re.IGNORECASE)
 MAKES_DEVICE = {"_archiveMountDevice": "archive_devoptab", "romfsMountFromFile": "romFS_devoptab", "socInit": "soc_devoptab"}
 # These make files and locales with functions of their own.
 MAKES_OTHERS = {
-    FILE: ("_fmemopen_r", "_fopencookie_r", "_funopen_r", "_open_memstream_r", "_open_wmemstream_r"),
+    FILE: ("_fmemopen_r", "_fopencookie_r", "_funopen_r", "internal_open_memstream_r"),
     LOCALE: ("__loadlocale", "_duplocale_r", "_newlocale_r"),
 }
 # They start or leave the program, or start a thread, which is a root.
@@ -92,7 +93,8 @@ class Libraries:
     def called(self, addr):
         """Every function that the pointers of `addr` lead to."""
         name, walk = self.names[addr], call_sites.Walk(self.funcs[addr].code, self.funcs[addr].words)
-        found = self.handed(*GIVEN[name]) if name in GIVEN else self.held_by_callers(IN_MEMORY[name]) if name in IN_MEMORY else set()
+        found = set().union(*starmap(self.handed, GIVEN.get(name, {}).items()))
+        found |= self.held_by_callers(IN_MEMORY[name]) if name in IN_MEMORY else set()
         if name.startswith(stack_rules.UNWINDER):
             return found | {self.by_name[each] for each in stack_rules.PERSONALITIES if each in self.by_name}
         if name in GIVEN or name in IN_MEMORY:

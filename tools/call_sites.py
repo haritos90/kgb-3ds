@@ -109,6 +109,7 @@ class Walk:
         self.scattered = defaultdict(set)  # a base -> the values put somewhere near it
         self.passed = defaultdict(list)  # a function called, or None -> each call's address and registers
         self.lost = set()  # values used where they are not followed
+        self.indexed = {}  # where a register tells the place of a load -> its base
         self.returned = set()  # what `r0` holds at each return
         self.uses_pc = False  # whether `pc` is used in a way not followed
         self.stack = self.value("stack", 0)
@@ -219,6 +220,8 @@ class Walk:
     def _other(self, addr, op, args, state):
         if op.startswith("cmp"):
             self.compared.add(args.split(", ")[-1])
+        if INDEXED_RE.match(f"{op} {args}"):
+            self.indexed[addr] = state[REGS[re.findall(r"\w+", args)[1]]]
         if (shape := LOOSE_RE.match(op)) and (m := LOOSE_ARGS_RE.match(args)):
             given = [REGS[reg] for reg in m.group(1).split(", ")[1 if op.startswith("strex") else 0 : -1]]
             for i, reg in enumerate(given if m.group(3) is None else ()):
@@ -407,6 +410,9 @@ class Walk:
             for what, of, *at in self.sources([value]):
                 if what == "entry" and of == self.code[0][0] and at[0] < 4:
                     found.add(("handed", at[0], step, is_loaded))
+                elif what == "made" and of in self.indexed:
+                    todo += [(self.indexed[of], 0, True)] if (of, None) not in seen else []
+                    seen.add((of, None))
                 elif what not in ("load", "sum"):
                     found.add((what, of, step, is_loaded))
                 elif (of, is_loaded or what == "load") not in seen:
@@ -415,8 +421,8 @@ class Walk:
         return found
 
     def is_nothing(self, what, of):
-        """Whether a value's part is the number 0."""
-        return what == "made" and re.match(r"mov\w* \w+, #0$", self.lines[of]) is not None
+        """Whether a value's part is the number 0, or a byte, which is no address."""
+        return what == "made" and re.match(r"mov\w* \w+, #0$|uxtb\w* \w+, \w+$", self.lines[of]) is not None
 
 
 def classify(code, words, funcs):
