@@ -9,6 +9,8 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
+import call_sites
+
 ELF_MAGIC = b"\x7fELF"
 ELF_CLASS_32 = 1
 ELF_DATA_LSB = 1
@@ -48,8 +50,12 @@ NM_LINE_RE = re.compile(r"^([0-9a-fA-F]+)\s+(?:[0-9a-fA-F]{2,}\s+)?([A-Za-z?])\s
 COND_RE = r"(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?"
 BL_OP_RE = re.compile(rf"^bl(?:x)?{COND_RE}$")
 B_OP_RE = re.compile(rf"^b{COND_RE}$")
-DYN_SP_RE = re.compile(r"^sp,\s*sp,\s*(?:r\d+|sl|fp|ip|lr)\b")
-PRE_DEC_SP_RE = re.compile(r"\[sp,\s*#-([^\]]+)\]!")
+# These take a part of the stack or give it back, by a number that they hold.
+SP_OP_RE = re.compile(rf"^(push|stmfd|stmdb|vpush|vstmdb|pop|ldm|ldmia|ldmfd|vpop|vldm|vldmia|adds?|subs?|bics?){COND_RE}$")
+SP_BY_RE = re.compile(r"^sp, (sp|fp), #(-?\w+)$")
+SP_STEP_RE = re.compile(r"^(?!sp,).*\[sp(?:, #(-?\w+)\]!|\], #(-?\w+))$")
+# Another mode has a stack of its own; the flags alone are no mode.
+MODE_RE = re.compile(r"^(?:cps|rfe|msr\w* (?!CPSR_f,|APSR_))")
 LDR_PC_RE = re.compile(r"^(r\d+|sl|fp|ip|lr),\s*\[pc(?:,\s*#(-?[^]]+))?\]")
 COMMENT_ADDR_RE = re.compile(r"[@;]\s*(?:0x)?([0-9a-f]+)")
 
@@ -350,23 +356,6 @@ def read_objdump(elf_path):
     return subprocess.check_output([tool, "-d", elf_path], text=True)
 
 
-REG_NUMS = {f"r{i}": i for i in range(16)} | {"sl": 10, "fp": 11, "ip": 12, "sp": 13, "lr": 14, "pc": 15}
-
-
-def _count_reg_list(body):
-    total = 0
-    for item in body.split(","):
-        item = item.strip()
-        if not item:
-            continue
-        if "-" in item:
-            lo, hi = item.split("-", 1)
-            total += REG_NUMS[hi.strip()] - REG_NUMS[lo.strip()] + 1
-        else:
-            total += 1
-    return total
-
-
 def _vpush_bytes(body):
     total = 0
     for item in body.split(","):
@@ -390,6 +379,29 @@ def is_armv7_only(op):
     if ARMV7_IT_RE.match(base):
         return True
     return bool(ARMV7_COND_RE.match(base))
+
+
+def taken(op, args, frame):
+    """How many bytes an instruction that changes `sp` takes of the stack, or None if it does not tell.
+
+    `frame` is what the function took before it."""
+    kind = found.group(1) if (found := SP_OP_RE.match(op)) else ""
+    if "{" in args and kind:
+        if kind.startswith(("push", "stm")):
+            return 4 * len(call_sites.listed(args))
+        if kind.startswith(("vpush", "vstm")):
+            return _vpush_bytes(args[args.index("{") + 1 : args.index("}")])
+        # A caller's `sp` can come back from the stack, but from nowhere else.
+        return 0 if "pop" in kind or args.startswith("sp") else None
+    if step := SP_STEP_RE.match(args):
+        return max(0, -int(step.group(1) or step.group(2), 0))
+    if not kind or not (by := SP_BY_RE.match(args)):
+        return None
+    size = int(by.group(2), 0)
+    if by.group(1) == "fp":
+        return 0 if kind.startswith("sub") and 0 <= size <= frame else None
+    # What aligning the stack can skip is in whole words.
+    return size & ~3 if kind.startswith("bic") else max(0, size if kind.startswith("sub") else -size)
 
 
 def parse_disasm(text):
@@ -433,32 +445,12 @@ def parse_disasm(text):
 
         op_low = op.split(".")[0].lower()
         code.append((ins_addr, sys.intern(op_low), sys.intern(args)))
-        has_pointer_call |= args in REG_NUMS and (op_low.startswith("blx") or op_low.startswith("bx") and args != "lr")
+        has_pointer_call |= args in call_sites.REGS and (op_low.startswith("blx") or op_low.startswith("bx") and args != "lr")
         if op_low == "svc":
             try:
                 cur.svcs.append(int(args.lstrip("#"), 0))
             except ValueError:
                 pass
-        elif op_low == "push" or (op_low in ("stmfd", "stmdb") and args.startswith("sp!,")):
-            start, end = args.find("{"), args.find("}")
-            if 0 <= start < end:
-                cur.frame_bytes += _count_reg_list(args[start + 1 : end]) * 4
-        elif op_low == "vpush":
-            start, end = args.find("{"), args.find("}")
-            if 0 <= start < end:
-                cur.frame_bytes += _vpush_bytes(args[start + 1 : end])
-        elif op_low in ("sub", "subs"):
-            if args.startswith("sp, sp, #"):
-                cur.frame_bytes += int(args[len("sp, sp, #") :].split(",", 1)[0].strip(), 0)
-            elif DYN_SP_RE.match(args):
-                cur.dynamic_sp.append(line.strip())
-        elif op_low in ("bic", "bics") and args.startswith("sp, sp, #"):
-            # What aligning the stack can skip, in whole words.
-            cur.frame_bytes += int(args[len("sp, sp, #") :], 0) & ~3
-        elif op_low in ("str", "strd") and "[sp, #-" in args and "]!" in args:
-            pm = PRE_DEC_SP_RE.search(args)
-            if pm:
-                cur.frame_bytes += int(pm.group(1), 0)
         elif op_low == "ldr":
             lm = LDR_PC_RE.match(args)
             if lm:
@@ -469,6 +461,15 @@ def parse_disasm(text):
                     imm = int(lm.group(2), 0) if lm.group(2) else 0
                     pool_addr = ((ins_addr + 8) & ~3) + imm
                 cur.pc_loads.append((ins_addr, lm.group(1), pool_addr))
+
+        if "sp" in args or op_low.startswith(("push", "pop", "vp", "ldm", "msr", "cps", "rfe")):
+            size = 0
+            if call_sites.SP in call_sites.changed(op_low, args):
+                size = taken(op_low, args, cur.frame_bytes)
+            if size is None or MODE_RE.match(f"{op_low} {args}"):
+                cur.dynamic_sp.append(line.strip())
+            else:
+                cur.frame_bytes += size
 
         if BL_OP_RE.match(op_low):
             bm = BRANCH_ADDR_RE.match(args)

@@ -51,6 +51,8 @@ FRAME_CEILINGS = {
 # What `sub sp, sp, rX` takes at most in a function, and which function's comparison bounds it.
 # A path of 1,024 units and its end, 2 bytes each, rounded to 8.
 DYNAMIC_SP = {"archive_rename": (2056, "archive_utf16path", "#1024")}
+# They go to the first thread's own stack and back.
+SETS_SP = ("initSystem", "__ctru_exit")
 
 # Allowed callers of low-level thread creation primitives.
 ALLOWED_PTHREAD_CREATE = ("app::plat::thread::",)

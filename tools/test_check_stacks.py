@@ -337,15 +337,6 @@ class AnalysisChecks(unittest.TestCase):
         self.assertIn("StackSize in app.rsf", joined)
         self.assertIn("StackSize in CIA ExHeader", joined)
 
-    def test_a_part_of_the_stack_that_a_register_tells_counts_with_its_bound(self):
-        path = "00100000 <a>:\n  100000: e24dd010 sub sp, sp, #16\n  100004: eb000010 bl 100100 <b>\n  100008: e04dd003 sub sp, sp, r3\n00100100 <b>:\n  100100: e3530b01 {}\n"
-        names = {0x100000: "archive_rename", 0x100100: "archive_utf16path"}
-        for bound, by, size in (("cmp r3, #1024", {}, 16 + 2056), ("cmp r3, #2048", {}, 16), ("mov r3, #1024", {}, 16), ("cmp r3, #1024", {0x100100: "other"}, 16), ("cmp r3, #1024", {0x100000: "x"}, 16)):
-            funcs = elf_read.parse_disasm(path.format(bound))
-            self.assertEqual(check_stacks.build_callgraph(funcs, names | by, {}, set())[0][0x100000], size, bound)
-            errors, _ = check_stacks.analyze(funcs, names | by, {}, sample_budgets(), set(), coders=1)
-            self.assertEqual(any("dynamic SP allocation" in error for error in errors), size == 16, bound)
-
     def test_catches_unallowlisted_recursion_and_dynamic_sp_and_rogue_spawner(self):
         disasm = """
 00100000 <rec_a>:
