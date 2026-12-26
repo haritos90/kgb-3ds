@@ -399,8 +399,10 @@ function titleActions(t) {
     const rows = found.map((b) => [b.when, "", get(b), "", false, false, size(b.size) + (b.kept ? " · " + T.web_kept : "")]);
     openMenu(rows.length ? rows : [[T.value_none, "", () => {}, "", true]], t.label + " · " + T.head_backups, from.x, from.y);
   });
+  // What the console refuses to start is not offered.
+  const refusal = t.state === "files_missing" ? readiness[t.state] : "";
   const actions = [
-    ...(t.launchable ? [[T.title_launch, "L", launch, "p"]] : []),
+    ...(t.launchable ? [[T.title_launch, "L", launch, "p", !!refusal, false, refusal]] : []),
     ...(t.save ? [[T.save_back_up, "", backUp], [T.head_backups, "", backups]] : []),
   ];
   return [...actions, [T.title_uninstall, "⌦", uninstall, "d"]];
