@@ -1,6 +1,6 @@
 //! Screen models and controls for Artists, Albums, and Playlists views.
 
-use server::music::library::{self, ScanPhase};
+use server::music::library::ScanPhase;
 use server::paths;
 use server::storage::Storage as Place;
 use ui::Label;
@@ -65,7 +65,7 @@ impl State {
             Location::Playlist(id) => {
                 let name = self
                     .playlists
-                    .playlist(id)
+                    .brief(id)
                     .map_or_else(String::new, |list| playlist_label(&list.name, list.is_system));
                 vec![language::string(Label::ChipPlaylists), name]
             }
@@ -114,21 +114,9 @@ impl State {
         let base = match &self.location {
             Location::Artists => capped_count(Label::CountArtists, self.view_rows.len(), is_capped),
             Location::Albums => capped_count(Label::CountAlbums, self.view_rows.len(), is_capped),
-            Location::Playlists => {
-                let count = self.view_rows.iter().filter(|row| matches!(row, ViewRow::Playlist { .. })).count();
-                playlists_count(count)
-            }
-            Location::Artist(name)
-                if self.library.as_deref().is_some_and(|index| {
-                    index
-                        .artists
-                        .iter()
-                        .find(|item| library::tag_key(&item.name) == library::tag_key(name))
-                        .is_some_and(|group| group.albums.len() >= 2)
-                }) =>
-            {
-                let count = self.view_rows.iter().filter(|row| matches!(row, ViewRow::Album { .. })).count();
-                capped_count(Label::CountAlbums, count, is_capped)
+            Location::Playlists => playlists_count(self.tally.lists),
+            Location::Artist(_) if self.tally.is_by_album => {
+                capped_count(Label::CountAlbums, self.tally.albums, is_capped)
             }
             Location::Playlist(_) => songs_count(self.view_rows.len()),
             _ => capped_count(Label::CountSongs, self.view_rows.len(), is_capped),

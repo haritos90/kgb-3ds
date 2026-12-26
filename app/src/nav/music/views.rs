@@ -19,6 +19,7 @@ use super::playlists::{PlaylistTarget, SongTarget};
 use crate::app::App;
 use crate::language;
 use crate::nav::{Effect, Frame, Keys, RowCursor};
+pub(super) use rows::Tally;
 pub(super) use scan::{LibraryFreshness, LibraryRead, LibraryScan};
 
 /// Where the user stands inside the Music views.

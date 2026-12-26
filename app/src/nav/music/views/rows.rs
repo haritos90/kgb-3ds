@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use server::music::folder::cmp_natural;
-use server::music::library::{self, AlbumGroup, LibraryIndex, LibrarySong};
+use server::music::library::{self, AlbumGroup, ArtistGroup, LibraryIndex, LibrarySong};
 use server::music::queue::Track;
 use server::music::resume::ResumeSource;
 use ui::Label;
@@ -211,11 +211,14 @@ fn same_album(group: &AlbumGroup, name: &str, artist: &str, is_various: bool) ->
     same_tag(&group.name, name) && group.is_various == is_various && same_tag(&group.artist, artist)
 }
 
+fn artist_group<'a>(index: &'a LibraryIndex, name: &str) -> Option<&'a ArtistGroup> {
+    let key = library::tag_key(name);
+    index.artists.iter().find(|item| library::tag_key(&item.name) == key)
+}
+
 fn build_artist_rows(index: &LibraryIndex, artist_name: &str, search: &Search) -> Vec<ViewRow> {
     let mut rows = Vec::new();
-    let Some(group) = index.artists.iter().find(|item| same_tag(&item.name, artist_name)) else {
-        return rows;
-    };
+    let Some(group) = artist_group(index, artist_name) else { return rows };
     if group.albums.len() < 2 {
         push_indexed_songs(&mut rows, index, &group.songs, search);
         return rows;
@@ -265,17 +268,42 @@ fn playlist_rows(
     found.map(row).collect()
 }
 
+/// What headers and Options count of the rows.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(in crate::nav::music) struct Tally {
+    pub lists: usize,
+    pub albums: usize,
+    /// Songs that play; missing ones do not count.
+    pub songs: usize,
+    pub is_by_album: bool,
+}
+
+impl Tally {
+    fn of(rows: &[ViewRow], is_by_album: bool) -> Tally {
+        let mut tally = Tally { is_by_album, ..Tally::default() };
+        for row in rows {
+            match row {
+                ViewRow::Playlist { .. } => tally.lists += 1,
+                ViewRow::Album { .. } => tally.albums += 1,
+                ViewRow::Song { is_missing: false, .. } => tally.songs += 1,
+                _ => {}
+            }
+        }
+        tally
+    }
+}
+
 impl State {
     fn build_playlists_rows(&self) -> Vec<ViewRow> {
         let mut rows = Vec::new();
-        for list in self.playlists.snapshot() {
+        for list in self.playlists.briefs() {
             let shown = playlist_label(&list.name, list.is_system);
             if self.search.matches(&[&shown]) {
                 rows.push(ViewRow::Playlist {
                     id: list.id,
                     name: list.name,
                     is_system: list.is_system,
-                    songs: list.tracks.len(),
+                    songs: list.tracks,
                 });
             }
         }
@@ -284,6 +312,13 @@ impl State {
             rows.push(ViewRow::NewPlaylist);
         }
         rows
+    }
+
+    /// Whether the artist opened has albums to choose from.
+    fn is_artist_by_album(&self) -> bool {
+        let Location::Artist(name) = &self.location else { return false };
+        let group = self.library.as_deref().and_then(|index| artist_group(index, name));
+        group.is_some_and(|group| group.albums.len() >= 2)
     }
 
     fn build_playlist_songs(&self, id: &str) -> Vec<ViewRow> {
@@ -306,7 +341,7 @@ impl State {
             Location::ArtistAll(name) => {
                 let mut list = Vec::new();
                 if let Some(index) = self.library.as_deref()
-                    && let Some(group) = index.artists.iter().find(|item| same_tag(&item.name, name))
+                    && let Some(group) = artist_group(index, name)
                 {
                     push_indexed_songs(&mut list, index, &group.songs, &self.search);
                 }
@@ -315,7 +350,7 @@ impl State {
             Location::ArtistAlbum { artist, album } => {
                 let mut list = Vec::new();
                 if let Some(index) = self.library.as_deref()
-                    && let Some(group) = index.artists.iter().find(|item| same_tag(&item.name, artist))
+                    && let Some(group) = artist_group(index, artist)
                     && let Some(al) = group.albums.iter().find(|item| same_tag(&item.name, album))
                 {
                     push_indexed_songs(&mut list, index, &al.songs, &self.search);
@@ -336,6 +371,7 @@ impl State {
             Location::Playlist(id) => self.build_playlist_songs(id),
         };
         sort_view_rows(&mut rows, self.order);
+        self.tally = Tally::of(&rows, self.is_artist_by_album());
         self.view_rows = rows;
     }
 
@@ -368,15 +404,10 @@ impl State {
     pub(in crate::nav::music) fn tracks_for_group(&self, kind: &GroupKind) -> Vec<Track> {
         let Some(index) = self.library.as_deref() else { return Vec::new() };
         match kind {
-            GroupKind::Artist(name) | GroupKind::ArtistAll(name) => index
-                .artists
-                .iter()
-                .find(|group| same_tag(&group.name, name))
-                .map_or_else(Vec::new, |group| index.tracks_for(&group.songs)),
-            GroupKind::ArtistAlbum { artist, album } => index
-                .artists
-                .iter()
-                .find(|group| same_tag(&group.name, artist))
+            GroupKind::Artist(name) | GroupKind::ArtistAll(name) => {
+                artist_group(index, name).map_or_else(Vec::new, |group| index.tracks_for(&group.songs))
+            }
+            GroupKind::ArtistAlbum { artist, album } => artist_group(index, artist)
                 .and_then(|group| group.albums.iter().find(|item| same_tag(&item.name, album)))
                 .map_or_else(Vec::new, |al| index.tracks_for(&al.songs)),
             GroupKind::Album { name, artist, is_various } => index

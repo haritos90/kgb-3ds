@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::glance::Standing;
 use super::{FAVORITES_ID, PLAYLISTS_MAX, Playlist, PlaylistError, TRACKS_MAX, fold_key, format, is_valid_path};
 use crate::paths;
 
@@ -58,6 +59,8 @@ pub(super) struct Inner {
     /// What could not be kept, until the screen says it.
     pub refused: Option<PlaylistError>,
     pub pending: Vec<PendingOp>,
+    /// The song a screen last asked about.
+    pub standing: Option<Standing>,
 }
 
 impl Default for Inner {
@@ -74,6 +77,7 @@ impl Default for Inner {
             outgrown: None,
             refused: None,
             pending: Vec::new(),
+            standing: None,
         }
     }
 }

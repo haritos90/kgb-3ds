@@ -96,6 +96,7 @@ impl State {
         if matches!(self.music_view, MusicView::Artists | MusicView::Albums) {
             self.location = super::views::Location::of(self.music_view);
             self.view_rows.clear();
+            self.tally = super::views::Tally::default();
         }
         self.covers.clear();
         self.generation = self.generation.wrapping_add(1);

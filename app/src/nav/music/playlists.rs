@@ -13,7 +13,7 @@ use check::{CheckedPlaylist, MissingCheck, PrunedPlaylist};
 pub(super) use check::{Io, find_missing_tracks, fold_key, is_missing_audio};
 pub(super) use picker::Picker;
 use server::failure::Failure;
-use server::music::playlists::{NAME_CHARS_MAX, PlaylistError};
+use server::music::playlists::{Brief, NAME_CHARS_MAX, PlaylistError};
 use server::paths;
 use server::toast::Toast;
 use ui::Label;
@@ -203,8 +203,8 @@ impl State {
             }
             return;
         }
-        let Some(list) = self.playlists.playlist(id) else { return };
-        if list.tracks.is_empty() {
+        let Some(brief) = self.playlists.brief(id) else { return };
+        if brief.tracks == 0 {
             if self.playlist_io.check_target.as_ref().is_some_and(|target| *target != wants) {
                 self.playlist_io.cancel_check();
             }
@@ -216,6 +216,7 @@ impl State {
             }
             return;
         }
+        let Some(list) = self.playlists.playlist(id) else { return };
         self.playlist_io.cancel_check();
         self.playlist_io.next_check = self.playlist_io.next_check.wrapping_add(1);
         let check_id = self.playlist_io.next_check;
@@ -232,6 +233,11 @@ impl State {
             self.playlist_io.check_target = Some(wants);
             self.playlist_io.check_cancel = Some(cancel);
         }
+    }
+
+    /// The lists a song can be added to.
+    fn user_lists(&self) -> Vec<Brief> {
+        self.playlists.briefs().into_iter().filter(|list| !list.is_system).collect()
     }
 
     /// Whether `path` in playlist `id` is known missing from card.
@@ -388,7 +394,7 @@ impl State {
             }
         }
         // Highlight the newly created playlist in any open picker.
-        let user_lists: Vec<_> = self.playlists.snapshot().into_iter().filter(|list| !list.is_system).collect();
+        let user_lists = self.user_lists();
         if let Some(idx) = user_lists.iter().position(|list| list.id == id) {
             let total = 1 + user_lists.len();
             if from_playing {

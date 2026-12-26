@@ -3,7 +3,6 @@
 use server::music::playlists::{FAVORITES_ID, hydrate_track};
 use server::music::queue::Track;
 use server::music::resume::ResumeSource;
-use server::paths;
 use server::toast::Toast;
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key, MusicView};
@@ -16,7 +15,7 @@ use crate::nav::music::State;
 use crate::nav::music::collect::Launch;
 use crate::nav::music::list::{songs_count, summary_songs_text};
 use crate::nav::music::options::ListPage;
-use crate::nav::music::views::{GroupTarget, ViewRow, playlist_label};
+use crate::nav::music::views::{GroupTarget, playlist_label};
 use crate::nav::{Ask, Effect, Frame, Keys};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,15 +140,7 @@ impl State {
             });
             return (summary_songs_text(total, any_pending, any_capped), total > 0 || any_pending);
         }
-        let count = self.view_rows.iter().filter(|row| matches!(row, ViewRow::Song { is_missing: false, .. })).count();
-        (songs_count(count), count > 0)
-    }
-
-    /// Current index and track count for `path` inside playlist `id`.
-    fn live_playlist_position(&self, id: &str, path: &str) -> Option<(usize, usize)> {
-        let list = self.playlists.playlist(id)?;
-        let idx = list.tracks.iter().position(|entry| paths::is_same(entry, path))?;
-        Some((idx, list.tracks.len()))
+        (songs_count(self.tally.songs), self.tally.songs > 0)
     }
 
     pub(in crate::nav::music) fn song_options_bottom(&self, target: &SongTarget, cursor: usize) -> Bottom {
@@ -157,7 +148,7 @@ impl State {
         let is_fav = self.playlists.is_favorite(&target.path);
         let in_lists = self.playlists.user_playlists_holding(&target.path);
         let (count_text, has_songs) = self.song_context_summary();
-        let live_pos = target.playlist_id.as_deref().and_then(|id| self.live_playlist_position(id, &target.path));
+        let live_pos = target.playlist_id.as_deref().and_then(|id| self.playlists.position(id, &target.path));
         let can_reorder = live_pos.is_some() && self.order.is_default() && !self.is_searching();
         let (index, len) = live_pos.unwrap_or((0, 0));
         let cell = |choice: &SongChoice| match choice {
@@ -221,7 +212,7 @@ impl State {
             self.list_page = ListPage::Browse;
             return Effect::None;
         }
-        let live_pos = target.playlist_id.as_deref().and_then(|id| self.live_playlist_position(id, &target.path));
+        let live_pos = target.playlist_id.as_deref().and_then(|id| self.playlists.position(id, &target.path));
         if target.playlist_id.is_some() && live_pos.is_none() {
             self.list_page = ListPage::Browse;
             return Effect::None;

@@ -29,7 +29,7 @@ impl Picker {
 impl State {
     /// Scrollable playlist picker menu for adding or removing `picker.path`.
     pub(in crate::nav::music) fn picker_bottom(&self, picker: &Picker) -> Bottom {
-        let user_lists: Vec<_> = self.playlists.snapshot().into_iter().filter(|list| !list.is_system).collect();
+        let user_lists = self.user_lists();
         let total = 1 + user_lists.len();
         let rows = picker.place.list(total, MENU_WINDOW, |at| {
             if at == 0 {
@@ -46,7 +46,7 @@ impl State {
             let is_on = self.playlists.contains(&list.id, &picker.path);
             MenuRow {
                 name: list.name.clone(),
-                note: songs_count(list.tracks.len()),
+                note: songs_count(list.tracks),
                 value: String::new(),
                 tone: Tone::Plain,
                 opens: Opens::Switch(Switch { is_on, default: None }),
@@ -75,7 +75,7 @@ impl State {
         if keys.is_pressed(Key::B) {
             return (None, Effect::None);
         }
-        let user_lists: Vec<_> = self.playlists.snapshot().into_iter().filter(|list| !list.is_system).collect();
+        let user_lists = self.user_lists();
         let total = 1 + user_lists.len();
         picker.place.fit(total, MENU_WINDOW);
         picker.place.step(keys.up_down, total, MENU_WINDOW);

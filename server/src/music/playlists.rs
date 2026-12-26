@@ -1,6 +1,7 @@
 //! Persistent music playlists and the pre-existing Favorites list.
 
 mod format;
+mod glance;
 mod inner;
 mod loading;
 #[cfg(test)]
@@ -8,6 +9,8 @@ mod tests;
 
 use std::collections::HashSet;
 use std::io;
+#[cfg(not(target_os = "horizon"))]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -21,6 +24,7 @@ use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::PLAYLISTS_FILE;
 use format::encode;
+pub use glance::Brief;
 use inner::{Inner, PendingOp};
 use loading::Loaded;
 
@@ -70,6 +74,10 @@ pub struct Playlists {
     write: Mutex<()>,
     is_loaded: AtomicBool,
     max_bytes: usize,
+    #[cfg(not(target_os = "horizon"))]
+    copies: AtomicUsize,
+    #[cfg(not(target_os = "horizon"))]
+    searches: AtomicUsize,
 }
 
 impl Default for Playlists {
@@ -80,7 +88,16 @@ impl Default for Playlists {
 
 impl Playlists {
     pub fn with_max_bytes(max_bytes: usize) -> Playlists {
-        Playlists { inner: Mutex::default(), write: Mutex::default(), is_loaded: AtomicBool::new(false), max_bytes }
+        Playlists {
+            inner: Mutex::default(),
+            write: Mutex::default(),
+            is_loaded: AtomicBool::new(false),
+            max_bytes,
+            #[cfg(not(target_os = "horizon"))]
+            copies: AtomicUsize::new(0),
+            #[cfg(not(target_os = "horizon"))]
+            searches: AtomicUsize::new(0),
+        }
     }
 
     pub fn is_loaded(&self) -> bool {
@@ -110,12 +127,22 @@ impl Playlists {
 
     /// Snapshot of all playlists, Favorites pinned first.
     pub fn snapshot(&self) -> Vec<Playlist> {
+        #[cfg(not(target_os = "horizon"))]
+        self.copies.fetch_add(1, Ordering::Relaxed);
         self.inner.locked().playlists.clone()
     }
 
     /// Snapshot of one playlist by ID.
     pub fn playlist(&self, id: &str) -> Option<Playlist> {
+        #[cfg(not(target_os = "horizon"))]
+        self.copies.fetch_add(1, Ordering::Relaxed);
         self.inner.locked().playlists.iter().find(|list| list.id == id).cloned()
+    }
+
+    /// Lists copied whole, and searches through every list.
+    #[cfg(not(target_os = "horizon"))]
+    pub fn work(&self) -> (usize, usize) {
+        (self.copies.load(Ordering::Relaxed), self.searches.load(Ordering::Relaxed))
     }
 
     /// Number of songs in Favorites.
@@ -199,31 +226,6 @@ impl Playlists {
         inner.record_pending(PendingOp::Delete { id: id.to_string() });
         inner.note_change();
         Ok(())
-    }
-
-    /// Whether playlist `id` contains `path` (case-insensitive).
-    pub fn contains(&self, id: &str, path: &str) -> bool {
-        let folded = fold_key(path);
-        let inner = self.inner.locked();
-        if id == FAVORITES_ID {
-            return inner.favorites.contains(&folded);
-        }
-        inner
-            .playlists
-            .iter()
-            .find(|list| list.id == id)
-            .is_some_and(|list| list.tracks.iter().any(|item| fold_key(item) == folded))
-    }
-
-    /// How many user playlists contain `path`.
-    pub fn user_playlists_holding(&self, path: &str) -> usize {
-        let folded = fold_key(path);
-        self.inner
-            .locked()
-            .playlists
-            .iter()
-            .filter(|list| !list.is_system && list.tracks.iter().any(|item| fold_key(item) == folded))
-            .count()
     }
 
     /// Adds `path` to playlist `id`; false if already present.

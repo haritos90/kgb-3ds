@@ -139,6 +139,8 @@ pub struct State {
     music_view: MusicView,
     location: views::Location,
     view_rows: Vec<views::ViewRow>,
+    /// Counted when `view_rows` change.
+    tally: views::Tally,
     view_revision: u64,
     cursor: RowCursor,
     search: Search,
@@ -198,6 +200,7 @@ impl Default for State {
             music_view: MusicView::Folders,
             location: views::Location::Folders,
             view_rows: Vec::new(),
+            tally: views::Tally::default(),
             view_revision: 0,
             cursor: RowCursor::default(),
             search: Search::default(),
