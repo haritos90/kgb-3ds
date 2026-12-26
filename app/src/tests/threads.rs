@@ -1,7 +1,12 @@
 //! The thread library's bookkeeping, tried without a console.
 
+#[path = "../../../vendor/pthread-3ds/src/cond.rs"]
+mod cond;
+mod crowds;
 #[path = "../../../vendor/pthread-3ds/src/destructors.rs"]
 mod destructors;
+mod kernel;
+mod shapes;
 #[path = "../../../vendor/pthread-3ds/src/table.rs"]
 mod table;
 
