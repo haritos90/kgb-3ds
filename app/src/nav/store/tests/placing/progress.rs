@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use server::toast::Toast;
 use ui::model::{JobDetail, JobLine, JobList, Kind as JobKind, Stage, StoreRow, TitleLine};
 
+use super::removals::paused;
 use super::*;
 
 /// The Store's first row and its card, one frame on.
@@ -61,7 +62,9 @@ fn press_unqueued(bench: &mut Bench, label: &str, then: impl FnOnce(&mut Bench))
 
 #[test]
 fn an_install_shows_on_every_screen_before_a_worker_queues_it() {
-    let mut bench = placed("store-at-once", &[lantern("")], &[("lantern.3dsx", b"new")]);
+    let mut bench = placed("store-at-once", &[lantern("")], &[]);
+    let ((site, go), link) = (paused(b"new"), format!("{WEB}/lantern.3dsx"));
+    bench.fake.host.sites.serve(&link, site);
     assert_eq!(doing(&mut bench), None);
     press_unqueued(&mut bench, "Install", |bench| {
         assert_eq!(doing(bench), Some(queued()));
@@ -69,7 +72,10 @@ fn an_install_shows_on_every_screen_before_a_worker_queues_it() {
         assert_eq!((row.kind, row.name.as_str()), (JobKind::Queued, "Lantern Sync"));
         bench.tap(Touch::Tab(Tab::Store));
     });
-    assert!(bench.app.state.transfer_count() <= 1, "one row for one install");
+    // By its first download the waiting row has gone.
+    wait_until(|| bench.fake.host.sites.asked().contains(&link), "the download");
+    assert_eq!(bench.app.state.transfer_count(), 1, "one row for one install");
+    go.store(true, Ordering::Release);
     finish(&mut bench);
     assert_eq!(doing(&mut bench), None);
     let row = jobs(&mut bench).lines.iter().find_map(JobLine::job).cloned().expect("a row");
