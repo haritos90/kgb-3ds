@@ -26,7 +26,12 @@ OPPOSITE = {"eq": "ne", "ne": "eq"}
 JUMP_RE = re.compile(rf"^b{COND}$")
 CALL_RE = re.compile(rf"^(?:blx?|bx){COND}$")
 WORD_RE = re.compile(rf"^(ldr|ldrd|str|strd|mov|add|sub){COND}$")
-MANY_RE = re.compile(rf"^(ldm|stm)(ib)?{COND}$")
+# These move a word and set the flags by it.
+SETTING = ("movs", "adds", "subs")
+MANY_RE = re.compile(rf"^(ldm|stm)(ia|ib|da|db)?{COND}$")
+# A store at a place that a register tells, or that only one of two threads makes.
+LOOSE_RE = re.compile(rf"^str(d|exd?)?{COND}$")
+LOOSE_ARGS_RE = re.compile(r"^((?:\w+, )+)\[(\w+)(?:, -?(\w+)(?:, \w+ #\d+)?)?\]")
 TARGET_RE = re.compile(r"^(?:0x)?([0-9a-f]+)(?: <|$)")
 MEMORY_RE = re.compile(r"^(\w+), (?:\w+, )?\[(\w+)(?:, #(-?\w+))?\](?:(!)|, #(-?\w+))?$")
 MOVED_RE = re.compile(r"^(\w+), (\w+)(?:, #(-?\w+))?$")
@@ -61,6 +66,8 @@ def changed(op, args):
     if op.startswith(ONLY_READS) and not op.startswith("strex"):
         return found
     parts = [part.strip() for part in args.split(",")]
+    # A coprocessor's number and its first operand stand before the result.
+    parts = parts[2:] if op.startswith(("mrc", "mrrc")) else parts
     found |= {REGS[part] for part in parts[: 2 if op.startswith(TWO_RESULTS) else 1] if part in REGS}
     if op.startswith(("ldrd", "ldrexd")):
         found.add(REGS[parts[0]] + 1)
@@ -97,6 +104,7 @@ class Walk:
         self.compared = set()
         self.calls = []
         self.stored = defaultdict(set)  # a base and an offset -> the values put there
+        self.scattered = defaultdict(set)  # a base -> the values put somewhere near it
         self.passed = defaultdict(list)  # a function called, or None -> each call's address and registers
         self.lost = set()  # values used where they are not followed
         self.returned = set()  # what `r0` holds at each return
@@ -153,6 +161,7 @@ class Walk:
         self.tested.clear()
         self.calls.clear()
         self.stored.clear()
+        self.scattered.clear()
         self.passed.clear()
         self.lost.clear()
         self.returned.clear()
@@ -195,7 +204,8 @@ class Walk:
             called = int(target.group(1), 16) if target else None
             if CALL_RE.match(op) or target and called not in self.blocks:
                 self.passed[called].append((addr, dict(state)))
-            if CALL_RE.match(op):
+            # The kernel, too, keeps none of these registers.
+            if CALL_RE.match(op) or op.startswith("svc"):
                 if op.startswith(("blx", "bx")) and args in REGS:
                     self.calls.append((addr, state[REGS[args]], state[0]))
                 state.update({reg: self.value("made", addr, reg) for reg in CLOBBERED})
@@ -207,10 +217,14 @@ class Walk:
     def _other(self, addr, op, args, state):
         if op.startswith("cmp"):
             self.compared.add(args.split(", ")[-1])
-        if op in ("cmp", "movs"):
-            first, second = [part.strip() for part in args.split(",")][:2]
-            if op == "movs" or second == "#0":
-                self.tested.add(state.get(REGS.get(second if op == "movs" else first)))
+        if (shape := LOOSE_RE.match(op)) and (m := LOOSE_ARGS_RE.match(args)):
+            given = [REGS[reg] for reg in m.group(1).split(", ")[1 if op.startswith("strex") else 0 : -1]]
+            for i, reg in enumerate(given if m.group(3) is None else ()):
+                self._store(state, addr, shape.group(2), REGS[m.group(2)], 4 * i, reg)
+            for base in {m.group(2), m.group(3)} if m.group(3) else ():
+                self.scattered[state[REGS[base]]] |= {state[reg] for reg in given}
+        if op == "cmp" and args.endswith(", #0"):
+            self.tested.add(state.get(REGS.get(args.split(",")[0])))
         found = changed(op, args)
         regs = used(op, args)
         self.lost |= {state[reg] for reg in regs}
@@ -226,6 +240,9 @@ class Walk:
 
     def _word(self, addr, op, args, state):
         """Follows a word moved, loaded or stored; false for anything else."""
+        if op in SETTING:
+            self.tested.update({state[REGS[args.split(", ")[1]]]} if op == "movs" and args.split(", ")[1] in REGS else ())
+            op = op[:-1]
         shape = WORD_RE.match(op)
         kind = shape and shape.group(1)
         m = shape and (MOVED_RE if kind in ("mov", "add", "sub") else MEMORY_RE).match(args)
@@ -254,16 +271,20 @@ class Walk:
     def _many(self, addr, op, args, state):
         """Follows several words loaded or stored; false for anything else."""
         shape = MANY_RE.match(op)
-        base = REGS.get(args.split(",")[0])
-        if not shape or base is None or PC in listed(args):
+        first, regs = args.split(",")[0], listed(args) if shape else ()
+        base, is_moved = REGS.get(first.rstrip("!")), first.endswith("!")
+        if not shape or base is None or PC in regs or is_moved and (base == SP or base in regs):
             return False
-        of = state[base]
-        for i, reg in enumerate(listed(args)):
-            offset = 4 * i + (4 if shape.group(2) else 0)
-            if shape.group(1) == "stm":
-                self._store(state, addr, shape.group(3), base, offset, reg)
+        kind, way, condition = shape.groups()
+        of, size = state[base], 4 * len(regs)
+        start = {"ib": 4, "da": 4 - size, "db": -size}.get(way, 0)
+        for i, reg in enumerate(regs):
+            if kind == "stm":
+                self._store(state, addr, condition, base, start + 4 * i, reg)
             else:
-                self._put(state, addr, shape.group(3), reg, self._load(state, addr, base, of, offset, reg))
+                self._put(state, addr, condition, reg, self._load(state, addr, base, of, start + 4 * i, reg))
+        if is_moved:
+            self._put(state, addr, condition, base, self._sum(of, -size if way in ("da", "db") else size))
         return True
 
     def _sum(self, of, offset):
@@ -371,6 +392,27 @@ class Walk:
     def sources(self, values):
         """How the walk came by each of `values`: a word, a load, an entry."""
         return {self.parts[origin] for value in values for origin in self.origins(value)}
+
+    def roots(self, values):
+        """What `values` are or were read from: `(kind, of, the last step from it, whether by a load)`.
+
+        An argument is "handed", by its register."""
+        found, seen, todo = set(), set(), [(value, 0, False) for value in values]
+        while todo:
+            value, step, is_loaded = todo.pop()
+            for what, of, *at in self.sources([value]):
+                if what == "entry" and of == self.code[0][0] and at[0] < 4:
+                    found.add(("handed", at[0], step, is_loaded))
+                elif what not in ("load", "sum"):
+                    found.add((what, of, step, is_loaded))
+                elif (of, is_loaded or what == "load") not in seen:
+                    seen.add((of, is_loaded or what == "load"))
+                    todo.append((of, at[0] + (step if what == "sum" else 0), is_loaded or what == "load"))
+        return found
+
+    def is_nothing(self, what, of):
+        """Whether a value's part is the number 0."""
+        return what == "made" and re.match(r"mov\w* \w+, #0$", self.lines[of]) is not None
 
     def constants(self, values):
         """The words of the code that `values` can be, a constant added or not."""

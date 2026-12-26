@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_stacks
 import elf_read
-from call_sites import CODE, DROP, ERROR, METHOD, PAYLOAD_MAKER, UNKNOWN, sites
+from call_sites import CODE, DROP, ERROR, METHOD, PAYLOAD_MAKER, UNKNOWN, Walk, sites
 from test_tables import image
 
 
@@ -179,6 +179,31 @@ class Values(unittest.TestCase):
             self.assertEqual(kinds("ldr r3, [r1, #12]", change, "blx r3"), [{UNKNOWN}], change)
         for reg in ("r0", "r1", "r2", "ip", "lr"):
             self.assertEqual(kinds(f"ldr {reg}, [r4, #12]", "bl 100200 <g>", f"blx {reg}"), [{UNKNOWN}], reg)
+
+    def test_the_kernel_and_a_coprocessor_change_registers_too(self):
+        for reg, line, kind in (("r3", "svc 0x00000017", UNKNOWN), ("r4", "mrc 15, 0, r4, cr13, cr0, {3}", UNKNOWN), ("r4", "mcr 15, 0, r4, cr7, cr10, {5}", METHOD)):
+            self.assertEqual(kinds(f"ldr {reg}, [r1, #12]", line, f"blx {reg}"), [{kind}], line)
+
+    def test_a_value_is_followed_to_where_it_comes_from(self):
+        word = ".word 0x00100200"
+        for lines, found in (
+            (["mov r3, r1"], {("handed", 1, 0, False)}), (["movs r3, r1"], {("handed", 1, 0, False)}), (["adds r3, r1, #8"], {("handed", 1, 8, False)}), (["subs r3, r1, #8"], {("handed", 1, -8, False)}),
+            (["ldr r3, [r1, #4]"], {("handed", 1, 4, True)}), (["ldr r3, [r1, #4]", "add r3, r3, #8"], {("handed", 1, 4, True)}), (["add r3, r1, #8", "ldr r3, [r3, #4]"], {("handed", 1, 12, True)}),
+            (["ldm r1!, {r2, r4}", "ldr r3, [r1, #4]"], {("handed", 1, 12, True)}), (["ldmda r1, {r2, r3}"], {("handed", 1, 0, True)}), (["ldmdb r1!, {r2, r3}"], {("handed", 1, -4, True)}),
+            (["ldr r3, [pc, #4]"], {("word", 0x100200, 0, False)}), (["ldr r3, [pc, #4]", "ldrne r3, [r1]"], {("word", 0x100200, 0, False), ("handed", 1, 0, True)}),
+            (["mov r3, r5"], {("entry", 0x100000, 0, False)}), (["mov r3, #0"], {("made", 0x100000, 0, False)}), (["movs r3, #0"], {("made", 0x100000, 0, False)}),
+        ):
+            code = [*lines, "blx r3", *["bx lr"] * (2 - len(lines)), word]
+            fn = elf_read.parse_disasm(function(*code))[0x100000]
+            walk = Walk(fn.code, fn.words)
+            ((_, target, _),) = walk.calls
+            self.assertEqual(walk.roots([target]), found, lines)
+
+    def test_only_the_number_0_is_nothing(self):
+        for line, is_nothing in (("mov r3, #0", True), ("movs r3, #0", True), ("movne r3, #0", True), ("mov r3, #4", False), ("mvn r3, #0", False), ("eor r3, r3, #0", False)):
+            fn = elf_read.parse_disasm(function(line, "blx r3"))[0x100000]
+            walk = Walk(fn.code, fn.words)
+            self.assertEqual(any(walk.is_nothing(what, of) for what, of, *_ in walk.roots([walk.calls[0][1]])), is_nothing, line)
 
     def test_two_ways_to_one_call_bring_both_kinds(self):
         ways = ("ldr r2, [r4, #4]", "ldr r1, [r4]", "cmp r1, #0", "beq 100014 <f+0x14>", "ldr r1, [r4, #16]", "blx r1")
