@@ -192,22 +192,18 @@ fn a_newest_releases_lower_number_asks_for_no_update_forever() {
 }
 
 #[test]
-fn an_older_releases_higher_number_still_offers_its_update() {
+fn a_title_that_reads_as_newest_is_offered_no_update() {
     for origin in origins() {
         let bench = Bench::new("higher", &origin, true);
         let of = |bench: &Bench| {
             let packed = Some(number(0, 9));
             bench.told_beside(Release { packed, ..app("Sample", "v1.3", "2026-06-01") }, None)
         };
-        assert_eq!(of(&bench), told(Shown::Update, "v1.2", Source::Record));
-        // Another tool's copy may be the newest one.
+        // Its script may place a release the list lacks.
         let newest = told(Shown::Installed, "", Source::Title);
+        assert_eq!(of(&bench), newest, "KGB's own copy");
         bench.replace(STILL, bench.at + 60);
         assert_eq!(of(&bench), newest, "another copy");
-        bench.replace(STILL, bench.at);
-        bench.blank();
-        assert!(bench.complete());
-        assert_eq!(of(&bench), newest, "not known to be KGB's own");
     }
 }
 

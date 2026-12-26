@@ -204,8 +204,8 @@ impl Run {
             return Beyond { version: true, standing: true };
         }
         // Some builds name the last release; some packages, another number.
-        let may_differ = read.standing == Standing::Outdated || read.source == Source::Title;
-        if read.is_told && !is_alike && may_differ && self.is_untouched(read.source, proof) {
+        let lags = read.is_told && read.standing == Standing::Outdated && self.is_untouched(read.source, proof);
+        if lags && self.offered != Offered::Newer {
             return Beyond { version: version.is_none(), standing: true };
         }
         let Some(version) = version else {

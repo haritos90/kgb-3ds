@@ -144,7 +144,7 @@ const TITLE: [(Number, [Says; 6]); 10] = [
     (
         Number::Newest,
         [
-            (Update, "5.3.0", Title, Record),
+            (Installed, "5.3.0", Title, Title),
             (Installed, "5.3.0", Title, Title),
             (Installed, "5.3.0", Title, Title),
             (Installed, "5.3.0", Title, Title),
@@ -177,7 +177,7 @@ const TITLE: [(Number, [Says; 6]); 10] = [
     (
         Number::Higher,
         [
-            (Update, "v5.2.0", Record, Record),
+            (Installed, "", Title, Title),
             (Installed, "", Title, Title),
             (Installed, "v5.3.0", Record, Title),
             (Installed, "v5.3.0", Record, Title),
