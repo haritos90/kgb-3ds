@@ -5,7 +5,6 @@ Run: python3 -I -m unittest discover -s tools -p "test_*.py"
 import contextlib
 import io
 import os
-import re
 import sys
 import unittest
 from unittest import mock
@@ -14,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_stacks
 import elf_read
+import panics
 import stack_rules
 from test_call_sites import function
 from test_drops import STANDING
@@ -26,6 +26,7 @@ NAMES = {
     "hook": stack_rules.HOOK, "keep": stack_rules.KEEP, "is_screen": stack_rules.IS_SCREEN, "light": "app::plat::led::clear",
     "ctru": stack_rules.HOOKS[1], "default": stack_rules.HOOKS[2], **{f"shim{i}": f"<{hook}{stack_rules.HOOK_SHIM}" for i, hook in enumerate(stack_rules.HOOKS)},
     "open": "app::plat::bare::open", "files": "<app::plat::fs::Archive as server::platform::fs::Fs>::open", "other": "server::x::f", "drop": "core::ptr::drop_glue::<x>",
+    "cleanup": "std::panicking::catch_unwind::cleanup",
 }
 AT = {key: 0x200000 + 0x100 * i for i, key in enumerate(NAMES)}
 PAYLOAD, ANY, HOOK_TABLES, OTHER_TABLE, PLAIN = 0x500000, 0x500020, (0x500040, 0x500060, 0x500080), 0x5000A0, 0x5000C0
@@ -40,7 +41,7 @@ def to(key):
 
 BODIES = {
     "main": ("sub sp, sp, #16", f"bl {to('fmt')}", f"bl {to('resume')}"),
-    "standing": ("sub sp, sp, #16",),
+    "standing": ("sub sp, sp, #16", f"bl {to('fmt')}", f"bl {to('resume')}"),
     "fmt": ("sub sp, sp, #32", f"bl {to('hub')}", f".word 0x{PAYLOAD:08x}"),
     "hub": ("sub sp, sp, #88", "blx r1", f"bl {to('rust')}"),
     "rust": ("sub sp, sp, #40", f"bl {to('raise')}"),
@@ -65,21 +66,26 @@ FREE = 0x3000 // 4
 
 class AfterPanic(unittest.TestCase):
     def verdict(self, names=None, ratio=0.75, stack=0x3000, **changed):
-        """The errors, and the figures of the hook, the unwinding and the screen's hook."""
+        """The errors, and the figures of the hook, the rest of std and the screen's hook."""
         names = {at: name for key, at in AT.items() if (name := (NAMES | (names or {}))[key])}
         code = "".join(function(*(BODIES | changed).get(key, ("bx lr",)), start=AT[key]) for key in NAMES if AT[key] in names)
         words = {}
         for table, methods in TABLES.items():
             drop = AT["drop"] if table == OTHER_TABLE else 0
             words |= {table + 4 * i: word for i, word in enumerate((drop, 4, 4, *(AT[key] for key in methods)))}
-        words |= {PLAIN + 4 * i: AT[key] for i, key in enumerate(("get", "other", "type_id"))}
+        words |= {PLAIN + 4 * i: AT[key] for i, key in enumerate(("type_id", "other", "type_id"))}
         starts = {table: (0, AT[methods[0]]) for table, methods in TABLES.items()}
-        errors, report = check_stacks.analyze(
-            elf_read.parse_disasm(code), names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
-            max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get),
-        )
+        with mock.patch("panics.check", side_effect=panics.check) as check:
+            errors, report = check_stacks.analyze(
+                elf_read.parse_disasm(code), names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
+                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get),
+            )
         self.line = report[-1]
-        return errors, self.line and tuple(map(int, re.findall(r"(\d+) B (?:with|in std)", self.line)))
+        if self.line is None:
+            return errors, None
+        parts = check.call_args.args[0].parts
+        (hook, std), (screen, _) = ([need for need, _ in parts(label)] for label in ("Standing", "Main"))
+        return errors, (hook, std, screen)
 
     def hook(self, *lines, **changed):
         """What the hook needs beyond the entry, when these lines are its code."""
@@ -89,13 +95,16 @@ class AfterPanic(unittest.TestCase):
 
     def test_each_part_is_the_deepest_path_through_it(self):
         self.assertEqual(self.verdict(), ([], (ENTRY + HOOK, ENTRY + STD, ENTRY + SCREEN)))
-        self.assertEqual(self.line, f"check_stacks: after a panic: 776 B with the hook, 736 B in std, of {FREE} B that Standing keeps free; 2744 B with the screen's hook, of 65536 B")
+        self.assertEqual(self.line, (
+            "check_stacks: after a panic: 776 B for the hook, then 736 B for the rest of std; "
+            f"at most 776 B of the {FREE} B that Standing keeps free, {FREE - 776} B left; on the screen's thread 2744 B of 65536 B"
+        ))
 
     def test_a_deeper_call_in_the_hook_moves_its_figure(self):
         errors, figures = self.verdict(open=("sub sp, sp, #32", f"bl {to('other')}"), other=("sub sp, sp, #64",))
         self.assertEqual((errors, figures), ([], (ENTRY + HOOK + 64, ENTRY + STD, ENTRY + SCREEN)))
 
-    def test_a_hook_over_the_least_that_a_thread_keeps_free_fails(self):
+    def test_a_hook_over_what_a_thread_keeps_free_fails(self):
         room = FREE - ENTRY - HOOK + 32
         self.assertEqual(self.verdict(open=(f"sub sp, sp, #{room}",))[0], [])
         errors, _ = self.verdict(open=(f"sub sp, sp, #{room + 8}",))
@@ -108,11 +117,11 @@ class AfterPanic(unittest.TestCase):
 
     def test_what_std_or_the_screens_hook_needs_is_held_too(self):
         errors, _ = self.verdict(eh=(f"sub sp, sp, #{FREE}",))
-        self.assertEqual([error.split(" B, ")[0] for error in errors], [f"std's part of a panic needs {ENTRY + 544 + FREE}"])
+        self.assertEqual([error.split(" B, ")[0] for error in errors], [f"the rest of std after a panic needs {ENTRY + 544 + FREE}"])
         # `_Unwind_Resume` runs without the entry.
         self.assertEqual(self.verdict(resume=("sub sp, sp, #3000", "blx r3"))[1][1], 3000 + 72)
         errors, _ = self.verdict(light=("sub sp, sp, #65536",))
-        self.assertIn(f"the screen's panic hook needs {ENTRY + 16 + 65536} B, more than the 65536 B that Main keeps free", "\n".join(errors))
+        self.assertIn(f"the panic hook needs {ENTRY + 16 + 65536} B, more than the 65536 B that Main keeps free", "\n".join(errors))
 
     def test_the_hook_reaches_the_platform_unless_its_pointer_is_the_payloads(self):
         head, tail = ("sub sp, sp, #608",), ("mov r1, r4", "blx r5")
@@ -189,9 +198,12 @@ class AfterPanic(unittest.TestCase):
         for name, longer in (("core::panicking::assert_failed", 72), ("alloc::alloc::handle_alloc_error", 0)):
             figures = self.verdict(
                 names={"other": name}, main=("sub sp, sp, #16", f"bl {to('other')}", f"bl {to('resume')}"), other=("sub sp, sp, #72", f"bl {to('fmt')}"),
-                standing=("sub sp, sp, #16", f"bl {to('fmt')}"),
+                standing=("sub sp, sp, #16", f"bl {to('other')}", f"bl {to('fmt')}"),
             )[1]
             self.assertEqual(figures[0], ENTRY + HOOK + longer, name)
+        # Only for the thread whose code takes it.
+        figures = self.verdict(names={"other": "core::panicking::x"}, main=("sub sp, sp, #16", f"bl {to('other')}"), other=("sub sp, sp, #72", f"bl {to('fmt')}"))[1]
+        self.assertEqual(figures, (ENTRY + HOOK, ENTRY + STD, ENTRY + SCREEN + 72))
 
     def test_a_name_that_is_gone_or_a_hook_that_is_new_is_told(self):
         for key in ("hub", "hook", "keep", "is_screen", "ctru", "default", "eh", "pr0", "pr1", "pr2"):
@@ -200,6 +212,14 @@ class AfterPanic(unittest.TestCase):
             self.assertIsNone(figures)
         name = f"<app::x::{{closure#0}}{stack_rules.HOOK_SHIM}"
         self.assertEqual(self.verdict(names={"other": name})[0], [f"a panic hook that the check does not follow: {name}"])
+
+    def test_all_that_a_threads_own_figure_leaves_out_is_held(self):
+        standing = (*BODIES["standing"], f"bl {to('cleanup')}")
+        for size, wrong in ((FREE, 0), (FREE + 8, 1)):
+            errors, figures = self.verdict(standing=standing, cleanup=(f"sub sp, sp, #{size}",))
+            self.assertEqual((len(errors), figures[1]), (wrong, size))
+        # Where the thread calls it, and only there.
+        self.assertEqual(self.verdict(cleanup=("sub sp, sp, #4000",))[1][1], ENTRY + STD)
 
     def test_the_figures_need_no_option(self):
         out = io.StringIO()

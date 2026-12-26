@@ -247,9 +247,12 @@ def analyze(
             calls[addr] = calls[addr] | base.keys()
 
     dropped = drops.Drops(funcs, addr_to_name, tables or {}, {root[0] for root in thread_roots}, frames, calls)
+    reached = {}
     for addr, label, budget_key, name in thread_roots:
         budget = budgets[budget_key]
-        raw_depth, chain = worst_stack(addr, *dropped.graph(addr), addr_to_name)
+        graph = dropped.graph(addr)
+        reached.setdefault(label, set()).update(graph[0])
+        raw_depth, chain = worst_stack(addr, *graph, addr_to_name)
         total = raw_depth + overhead
         limit = int(budget * max_ratio)
         pct = 100.0 * total / budget if budget else 0.0
@@ -299,7 +302,7 @@ def analyze(
             errors.append(f"disallowed std::thread spawn symbol linked: {sym}")
 
     if elf is not None:
-        after = panics.After(funcs, addr_to_name, frames, calls, direct_only, elf, tables or {}, worst_stack)
+        after = panics.After(funcs, addr_to_name, frames, calls, direct_only, elf, tables or {}, reached, worst_stack)
         wrong, line = panics.check(after, {label: budgets[key] for _, label, key, _ in thread_roots}, max_ratio)
         errors += wrong
         report.append(line)

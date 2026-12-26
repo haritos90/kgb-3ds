@@ -3,6 +3,7 @@
 Not counted: the formatters of the panic's own message, which any code can choose.
 """
 
+import functools
 import re
 
 import call_sites
@@ -15,9 +16,10 @@ CONDITIONAL_RE = re.compile(rf"(.+?){call_sites.COND}")
 class After:
     """The code that runs on a thread once it panics."""
 
-    def __init__(self, funcs, names, frames, calls, direct, elf, tables, worst_stack):
+    def __init__(self, funcs, names, frames, calls, direct, elf, tables, reached, worst_stack):
         self.funcs, self.names, self.frames, self.calls, self.direct, self.elf = funcs, names, frames, calls, direct, elf
-        self.worst_stack = worst_stack
+        self.reached, self.worst_stack = reached, worst_stack
+        self.alone = {}
         self.drops = {0, *funcs}
         self.by_name = {names[addr]: addr for addr in funcs}
         self.personalities = {self.by_name[name] for name in stack_rules.PERSONALITIES if name in self.by_name}
@@ -43,7 +45,7 @@ class After:
     def held(self, addrs):
         """Every function whose address, or whose object's table, the code at `addrs` holds."""
         words = {word for addr in addrs for word in self.funcs[addr].words.values()}
-        return (words & self.funcs.keys()).union(*(self.methods(word) for word in words - self.funcs.keys()))
+        return set().union(*({word} if word in self.funcs else self.methods(word) for word in words))
 
     def is_handed(self, addr):
         """Whether each pointer that `addr` calls is a method of the object it was handed first."""
@@ -81,31 +83,36 @@ class After:
         frames = {addr: self.frames[addr] for addr in edges}
         return self.worst_stack(root, frames, edges, self.names, is_left_out=lambda name: False)
 
-    def entry(self):
-        """The deepest way from a panic to where std calls the hook."""
-        starts = self.starts()
-        before, todo, callers = set(), [self.hub], {}
+    @functools.cached_property
+    def before(self):
+        """Every function that can come to where std calls the hook."""
+        found, todo, callers = set(), [self.hub], {}
         for addr, called in self.direct.items():
             for to in called:
                 callers.setdefault(to, set()).add(addr)
         while todo:
             addr = todo.pop()
-            if addr not in before and not self.names[addr].startswith(stack_rules.ENDS):
-                before.add(addr)
+            if addr not in found and not self.names[addr].startswith(stack_rules.ENDS):
+                found.add(addr)
                 todo += callers.get(addr, ())
-        edges, todo = {self.hub: set()}, list(starts & before)
+        return found
+
+    def entry(self, starts):
+        """The deepest way from `starts` to where std calls the hook."""
+        edges, todo = {self.hub: set()}, list(starts & self.before)
         while todo:
             addr = todo.pop()
             if addr not in edges:
-                edges[addr] = self.direct[addr] & before
+                edges[addr] = self.direct[addr] & self.before
                 todo += edges[addr]
         frames = {addr: self.frames[addr] for addr in edges}
-        return max(self.worst_stack(start, frames, edges, self.names, is_left_out=lambda name: False) for start in starts & before)
+        ways = [self.worst_stack(start, frames, edges, self.names, is_left_out=lambda name: False) for start in starts & self.before]
+        return max(ways, default=(self.frames[self.hub], []))
 
-    def starts(self):
-        """What of a panic the code of a thread calls itself."""
-        warm = [addr for addr in self.frames if not stack_rules.is_cold(self.names[addr])]
-        return {to for addr in warm for to in self.direct[addr] if to in self.frames and self.names[to].startswith(stack_rules.LAST)}
+    def starts(self, label):
+        """What the code of the thread `label` calls and its own figure leaves out."""
+        called = set().union(*(self.direct[addr] for addr in self.reached[label]))
+        return {addr for addr in called & self.frames.keys() if stack_rules.is_cold(self.names[addr])}
 
     def off_screen(self):
         """What the hook calls where `is_screen` returns 0, or None if that is not followed."""
@@ -145,18 +152,25 @@ class After:
             return "no" if (op, args) == ("cmp", "r0, #0") else known if 0 not in call_sites.changed(op, args) else ""
         return "" if call_sites.SETS_FLAGS_RE.match(op) else known
 
-    def figures(self):
-        """The bytes and the path of the hook, of std without it, and of the hook on the screen's thread."""
-        entry, way = self.entry()
+    @functools.cached_property
+    def common(self):
+        """The hook, the hook on the screen's thread, and the deepest that std calls besides."""
         payloads = self.held(addr for addr in self.funcs if self.hub in self.direct[addr])
         # The hook is handed what a payload's methods give.
-        given = self.held(payloads)
+        given, off = self.held(payloads), self.off_screen()
         screen = self.need(self.hook, given.union(*map(self.methods, self.hooks)))
-        off = self.off_screen()
         hook = screen if off is None else self.need(self.hook, given, off)
-        std = [self.need(addr, payloads) for addr in self.called(self.hub) | payloads]
-        hook, screen, std = ((entry + need, [*way, *path]) for need, path in (hook, screen, max(std)))
-        return hook, max(std, *(self.need(addr, set()) for addr in self.starts())), screen
+        return hook, screen, max(self.need(addr, payloads) for addr in self.called(self.hub) | payloads)
+
+    def parts(self, label):
+        """What a panic runs on the thread `label`, one after another: the bytes and the path of each part."""
+        hook, screen, std = self.common
+        starts = self.starts(label)
+        for addr in starts - self.alone.keys():
+            self.alone[addr] = self.need(addr, set())
+        entry, way = self.entry(starts)
+        hook, std = ((entry + need, [*way, *path]) for need, path in (screen if label == "Main" else hook, std))
+        return hook, max(std, *map(self.alone.get, starts))
 
 
 def check(after, budgets, max_ratio):
@@ -166,13 +180,17 @@ def check(after, budgets, max_ratio):
         return errors, None
     # What the limit of a thread's own code leaves.
     free = {label: budget - int(budget * max_ratio) for label, budget in budgets.items()}
-    least = min(free, key=free.get)
-    hook, std, screen = after.figures()
-    for what, (need, way), label in (("the panic hook", hook, least), ("std's part of a panic", std, least), ("the screen's panic hook", screen, "Main")):
-        if need > free[label]:
-            path = " > ".join(f"{name[:70]}={size}B" for name, size in way if size)
-            errors.append(f"{what} needs {need} B, more than the {free[label]} B that {label} keeps free: {path}")
+    parts = {label: after.parts(label) for label in free}
+    for label, each in parts.items():
+        for what, (need, way) in zip(("the panic hook", "the rest of std after a panic"), each, strict=True):
+            if need > free[label]:
+                path = " > ".join(f"{name[:70]}={size}B" for name, size in way if size)
+                errors.append(f"{what} needs {need} B, more than the {free[label]} B that {label} keeps free: {path}")
+    most = {label: max(need for need, _ in each) for label, each in parts.items()}
+    least = min(most, key=lambda label: free[label] - most[label])
+    hook, std = (need for need, _ in parts[least])
     return errors, (
-        f"check_stacks: after a panic: {hook[0]} B with the hook, {std[0]} B in std, of {free[least]} B that {least} keeps free; "
-        f"{screen[0]} B with the screen's hook, of {free['Main']} B"
+        f"check_stacks: after a panic: {hook} B for the hook, then {std} B for the rest of std; "
+        f"at most {most[least]} B of the {free[least]} B that {least} keeps free, {free[least] - most[least]} B left; "
+        f"on the screen's thread {most['Main']} B of {free['Main']} B"
     )
