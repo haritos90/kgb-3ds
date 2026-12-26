@@ -69,7 +69,7 @@ FREE = 0x3000 // 4
 
 
 class AfterPanic(unittest.TestCase):
-    def verdict(self, names=None, tables=None, ratio=0.75, stack=0x3000, **changed):
+    def verdict(self, names=None, tables=None, ratio=0.75, stack=0x3000, numbers=(), **changed):
         """The errors, and the figures of the hook, the rest of std and the screen's hook."""
         names = {at: name for key, at in AT.items() if (name := (NAMES | (names or {}))[key])}
         code = "".join(function(*(BODIES | changed).get(key, ("bx lr",)), start=AT[key]) for key in NAMES if AT[key] in names)
@@ -78,11 +78,14 @@ class AfterPanic(unittest.TestCase):
             drop = AT["drop"] if table == OTHER_TABLE else 0
             words |= {table + 4 * i: word for i, word in enumerate((drop, 4, 4, *(AT[key] for key in methods)))}
         words |= {PLAIN + 4 * i: AT[key] for i, key in enumerate(("type_id", "other", "type_id"))}
+        funcs = elf_read.parse_disasm(code)
+        for fn in funcs.values():
+            fn.numbers = set(numbers)
         starts = {table: (0, AT[methods[0]]) for table, methods in (TABLES | (tables or {})).items()}
         with mock.patch("panics.check", side_effect=panics.check) as check:
             errors, report = check_stacks.analyze(
-                elf_read.parse_disasm(code), names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
-                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, starts=set(starts), symbols=[]),
+                funcs, names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
+                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts=set(starts), symbols=[]),
             )
         self.line = report[-1]
         if self.line is None:
@@ -265,6 +268,21 @@ class AfterPanic(unittest.TestCase):
         self.assertEqual(self.message, ENTRY + MESSAGE + 200)
         self.verdict(standing=(*BODIES["standing"], f".word 0x{AT['debug']:08x}"), debug=("sub sp, sp, #200", f".word 0x{AT['display']:08x}"), display=("sub sp, sp, #300",))
         self.assertEqual(self.message, ENTRY + MESSAGE + 300)
+
+    def reading(self, words, starts=(), numbers=()):
+        """What reads the tables of data with `words` at DEBUG; the linker wrote no address at `numbers`."""
+        after, data = object.__new__(panics.After), {DEBUG + 4 * i: word for i, word in enumerate(words)}
+        pointers = {at: word for at, word in data.items() if word >= min(AT.values()) and at not in numbers}
+        after.elf, after.funcs = mock.Mock(read_u32=data.get, pointers=pointers, starts=starts), dict.fromkeys(AT.values())
+        return after
+
+    def test_a_number_that_equals_a_formatters_address_is_none(self):
+        standing, place = (*BODIES["standing"], f".word 0x{AT['debug']:08x}"), AT["standing"] + 4 * len(BODIES["standing"])
+        for numbers, cost in ((), 200), ([place], 0):
+            self.verdict(standing=standing, debug=("sub sp, sp, #200",), numbers=numbers)
+            self.assertEqual(self.message, ENTRY + MESSAGE + cost)
+        for numbers, found in ((), {AT["debug"]}), ([DEBUG + 12], set()):
+            self.assertEqual(self.reading((0, 4, 4, AT["debug"]), numbers=numbers).methods(DEBUG), found)
 
     def test_cold_code_on_the_way_to_a_panic_holds_formatters_too(self):
         names = {"other": "core::panicking::assert_failed::<x>", "cleanup": "core::panicking::assert_failed_inner"}

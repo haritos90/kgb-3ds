@@ -95,6 +95,11 @@ class FunctionDisasm:
     words: dict[int, int] = field(default_factory=dict)
     pc_loads: list[tuple[int, str, int]] = field(default_factory=list)
     call_sites: list[tuple[int, int]] = field(default_factory=list)
+    numbers: set[int] = field(default_factory=set)
+
+    def held(self):
+        """The words that can be addresses: all but those at `numbers`."""
+        return {word for at, word in self.words.items() if at not in self.numbers}
 
 
 def find_tool(preferred, fallbacks=()):

@@ -357,6 +357,8 @@ def main(argv=None):
         elf = elf_read.Elf32(handle.read())
     addr_to_name, all_by_name = elf_read.read_nm(args.elf)
     funcs = elf_read.parse_disasm(elf_read.read_objdump(args.elf))
+    for fn in funcs.values():
+        fn.numbers = {at for at in fn.words if at not in elf.pointers}
     stack_sizes = elf.stack_sizes()
 
     elf_stacksize = elf.read_u32(all_by_name["__stacksize__"][0][0]) if "__stacksize__" in all_by_name else None

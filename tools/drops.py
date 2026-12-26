@@ -165,7 +165,7 @@ def _passed(funcs, maker, reg):
     for addr, fn in funcs.items():
         is_caller = maker in fn.direct_calls | fn.tail_branches
         walk = call_sites.Walk(fn.code, fn.words) if is_caller else None
-        if maker in fn.words.values() or is_caller and not walk.passed[maker]:
+        if maker in fn.held() or is_caller and not walk.passed[maker]:
             raise Unproved(addr)
         if is_caller:
             found |= walk.sources(regs[reg] for _, regs in walk.passed[maker])
@@ -205,7 +205,7 @@ def _held(funcs, names, maker, drops):
 
 def payload_tables(funcs, names, tables, drops):
     """The tables of all that I/O errors hold."""
-    makers = {addr for addr, fn in funcs.items() if drops & set(fn.words.values())}
+    makers = {addr for addr, fn in funcs.items() if drops & fn.held()}
     callers = {addr for addr, fn in funcs.items() if (fn.direct_calls | fn.tail_branches) & drops}
     # Whoever makes no error calls code merged with these drops.
     merged = callers - makers | drops & {drop for drop, _ in tables.values()}
@@ -241,7 +241,7 @@ class Drops:
     def __init__(self, funcs, names, tables, roots, frames, calls):
         self.names, self.frames, self.calls = names, frames, calls
         works = {addr: {drop} - {0} for addr, (drop, method) in tables.items() if method in roots}
-        self.made = {addr: set().union(*(works.get(word, ()) for word in fn.words.values())) for addr, fn in funcs.items()}
+        self.made = {addr: set().union(*(works.get(word, ()) for word in fn.held())) for addr, fn in funcs.items()}
         kinds = {addr: set().union(*(kinds for _, kinds, _ in call_sites.sites(fn, funcs))) for addr, fn in funcs.items()}
         error_drops = call_sites.error_drops(funcs, names)
         dropping = {call_sites.DROP, call_sites.UNKNOWN}
@@ -256,7 +256,7 @@ class Drops:
             self.known = dict.fromkeys(self.droppers & error_drops, payloads)
         # Any thread may drop work that none seems to make.
         seen = set().union(*(self.graph(root)[0] for root in roots))
-        made = {word for addr in seen for word in funcs[addr].words.values()}
+        made = {word for addr in seen for word in funcs[addr].held()}
         self.any = self.any.union(*(drop for addr, drop in works.items() if addr not in made))
 
     def graph(self, root):

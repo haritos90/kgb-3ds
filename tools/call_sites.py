@@ -414,5 +414,5 @@ def tally(funcs):
 
 def error_drops(funcs, names):
     """The code that an I/O error's own pointers can call: what its maker holds."""
-    held = {word for addr, fn in funcs.items() if names.get(addr) == PAYLOAD_MAKER for word in fn.words.values()}
+    held = {word for addr, fn in funcs.items() if names.get(addr) == PAYLOAD_MAKER for word in fn.held()}
     return held & funcs.keys()

@@ -4,6 +4,7 @@ import functools
 import re
 
 import call_sites
+import drops
 import stack_rules
 from call_sites import PC, REGS
 
@@ -17,7 +18,6 @@ class After:
         self.funcs, self.names, self.frames, self.calls, self.direct, self.elf = funcs, names, frames, calls, direct, elf
         self.tables, self.reached, self.worst_stack = tables, reached, worst_stack
         self.known_calls, self.messages, self.alone = {}, {}, {}
-        self.drops = {0, *funcs}
         self.by_name = {names[addr]: addr for addr in funcs}
         self.personalities = {self.by_name[name] for name in stack_rules.PERSONALITIES if name in self.by_name}
         self.hub, self.hook, self.is_screen = (self.by_name.get(name) for name in (stack_rules.PANIC_HUB, stack_rules.HOOK, stack_rules.IS_SCREEN))
@@ -32,16 +32,20 @@ class After:
 
     def methods(self, table):
         """The functions of the table at `table`: a plain one, or a trait object's."""
-        found = set()
-        for at in (table, table + 12) if self.elf.read_u32(table) in self.drops else ():
-            while (addr := self.elf.read_u32(at)) in self.funcs:
-                found.add(addr)
-                at += 4
+        is_table = self.elf.pointers.get(table) in self.funcs or self.elf.read_u32(table) == 0
+        return {*self.listed(table), *self.listed(table + drops.TABLE_BYTES)} if is_table else set()
+
+    def listed(self, at):
+        """The functions that stand from `at` on."""
+        found = []
+        while (addr := self.elf.pointers.get(at)) in self.funcs:
+            found.append(addr)
+            at += 4
         return found
 
     def held(self, addrs):
         """Every function whose address, or whose object's table, the code at `addrs` holds."""
-        words = {word for addr in addrs for word in self.funcs[addr].words.values()}
+        words = {word for addr in addrs for word in self.funcs[addr].held()}
         return set().union(*({word} if word in self.funcs else self.methods(word) for word in words))
 
     def is_formatter(self, addr):
@@ -173,8 +177,8 @@ class After:
         found = self.held(self.reached[label] | self.ways(self.starts(label)).keys())
         for table in self.tables:
             # An error is formatted both ways, its table's first two methods.
-            both = {self.elf.read_u32(table + at) for at in (12, 16)}
-            if both <= self.funcs.keys() and any(map(self.is_formatter, both)):
+            both = self.listed(table + drops.TABLE_BYTES)[:2]
+            if len(both) == 2 and any(map(self.is_formatter, both)):
                 found |= self.methods(table)
         return frozenset(filter(self.is_formatter, found))
 

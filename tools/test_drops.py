@@ -126,10 +126,12 @@ class Work(unittest.TestCase):
 
 
 class Threads(unittest.TestCase):
-    def total(self, bodies, names=(), tables=None):
-        """The bytes a standing thread needs that only calls `SITE`."""
+    def total(self, bodies, names=(), tables=None, numbers=()):
+        """The bytes a standing thread needs that only calls `SITE`; the linker wrote no address at `numbers`."""
         code = {ROOT: ("bl 100100 <site>",), SITE: BOX_DROP} | bodies
         funcs = elf_read.parse_disasm("".join(function(*lines, start=at) for at, lines in code.items()))
+        for fn in funcs.values():
+            fn.numbers = set(numbers)
         known = {at: f"app::f{at:x}" for at in code} | {ROOT: STANDING} | dict(names)
         budgets = {"Main": 0x40000, "Worker::Standing": 0x3000}
         errors, report = check_stacks.analyze(
@@ -185,7 +187,7 @@ class Threads(unittest.TestCase):
     )
     USER = ("ldr r2, [pc, #0]", f"b 100200 <x_{MADE}>", ".word 0x00500020")
 
-    def error(self, bodies=None, **changed):
+    def error(self, bodies=None, numbers=(), **changed):
         """The bytes needed to drop an I/O error, whose payload costs 64."""
         parts = {
             "root": ("ldr r1, [r4, #12]", "cmp r2, #3", "mov r0, r4", "blx r1"), "maker": self.KEEPER,
@@ -193,7 +195,7 @@ class Threads(unittest.TestCase):
             "payload": ("sub sp, sp, #64",), "glue": (BIG,), "site": ("bx lr",),
         } | changed
         places = {"root": ROOT, "maker": MAKER, "outer": OUTER, "inner": INNER, "user": OTHER, "payload": PAYLOAD, "glue": GLUE, "site": SITE}
-        return self.total({places[part]: lines for part, lines in parts.items()} | (bodies or {}), {MAKER: PAYLOAD_MAKER})
+        return self.total({places[part]: lines for part, lines in parts.items()} | (bodies or {}), {MAKER: PAYLOAD_MAKER}, numbers=numbers)
 
     def test_work_that_no_thread_is_seen_to_make_is_dropped_by_any(self):
         self.assertEqual(self.total({WORK: (BIG,)}), 16 + 16384)
@@ -201,6 +203,33 @@ class Threads(unittest.TestCase):
         # Another thread is seen to make it.
         other = {MAKER: "app::main"}
         self.assertEqual(self.total({WORK: (BIG,), MAKER: ("bx lr", ".word 0x00500010")}, other), 16)
+
+    def test_a_number_that_equals_an_address_is_none(self):
+        work = {WORK: (BIG,), MAKER: ("bx lr", ".word 0x00500010")}
+        self.assertEqual(self.total(work, {MAKER: "app::main"}, numbers=[MAKER + 4]), 16 + 16384)
+        elsewhere = {ROOT: ("bl 100100 <site>", "bl 100200 <maker>"), 0x100B00: ("bx lr", ".word 0x00500010")}
+        found = [self.total(work | elsewhere, {0x100B00: "app::main"}, numbers=at) for at in ((), [MAKER + 4])]
+        self.assertEqual(found, [16 + 16384, 16])
+        # The drops of an error, its maker, and what that maker holds.
+        for number in (INNER, OUTER, MAKER):
+            stray = {0x100B00: ("bx lr", f".word 0x{number:08x}")}
+            self.assertEqual([self.error(stray, numbers=at) for at in ((), [0x100B04])], [16 + 16384, 16 + 64])
+        maker = (*self.KEEPER, ".word 0x00100300")
+        self.assertEqual([self.error(maker=maker, numbers=at) for at in ((), [MAKER + 64])], [16 + 16384, 16 + 64])
+
+    def test_the_check_asks_the_linker_which_words_are_addresses(self):
+        elf, code = image(), function("bl 100100 <site>", start=ROOT) + function("bx lr", ".word 0x00100300", ".word 0x00100400", start=SITE)
+        elf.pointers = {SITE + 4: GLUE}
+        with (
+            mock.patch("elf_read.read_nm", return_value=({}, {})),
+            mock.patch("elf_read.read_objdump", return_value=code),
+            mock.patch("elf_read.Elf32", return_value=elf),
+            mock.patch("check_stacks.analyze", return_value=([], ["a thread", None, None])) as analyze,
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            check_stacks.main(["--elf", __file__])
+        self.assertEqual(analyze.call_args.kwargs["funcs"][SITE].held(), {GLUE})
 
     def test_an_error_drops_only_the_payloads_its_makers_store(self):
         self.assertEqual(self.error(), 16 + 64)
@@ -345,7 +374,7 @@ class Threads(unittest.TestCase):
             ({}, {}, []), ({SITE: site}, {}, ["app::f100100"]), ({}, {MAKER: "app::gone"}, [PAYLOAD_MAKER]),
             ({GLUE: ("bl 100800 <inner>",)}, {}, ["app::f100300"]), ({OTHER: ("bx lr", ".word 0x00100200")}, {}, ["app::f100500"]),
         ):
-            with mock.patch.object(self, "total", side_effect=lambda code, known: (code, known)):
+            with mock.patch.object(self, "total", side_effect=lambda code, known, **_: (code, known)):
                 code, known = self.error()
             code |= bodies
             known = {at: f"app::f{at:x}" for at in code} | known | names
@@ -355,11 +384,12 @@ class Threads(unittest.TestCase):
                 # A caller whose call is not found in its code.
                 funcs[OTHER].code = []
                 self.assertEqual(drops.unproved(funcs, known, TABLES), [f"app::f{OTHER:x}"])
-            out = io.StringIO()
+            out, elf = io.StringIO(), image()
+            elf.pointers = {at: word for fn in funcs.values() for at, word in fn.words.items()}
             with (
                 mock.patch("elf_read.read_nm", return_value=(known, {})),
                 mock.patch("elf_read.read_objdump", return_value="".join(function(*lines, start=at) for at, lines in code.items())),
-                mock.patch("elf_read.Elf32", return_value=image()),
+                mock.patch("elf_read.Elf32", return_value=elf),
                 mock.patch("drops.read_tables", return_value=TABLES),
                 contextlib.redirect_stdout(out),
                 contextlib.redirect_stderr(io.StringIO()),
