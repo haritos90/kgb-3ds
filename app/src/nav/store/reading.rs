@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use server::failure::Result;
 use server::games::play_later;
-use server::games::{Found, TitleIds};
+use server::games::{Found, Overtaken, SearchFs, TitleIds};
 use server::platform::Fs;
 use server::storage::{GAMES_FILE, PLAY_LATER_FILE};
 use server::store::Filter;
@@ -69,6 +69,11 @@ fn start(at: usize, count: usize, total: usize) -> usize {
 impl Source {
     pub fn of(app: &App, installed: Option<Arc<TitleIds>>) -> Source {
         Source { fs: app.sd.clone(), shelf: app.state.shelf(), installed }
+    }
+
+    /// The same for a search that ends once `overtaken`.
+    pub fn until(self, overtaken: Overtaken) -> Source {
+        Source { fs: Arc::new(SearchFs::new(self.fs, overtaken)), ..self }
     }
 
     /// The installed titles, as far as they are listed.

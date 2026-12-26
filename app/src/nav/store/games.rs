@@ -6,7 +6,7 @@ use std::time::Instant;
 use server::catalog::{Genre, Listed};
 use server::config::{Check, RegionFirst};
 use server::games::play_later::ENTRIES_MAX;
-use server::games::{TitleIds, play_later};
+use server::games::{Overtaken, TitleIds, play_later};
 use server::state::Note;
 use server::store::games::{IS_ONE_PER_GAME, Rows, View};
 use server::store::{self, CheckState, Counts, Filter, Section, Sort};
@@ -59,6 +59,8 @@ pub struct Games {
     installed: Option<(u32, Arc<TitleIds>)>,
     table: u32,
     lane: Lane<(Key, Result<Answer, Unread>)>,
+    /// The view that the lane reads, and its end.
+    asked: Option<(View, Overtaken)>,
     marks: Marks,
     shown: Option<Shown>,
     /// The game under the cursor, once read.
@@ -86,6 +88,7 @@ impl Default for Games {
             installed: None,
             table: 0,
             lane: Lane::default(),
+            asked: None,
             marks: Marks::default(),
             shown: None,
             selected: None,
@@ -175,6 +178,11 @@ impl Games {
             self.pause = None;
         }
         self.take_answer(app, &view);
+        if let Some((asked, overtaken)) = &self.asked
+            && *asked != view
+        {
+            overtaken.raise();
+        }
         if self.pause.is_some_and(|until| Instant::now() < until) {
             return;
         }
@@ -194,7 +202,9 @@ impl Games {
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
         let back = self.back.as_ref().filter(|(view, _)| *view == key.view).map(|(_, cursor)| *cursor);
         let at = if is_same_view { self.chosen.cursor } else { back.unwrap_or_default() }.cursor();
-        let source = Source::of(app, installed);
+        let overtaken = Overtaken::default();
+        self.asked = Some((key.view.clone(), overtaken.clone()));
+        let source = Source::of(app, installed).until(overtaken);
         let job = move || {
             let answer = source.read(&key.view, known, at, WINDOW_ROWS);
             (key, answer)
@@ -219,9 +229,13 @@ impl Games {
         self.told = file;
     }
 
-    /// Shows a finished reading, unless it was of another view.
+    /// Shows a finished reading, unless it was overtaken.
     fn take_answer(&mut self, app: &App, view: &View) {
-        let Some((key, result)) = self.lane.take().filter(|(key, _)| key.view == *view) else { return };
+        let Some((key, result)) = self.lane.take() else { return };
+        let is_overtaken = self.asked.take().is_some_and(|(_, overtaken)| overtaken.is_raised());
+        if is_overtaken || key.view != *view {
+            return;
+        }
         let answer = match result {
             Ok(answer) => answer,
             Err(unread) => {

@@ -12,6 +12,7 @@ mod options;
 mod placing;
 mod sections;
 mod shared;
+mod typing;
 mod unlisted;
 mod unread;
 mod unscanned;

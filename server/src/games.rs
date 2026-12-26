@@ -10,6 +10,7 @@ pub mod play_later;
 mod query;
 mod row;
 mod scan;
+mod search;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -25,6 +26,7 @@ pub use self::lookup::lookup;
 pub use self::making::{TABLE_MAX_BYTES, build, build_scratch_bytes};
 pub use self::marks::RowMarks;
 pub use self::query::{Counts, Matches, Reading, Shown, query_scratch_bytes};
+pub use self::search::{Overtaken, SearchFs};
 
 /// The longest line read; a longer row is skipped.
 pub const LINE_MAX_BYTES: usize = 1024;
