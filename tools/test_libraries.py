@@ -23,6 +23,8 @@ HOOKS = {
     "f": ("ldr r3, =first", "ldr r3, [r3]", "ldr r3, [r3, #4]", "blx r3"),
     "hook": ("subs ip, r1, #0", "bxeq lr", "ldr r3, =first", "ldm r3, {r1, r2}", "stm r0, {r1, r2}", "str r0, [r3]", "str ip, [r3, #4]", "bx lr"),
 }
+# A static by its address, and a function.
+STATIC_AND_ON = ("ldr r0, =kept", "ldr r1, =on")
 CALLS_DEVICE = ("ldr r3, =devoptab_list", "ldr r3, [r3, r0, lsl #2]", "ldr r3, [r3, #8]", "blx r3")
 
 
@@ -155,10 +157,10 @@ class Follows(unittest.TestCase):
             found, _ = program({"f": ("blx r0",)}, names={"f": name})
             self.assertEqual((found.calls, found.errors), ({}, []))
         # But where it calls what a static keeps, something must put it there, and no device.
-        rust = {"f": CALLS_STATIC, "on": ("bx lr",)}
+        rust, names = {"f": CALLS_STATIC, "on": ("bx lr",)}, {"f": "app::f", "on": "app::on"}
         for data, why in (({"kept": ("on",)}, []), ({"kept": ()}, ["nothing puts a function into 0x500000"]), ({"kept": ("on",), "devoptab_list": ("kept",), "dotab_x": ("on",)}, [])):
-            self.assertEqual(program(rust, data, names={"f": "app::f"})[0].errors, [f"what app::f calls through a pointer is not known: {each}" for each in why])
-        self.assertEqual(program({"f": ("ldr r2, =kept", "ldr r3, =on", "blx r3"), "on": ("bx lr",)}, {"kept": ()}, names={"f": "app::f"})[0].errors, [])
+            self.assertEqual(program(rust, data, names=names)[0].errors, [f"what app::f calls through a pointer is not known: {each}" for each in why])
+        self.assertEqual(program({"f": ("ldr r2, =kept", "ldr r3, =on", "blx r3"), "on": ("bx lr",)}, {"kept": ()}, names=names)[0].errors, [])
         code = {"on": ("bx lr",), "app": ("ldr r0, =mine", "ldr r1, =dotab_x", "str r1, [r0]")}
         for lines in (("ldr r3, =dotab_x", "ldr r3, [r3]", "blx r3"), ("ldr r3, =mine", "ldr r3, [r3]", "ldr r3, [r3, #8]", "blx r3"), ("ldr r3, =devoptab_list", "ldr r3, [r3]", "blx r3")):
             device = program(code | {"f": lines}, {"dotab_x": ("on",), "devoptab_list": ("dotab_x",), "mine": ()}, names={"f": "app::f"})[0]
@@ -204,6 +206,66 @@ class Follows(unittest.TestCase):
         code = {"f": ("ldr r3, [sp, #32]", "blx r3"), "app": ("ldr r3, =compare", "str r3, [sp]", "bl f"), "compare": ("bx lr",)}
         self.assertEqual(self.follow(code, names={"f": "bsearch"}), {"compare"})
         self.assertIn("app gives bsearch one that is not followed", self.refuse(code | {"app": ("bl f",)}, names={"f": "bsearch"}))
+
+    def test_a_function_that_is_kept_must_be_called_by_one_that_is_followed(self):
+        end, names = ("bx lr",), {"app": "app::app", "to": "app::to"}
+        base, data = {"f": CALLS_STATIC, "on": end, "other": end, "app": end}, {"kept": ("other",), "node": ()}
+        for lines in (
+            # Each hides the static or the function from the walk.
+            (*STATIC_AND_ON, "strb r1, [r0]"), (*STATIC_AND_ON, "vmov s0, r1", "vstr s0, [r0]"), (*STATIC_AND_ON, "swp r2, r1, [r0]"), (*STATIC_AND_ON, "str r0, [sp]", "ldr r0, [sp]", "str r1, [r0]"),
+            (*STATIC_AND_ON, "add r0, r0, r2", "str r1, [r0]"), ("ldr r4, =on", "bl other", "str r4, [r0]"), (*STATIC_AND_ON, "strd r0, [sp]", "mov r0, sp", "bl other"),
+            ("ldr r1, =on", "push {r1}"), ("ldr r0, =on", "bx lr"), ("ldr r1, =on", "str r1, [r2]"), ("ldr r1, =on", "add r1, r1, #4", "str r1, [r2, r3]"), ("ldr r1, =on", "bl 300000 <x>"),
+        ):
+            for by in ({}, names):
+                self.assertEqual(self.refuse(base | {"app": lines}, data, by), f"nobody is seen to call on, which {by.get('app', 'app')} keeps", lines)
+        self.assertIn("app::app keeps", self.refuse(base | {"app": ("ldr r1, =on", "blx r3")}, data, names))
+        self.assertEqual(self.refuse(base, data | {"node": ("on",)}), "nobody is seen to call on, which node keeps")
+        # A device's functions are followed by their places.
+        self.follow(base, data | {"dotab_x": ("on",), "devoptab_list": ("dotab_x",)})
+        self.assertIn("node keeps", self.refuse(base, data | {"dotab_x": ("on",), "devoptab_list": ("dotab_x",), "node": ("on",)}))
+
+    def test_a_function_that_is_only_asked_for_or_run_is_no_kept_one(self):
+        end, data = ("bx lr",), {"kept": ("other",)}
+        base = {"f": CALLS_STATIC, "on": end, "other": end}
+        for code in (
+            # One that may be missing is called by its name.
+            {"app": ("ldr r3, =on", "cmp r3, #0", "bxeq lr", "bl on")}, {"app": ("ldr r3, =on", "cmp r3, #0", "bl reads", "b on"), "reads": ("push {r4, lr}", "bl sets", "pop {r4, pc}"), "sets": ("strex r3, r1, [r0]", "uxtb r3, r3")},
+            {"app": ("ldr r2, =on", "bl reads"), "reads": ("mrc 15, 0, r2, cr13, cr0, {3}", "str r2, [r0]")}, {"app": ("ldr r2, =on", "bl reads"), "reads": ("b again",), "again": ("b reads",)},
+            {"app": ("ldr r3, =on", "cmp r3, #0", "bxeq lr", "bl on"), "on": ("str r3, [r0]", "bx lr")},
+            # Beside a saved register it is only room.
+            {"app": ("ldr r2, =on", "bl reads"), "reads": ("push {r2, r3, r4, lr}", "mov r2, #0", "str r2, [r0]")},
+            {"app": ("ldr r3, =word", "str r3, [r0]"), "word": (".word 0x00000001",)},
+        ):
+            self.assertEqual(self.follow(base | code, data), {"other"}, code)
+        self.assertIn("nobody is seen to call on", self.refuse(base | {"app": ("ldr r2, =on", "bl reads"), "reads": ("push {r2, r3}", "bx lr")}, data))
+        # The program's own code runs it.
+        starts = {"app": ("ldr r2, =on", "bl to"), "to": ("push {r2, r3, r4, lr}", "mov r4, r0", "blx r2")}
+        self.assertEqual(self.follow(base | starts, data, of="to", names={"app": "app::app", "to": "app::to"}, more=True), {"on"})
+        self.assertEqual(self.follow(base | starts | {"app": ("ldr r1, =on", "b by"), "by": ("mov r2, r1", "mov r1, #0", "b to")}, data, of="to", names={"to": "app::to"}, more=True), {"on"})
+        self.assertIn("nobody is seen to call on", self.refuse(base | starts | {"to": ("str r2, [r0]", "blx r2")}, data, names={"to": "app::to"}))
+        self.assertEqual(program(base | starts | {"to": ("ldr r3, [r2]", "mov r2, #0", "blx r3")}, data, names={"app": "app::app", "to": "app::to"})[0].more, {})
+        # What C code runs must be known by its name.
+        self.assertIn("nobody is seen to call on", self.refuse({"f": ("blx r1",), "app": ("ldr r1, =on", "bl f"), "on": end}, names={"f": "do_insert"}))
+        # The caller of each is not linked.
+        for name, by in (("cleanup_stdio", "_reclaim_reent"), ("sdmc_statvfs", "statvfs")):
+            code = base | {"app": ("ldr r3, =on", "str r3, [r0, #52]"), "by": end}
+            self.assertEqual(self.follow(code, data, names={"on": name}), {"other"})
+            self.assertIn(f"nobody is seen to call {name}, which app keeps", self.refuse(code, data, names={"on": name, "by": by}))
+        for name in ("main", "exit", "aptExitProcess", "_thread_begin"):
+            self.assertEqual(self.follow(base | {"app": ("ldr r3, =on", "str r3, [r0, #52]")}, data, names={"on": name}), {"other"})
+
+    def test_the_programs_own_function_that_c_code_is_handed_must_be_called_too(self):
+        end, data = ("bx lr",), {"kept": ("other",)}
+        names = {name: f"app::{name}" for name in ("on", "app", "by", "keeps")}
+        base = {"f": CALLS_STATIC, "on": end, "other": end, "sets": ("ldr r3, [r0, #504]", "str r1, [r3, r2, lsl #2]"), "by": ("mov r1, r2", "b sets"), "keeps": ("str r1, [r0]",)}
+        for lines in (("ldr r1, =on", "bl sets"), ("ldr r2, =on", "bl by")):
+            self.assertEqual(self.refuse(base | {"app": lines}, data, names), "nobody is seen to call app::on, which app::app keeps", lines)
+        for lines in (
+            ("ldr r3, =on", "bl sets"), ("ldr r1, =on", "bl by"), ("ldr r1, =on", "bl keeps"), ("ldr r1, =on", "str r1, [sp]"), ("ldr r1, =on", "blx r3"), (*STATIC_AND_ON, "str r1, [r0]", "b sets"),
+        ):
+            self.assertLessEqual({"other"}, self.follow(base | {"app": lines}, data, names=names), lines)
+        self.follow(base | {"app": ("ldr r1, =on", "bl sets")}, data, names=names | {"sets": "pthread_create"})
+        self.follow(base | {"app": ("ldr r1, =on", "bl sets")}, data, names=names | {"on": libraries.stack_rules.THREAD_BASE[1]})
 
     def test_the_unwinder_calls_the_personalities(self):
         code = {"f": ("ldr r3, [r0]", "blx r3"), "eh": ("bx lr",), "other": ("bx lr",)}

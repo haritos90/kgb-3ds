@@ -283,9 +283,9 @@ class AfterPanic(unittest.TestCase):
         self.assertEqual(errors, ["aptEventHandler can panic, and a library fixes its stack"])
 
     def test_the_first_thread_runs_the_exit_code_too(self):
-        names = {"light": "exit"}
-        errors, _ = self.verdict(names=names, light=("sub sp, sp, #65536", "sub sp, sp, #65536", "sub sp, sp, #65536"))
-        self.assertIn("stack budget exceeded: Main (exit) needs 198656 B (75.8% of 262144 B, limit 196608 B)", "\n".join(errors))
+        for name in ("exit", "aptExitProcess"):
+            errors, _ = self.verdict(names={"light": name}, light=("sub sp, sp, #65536", "sub sp, sp, #65536", "sub sp, sp, #65536"))
+            self.assertIn(f"stack budget exceeded: Main ({name}) needs 198656 B (75.8% of 262144 B, limit 196608 B)", "\n".join(errors))
 
     def test_all_that_a_threads_own_figure_leaves_out_is_held(self):
         standing = (*BODIES["standing"], f"bl {to('cleanup')}")

@@ -225,7 +225,7 @@ def is_above_platform(name):
 
 
 # What the first thread runs, one after another.
-ON_MAIN = ("initSystem", "app::main", "exit")
+ON_MAIN = ("initSystem", "app::main", "exit", "aptExitProcess")
 # The part of a closure's name that makes it a thread's work.
 THREAD_WORK = "FnOnce<()>>::call_once::{shim:vtable#0}"
 # On a new thread's stack under its work, in order; no starter runs them.

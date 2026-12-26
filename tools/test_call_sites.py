@@ -212,6 +212,15 @@ class Values(unittest.TestCase):
             walk = Walk(fn.code, fn.words)
             self.assertEqual((len(walk.stored), len(walk.scattered)), (exact, near), line)
 
+    def test_what_leaves_the_registers_is_told(self):
+        for lines, is_gone in (
+            (("str r3, [r0]",), True), (("str r3, [r0, r2]",), True), (("str r3, [sp]",), True), (("push {r3}",), True), (("push {r3, r4, lr}",), False), (("stm r0, {r3, r4}",), True), (("stmdb sp!, {r3, lr}",), True), (("mov r0, r3",), True),
+            (("vmov s0, r3",), True), (("add r2, r3, r1",), True), (("mov r2, r3",), False), (("cmp r3, #0",), False), (("tst r3, r1",), False), (("strex r3, r1, [r0]",), False), (("mrc 15, 0, r3, cr13, cr0, {3}",), False), (("mcr 15, 0, r3, cr7, cr10, {5}",), True),
+        ):
+            fn = elf_read.parse_disasm(function(*lines, "bx lr"))[0x100000]
+            walk = Walk(fn.code, fn.words)
+            self.assertEqual(walk.value("entry", 0x100000, 3) in walk.gone(), is_gone, lines)
+
     def test_only_what_is_too_small_for_an_address_is_nothing(self):
         for line, is_nothing in (("uxtb r3, r4", True), ("uxtbne r3, r4", True), ("uxth r3, r4", False), ("uxtb r3, r4, ror #8", False), ("mov r3, #0", True), ("movs r3, #0", True), ("movne r3, #0", True), ("mov r3, #4", False), ("mov r3, #0x40", False), ("mvn r3, #0", False), ("eor r3, r3, #0", False)):
             fn = elf_read.parse_disasm(function(line, "blx r3"))[0x100000]

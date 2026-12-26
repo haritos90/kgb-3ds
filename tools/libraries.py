@@ -46,6 +46,8 @@ APART = ("startup", "main", "__libctru_exit", "_thread_begin", "pthread_create")
 ENDS_THREAD, MAKES_KEY = stack_rules.THREAD_BASE[2], "pthread_key_create"
 RUNS_LIST, LISTS = "std::sys::thread_local::guard::key::enable::run", "std::sys::thread_local::destructors::list::register"
 STARTS_THREAD, NUMBER_RE = "threadCreate", re.compile(r"mov\w* \w+, #(\w+)$")
+# Each is kept for a caller that is not linked.
+UNCALLED = {"cleanup_stdio": "_reclaim_reent", "sdmc_statvfs": "statvfs"}
 
 
 class Unknown(Exception):
@@ -62,10 +64,20 @@ def number(line):
     return int(found.group(1), 0) if found else None
 
 
+def holds(walk, values, it):
+    """Whether one of `values` can be `it`, a word or what the code was handed."""
+    return any((what, of) == it and not is_loaded for what, of, _, is_loaded in walk.roots(values))
+
+
+def passes(walk, it):
+    """Each call of `walk` that has `it` in a register for an argument, with the register; where `it` is called itself, none."""
+    return {(to, reg) for to, calls in walk.passed.items() for at, regs in calls for reg in range(4) if holds(walk, [regs[reg]], it) and not walk.lines[at].endswith(f" r{reg}")}
+
+
 class Libraries:
     """What each C function calls through its pointers, in `calls`; those not followed, in `errors`.
 
-    `more` holds a part of what two functions of a thread's end call, `threads` the libraries' own threads.
+    `more` holds a part of what some of the program's own functions call, `threads` the libraries' own threads.
     """
 
     def __init__(self, funcs, names, elf, data):
@@ -73,7 +85,7 @@ class Libraries:
         self.by_name = {names[addr]: addr for addr in funcs}
         self.named = Counter(names[addr] for addr in funcs)
         self.statics = {name: (addr, size) for addr, size, kind, name in elf.symbols if kind == elf_read.STT_OBJECT}
-        self.calls, self.more, self.threads, self.errors = {}, {}, {}, []
+        self.calls, self.more, self.threads, self.errors, self.taken = {}, {}, {}, [], {}
         self.tables = {addr for name, (addr, _) in self.statics.items() if DEVICE_RE.search(name)}
         for addr, fn in funcs.items():
             try:
@@ -89,6 +101,9 @@ class Libraries:
                     self.threads.update(self.started(addr))
             except Unknown as why:
                 self.errors.append(f"what {names[addr]} calls through a pointer is not known: {why}")
+        # Where one call is not followed, others look left over.
+        if not self.errors:
+            self.errors = [f"nobody is seen to call {names[addr]}, which {by} keeps" for addr, by in sorted(self.left())]
 
     def called(self, addr):
         """Every function that the pointers of `addr` lead to."""
@@ -119,11 +134,13 @@ class Libraries:
             return {place}
         if who := self.data.lost.get(place, set()) | self.data.lost.get(self.data.bounds(place), set()):
             raise Unknown(f"{self.names[min(who)]} keeps one that is not followed")
-        found = self.data.functions(place)
-        name = next((name for name, (addr, size) in self.statics.items() if addr <= place < addr + size), hex(place))
+        found, name = self.data.functions(place), self.static_at(place)
         if not found and (name not in FILLED_BY or FILLED_BY[name] in self.by_name):
             raise Unknown(f"nothing puts a function into {name}")
         return found
+
+    def static_at(self, place):
+        return next((name for name, (addr, size) in self.statics.items() if addr <= place < addr + size), hex(place))
 
     def check_statics(self, addr, walk):
         """Raises `Unknown` if a static that the program changes leads the code at `addr` to no function, or to a device's."""
@@ -204,6 +221,53 @@ class Libraries:
         """Whether `value` was read from newlib's list of the devices."""
         bases = [walk.indexed.get(of) if what == "made" else of if what == "load" else None for what, of, *_ in walk.sources([value])]
         return None not in bases and all(what == "word" and of == self.statics[DEVICES][0] and not is_loaded for what, of, _, is_loaded in walk.roots(bases))
+
+    def left(self):
+        """Each function that is kept where C code could call it, though no call is followed to it, and who keeps it."""
+        stand = {*APART, *stack_rules.THREAD_BASE, *stack_rules.ON_MAIN} | {name for name, by in UNCALLED.items() if by not in self.by_name}
+        known = set().union(*self.calls.values(), *self.more.values(), self.threads)
+        # Some of the libraries' data stands in the code.
+        unseen = {addr for addr, fn in self.funcs.items() if fn.code and addr not in known and self.names[addr] not in stand}
+        for at, addr in self.elf.pointers.items():
+            # The file calls are followed to each place of a device's table.
+            if addr in unseen and self.is_c(addr) and self.data.bounds(at) not in (None, *self.devices):
+                yield addr, self.static_at(at)
+        for by, fn in self.funcs.items():
+            yield from ((addr, self.names[by]) for addr in fn.held() & unseen if not self.is_told(by, addr))
+
+    def is_c(self, addr):
+        return is_c(self.names[addr], self.funcs[addr].raw_name)
+
+    def is_told(self, by, addr):
+        """Whether all that the code at `by` hands the function `addr` to is known; each that runs it is counted so."""
+        walk = self.data.walk(by)
+        takers = set().union(*(self.takers(to, reg) for to, reg in passes(walk, ("word", addr)) if to != addr))
+        if not self.is_c(addr):
+            # Among themselves the program's own functions are followed elsewhere.
+            return not any(to is not None and self.is_c(to) and self.names[to] not in APART for to, _ in takers)
+        if holds(walk, walk.gone(), ("word", addr)) or not all(is_run and not self.is_c(to) for to, is_run in takers):
+            return False
+        for to, _ in takers:
+            self.more.setdefault(to, set()).add(addr)
+        return True
+
+    def takers(self, *call):
+        """The functions that use what one is handed in a register, each with whether it only runs it."""
+        if call not in self.taken:
+            found, seen, todo = set(), set(), {call}
+            while todo:
+                seen |= todo
+                into, todo = todo, set()
+                for to, reg in into:
+                    if to not in self.funcs:
+                        found.add((None, False))
+                        continue
+                    walk, it = self.data.walk(to), ("handed", reg)
+                    if (is_gone := holds(walk, walk.gone(), it)) or holds(walk, [target for _, target, _ in walk.calls], it):
+                        found.add((to, not is_gone))
+                    todo |= passes(walk, it) - seen
+            self.taken[call] = found
+        return self.taken[call]
 
     @functools.cached_property
     def devices(self):

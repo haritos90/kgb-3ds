@@ -38,6 +38,7 @@ MOVED_RE = re.compile(r"^(\w+), (\w+)(?:, #(-?\w+))?$")
 CHANGED_BASE_RE = re.compile(r"\[(\w+)[^\]]*\]!|\[(\w+)\],|^(\w+)!")
 MEMORY = ("ldr", "str", "ldm", "stm", "vld", "vst", "push", "pop")
 ONLY_READS = ("cmp", "cmn", "tst", "teq", "str", "stm", "push", "vst", "vpush", "vcmp", "vmsr", "svc", "pld", "mcr", "nop", "udf", "clrex")
+COMPARES = ("cmp", "cmn", "tst", "teq")
 SETS_FLAGS_RE = re.compile(rf"^(?:cmp|cmn|tst|teq|vmrs|msr|svc|blx?|.*s{COND}$)")
 WORKED_OUT_RE = re.compile(r"^(?:add|adc|sub|sbc|rsb|rsc|and|bic|orr|eor|mul|mla|mvn|lsl|lsr|asr|ror|mov\w* \w+, #)")
 INDEXED_RE = re.compile(rf"^ldr{COND} \w+, \[(?!sp\b)\w+, \w+(?:, lsl #\d+)?\]$")
@@ -78,8 +79,10 @@ def changed(op, args):
 
 def used(op, args):
     """Every register that an instruction may read."""
+    if op.startswith(("mrc", "mrrc")):
+        return set()
     # Others only take the result in their first register.
-    if not op.startswith((*ONLY_READS, "ldm", "vldm", "movt", "bf")):
+    if op.startswith("strex") or not op.startswith((*ONLY_READS, "ldm", "vldm", "movt", "bf")):
         args = args.partition(",")[2]
     before = args.partition("{")[0]
     found = {REGS[name] for name in re.findall(r"\w+", before) if name in REGS}
@@ -109,6 +112,7 @@ class Walk:
         self.scattered = defaultdict(set)  # a base -> the values put somewhere near it
         self.passed = defaultdict(list)  # a function called, or None -> each call's address and registers
         self.lost = set()  # values used where they are not followed
+        self.spread = set()  # those of them that can be used again
         self.indexed = {}  # where a register tells the place of a load -> its base
         self.returned = set()  # what `r0` holds at each return
         self.uses_pc = False  # whether `pc` is used in a way not followed
@@ -167,6 +171,7 @@ class Walk:
         self.scattered.clear()
         self.passed.clear()
         self.lost.clear()
+        self.spread.clear()
         self.returned.clear()
         for start, block in self.blocks.items():
             self._run(block, entries[start])
@@ -233,6 +238,9 @@ class Walk:
         found = changed(op, args)
         regs = used(op, args)
         self.lost |= {state[reg] for reg in regs}
+        # Beside a saved register, an argument's only makes room on the stack.
+        room = CLOBBERED[:4] if op == "push" and max(regs) > 3 else ()
+        self.spread |= {state[reg] for reg in regs if reg not in room and not op.startswith(COMPARES)}
         self.uses_pc |= PC in regs | found
         now = {reg: self.value("made", addr, reg) for reg in found}
         if op.startswith(MEMORY):
@@ -320,6 +328,7 @@ class Walk:
             value = sure
         if base == SP:
             self.lost.add(value)
+            self.spread.add(value)
         else:
             of, before = self.sums.get(state[base], (state[base], 0))
             self.stored[of, before + offset].add(value)
@@ -423,6 +432,10 @@ class Walk:
     def is_nothing(self, what, of):
         """Whether a value's part is the number 0, or a byte, which is no address."""
         return what == "made" and re.match(r"mov\w* \w+, #0$|uxtb\w* \w+, \w+$", self.lines[of]) is not None
+
+    def gone(self):
+        """The values that this code puts into memory, returns, or uses in a way not followed."""
+        return set().union(self.spread, self.returned, *self.stored.values())
 
 
 def classify(code, words, funcs):
