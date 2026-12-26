@@ -152,8 +152,7 @@ pub(super) fn publish(bench: &mut Bench) {
 }
 
 pub(super) fn prompt(bench: &mut Bench) -> Prompt {
-    bench.screens();
-    bench.screens();
+    bench.screens_at_rest();
     asked(bench).expect("a sheet")
 }
 

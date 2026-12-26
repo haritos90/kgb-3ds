@@ -47,7 +47,7 @@ fn marks_made_during_a_write_show_at_once_and_are_written_in_order() {
     drop(held);
     // Only the last of the three writes leaves Brass alone.
     until(&mut bench, |bench| listed(bench) == [BRASS]);
-    until(&mut bench, |bench| list(bench).counts[3] == 1);
+    assert_eq!(list(&mut bench).counts[3], 1);
     assert_eq!(standing(&mut bench, "Amber Hollow"), Standing::Absent);
     assert_eq!(standing(&mut bench, "Brass Lantern"), Standing::Listed);
 }

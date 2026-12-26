@@ -45,10 +45,10 @@ impl Threads for Fake {
             }
             Worker::InstallQueue | Worker::Music => drop(std::thread::spawn(work)),
             _ if apart => {
-                let (pause, working) = (self.lane_pause.clone(), self.workers.begin());
+                let (pause, working) = (self.lane_pause.clone(), self.workers.begin(worker));
                 drop(std::thread::spawn(move || {
                     crash::name_thread(worker.as_str());
-                    pause.pass();
+                    pause.pass_as(Some(worker));
                     work();
                     drop(working);
                 }));

@@ -213,6 +213,18 @@ impl Bench {
         self.nav.screens(&frame)
     }
 
+    /// Both screens once every reading not held back is shown.
+    pub fn screens_at_rest(&mut self) -> (TopScreen, BottomScreen) {
+        loop {
+            let screens = self.screens();
+            self.fake.workers.settle_lanes(&self.fake.lane_pause);
+            // One that ended since the last look may be unseen.
+            if !self.app.signals.take_finished() {
+                return screens;
+            }
+        }
+    }
+
     /// The newest log line.
     pub fn logged(&self) -> String {
         self.app.state.with_log_since(0, |mut fresh| {

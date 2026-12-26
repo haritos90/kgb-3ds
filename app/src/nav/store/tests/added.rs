@@ -109,9 +109,7 @@ fn add(bench: &mut Bench, link: &str) {
 }
 
 fn added(bench: &mut Bench) -> AddedList {
-    bench.screens();
-    bench.screens();
-    let Top::AddedStore(list) = bench.screens().0.body else { panic!("not an added store's list") };
+    let Top::AddedStore(list) = bench.screens_at_rest().0.body else { panic!("not an added store's list") };
     list
 }
 

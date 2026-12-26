@@ -122,11 +122,9 @@ fn stocked(name: &str) -> Bench {
     bench
 }
 
-/// The list once finished work was taken.
+/// The list once every reading was taken.
 fn list(bench: &mut Bench) -> StoreList {
-    bench.screens();
-    bench.screens();
-    let (top, _) = bench.screens();
+    let (top, _) = bench.screens_at_rest();
     let Top::Store(list) = top.body else { panic!("not the Store's list") };
     list
 }
