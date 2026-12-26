@@ -396,16 +396,11 @@ def parse_disasm(text):
     """Parses `objdump -d` output (without `-C`) into per-function facts."""
     funcs = {}
     cur = None
-    gp_push = 0
-    vfp_push = 0
-    str_push = 0
-    sub_sum = 0
     code = []
     has_pointer_call = False
 
     def finish():
         if cur is not None:
-            cur.frame_bytes = gp_push + vfp_push + str_push + sub_sum
             cur.code, cur.has_pointer_call = code, has_pointer_call
 
     for line in text.splitlines():
@@ -415,7 +410,6 @@ def parse_disasm(text):
             addr = int(fm.group(1), 16)
             cur = FunctionDisasm(addr=addr, raw_name=fm.group(2))
             funcs[addr] = cur
-            gp_push = vfp_push = str_push = sub_sum = 0
             code, has_pointer_call = [], False
             continue
         if cur is None:
@@ -448,20 +442,23 @@ def parse_disasm(text):
         elif op_low == "push" or (op_low in ("stmfd", "stmdb") and args.startswith("sp!,")):
             start, end = args.find("{"), args.find("}")
             if 0 <= start < end:
-                gp_push = max(gp_push, _count_reg_list(args[start + 1 : end]) * 4)
+                cur.frame_bytes += _count_reg_list(args[start + 1 : end]) * 4
         elif op_low == "vpush":
             start, end = args.find("{"), args.find("}")
             if 0 <= start < end:
-                vfp_push += _vpush_bytes(args[start + 1 : end])
+                cur.frame_bytes += _vpush_bytes(args[start + 1 : end])
         elif op_low in ("sub", "subs"):
             if args.startswith("sp, sp, #"):
-                sub_sum += int(args[len("sp, sp, #") :].split(",", 1)[0].strip(), 0)
+                cur.frame_bytes += int(args[len("sp, sp, #") :].split(",", 1)[0].strip(), 0)
             elif DYN_SP_RE.match(args):
                 cur.dynamic_sp.append(line.strip())
-        elif op_low == "str" and "[sp, #-" in args and "]!" in args:
+        elif op_low in ("bic", "bics") and args.startswith("sp, sp, #"):
+            # What aligning the stack can skip, in whole words.
+            cur.frame_bytes += int(args[len("sp, sp, #") :], 0) & ~3
+        elif op_low in ("str", "strd") and "[sp, #-" in args and "]!" in args:
             pm = PRE_DEC_SP_RE.search(args)
             if pm:
-                str_push += int(pm.group(1), 0)
+                cur.frame_bytes += int(pm.group(1), 0)
         elif op_low == "ldr":
             lm = LDR_PC_RE.match(args)
             if lm:

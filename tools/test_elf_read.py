@@ -1,4 +1,4 @@
-"""Tests of the tools that read a program.
+"""Tests of the tools that read a program, and of the frames in its code.
 
 Run: python3 -I -m unittest discover -s tools -p "test_*.py"
 """
@@ -13,8 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_binary
 import check_stacks
 import elf_read
+from test_call_sites import function
 from test_check_binary import build_synthetic_elf
-from test_tables import REAL, image
+from test_tables import REAL, TABLE, image
 
 CROSS = ("arm-none-eabi-nm", "arm-none-eabi-objdump")
 
@@ -73,6 +74,20 @@ class Names(unittest.TestCase):
                 code, every = elf_read.parse_nm("".join(f"00100544 00000024 T {name}\n" for name in order))
                 self.assertEqual(code, {0x100544: names[0]})
                 self.assertEqual(sorted(every), sorted(names))
+
+
+class Frames(unittest.TestCase):
+    """How far a function's own code moves the stack."""
+
+    def test_everything_that_a_function_pushes_counts(self):
+        for lines, size in (
+            (("push {r5}", "push {r4}"), 8), (("push {r1, r2, r3}", "push {r4, r5, lr}", "sub sp, sp, #8"), 32), (("str r5, [sp, #-4]!", "str r4, [sp, #-0x4]!"), 8),
+            (("strd r4, [sp, #-16]!", "strd r6, [sp, #8]"), 16), (("stmdb sp!, {r4, lr}", "vpush {d8-d9}", "vpush {s16}"), 28), (("stmdb r0!, {r4, lr}",), 0),
+            # Aligning to 32 bytes skips up to 28.
+            (("push {fp, lr}", "bic sp, sp, #31"), 36), (("bics sp, sp, #0x7",), 4), (("bic r0, r0, #31", "bic r0, sp, #31"), 0),
+        ):
+            (found,) = elf_read.parse_disasm(function(*lines, "bx lr", start=TABLE)).values()
+            self.assertEqual(found.frame_bytes, size, lines)
 
 
 if __name__ == "__main__":
