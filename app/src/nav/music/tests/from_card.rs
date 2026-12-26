@@ -194,8 +194,10 @@ fn a_count_over_several_steps_keeps_the_number_shown() {
     spy.write_all("/music/Big/s19/b.wav", &wav()).unwrap();
     read_ahead(&mut bench);
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
     bench.tap(Touch::Tab(Tab::Music));
-    let mut seen = Vec::new();
+    let mut seen = vec![counts(&mut bench).remove(1)];
+    drop(held);
     wait_until(
         || {
             seen.push(counts(&mut bench).remove(1));
