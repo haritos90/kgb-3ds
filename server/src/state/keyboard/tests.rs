@@ -10,6 +10,11 @@ fn state() -> Arc<State> {
     State::new(Settings::default())
 }
 
+/// Lets the time after the last writing request go by.
+fn pass_gap(state: &State) {
+    state.hold_clock(Some(state.now() + WRITE_GAP));
+}
+
 fn job(kind: Kind) -> Job {
     Job::new(kind, Subject::Path("/photos/lake.jpg".into()))
 }
@@ -84,6 +89,20 @@ fn an_uninstall_and_the_keyboard_keep_apart_and_home_waits_for_neither() {
 }
 
 #[test]
+fn the_keyboard_stays_shut_between_two_requests_of_a_copy() {
+    let (state, begun) = (state(), Instant::now());
+    state.hold_clock(Some(begun));
+    for _ in 0..2 {
+        drop(state.admit_writing().expect("the next one goes on"));
+        let ended = state.now();
+        state.hold_clock(Some(ended + WRITE_GAP / 2));
+        assert!(state.open_keyboard().is_none(), "the next request may be on its way");
+    }
+    state.hold_clock(Some(begun + 2 * WRITE_GAP));
+    assert!(state.open_keyboard().is_some());
+}
+
+#[test]
 fn the_keyboard_stays_shut_while_anything_writes_or_is_let_in() {
     let state = state();
     let writing = state.begin(job(Kind::Copy), 0, Reach::Anywhere);
@@ -92,6 +111,7 @@ fn the_keyboard_stays_shut_while_anything_writes_or_is_let_in() {
     let request = state.admit_writing().expect("the keyboard is shut");
     assert!(state.open_keyboard().is_none(), "judged, but not listed yet");
     drop(request);
+    pass_gap(&state);
     let reading = state.begin(job(Kind::Hash), 0, Reach::Anywhere);
     let open = state.open_keyboard().expect("reading may be cut short");
     assert!(state.open_keyboard().is_none());
@@ -99,6 +119,7 @@ fn the_keyboard_stays_shut_while_anything_writes_or_is_let_in() {
     drop((open, reading));
     // Asked again, the same request is let in.
     assert!(state.admit_writing().is_ok());
+    pass_gap(&state);
     assert!(state.open_keyboard().is_some());
 }
 

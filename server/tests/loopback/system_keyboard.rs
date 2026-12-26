@@ -3,6 +3,7 @@
 use std::sync::mpsc::channel;
 use std::{fs, thread};
 
+use server::period::WRITE_GAP;
 use server::state::OpenKeyboard;
 use server::undo;
 
@@ -42,7 +43,9 @@ fn names(fixture: &Fixture) -> Vec<String> {
     names
 }
 
+/// Opens the keyboard long after the last request that wrote.
 fn opened(fixture: &Fixture) -> OpenKeyboard {
+    fixture.state.hold_clock(Some(fixture.state.now() + WRITE_GAP));
     fixture.state.open_keyboard().unwrap()
 }
 
@@ -104,6 +107,7 @@ fn the_system_keyboard_stays_shut_while_an_upload_comes_in() {
     assert!(fixture.state.open_keyboard().is_none());
     client.send(b"cd");
     assert_eq!(client.response(false).status, 201);
+    assert!(fixture.state.open_keyboard().is_none(), "a copy may send its next file");
     drop(opened(&fixture));
 }
 

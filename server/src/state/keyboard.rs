@@ -1,10 +1,12 @@
 //! Keeps writing work from starting under the system keyboard.
 
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
 
 use super::{Kind, State, Transfer};
 use crate::failure::Failure;
 use crate::lock::{CondvarExt, LockExt};
+use crate::period::WRITE_GAP;
 
 #[derive(Default)]
 struct Door {
@@ -15,6 +17,8 @@ struct Door {
     starting: u32,
     /// Other work the keyboard stays shut for.
     others: u32,
+    /// When the last request that writes ended.
+    written: Option<Instant>,
 }
 
 impl Door {
@@ -44,11 +48,14 @@ impl Drop for OpenKeyboard {
 }
 
 /// A request that writes; the keyboard stays shut for it.
-pub(crate) struct WritingRequest<'a>(&'a Keyboard);
+pub(crate) struct WritingRequest<'a>(&'a State);
 
 impl Drop for WritingRequest<'_> {
     fn drop(&mut self) {
-        self.0.door.locked().requests -= 1;
+        let now = self.0.now();
+        let mut door = self.0.keyboard.door.locked();
+        door.requests -= 1;
+        door.written = Some(now);
     }
 }
 
@@ -68,11 +75,13 @@ impl Drop for Shut<'_> {
 impl State {
     /// Opens the system keyboard; none while anything writes.
     pub fn open_keyboard(self: &Arc<Self>) -> Option<OpenKeyboard> {
+        let now = self.now();
         let mut door = self.keyboard.door.locked();
+        let is_between = door.written.is_some_and(|at| now.saturating_duration_since(at) < WRITE_GAP);
         // In one step: a start counts until it is listed.
         let is_busy = |row: &Arc<Transfer>| row.writes() || row.job().kind == Kind::Uninstall && !row.is_queued();
         let runs = || self.transfers.locked().iter().any(is_busy);
-        if door.is_open || door.requests + door.starting + door.others > 0 || runs() {
+        if door.is_open || is_between || door.requests + door.starting + door.others > 0 || runs() {
             return None;
         }
         door.is_open = true;
@@ -87,7 +96,7 @@ impl State {
             return Err(Failure::KeyboardOpen);
         }
         door.requests += 1;
-        Ok(WritingRequest(&self.keyboard))
+        Ok(WritingRequest(self))
     }
 
     /// Holds a `transfer` the keyboard could cut until it closes.

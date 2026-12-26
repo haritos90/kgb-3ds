@@ -76,6 +76,8 @@ pub const REFRESH_LIMIT: Duration = Duration::from_secs(30);
 pub const REFRESH_POLL: Duration = Duration::from_millis(100);
 /// A changed Done list is written after three still seconds.
 pub const DONE_LIST_STILL: Duration = Duration::from_secs(3);
+/// Three seconds bridge a folder copy's gaps between two requests.
+pub const WRITE_GAP: Duration = Duration::from_secs(3);
 /// Twenty seconds measures a download's speed well enough.
 pub const INTERNET_TEST_TIME: Duration = Duration::from_secs(20);
 /// A link's first pause before it asks again; each doubles.
