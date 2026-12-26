@@ -166,7 +166,16 @@ fn a_sheet_marks_the_record_and_a_job_starts_from_what_was_read() {
     prompt(&mut recorded);
     assert_eq!(value(&page(&mut recorded), "Installed"), Some(format!("2.4.0 · {MARK}").as_str()));
     recorded.press(Key::B);
-    assert_eq!(row_after(&mut recorded, "Update"), "2.4.0 → 2.4.1");
-    // The note's 2.4.0 is gone from this console.
-    assert_eq!(row_after(&mut anvil_at("store-told-sheet", "2.4.1"), "Install again"), "2.4.1");
+    assert_eq!(row_after(&mut recorded, "Update"), "2.4.1");
+    assert_eq!(row_after(&mut anvil_at("store-told-sheet", "2.4.0"), "Update"), "2.4.0 → 2.4.1");
+    // Neither a changed file nor its note tells a version.
+    let sd = crate::tests::card("store-changed-sheet");
+    sd.mkdirs("/3ds/lantern").unwrap();
+    sd.write_all(LANTERN, b"placed").unwrap();
+    write_note(sd.as_ref(), &format!("run\t\tLantern Sync\tlantern.3dsx\t1.1.0\t2097-01-01\t5\n+\t{LANTERN}\n"));
+    sd.write_all(LANTERN, b"another").unwrap();
+    let mut changed = placed_over(sd, &[lantern("")], &[("lantern.3dsx", b"new")], &unchecked());
+    let StoreItem::App(shown) = card(&mut changed) else { panic!("not an app") };
+    assert_eq!((shown.standing, shown.installed.as_str()), (Standing::Update, ""));
+    assert_eq!(row_after(&mut changed, "Update"), "1.2.0");
 }

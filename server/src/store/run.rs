@@ -44,9 +44,7 @@ impl Order {
         let before = noted.installed.iter().find(own).or(runs.first().copied());
         let is_update = |run: &Installed| run.offered(&self.version, &self.released) != Offered::Older;
         let of = if before.is_some_and(is_update) { VersionsOf::AppUpdate } else { VersionsOf::App };
-        let read = || Version::parse(&self.installed);
-        let from = before.and_then(|run| read().or_else(|| Version::parse(&run.version)));
-        Versions { from, to: Version::parse(&self.version), of }
+        Versions { from: Version::parse(&self.installed), to: Version::parse(&self.version), of }
     }
 }
 

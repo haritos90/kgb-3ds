@@ -66,7 +66,7 @@ pub struct Order {
     pub called: Vec<String>,
     /// Installed titles that its sheet knew as the app's.
     pub titles: Vec<u64>,
-    /// The version its sheet read; empty when only noted.
+    /// The version its sheet read; empty when none was.
     pub installed: String,
     /// Its sheet told of an older version.
     pub is_step_back: bool,

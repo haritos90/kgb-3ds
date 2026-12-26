@@ -14,6 +14,11 @@ fn of_version(app: &str, version: &str, steps: &[Line<'_>]) -> Order {
     Order { version: version.into(), ..order(app, "a", steps) }
 }
 
+/// `order`, whose sheet read `installed`.
+fn over(installed: &str, order: Order) -> Order {
+    Order { installed: installed.into(), ..order }
+}
+
 fn texts(name: &str, versions: &Versions) -> (InstallKind, String, String) {
     (versions.kind(), versions.title(name).into(), versions.text(Language::DEFAULT))
 }
@@ -35,40 +40,29 @@ fn a_run_reads_as_an_install_first_and_as_an_update_from_then_on() {
     rig.serve("/a.cia", &test_cia(TITLE));
     let steps = [DOWNLOAD, INSTALL, DELETE, ("mkdir", &["directory", "/kept"][..])];
     let app = "Dr. Lantern/2";
+    // Each with the version its sheet read.
     let runs = [
-        ("v3.8.0", InstallKind::Install, "3.8.0"),
-        ("3.9.1", InstallKind::Update, "3.8.0 → 3.9.1"),
-        ("3.9.1", InstallKind::Update, "3.9.1"),
+        ("", "v3.8.0", InstallKind::Install, "3.8.0"),
+        ("3.8.0", "3.9.1", InstallKind::Update, "3.8.0 → 3.9.1"),
+        ("3.9.1", "3.9.1", InstallKind::Update, "3.9.1"),
         // The store went back: no update.
-        ("3.9.0", InstallKind::Install, "3.9.0"),
+        ("3.9.1", "3.9.0", InstallKind::Install, "3.9.0"),
         // A version without numbers shows none.
-        ("nightly", InstallKind::Update, ""),
-        ("4.0", InstallKind::Update, "4.0.0"),
+        ("3.9.0", "nightly", InstallKind::Update, ""),
+        ("nightly", "4.0", InstallKind::Update, "4.0.0"),
+        // What only the note knows is not shown.
+        ("", "4.1", InstallKind::Update, "4.1.0"),
     ];
-    for (version, kind, text) in runs {
-        rig.end(&rig.start(of_version(app, version, &steps))).unwrap();
+    for (installed, version, kind, text) in runs {
+        rig.end(&rig.start(over(installed, of_version(app, version, &steps)))).unwrap();
         assert_eq!(last(&rig), wanted(kind, app, text), "{version}");
     }
     let row = rig.state.finished_installs().pop().unwrap();
     assert_eq!(row.text(Language::DEFAULT), "Installed update Dr. Lantern/2");
     // The same name in another store is another app.
-    let other = Order { origin: Origin::Added("store".into()), ..of_version(app, "4.1", &steps[3..]) };
+    let other = Order { origin: Origin::Added("store".into()), ..of_version(app, "4.2", &steps[3..]) };
     rig.end(&rig.start(other)).unwrap();
-    assert_eq!(last(&rig), wanted(InstallKind::Install, app, "4.1.0"));
-}
-
-#[test]
-fn a_row_tells_the_version_read_before_the_noted_one() {
-    let rig = rig("row-read");
-    rig.serve("/a.cia", b"program");
-    let of =
-        |version, installed: &str| Order { installed: installed.into(), ..of_version("Sample", version, &[DOWNLOAD]) };
-    rig.end(&rig.start(of("1.0", ""))).unwrap();
-    // Replaced since by other means.
-    rig.end(&rig.start(of("1.2", "1.1.0"))).unwrap();
-    assert_eq!(last(&rig), wanted(InstallKind::Update, "Sample", "1.1.0 → 1.2.0"));
-    rig.end(&rig.start(of("1.3", ""))).unwrap();
-    assert_eq!(last(&rig), wanted(InstallKind::Update, "Sample", "1.2.0 → 1.3.0"));
+    assert_eq!(last(&rig), wanted(InstallKind::Install, app, "4.2.0"));
 }
 
 #[test]
@@ -88,13 +82,10 @@ fn a_waiting_run_reads_as_it_will() {
     rig.end(&rig.start(of_version("Known", "1.0", &[DOWNLOAD]))).unwrap();
     let hold = rig.installer.hold().unwrap();
     // The third follows an install that has not run yet.
-    let apps = [("Known", "1.2"), ("New", "2.0"), ("New", "2.1")];
-    let follows = apps.map(|(app, version)| {
-        rig.start(of_version(
-            app,
-            version,
-            &[("downloadFile", &["file", "https://example.com/a.cia", "output", app_path(app)])],
-        ))
+    let apps = [("Known", "1.0", "1.2"), ("New", "", "2.0"), ("New", "2.0", "2.1")];
+    let follows = apps.map(|(app, installed, version)| {
+        let step = ("downloadFile", &["file", "https://example.com/a.cia", "output", app_path(app)][..]);
+        rig.start(over(installed, of_version(app, version, &[step])))
     });
     let rows: Vec<_> = rig.state.transfers().iter().map(|row| (row.job().kind, texts("", &row.versions()))).collect();
     let waiting = |kind: InstallKind, text: &str| (Kind::Queued, wanted(kind, "", text));
