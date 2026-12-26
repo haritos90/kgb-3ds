@@ -2,6 +2,46 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.12
+
+- Keyboard: searches, names, folders and links are typed on KGB's own keys instead of the system keyboard; a list narrows with every letter, and B puts the former search back
+- Keyboard: a name the SD card cannot take stays on the keys, with a note that says what is wrong with it
+- Keyboard: the globe key opens the system keyboard for letters KGB's keys do not have; while work writes to the card it waits and says so
+- Keyboard: renaming a file starts with the caret before its extension
+- Keyboard: an update, a planned exit or power-off waits while a name or link is being typed
+- Keyboard: a screenshot shows a link being typed as stars
+- Store: an install says what it does: Downloading, Unpacking, Installing, or that it needs your answer
+- Store: an install shows in the Store, in Titles and on Home the moment you start it, and starts only once
+- Store: the install question no longer names files that an install brings and removes again; what is really deleted or replaced for good is red on both screens
+- Store: add-ons of an app are ticks: choose as many as you like, with the app or alone
+- Store: when an app is on the card already but KGB did not put it there, the first question says so and tells what happens to the old files
+- Store: a file that an install moves and then deletes, or writes over and then moves, is named before anything runs
+- Store: the store's own questions come before the download, not in the middle of the install
+- Store: "Check now" works while KGB downloads or another list is checked
+- Store and Titles: TWiLight Menu++ that is only partly installed says "App missing" or "Files missing"; Install repairs it, and Launch waits for it
+- Long questions grow over the whole touch screen before they scroll
+- Home: a running job no longer says 100 % before it is done, and no longer counts back
+- Home: a job that ended well shows OK in a green pill; its size is in the opened row
+- Titles: TWiLight Menu++ and other DS-type apps can be launched from Titles and from the web page
+- Titles: an installed app is no longer told as missing when the console's title list could not be read
+- Titles: what is on the SD card is shown, with "System memory not read", when the console does not list the titles in system memory
+- Titles: a launch that waits for the lid is dropped, with the reason, when its title was removed meanwhile
+- Updates: KGB, the homebrew list and the game library each have their own row, with their own check and result
+- Updates: a check by hand looks for a new KGB first and says when one was found and is downloading
+- Updates: a failed check says which one failed and why
+- Updates: a failed KGB download shows why, and a release that is gone or was changed can be checked again without a restart
+- Updates: a homebrew list that was checked at an earlier start says when, and not "Up to date"
+- Network: KGB tries the fast network mode at every start, so one bad connection no longer leaves uploads slow for good
+- Network: when nothing gets through in the fast mode from two devices, KGB switches to the safe mode, for that run only
+- Music: the songs in each folder are counted on the SD card again after a start, so what a computer changed shows
+- Music: counting waits while a file downloads and leaves the SD card to the song that plays
+- Files: the items in each folder on screen are counted on the SD card, so the number is never an old one
+- Links: a password or token is hidden in more kinds of mistyped links; a correct link with an @ in it may show *** in its place
+- When KGB stops on an error it notices itself, the log says at the next start where and why, also for work in the background
+- The last of these errors stay in one small file in KGB's folder, without file or game names from paths
+- When KGB stops on an error, its web page and network folder take no new requests while the error screen shows
+- Debug: a new row, Test crash, crashes a background worker or KGB itself after a question; it refuses while a job runs or something is being saved
+
 ## 0.39.11
 
 - Remote control shows the screens at once each time it is opened, also while the console's screens are off
