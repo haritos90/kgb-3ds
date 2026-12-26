@@ -277,6 +277,11 @@ function notice(message, tone = false, act = null) {
   clearTimeout(noticeTimer);
   if (isInfo) noticeTimer = setTimeout(() => (n.hidden = true), act ? 2 * noticeMs : noticeMs);
 }
+// Hides `message`, unless another took its place.
+function unnotice(message) {
+  const n = $("notice");
+  if (n.querySelector("span").textContent === message) n.hidden = true;
+}
 // Shows an install warning once for this run.
 function warnInstall(name, alert, extra = "", force = false) {
   if (!alert || (!force && warnedInstalls.get(name) === alert)) return;

@@ -154,6 +154,13 @@ async function uploadPart(j) {
     j.controller = null;
   }
 }
+// Says once what holds `j` back, until it no longer does.
+function tellWhy(j, why) {
+  if (why === (j.why || "")) return;
+  if (why) notice(why);
+  else unnotice(j.why);
+  j.why = why;
+}
 async function start(j) {
   j.status = "running";
   try {
@@ -186,7 +193,9 @@ async function start(j) {
         const delay = Math.min(2 ** retries, 15);
         retries++;
         reconnect = true;
-        Object.assign(j, { note: fill(T.web_reconnecting, count(delay), count(retries), count(maxRetries)), warn: true, rate: 0 });
+        const why = e.failure === F.keyboard_open ? e.message : "";
+        tellWhy(j, why);
+        Object.assign(j, { note: why ? T.job_waiting : fill(T.web_reconnecting, count(delay), count(retries), count(maxRetries)), warn: true, rate: 0 });
         tick();
         await new Promise((resolve) => {
           const timer = setTimeout(wake, delay * 1000);
@@ -199,6 +208,7 @@ async function start(j) {
         });
       }
     }
+    tellWhy(j, "");
     if (j.cancelled) return await cancelUpload(j);
     const alert = j.alert || installWarn(served(j));
     j.cause = [status === 202 && T.job_queued, alert].filter(Boolean).join(" · ");

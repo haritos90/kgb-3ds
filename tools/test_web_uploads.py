@@ -16,12 +16,13 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const [parts, plan] = process.argv.slice(1).map((arg, at) => (at === 0 ? arg.split("\n") : JSON.parse(arg)));
 let now = 0, timers = [], timerId = 0;
-const elements = {}, events = [], notices = [];
+const elements = {}, events = [], notices = [], notes = [];
 function element(id = "") {
+  const parts = {};
   return {
     id, hidden: true, disabled: false, dataset: {}, value: "", innerHTML: "", textContent: "", style: {},
     classList: { toggle() {}, add() {}, remove() {} },
-    querySelector: () => element(), querySelectorAll: () => [], getBoundingClientRect: () => ({ width: 40 }),
+    querySelector: (part) => (parts[part] ||= element()), querySelectorAll: () => [], getBoundingClientRect: () => ({ width: 40 }),
     setAttribute() {}, replaceChildren() {}, showModal() {}, close() {}, remove() {},
   };
 }
@@ -76,7 +77,7 @@ function fakeFetch(url, options = {}) {
     headers: { get: () => null },
   });
 }
-const words = (table) => new Proxy({}, { get: (_, key) => (typeof key === "string" ? table(key) : undefined) });
+const words = (table) => new Proxy({}, { get: (known, key) => (typeof key === "string" ? (known[key] ||= table(key)) : undefined) });
 const context = {
   T: words((key) => key),
   F: words((key) => [key, "fix"]),
@@ -129,6 +130,9 @@ function fakeFile(name, size) {
       page(`enqueue(__file, ${JSON.stringify(action.target)}, [], ${!!action.replace}, ${!!action.install})`);
     } else if (action.op === "cancel") {
       page(`cancelJob(jobs[${action.index}])`);
+    } else if (action.op === "note") {
+      await advance(0);
+      notes.push([page("jobs[0].note"), !$("notice").hidden]);
     } else if (action.op === "advance") {
       await advance(action.ms);
     }
@@ -136,7 +140,7 @@ function fakeFile(name, size) {
   }
   await advance(plan.waitMs || 0);
   const ended = page("ended.map((j) => ({ target: j.target, status: j.status, token: j.token, cause: j.cause || '' }))");
-  console.log(JSON.stringify({ events, ended, notices }));
+  console.log(JSON.stringify({ events, ended, notices, notes, isNoticed: !$("notice").hidden }));
 })();
 """
 
@@ -198,6 +202,30 @@ class WebUploads(unittest.TestCase):
         self.assertEqual([e["kind"] for e in got["events"]], ["put"])
         self.assertEqual(got["ended"][0]["status"], "failed")
         self.assertEqual(len(got["notices"]), 1)
+
+    def test_an_upload_the_console_puts_off_says_why_once_and_goes_on(self):
+        waits = {"status": 503, "body": '{"code":"keyboard_open","error":"unused","fix":"unused"}'}
+        got = run({
+            "puts": [waits, waits, {"status": 201}],
+            "fetches": [{"status": 200, "body": {"received": 0}}, {"status": 200, "body": {"received": 0}}],
+            "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}, {"op": "note"}],
+            "waitMs": 5000,
+        })
+        self.assertEqual(got["notes"], [["job_waiting", True]])
+        self.assertEqual(got["notices"], ["keyboard_open, fix"])
+        self.assertFalse(got["isNoticed"], "the upload went on")
+        self.assertEqual(len([e for e in got["events"] if e["kind"] == "put"]), 3)
+        self.assertEqual(got["ended"][0]["status"], "done")
+
+    def test_a_lost_connection_shows_the_next_try_and_no_notice(self):
+        got = run({
+            "puts": [{"drop": True}, {"status": 201}],
+            "fetches": [{"status": 200, "body": {"received": 0}}],
+            "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}, {"op": "note"}],
+            "waitMs": 5000,
+        })
+        self.assertEqual(got["notes"], [["web_reconnecting", False]])
+        self.assertEqual(got["notices"], [])
 
     def test_two_jobs_get_distinct_tokens_and_cancelling_an_unstarted_job_skips_delete(self):
         got = run({
