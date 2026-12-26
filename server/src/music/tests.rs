@@ -34,6 +34,7 @@ pub fn put(fs: &HostFs, path: &str, bytes: &[u8]) {
 struct Counts {
     opens: AtomicUsize,
     reads: AtomicUsize,
+    bytes: AtomicUsize,
 }
 
 /// A card counting the files opened and the reads made.
@@ -54,6 +55,10 @@ impl Counting {
     pub fn reads(&self) -> usize {
         self.counts.reads.load(Ordering::Relaxed)
     }
+
+    pub fn bytes(&self) -> usize {
+        self.counts.bytes.load(Ordering::Relaxed)
+    }
 }
 
 /// A file whose reads its card counts.
@@ -68,7 +73,9 @@ impl FileRead for Counted {
     }
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
         self.counts.reads.fetch_add(1, Ordering::Relaxed);
-        self.inner.read_at(offset, buffer)
+        let read = self.inner.read_at(offset, buffer)?;
+        self.counts.bytes.fetch_add(read, Ordering::Relaxed);
+        Ok(read)
     }
 }
 

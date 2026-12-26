@@ -6,7 +6,7 @@ use std::io;
 
 use nanomp3::{Channels, DecodeError, MAX_SAMPLES_PER_FRAME};
 
-use self::vbr::{DECODER_DELAY, SeekTable, linear_offset};
+use self::vbr::{DECODER_DELAY, SeekTable, linear_offset, probe_untagged_bitrate};
 use super::decode::Decoder;
 use super::tags::{self, ID3V1_BYTES, Tags};
 use super::{Codec, Format, Frame, damaged, read_some_at, unsupported};
@@ -21,14 +21,16 @@ const PROBE_READ_BYTES: usize = 16 * 1024;
 const REFILL_BELOW: usize = READ_BYTES / 2;
 /// Bad frames in a row that make it damaged.
 const BAD_FRAMES_MAX: u32 = 64;
+/// Bytes in a row without sound that make it damaged.
+const BARREN_BYTES_MAX: usize = 512 * 1024;
+/// Frames decoded unheard to reach a place near the start.
+const SKIP_FRAMES_MAX: u64 = 1 << 16;
 /// Maximum stacked ID3v2 headers parsed at file start.
 const ID3V2_STACK_MAX: usize = 4;
 /// Maximum bytes scanned past ID3v2 for the first frame.
 const SYNC_SCAN_MAX: u64 = 64 * 1024;
 /// Overlap retained across sync-scan chunks for multi-frame header validation.
 const SCAN_OVERLAP: usize = 4 * 1024;
-/// Maximum frames inspected when estimating bitrate without Xing/VBRI.
-const UNTAGGED_PROBE_FRAMES: usize = 32;
 /// Enhanced ID3v1 (`TAG+`) block preceding ID3v1 (`TAG`).
 const ENHANCED_ID3V1_BYTES: usize = 227;
 /// APEv2 footer/header length.
@@ -174,47 +176,6 @@ fn find_first_frame(
     }
 }
 
-/// Estimates bitrate across up to 32 untagged frames.
-fn probe_untagged_bitrate(
-    file: &mut dyn FileRead,
-    buffer: &mut [u8],
-    window: (u64, usize),
-    span: (u64, u64),
-    rate: u32,
-    fallback_kbps: u32,
-) -> io::Result<u32> {
-    let (chunk_at, valid) = window;
-    let (first, end) = span;
-    let mut start = usize::try_from(first.saturating_sub(chunk_at)).unwrap_or(valid).min(valid);
-    let mut len = valid;
-    if len - start < buffer.len() / 2 && chunk_at + (len as u64) < end {
-        let kept = len - start;
-        buffer.copy_within(start..len, 0);
-        let next_at = first + kept as u64;
-        let room = usize::try_from(end.saturating_sub(next_at)).unwrap_or(usize::MAX).min(buffer.len() - kept);
-        let got = if room > 0 { read_some_at(file, next_at, &mut buffer[kept..kept + room])? } else { 0 };
-        start = 0;
-        len = kept + got;
-    }
-    let (mut count, mut sum_kbps, mut min_kbps, mut max_kbps) = (0u64, 0u64, u32::MAX, 0u32);
-    for frame in nanomp3::frames(&buffer[start..len]).take(UNTAGGED_PROBE_FRAMES) {
-        if frame.layer != 3 || frame.sample_rate != rate || frame.bitrate_kbps == 0 {
-            continue;
-        }
-        count += 1;
-        sum_kbps += u64::from(frame.bitrate_kbps);
-        min_kbps = min_kbps.min(frame.bitrate_kbps);
-        max_kbps = max_kbps.max(frame.bitrate_kbps);
-    }
-    if count > 1 && min_kbps != max_kbps {
-        Ok(((sum_kbps + count / 2) / count).max(1) as u32)
-    } else if count > 0 {
-        Ok(min_kbps)
-    } else {
-        Ok(fallback_kbps)
-    }
-}
-
 /// Reads an MP3 layout, optional seek table and tags.
 fn read_head(
     file: &mut dyn FileRead,
@@ -357,10 +318,26 @@ impl Mp3 {
         Ok(read > 0)
     }
 
+    /// Bytes before a tag among `count`, else all.
+    fn tag_within(&self, count: usize) -> usize {
+        let bytes = &self.buffer[self.used..self.filled];
+        let is_tag = |at: &usize| bytes[*at] == b'I' && tags::id3v2_len(&bytes[*at..]) > 0;
+        (0..count).find(is_tag).unwrap_or(count)
+    }
+
+    /// Steps over a tag between joined songs; its bytes read.
+    fn pass_tag(&mut self) -> usize {
+        let len = tags::id3v2_len(&self.buffer[self.used..self.filled]);
+        let held = len.min(self.filled - self.used);
+        self.used += held;
+        self.read_to += (len - held) as u64;
+        held
+    }
+
     /// Decodes the next frame into `pcm`; false at the end.
     #[optimize(speed)]
     fn decode_next(&mut self, end: u64) -> io::Result<bool> {
-        let mut bad = 0;
+        let (mut bad, mut barren) = (0, 0);
         loop {
             if self.filled - self.used < REFILL_BELOW {
                 self.refill(end)?;
@@ -368,8 +345,19 @@ impl Mp3 {
             if self.used == self.filled {
                 return Ok(false);
             }
+            let passed = self.pass_tag();
+            barren += passed;
+            if barren > BARREN_BYTES_MAX {
+                return Err(damaged());
+            }
+            if passed > 0 {
+                continue;
+            }
             let (consumed, result) = self.decoder.decode(&self.buffer[self.used..self.filled], &mut self.pcm);
-            self.used += consumed;
+            let is_lost = matches!(result, Err(DecodeError::NoFrame));
+            let passed = if is_lost { self.tag_within(consumed) } else { consumed };
+            self.used += passed;
+            barren += passed;
             match result {
                 Ok(info) if info.samples_produced > 0 => {
                     self.channels = usize::from(info.channels.num());
@@ -467,10 +455,12 @@ impl Decoder for Mp3 {
             return Ok(playable);
         }
         let raw_target = target.saturating_add(u64::from(layout.start_skip));
+        let linear = linear_offset(raw_target, layout.raw_frames, layout.first, layout.end);
         let at = match &self.seek_table {
             Some(table) => table.seek_offset(raw_target, layout.raw_frames, layout.first, layout.end),
-            None => linear_offset(raw_target, layout.raw_frames, layout.first, layout.end),
+            None => linear,
         };
+        let at = if at == layout.first && raw_target > SKIP_FRAMES_MAX { linear } else { at };
         self.restart(at);
         self.skip_left = if at == layout.first { raw_target } else { 0 };
         self.emitted = target;

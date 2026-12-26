@@ -1,3 +1,4 @@
+mod bounds;
 mod probe;
 
 use audio2mp3_core::{Bitrate, EncoderConfig, Mp3Encoder};

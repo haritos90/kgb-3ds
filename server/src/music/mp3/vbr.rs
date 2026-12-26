@@ -1,6 +1,10 @@
 //! Xing, Info, LAME gapless and VBRI header parsing.
 
+use std::io;
+
 use crate::bytes::{u16_be, u32_be};
+use crate::music::read_some_at;
+use crate::platform::FileRead;
 
 /// Layer III synthesis delay of `nanomp3`, in PCM frames.
 pub(super) const DECODER_DELAY: u64 = 529;
@@ -15,6 +19,8 @@ const XING_TOC_FLAG: u32 = 0x04;
 const XING_QUALITY_FLAG: u32 = 0x08;
 const XING_TOC_LEN: usize = 100;
 const LAME_EXT_LEN: usize = 36;
+/// Maximum frames inspected when estimating bitrate without Xing/VBRI.
+const UNTAGGED_PROBE_FRAMES: usize = 32;
 const VBRI_OFFSET: usize = 36;
 const VBRI_HEAD_LEN: usize = 26;
 
@@ -240,6 +246,47 @@ fn build_vbri_toc(
     SeekTable::Vbri {
         entry_samples: entry_frames.saturating_mul(samples_per_frame),
         offsets: offsets.into_boxed_slice(),
+    }
+}
+
+/// Estimates bitrate across up to 32 untagged frames.
+pub(super) fn probe_untagged_bitrate(
+    file: &mut dyn FileRead,
+    buffer: &mut [u8],
+    window: (u64, usize),
+    span: (u64, u64),
+    rate: u32,
+    fallback_kbps: u32,
+) -> io::Result<u32> {
+    let (chunk_at, valid) = window;
+    let (first, end) = span;
+    let mut start = usize::try_from(first.saturating_sub(chunk_at)).unwrap_or(valid).min(valid);
+    let mut len = valid;
+    if len - start < buffer.len() / 2 && chunk_at + (len as u64) < end {
+        let kept = len - start;
+        buffer.copy_within(start..len, 0);
+        let next_at = first + kept as u64;
+        let room = usize::try_from(end.saturating_sub(next_at)).unwrap_or(usize::MAX).min(buffer.len() - kept);
+        let got = if room > 0 { read_some_at(file, next_at, &mut buffer[kept..kept + room])? } else { 0 };
+        start = 0;
+        len = kept + got;
+    }
+    let (mut count, mut sum_kbps, mut min_kbps, mut max_kbps) = (0u64, 0u64, u32::MAX, 0u32);
+    for frame in nanomp3::frames(&buffer[start..len]).take(UNTAGGED_PROBE_FRAMES) {
+        if frame.layer != 3 || frame.sample_rate != rate || frame.bitrate_kbps == 0 {
+            continue;
+        }
+        count += 1;
+        sum_kbps += u64::from(frame.bitrate_kbps);
+        min_kbps = min_kbps.min(frame.bitrate_kbps);
+        max_kbps = max_kbps.max(frame.bitrate_kbps);
+    }
+    if count > 1 && min_kbps != max_kbps {
+        Ok(((sum_kbps + count / 2) / count).max(1) as u32)
+    } else if count > 0 {
+        Ok(min_kbps)
+    } else {
+        Ok(fallback_kbps)
     }
 }
 
