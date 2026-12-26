@@ -1,5 +1,6 @@
 //! Titles while those in system memory will not list.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use server::failure::Failure;
@@ -12,6 +13,8 @@ use ui::model::{Key, Tab, Top, Touch};
 use super::ds::{GAME, NAME, header};
 use super::{SOME_GAME, TOOL, menu, pick, powered, program, refused, shown};
 use crate::language;
+use crate::nav::files::edit::tests::type_by_touch;
+use crate::nav::tests::shoulders::together;
 use crate::nav::tests::{confirm, on, prompt};
 use crate::nav::titles::page::Page;
 use crate::nav::typing::Searches;
@@ -70,6 +73,30 @@ fn what_was_read_is_listed_beside_the_word_on_what_was_not() {
     bench.read_titles(&[held(SOME_GAME, Media::Sd), held(SYSTEM_TITLE, Media::Nand)]);
     assert!(shown(&mut bench).contains(&name(SYSTEM_TITLE)));
     assert!(told(&mut bench).0.ends_with(" MB"), "the size of all");
+}
+
+#[test]
+fn a_key_narrows_what_was_read_and_what_comes_later() {
+    let mut bench = partly("partly-search", &[SOME_GAME]);
+    assert_eq!(shown(&mut bench).len(), 3);
+    let every = bench.nav.titles.every_look.clone();
+    together(&mut bench);
+    type_by_touch(&mut bench, "tool");
+    assert_eq!((shown(&mut bench), told(&mut bench).0), (vec!["Tool.3dsx".to_string()], UNREAD.into()));
+    let looks = &bench.nav.titles.every_look;
+    assert!(looks.len() == every.len() && looks.iter().zip(&every).all(|(now, first)| Arc::ptr_eq(now, first)));
+    // Asked again while the keys are open.
+    bench.nav.titles.list_pause = None;
+    let asked = bench.fake.title_loads.load(Ordering::Relaxed);
+    bench.screens();
+    assert_eq!(bench.fake.title_loads.load(Ordering::Relaxed), asked + 1);
+    bench.read_titles(&[held(SOME_GAME, Media::Sd), held(SYSTEM_TITLE, Media::Nand)]);
+    assert_eq!(shown(&mut bench), ["Tool.3dsx"], "still narrowed");
+    assert_ne!(told(&mut bench).0, UNREAD);
+    bench.press(Key::B);
+    let rows = shown(&mut bench);
+    let all = [&name(SOME_GAME), &name(SYSTEM_TITLE), "Tool.3dsx", NAME];
+    assert!(all.iter().all(|name| rows.iter().any(|row| row == name)), "{rows:?}");
 }
 
 #[test]
