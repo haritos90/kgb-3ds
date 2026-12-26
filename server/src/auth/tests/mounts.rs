@@ -423,6 +423,11 @@ fn a_mounts_own_pin_is_no_guess_past_a_pause_whatever_it_asks_for() {
     assert_eq!(status(&runtime, PC, &typed("100003")), 303, "the page PIN after it");
 }
 
+/// `reply` without its date: two may differ in that.
+fn undated(reply: &str) -> String {
+    reply.split_inclusive('\n').filter(|line| !line.starts_with("Date: ")).collect()
+}
+
 #[test]
 fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     let runtime = mountable(&with_nand(), "mount-oracle");
@@ -436,7 +441,7 @@ fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
         let before = logged(&runtime, "wrong PIN");
         let reply = reply(&runtime, [192, 168, 1, n], head);
         assert_eq!(logged(&runtime, "wrong PIN"), before + 1, "counted: {reply}");
-        reply
+        undated(&reply)
     };
     assert!(answer(60, &basic("987650")).starts_with("HTTP/1.1 401"));
     assert_eq!(answer(61, &basic(MOUNTED)), answer(62, &basic("987651")));
@@ -447,7 +452,7 @@ fn past_a_pause_a_pin_in_use_answers_as_any_wrong_one() {
     assert_eq!(logged(&runtime, "wrong PIN"), before);
     assert_eq!(answer(63, &typed(MOUNTED)), {
         let after = mountable(&with_nand(), "mount-oracle-form");
-        reply(&after, PHONE, &typed("987652"))
+        undated(&reply(&after, PHONE, &typed("987652")))
     });
 }
 
