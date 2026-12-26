@@ -137,6 +137,24 @@ fn a_title_counts_before_an_older_file_of_the_app() {
 }
 
 #[test]
+fn of_two_titles_the_outdated_one_tells_the_version() {
+    let releases = [release("Paddle", "v5.3.0", &[0xF_A001, 0xF_A002], &[])];
+    let fs = card("two-titles", &[]);
+    let told = |first: u16, second: u16| {
+        let titles = families(vec![title(PADDLE, "Paddle", first), title(PADDLE + (1 << 8), "Paddle", second)]);
+        let listed = rows(titles, Vec::new(), &[], &[], &releases, Order::default());
+        let found = found(&placed(&fs, &releases), &listed, &releases, &Shared::of(&releases)).remove(0);
+        (found.standing, found.version.unwrap())
+    };
+    let (newest, older, oldest) = (5 << 10 | 3 << 4, 5 << 10 | 2 << 4, 1 << 10);
+    for (first, second) in [(newest, older), (older, newest)] {
+        assert_eq!(told(first, second), (Standing::Outdated, "5.2.0".into()));
+    }
+    assert_eq!(told(newest, newest), (Standing::Current, "5.3.0".into()));
+    assert_eq!(told(older, oldest), (Standing::Outdated, "5.2.0".into()));
+}
+
+#[test]
 fn each_folder_word_leads_to_its_file_and_the_day_decides() {
     let named = [
         ("Relay", "/relay.nds", "/relay.nds"),

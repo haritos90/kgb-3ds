@@ -248,7 +248,8 @@ impl Row<'_> {
             (Noted::Newer, false) => Kept::Newer,
         };
         // One more title counts too where none is KGB's.
-        let is_shared = place.second.is_title() && (number, noted) != (Number::Noted, Noted::Newer);
+        let is_ahead = (number, noted, place.second) == (Number::Noted, Noted::Newer, Second::NewerTitle);
+        let is_shared = place.second.is_title() && !is_ahead;
         match cells(&SPEAKERS, way.titled)[place.filed as usize] {
             Speaker::Title => Some(cells(&TITLE, number)[kept as usize].into()),
             Speaker::TitleRead if !is_shared => Some(cells(&TITLE_READ, number)[noted as usize].into()),

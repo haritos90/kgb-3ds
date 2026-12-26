@@ -210,7 +210,7 @@ pub struct Installed {
     pub proofs: Vec<Proof>,
     /// From the best proofs; any outdated one counts.
     pub standing: Standing,
-    /// The installed version; a dated file tells none.
+    /// Of a copy which so stands; a day tells none.
     pub version: Option<String>,
     /// What tells the version, or that there is none.
     pub source: Source,
@@ -427,9 +427,9 @@ fn installed(at: usize, release: &Release, mut proofs: Vec<Shown>) -> Option<Ins
     let best = proofs.iter().map(|shown| shown.rank).min()?;
     let deciding = || proofs.iter().filter(|shown| shown.rank == best);
     let standing = deciding().map(|shown| shown.standing).fold(Standing::Unknown, worse);
-    let telling = deciding().find(|shown| shown.version.is_some()).or_else(|| deciding().next())?;
-    let (version, source) = (telling.version.clone(), telling.source);
     let judging = || deciding().filter(|shown| shown.standing == standing);
+    let telling = judging().find(|shown| shown.version.is_some()).or_else(|| judging().next())?;
+    let (version, source) = (telling.version.clone(), telling.source);
     let (is_told, judge) = (judging().all(|shown| shown.is_told), judging().next()?.source);
     let told = proofs.iter().find_map(|shown| shown.readiness);
     let proofs: Vec<Proof> = proofs.into_iter().map(|shown| shown.proof).collect();
