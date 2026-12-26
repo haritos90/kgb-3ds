@@ -102,3 +102,20 @@ fn a_block_of_scattered_frames_reads_only_so_far() {
     };
     assert_eq!(cause.as_ref().and_then(Failure::carried), Some(Failure::SongDamaged));
 }
+
+#[test]
+fn songs_joined_with_an_ape_tag_between_them_all_play() {
+    let part = mp3(&tone(RATE, 440.0, 0.5, 1), RATE, 1, false);
+    let alone = drain(&mut open("mp3-joined-ape-one", &part).0).len();
+    for (name, tag) in [("cover", apev2_tag(2 * MIB, true)), ("no-head", apev2_tag(8 * 1024, false))] {
+        let fs = Counting::on(&format!("mp3-joined-ape-{name}"));
+        put(&fs.card, "/song.mp3", &[part.clone(), tag, part.clone()].concat());
+        let mut decoder = Mp3::new();
+        decoder.open(fs.open("/song.mp3").unwrap()).unwrap();
+        let (frames, cause) = play(&mut decoder);
+        assert!(cause.is_none(), "{name}: {cause:?}");
+        assert!(frames.len() as u64 + 2 * FRAME_SAMPLES >= 2 * alone as u64, "{name}: {} of {alone}", frames.len());
+        sounds_like_the_tone(&frames[alone + 2 * FRAME_SAMPLES as usize..], 440.0);
+        assert!(fs.bytes() < MIB, "{name}: {} bytes read", fs.bytes());
+    }
+}

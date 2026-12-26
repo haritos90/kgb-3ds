@@ -128,6 +128,15 @@ fn strip_trailing_tags(file: &mut dyn FileRead, tag_end: u64, size: u64) -> io::
     Ok((end, tags))
 }
 
+/// Length of the ID3v2 or APEv2 tag that starts `bytes`.
+fn tag_len(bytes: &[u8]) -> usize {
+    let is_ape_head = bytes.len() >= APE_FOOTER_BYTES && bytes.starts_with(b"APETAGEX") && bytes[23] & 0x20 != 0;
+    if !is_ape_head {
+        return tags::id3v2_len(bytes);
+    }
+    u32_le(bytes, 12).map_or(0, |size| APE_FOOTER_BYTES.saturating_add(size as usize))
+}
+
 /// Scans up to `SYNC_SCAN_MAX` bytes for the first frame.
 fn find_first_frame(
     file: &mut dyn FileRead,
@@ -323,13 +332,13 @@ impl Mp3 {
     /// Bytes before a tag among `count`, else all.
     fn tag_within(&self, count: usize) -> usize {
         let bytes = &self.buffer[self.used..self.filled];
-        let is_tag = |at: &usize| bytes[*at] == b'I' && tags::id3v2_len(&bytes[*at..]) > 0;
+        let is_tag = |at: &usize| matches!(bytes[*at], b'A' | b'I') && tag_len(&bytes[*at..]) > 0;
         (0..count).find(is_tag).unwrap_or(count)
     }
 
     /// Steps over a tag between joined songs; its bytes read.
     fn pass_tag(&mut self) -> usize {
-        let len = tags::id3v2_len(&self.buffer[self.used..self.filled]);
+        let len = tag_len(&self.buffer[self.used..self.filled]);
         let held = len.min(self.filled - self.used);
         self.used += held;
         self.read_to += (len - held) as u64;
