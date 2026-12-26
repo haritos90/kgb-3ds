@@ -100,6 +100,7 @@ const ALLOWED: &[(&str, Rule, &str)] = &[
     ("vendor/rar-codec/LICENSE-APACHE", Rule::Role, "the licence's own text"),
     ("vendor/rar-codec/NOTICE", Rule::Email, "third-party notices, quoted as published"),
     ("vendor/rar-codec/Cargo.toml", Rule::Email, "the crate's authors, as published"),
+    ("vendor/sevenz-rust2/LICENSE", Rule::Role, "the licence's own text"),
     ("tools/credits/", Rule::Role, "licences and notices that name rights holders"),
     ("tools/call_sites.py", Rule::Role, "a function of the standard library"),
 ];
