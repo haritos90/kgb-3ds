@@ -18,7 +18,7 @@ use super::cache::{Cache as SongCache, Cached};
 use super::queue::Track;
 use super::tags::visible;
 use crate::card::{self, dirs};
-use crate::failure::Failure;
+use crate::failure::{Failure, Fault};
 use crate::lock::LockExt;
 use crate::paths::{self, stem};
 use crate::platform::Fs;
@@ -381,23 +381,27 @@ impl Playlists {
 
     /// Loads from card; transient errors keep disk for another try.
     pub fn load(&self, fs: &dyn Fs, state: &State) {
+        drop(self.read_card(fs, state));
+    }
+
+    fn read_card(&self, fs: &dyn Fs, state: &State) -> io::Result<()> {
         let _alone = self.write.locked();
         if self.is_loaded() {
-            return;
+            return Ok(());
         }
-        let loaded = loading::load(fs, state, self.max_bytes as u64);
-        if matches!(loaded, Loaded::Failed) {
-            return;
-        }
+        let loaded = loading::load(fs, state, self.max_bytes as u64)?;
         let mut inner = self.inner.locked();
         inner.is_loaded = true;
         self.is_loaded.store(true, Ordering::Release);
         let pending = std::mem::take(&mut inner.pending);
         let is_damaged = matches!(loaded, Loaded::Damaged(_));
         inner.playlists = match loaded {
-            Loaded::Newer => return inner.give_way(&pending),
+            Loaded::Newer => {
+                inner.give_way(&pending);
+                return Ok(());
+            }
             Loaded::Damaged(list) | Loaded::List(list) => list,
-            Loaded::Missing | Loaded::Failed => Vec::new(),
+            Loaded::Missing => Vec::new(),
         };
         inner.ensure_favorites();
         inner.next_id = 1;
@@ -407,6 +411,7 @@ impl Playlists {
         } else {
             inner.revision += 1;
         }
+        Ok(())
     }
 
     /// Writes atomically when loaded and dirty; false otherwise.
@@ -420,13 +425,13 @@ impl Playlists {
             (inner.generation, inner.playlists.clone())
         };
         let Some(text) = encode(&snapshot, self.max_bytes) else {
-            let mut inner = self.inner.locked();
-            (inner.outgrown, inner.refused) = (Some(generation), Some(Refused::Save(Failure::TooLarge)));
+            self.inner.locked().outgrown = Some(generation);
             return Err(Failure::TooLarge.io(io::ErrorKind::FileTooLarge));
         };
         card::ensure_dirs(fs, dirs::APP)?;
         card::write_whole(fs, PLAYLISTS_FILE, text.as_bytes())?;
         let mut inner = self.inner.locked();
+        inner.unsaved.clear();
         if inner.generation == generation {
             inner.is_dirty = false;
         }
@@ -439,14 +444,25 @@ impl Playlists {
             let inner = self.inner.locked();
             !inner.is_loaded && (inner.is_dirty || !inner.pending.is_empty())
         };
-        if needs_load {
-            self.load(fs, state);
-        }
-        let saved = self.save(fs);
-        if matches!(&saved, Err(error) if error.kind() == io::ErrorKind::FileTooLarge) {
-            state.log(Note::save_failed(PLAYLISTS_FILE, Failure::TooLarge));
+        let read = if needs_load { self.read_card(fs, state) } else { Ok(()) };
+        let saved = read.and_then(|()| self.save(fs));
+        if let Err(error) = &saved {
+            self.tell_unsaved(error, state);
         }
         saved
+    }
+
+    /// Tells why the edits are not saved, once per cause.
+    fn tell_unsaved(&self, error: &io::Error, state: &State) {
+        let fault = Fault::of_io(error);
+        let mut inner = self.inner.locked();
+        if inner.unsaved.contains(&fault.failure) {
+            return;
+        }
+        inner.unsaved.push(fault.failure);
+        inner.refused = Some(Refused::Save(fault.failure));
+        drop(inner);
+        state.log(Note::save_failed(PLAYLISTS_FILE, fault));
     }
 
     /// Saves when loaded and dirty, ignoring card errors.

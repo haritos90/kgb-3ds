@@ -47,7 +47,7 @@ fn a_file_that_cannot_be_put_back_is_a_failed_load() {
     let store = Playlists::default();
     store.toggle_favorite(OTHER).unwrap();
     assert!(
-        !store.flush(&stuck, &stuck.state).unwrap() && !store.is_loaded(),
+        store.flush(&stuck, &stuck.state).is_err() && !store.is_loaded(),
         "nothing is written over a file not read"
     );
 
@@ -99,9 +99,9 @@ fn a_damaged_file_that_cannot_be_set_apart_is_not_saved_over() {
     let stuck = Snag { inner: fs, state: state(), at: Box::new(is_stuck) };
     let store = Playlists::default();
     store.toggle_favorite(OTHER).unwrap();
-    assert!(!store.flush(&stuck, &stuck.state).unwrap() && !store.is_loaded());
+    assert!(store.flush(&stuck, &stuck.state).is_err() && !store.is_loaded());
     assert_eq!(held(&stuck, PLAYLISTS_FILE).as_deref(), Some(DAMAGED));
-    assert!(logged(&stuck.state).is_empty());
+    assert_eq!(logged(&stuck.state), [format!("SAVE {PLAYLISTS_FILE}: access denied (permission denied)")]);
 }
 
 #[test]
@@ -179,4 +179,63 @@ fn a_saved_list_stays_whatever_its_name_shows() {
     let read: Vec<&str> = lists[1..].iter().map(|list| list.name.as_str()).collect();
     assert_eq!(read, ["Road\u{200B}", "Road", "\u{200B}", "Night", "Favorites\u{200B}"]);
     assert!(lists[1..].iter().all(|list| list.tracks.len() == 1));
+}
+
+/// Why the last save failed, taken as the screen does.
+fn unsaved(store: &Playlists) -> Option<Failure> {
+    store.take_refused().map(|refused| match refused {
+        Refused::Save(cause) => cause,
+        _ => panic!("{refused:?}"),
+    })
+}
+
+#[test]
+fn a_save_the_card_refuses_is_told_and_logged_once_per_cause() {
+    let is_refused = Arc::new(AtomicBool::new(true));
+    let flag = is_refused.clone();
+    let at = move |op: Op<'_>| (matches!(op, Op::Create(_)) && flag.load(Ordering::Relaxed)).then_some(Act::Fail);
+    let fs = card("playlists-refused-save");
+    card::ensure_dirs(&fs, dirs::APP).unwrap();
+    let card = Snag { inner: fs, state: state(), at: Box::new(at) };
+    let store = Playlists::with_max_bytes(120);
+    store.load(&card, &card.state);
+    store.toggle_favorite(SONG).unwrap();
+    for told in [Some(Failure::AccessDenied), None, None] {
+        assert!(store.flush(&card, &card.state).is_err() && store.needs_flush(), "tried again");
+        assert_eq!(unsaved(&store), told);
+    }
+    // Another cause is told too, the first not again.
+    store.remap_prefix("/music", &format!("/{}", "long ".repeat(20)));
+    assert!(store.flush(&card, &card.state).is_err());
+    assert_eq!(unsaved(&store), Some(Failure::TooLarge));
+    store.remap_prefix(&format!("/{}", "long ".repeat(20)), "/music");
+    assert!(store.flush(&card, &card.state).is_err());
+    assert_eq!(unsaved(&store), None);
+    let line = |cause: &str| format!("SAVE {PLAYLISTS_FILE}: {cause}");
+    let causes = [line("access denied (permission denied)"), line("file too large")];
+    assert_eq!(logged(&card.state), causes);
+
+    // After a good save a cause is told again.
+    is_refused.store(false, Ordering::Relaxed);
+    assert!(store.flush(&card, &card.state).unwrap());
+    is_refused.store(true, Ordering::Relaxed);
+    store.toggle_favorite(OTHER).unwrap();
+    assert!(store.flush(&card, &card.state).is_err());
+    assert_eq!(unsaved(&store), Some(Failure::AccessDenied));
+}
+
+#[test]
+fn an_early_edit_over_a_file_that_cannot_be_read_is_told_once() {
+    let fs = starred("playlists-unread", SONG);
+    let is_unread = |op: Op<'_>| matches!(op, Op::Open(PLAYLISTS_FILE)).then_some(Act::Fail);
+    let card = Snag { inner: fs, state: state(), at: Box::new(is_unread) };
+    let store = Playlists::default();
+    store.toggle_favorite(OTHER).unwrap();
+    for told in [Some(Failure::AccessDenied), None] {
+        assert!(store.flush(&card, &card.state).is_err() && !store.is_loaded());
+        assert_eq!(unsaved(&store), told);
+    }
+    assert_eq!(logged(&card.state), [format!("SAVE {PLAYLISTS_FILE}: access denied (permission denied)")]);
+    store.flush(&card.inner, &card.state).unwrap();
+    assert!(loaded(&card.inner).is_favorite(SONG) && loaded(&card.inner).is_favorite(OTHER));
 }

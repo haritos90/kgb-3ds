@@ -6,6 +6,7 @@ use super::glance::Standing;
 use super::{
     FAVORITES_ID, PLAYLISTS_MAX, Playlist, PlaylistError, Refused, TRACKS_MAX, fold_key, format, is_valid_path,
 };
+use crate::failure::Failure;
 use crate::paths;
 
 /// Starts a saved playlist's ID.
@@ -65,6 +66,8 @@ pub(super) struct Inner {
     pub outgrown: Option<u64>,
     /// What could not be kept, until the screen says it.
     pub refused: Option<Refused>,
+    /// Why saves failed since the last good one.
+    pub unsaved: Vec<Failure>,
     pub pending: Vec<PendingOp>,
     /// Early IDs, and the ones they were exchanged for.
     pub exchanged: HashMap<String, String>,
@@ -85,6 +88,7 @@ impl Default for Inner {
             is_newer: false,
             outgrown: None,
             refused: None,
+            unsaved: Vec::new(),
             pending: Vec::new(),
             exchanged: HashMap::new(),
             standing: None,

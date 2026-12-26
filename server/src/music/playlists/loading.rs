@@ -16,8 +16,6 @@ pub(super) const BAD_FILE: &str = card::app_path!("/playlists-v1.bad");
 /// What the card gives the store to start with.
 pub(super) enum Loaded {
     Missing,
-    /// The file stays unread, for another try.
-    Failed,
     /// Written by a later version; never saved over.
     Newer,
     /// Set apart; what could still be read of it.
@@ -26,46 +24,44 @@ pub(super) enum Loaded {
 }
 
 /// Reads the file; a damaged one is renamed first.
-pub(super) fn load(fs: &dyn Fs, state: &State, most: u64) -> Loaded {
-    let (left, cause) = match read(fs, most) {
+pub(super) fn load(fs: &dyn Fs, state: &State, most: u64) -> io::Result<Loaded> {
+    let (left, cause) = match read(fs, most)? {
         Ok(loaded) => {
             if matches!(loaded, Loaded::Newer) {
                 state.log(Note::playlists_newer());
             }
-            return loaded;
+            return Ok(loaded);
         }
         Err(damaged) => damaged,
     };
-    if card::replace_with(fs, PLAYLISTS_FILE, BAD_FILE).is_err() {
-        return Loaded::Failed;
-    }
+    card::replace_with(fs, PLAYLISTS_FILE, BAD_FILE)?;
     state.log(Note::list_failed(PLAYLISTS_FILE, cause));
     state.log(Note::renamed(BAD_FILE));
     // A stopped save may leave the older file beside it.
-    match read(fs, most) {
-        Ok(Loaded::List(older)) => Loaded::List(older),
+    Ok(match read(fs, most) {
+        Ok(Ok(Loaded::List(older))) => Loaded::List(older),
         _ => Loaded::Damaged(left),
-    }
+    })
 }
 
+/// What a damaged file still spells, and its damage.
+type Damaged = (Vec<Playlist>, Failure);
+
 /// The file as it stands, else what it still spells.
-fn read(fs: &dyn Fs, most: u64) -> Result<Loaded, (Vec<Playlist>, Failure)> {
+fn read(fs: &dyn Fs, most: u64) -> io::Result<Result<Loaded, Damaged>> {
     let bytes = match card::read_kept(fs, PLAYLISTS_FILE, most) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Loaded::Missing),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Ok(Loaded::Missing)),
         Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
-            return match head(fs) {
-                Ok(head) if is_newer(&head) => Ok(Loaded::Newer),
-                Ok(_) => Err((Vec::new(), Failure::TooLarge)),
-                Err(_) => Ok(Loaded::Failed),
-            };
+            let is_newer = is_newer(&head(fs)?);
+            return Ok(if is_newer { Ok(Loaded::Newer) } else { Err((Vec::new(), Failure::TooLarge)) });
         }
-        Err(_) => return Ok(Loaded::Failed),
+        Err(error) => return Err(error),
     };
     if is_newer(&bytes) {
-        return Ok(Loaded::Newer);
+        return Ok(Ok(Loaded::Newer));
     }
-    decode(&bytes).map(Loaded::List).ok_or_else(|| (salvage(&bytes), Failure::InvalidData))
+    Ok(decode(&bytes).map(Loaded::List).ok_or_else(|| (salvage(&bytes), Failure::InvalidData)))
 }
 
 /// The first bytes of a file too large to read.

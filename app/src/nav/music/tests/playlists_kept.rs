@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use server::card::dirs;
+use server::lock::LockExt;
 use server::music::playlists::Playlists;
-use server::state::{FinishedJob, Job, Kind, Subject};
+use server::state::{FinishedJob, Job, Kind, Line, Subject};
 use server::storage::PLAYLISTS_FILE;
 use server::toast::Toast;
+use ui::Language;
 
 use super::music;
-use crate::tests::Bench;
+use crate::tests::{Bench, ReadOnly, SlowFs};
 use crate::whole::FsExt;
 
 /// The toast raised since the last look, as it reads.
@@ -96,4 +98,34 @@ fn playlists_an_early_edit_without_room_is_told_for_what_it_was() {
     let told =
         told_after_the_load("music-playlists-early-lists", &format!("p\tfavorites\ts\t\n{lists}"), 2 << 20, list);
     assert_eq!(told, Some((Toast::NotCreated, "Not created: no room for another playlist".into())));
+}
+
+#[test]
+fn playlists_a_full_card_cannot_take_say_so_once_and_at_closing() {
+    let mut bench = music("music-playlists-full-card", &["a.wav"]);
+    bench.screens_at_rest();
+    let card = SlowFs::new(bench.app.sd.clone());
+    bench.app.sd = card.clone();
+    card.refused.locked().push("create");
+    bench.nav.music.toggle_favorite_now(&bench.app, "/music/a.wav");
+    bench.screens();
+    bench.screens();
+    let not_saved = |cause: &str| Some((Toast::PlaylistsNotSaved, format!("Playlists not saved: {cause}")));
+    assert_eq!(said(&bench), not_saved("not enough space"));
+    for _ in 0..3 {
+        bench.nav.music.flush_playlists_soon(&bench.app);
+        bench.screens();
+        assert_eq!(said(&bench), None);
+    }
+    let lines = |bench: &Bench| {
+        let text = |line: &Line| line.text(Language::DEFAULT.locale());
+        bench.app.state.with_log_since(0, |fresh| fresh.lines.map(text).filter(|line| line.starts_with("SAVE")).count())
+    };
+    assert_eq!(lines(&bench), 1);
+
+    // Write-protected as the app closes.
+    bench.app.sd = ReadOnly::card("music-playlists-full-card");
+    bench.nav.music.keep_cache(&bench.app);
+    assert_eq!(lines(&bench), 2);
+    bench.app.music.quit();
 }
