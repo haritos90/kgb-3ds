@@ -312,8 +312,8 @@ async function queue(items, base, install, folders = []) {
   const add = async (list, replace = () => false) => {
     const late = await makeFolders(folders);
     for (const i of list) enqueue(i.file, i.target, i.parents, replace(i), install);
-    // A file makes its own folders; empty ones wait here.
-    await makeLate(late.filter((p) => !list.some((i) => i.parents.includes(p))));
+    // All of them: an empty folder needs the ones above it.
+    await makeLate(late);
   };
   if (install) {
     const title = items.length === 1 ? T.prompt_install_one : counted(T.prompt_install_many, items.length);

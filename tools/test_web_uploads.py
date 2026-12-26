@@ -30,8 +30,14 @@ const $ = (id) => (elements[id] ||= element(id));
 let putIndex = 0, fetchIndex = 0;
 // With `closes`, the keyboard is open until then, by path or for all.
 const refused = (url) => (now < (plan.closes[url] ?? plan.closes.all) ? { status: 503, body: '{"code":"keyboard_open"}' } : null);
-const answered = (method, url) =>
-  method === "MKCOL" ? refused(url) || { status: 201, body: "" } : { status: 200, body: { received: 0, entries: [] } };
+const made = new Set(["/"]);
+const orphan = (url) => (made.has(url.slice(0, url.lastIndexOf("/")) || "/") ? null : { status: 409, body: '{"code":"parent_missing"}' });
+function answered(method, url) {
+  if (method !== "MKCOL") return { status: 200, body: { received: 0, entries: [] } };
+  const step = refused(url) || orphan(url) || { status: 201, body: "" };
+  if (step.status === 201) made.add(url);
+  return step;
+}
 class FakeXHR {
   constructor() { this.headers = {}; this.upload = {}; this.status = 0; this.responseText = ""; }
   open(method, url) { this.method = method; this.url = url; }
@@ -43,7 +49,7 @@ class FakeXHR {
     if (this.onabort) this.onabort();
   }
   send(body) {
-    const step = (plan.closes ? refused(this.url) : plan.puts[putIndex++]) || { status: 201, body: "" };
+    const step = (plan.closes ? refused(this.url) || orphan(this.url) : plan.puts[putIndex++]) || { status: 201, body: "" };
     events.push({
       kind: "put",
       status: step.status,
@@ -233,7 +239,7 @@ class WebUploads(unittest.TestCase):
         got = run({
             "closes": {"all": 40000},
             "actions": [
-                {"op": "drop", "files": files, "folders": ["/trip", "/trip/day", "/trip/empty"]},
+                {"op": "drop", "files": files, "folders": ["/trip", "/trip/day", "/trip/empty", "/trip/empty/deep"]},
                 {"op": "rows", "ms": 1000},
             ],
             "waitMs": 60000,
@@ -243,7 +249,8 @@ class WebUploads(unittest.TestCase):
         self.assertTrue(held["isNoticed"])
         self.assertEqual({(j["target"], j["status"]) for j in got["ended"]}, {(target, "done") for target, _ in files})
         made = [e["url"] for e in got["events"] if e.get("method") == "MKCOL" and e["status"] == 201]
-        self.assertEqual(sorted(made), ["/trip", "/trip/day", "/trip/empty"])
+        self.assertEqual(sorted(made), ["/trip", "/trip/day", "/trip/empty", "/trip/empty/deep"])
+        self.assertEqual(got["notices"], ["keyboard_open, fix"])
         self.assertFalse(got["isNoticed"])
 
     def test_files_queued_before_the_keyboard_opened_wait_for_their_folders(self):
