@@ -1,5 +1,6 @@
 //! What the screens ask of the console beyond `System`.
 
+mod arrivals;
 mod away;
 mod backlight;
 mod camera;
@@ -32,6 +33,7 @@ use server::titles::contents::Content;
 use server::titles::listing::Listing;
 use ui::model::{Facts, Icon};
 
+pub use self::arrivals::Arrivals;
 pub use self::away::{Away, Behind};
 pub use self::backlight::Backlight;
 pub use self::camera::{Camera, Ended, HEIGHT, PIXELS, Picture, Recoveries, WIDTH, luminance};

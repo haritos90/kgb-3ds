@@ -9,6 +9,8 @@ use std::time::Duration;
 use server::lock::{CondvarExt, LockExt};
 use server::net::waits::Deadline;
 
+use crate::platform::Arrivals;
+
 pub const IN: c_int = libc::POLLIN;
 /// libctru's `poll.h` value; libc's horizon `POLLOUT` is 0x08.
 pub const OUT: c_int = 0x10;
@@ -56,7 +58,7 @@ impl Entry {
 
 #[derive(Default)]
 struct Lists {
-    waiting: Vec<Entry>,
+    waiting: Arrivals<Entry>,
     /// Waiters free for the next wait.
     spare: Vec<Arc<Waiter>>,
 }
@@ -114,10 +116,8 @@ impl Poller {
         drop(ready);
         if !is_ready {
             let mut lists = self.lists.locked();
-            let listed = lists.waiting.len();
-            lists.waiting.retain(|entry| !Arc::ptr_eq(&entry.waiter, &waiter));
             // Taken off already: the poller woke it.
-            is_ready = lists.waiting.len() == listed;
+            is_ready = !lists.waiting.remove(|entry| Arc::ptr_eq(&entry.waiter, &waiter));
             drop(lists);
             // A poll that began with this descriptor ends first.
             drop(self.polling.locked());
@@ -139,7 +139,11 @@ impl Poller {
             }
             let polling = self.polling.locked();
             snapshot.clear();
-            snapshot.extend_from_slice(&self.lists.locked().waiting);
+            let came = {
+                let lists = self.lists.locked();
+                snapshot.extend_from_slice(&lists.waiting);
+                lists.waiting.came()
+            };
             fds.clear();
             fds.extend(snapshot.iter().map(|entry| libc::pollfd { fd: entry.fd, events: entry.events, revents: 0 }));
             let count = fds.len() as libc::nfds_t;
@@ -159,8 +163,7 @@ impl Poller {
             let mut lists = self.lists.locked();
             if !fired.is_empty() {
                 for waiter in fired.iter().map(|at| &snapshot[*at].waiter) {
-                    if let Some(at) = lists.waiting.iter().position(|entry| Arc::ptr_eq(&entry.waiter, waiter)) {
-                        lists.waiting.swap_remove(at);
+                    if lists.waiting.remove(|entry| Arc::ptr_eq(&entry.waiter, waiter)) {
                         waiter.wake();
                     }
                 }
@@ -181,9 +184,8 @@ impl Poller {
             } else {
                 IDLE_PAUSE
             };
-            let listed = lists.waiting.len();
             // Readiness alone resets the backoff.
-            drop(self.wake.wait_timeout_while_locked(lists, pause, |lists| lists.waiting.len() == listed));
+            drop(self.wake.wait_timeout_while_locked(lists, pause, |lists| lists.waiting.came() == came));
         }
     }
 }
