@@ -155,7 +155,7 @@ impl Installer {
             crowd: Crowd::alone(),
             errand: Some(errand),
         });
-        self.wake.notify_one();
+        self.wake.notify_all();
         drop(queue);
         self.state.log(Note::install_queued(name));
         Ok(transfer)

@@ -39,7 +39,7 @@ impl Installer {
         slot.park(Parked { live, sink, until: Instant::now() + PARKED_INSTALL_GRACE, lease });
         // The queue's thread ends it when the time is up.
         self.wake_worker_logged();
-        self.wake.notify_one();
+        self.wake.notify_all();
     }
 
     /// Ends a paused install.
@@ -64,7 +64,7 @@ impl Installer {
     pub fn expire_cancelled(&self) {
         if self.queue.locked().parked().is_some_and(|parked| parked.live.active.transfer.is_cancelled()) {
             self.wake_worker_logged();
-            self.wake.notify_one();
+            self.wake.notify_all();
         }
     }
 

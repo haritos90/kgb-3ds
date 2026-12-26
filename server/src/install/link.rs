@@ -257,7 +257,7 @@ impl Installer {
         self.wake_worker()?;
         let mut queue = self.queue.locked();
         self.push_links(&mut queue, links)?;
-        self.wake.notify_one();
+        self.wake.notify_all();
         Ok(())
     }
 

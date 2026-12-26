@@ -86,7 +86,7 @@ impl Installer {
             return Err(fault);
         }
         drop(queue);
-        self.wake.notify_one();
+        self.wake.notify_all();
         self.state.log(Note::install_queued(logged(&full).as_ref()));
         Ok(())
     }

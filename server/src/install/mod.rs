@@ -135,6 +135,7 @@ pub struct Installer {
     fs: Arc<dyn Fs>,
     state: Arc<State>,
     queue: Mutex<Queue>,
+    /// The queue's thread and converted installs wait: wake all.
     wake: Condvar,
     stopped: AtomicBool,
     next: Counter,
@@ -284,7 +285,7 @@ impl Installer {
         };
         queue.jobs.push_back(job);
         let position = queue.jobs.len();
-        self.wake.notify_one();
+        self.wake.notify_all();
         Ok(position)
     }
     /// Queues a package on the card the console chose now.

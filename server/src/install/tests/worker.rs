@@ -3,7 +3,7 @@
 use super::super::errand::{Errand, Turn};
 use super::*;
 
-struct Calls(fn());
+pub(super) struct Calls(pub(super) fn());
 
 impl Errand for Calls {
     fn run(self: Box<Self>, _: &mut Turn<'_>) -> Result<()> {

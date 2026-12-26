@@ -2,6 +2,7 @@
 
 mod admission;
 mod startup;
+mod told;
 mod worker;
 
 use super::park::Report;
