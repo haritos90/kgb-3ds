@@ -228,6 +228,40 @@ class WebUploads(unittest.TestCase):
         self.assertEqual(len([e for e in got["events"] if e["kind"] == "put"]), 3)
         self.assertEqual(got["ended"][0]["status"], "done")
 
+    def test_a_folder_dropped_under_the_keyboard_waits_whole_and_goes_on(self):
+        files = [["/trip/a.jpg", ["/trip"]], ["/trip/day/b.jpg", ["/trip", "/trip/day"]], ["/trip/c.jpg", ["/trip"]]]
+        got = run({
+            "closes": {"all": 40000},
+            "actions": [
+                {"op": "drop", "files": files, "folders": ["/trip", "/trip/day", "/trip/empty"]},
+                {"op": "rows", "ms": 1000},
+            ],
+            "waitMs": 60000,
+        })
+        held, waits = got["rows"][0], "job_waiting"
+        self.assertEqual(held["waiting"], [["/trip/a.jpg", waits], ["/trip/day/b.jpg", waits], ["/trip/c.jpg", ""]])
+        self.assertTrue(held["isNoticed"])
+        self.assertEqual({(j["target"], j["status"]) for j in got["ended"]}, {(target, "done") for target, _ in files})
+        made = [e["url"] for e in got["events"] if e.get("method") == "MKCOL" and e["status"] == 201]
+        self.assertEqual(sorted(made), ["/trip", "/trip/day", "/trip/empty"])
+        self.assertFalse(got["isNoticed"])
+
+    def test_files_queued_before_the_keyboard_opened_wait_for_their_folders(self):
+        got = run({
+            "closes": {"all": 20000},
+            "actions": [
+                {"op": "enqueue", "name": "a.jpg", "target": "/new/a.jpg", "parents": ["/new"], "size": 100},
+                {"op": "enqueue", "name": "b.jpg", "target": "/b.jpg", "size": 100},
+                {"op": "enqueue", "name": "c.jpg", "target": "/new/c.jpg", "parents": ["/new"], "size": 100},
+                {"op": "rows", "ms": 5000},
+            ],
+            "waitMs": 60000,
+        })
+        self.assertEqual(got["rows"][0]["ended"], [])
+        self.assertEqual([j["status"] for j in got["ended"]], ["done"] * 3)
+        # Nothing was sent for it before its folder was there.
+        self.assertEqual([e["status"] for e in got["events"] if e["kind"] == "put" and e["url"] == "/new/a.jpg"], [201])
+
     def test_a_long_text_at_the_keyboard_costs_no_upload(self):
         for size in (1000, 0):
             got = run({
@@ -237,6 +271,20 @@ class WebUploads(unittest.TestCase):
             })
             self.assertEqual([j["status"] for j in got["ended"]], ["done"], size)
             self.assertEqual(got["notices"], ["keyboard_open, fix"])
+
+    def test_a_cancelled_upload_waits_for_no_keyboard(self):
+        got = run({
+            "closes": {"all": 100000},
+            "actions": [
+                {"op": "enqueue", "name": "a.jpg", "target": "/new/a.jpg", "parents": ["/new"], "size": 100},
+                {"op": "rows", "ms": 1000},
+                {"op": "cancel", "index": 0},
+                {"op": "rows", "ms": 0},
+            ],
+        })
+        self.assertEqual([row["isNoticed"] for row in got["rows"]], [True, False])
+        self.assertEqual(got["rows"][1]["ended"], [["/new/a.jpg", "cancelled"]])
+        self.assertEqual([e["method"] for e in got["events"]], ["MKCOL"] * len(got["events"]))
 
     def test_a_lost_connection_shows_the_next_try_and_no_notice(self):
         got = run({

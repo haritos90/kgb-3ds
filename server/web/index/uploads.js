@@ -81,6 +81,30 @@ const pause = (j, seconds) =>
     }
     j.wake = wake;
   });
+// Makes `folders`; those the system keyboard holds back come back.
+async function makeFolders(folders) {
+  for (const [at, p] of folders.entries())
+    try {
+      await ensureDir(p);
+    } catch (e) {
+      if (!isHeldBack(e)) throw e;
+      return folders.slice(at);
+    }
+  return [];
+}
+// Makes `folders` once the system keyboard has closed.
+async function makeLate(folders) {
+  const wait = {};
+  try {
+    for (let tries = 0; folders.length; tries++) {
+      tellWhy(wait, failed(F.keyboard_open).message);
+      await pause(wait, pauseAfter(tries));
+      folders = await makeFolders(folders);
+    }
+  } finally {
+    tellWhy(wait, "");
+  }
+}
 // Where a job's bytes go: an install by its name, a file by its path.
 const sendURL = (j) => (j.install ? api + "install/" + encodeURIComponent(nameOf(j.target)) : pathURL(j.target));
 const partURL = (j) => (j.install ? sendURL(j) : api + "part?path=" + encodeURIComponent(j.target));
@@ -178,16 +202,14 @@ async function uploadPart(j) {
 async function start(j) {
   j.status = "running";
   try {
-    for (const p of j.parents) {
-      if (j.cancelled) break;
-      await ensureDir(p);
-    }
     let retries = 0,
       waits = 0,
       reconnect = false,
       status;
     while (!j.cancelled) {
       try {
+        for (const p of j.parents) if (!j.cancelled) await ensureDir(p);
+        if (j.cancelled) break;
         let received = 0;
         if (reconnect) {
           received = await uploadPart(j);
@@ -283,8 +305,10 @@ async function existing(items, base) {
 }
 async function queue(items, base, install, folders = []) {
   const add = async (list, replace = () => false) => {
-    for (const p of folders) await ensureDir(p);
+    const late = await makeFolders(folders);
     for (const i of list) enqueue(i.file, i.target, i.parents, replace(i), install);
+    // A file makes its own folders; empty ones wait here.
+    await makeLate(late.filter((p) => !list.some((i) => i.parents.includes(p))));
   };
   if (install) {
     const title = items.length === 1 ? T.prompt_install_one : counted(T.prompt_install_many, items.length);
