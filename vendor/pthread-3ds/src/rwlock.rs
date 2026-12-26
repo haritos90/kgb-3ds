@@ -1,14 +1,22 @@
 //! PThread read-write lock implemented using libctru.
 
+use static_assertions::const_assert;
+use std::mem;
+
+use crate::cond::Cond;
 use crate::{condvar, mutex};
 
 struct rwlock_clear {
     mutex: libc::pthread_mutex_t,
-    cvar: i32,
+    // Differs from the published 5d9e47a, which has an `i32` here.
+    cvar: Cond,
     num_readers: i32,
     writer_active: bool,
     initialized: bool,
 }
+
+const_assert!(mem::size_of::<rwlock_clear>() <= mem::size_of::<libc::pthread_rwlock_t>());
+const_assert!(mem::align_of::<rwlock_clear>() <= mem::align_of::<libc::pthread_rwlock_t>());
 
 /// Initializes the rwlock internal members if they weren't already
 fn init_rwlock(lock: *mut libc::pthread_rwlock_t) {
@@ -22,7 +30,7 @@ fn init_rwlock(lock: *mut libc::pthread_rwlock_t) {
             mutex::pthread_mutexattr_settype(&mut attr, libc::PTHREAD_MUTEX_NORMAL);
 
             mutex::pthread_mutex_init(&mut (*lock).mutex, &attr);
-            condvar::pthread_cond_init(&mut (*lock).cvar as *mut i32 as *mut _, core::ptr::null());
+            condvar::pthread_cond_init((&raw mut (*lock).cvar).cast(), core::ptr::null());
 
             (*lock).num_readers = 0;
             (*lock).writer_active = false;
@@ -55,7 +63,7 @@ pub unsafe extern "C" fn pthread_rwlock_rdlock(lock: *mut libc::pthread_rwlock_t
     mutex::pthread_mutex_lock(&mut (*lock).mutex);
 
     while (*lock).writer_active {
-        condvar::pthread_cond_wait(&mut (*lock).cvar as *mut i32 as _, &mut (*lock).mutex);
+        condvar::pthread_cond_wait((&raw mut (*lock).cvar).cast(), &mut (*lock).mutex);
     }
 
     (*lock).num_readers += 1;
@@ -77,7 +85,7 @@ pub unsafe extern "C" fn pthread_rwlock_tryrdlock(
     }
 
     while (*lock).writer_active {
-        condvar::pthread_cond_wait(&mut (*lock).cvar as *mut i32 as _, &mut (*lock).mutex);
+        condvar::pthread_cond_wait((&raw mut (*lock).cvar).cast(), &mut (*lock).mutex);
     }
 
     (*lock).num_readers += 1;
@@ -95,7 +103,7 @@ pub unsafe extern "C" fn pthread_rwlock_wrlock(lock: *mut libc::pthread_rwlock_t
     mutex::pthread_mutex_lock(&mut (*lock).mutex);
 
     while (*lock).writer_active || (*lock).num_readers > 0 {
-        condvar::pthread_cond_wait(&mut (*lock).cvar as *mut i32 as _, &mut (*lock).mutex);
+        condvar::pthread_cond_wait((&raw mut (*lock).cvar).cast(), &mut (*lock).mutex);
     }
 
     (*lock).writer_active = true;
@@ -117,7 +125,7 @@ pub unsafe extern "C" fn pthread_rwlock_trywrlock(
     }
 
     while (*lock).writer_active || (*lock).num_readers > 0 {
-        condvar::pthread_cond_wait(&mut (*lock).cvar as *mut i32 as _, &mut (*lock).mutex);
+        condvar::pthread_cond_wait((&raw mut (*lock).cvar).cast(), &mut (*lock).mutex);
     }
 
     (*lock).writer_active = true;
@@ -140,13 +148,13 @@ pub unsafe extern "C" fn pthread_rwlock_unlock(lock: *mut libc::pthread_rwlock_t
 
         // If there are no more readers, signal to a waiting writer
         if (*lock).num_readers == 0 {
-            condvar::pthread_cond_signal(&mut (*lock).cvar as *mut i32 as _);
+            condvar::pthread_cond_signal((&raw mut (*lock).cvar).cast());
         }
     // If there are no readers and a writer => Must be a writer
     } else if (*lock).num_readers == 0 && (*lock).writer_active {
         (*lock).writer_active = false;
 
-        condvar::pthread_cond_broadcast(&mut (*lock).cvar as *mut i32 as _);
+        condvar::pthread_cond_broadcast((&raw mut (*lock).cvar).cast());
     }
 
     mutex::pthread_mutex_unlock(&mut (*lock).mutex);
