@@ -391,7 +391,7 @@ fn answer_from_page(bench: &mut Bench, key: Key) {
 }
 
 #[test]
-fn an_app_ahead_of_the_table_names_both_versions_when_installed_again() {
+fn an_app_ahead_of_the_table_tells_the_noted_version_when_installed_again() {
     let sd = crate::tests::card("store-ahead");
     sd.mkdirs("/3ds/lantern").unwrap();
     sd.write_all(LANTERN, b"new").unwrap();
@@ -399,7 +399,8 @@ fn an_app_ahead_of_the_table_names_both_versions_when_installed_again() {
     write_note(sd.as_ref(), &note);
     let mut bench = placed_over(sd, &[lantern("")], &[("lantern.3dsx", b"old")], &unchecked());
     option(&mut bench, "Install again");
-    assert_eq!(prompt(&mut bench).name, "Lantern Sync 1.3.0 → 1.2.0");
+    assert_eq!(prompt(&mut bench).name, "Lantern Sync 1.2.0");
+    assert_eq!(value(&page(&mut bench), "Installed"), Some("1.3.0 · KGB's record"));
 }
 
 #[test]

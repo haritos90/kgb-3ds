@@ -190,15 +190,15 @@ impl Run {
         !self.rows.is_empty() && self.rows.has_no_main()
     }
 
-    /// Such as "Lantern Sync 1.0 → 1.2".
+    /// Such as "Lantern Sync 1.0 → 1.2"; no recorded version.
     #[optimize(size)]
     fn name(&self) -> String {
-        let Wanted { app, latest: version, installed, standing, .. } = &self.wanted;
+        let Wanted { app, latest: version, installed, is_recorded, standing, .. } = &self.wanted;
         if self.is_adding() {
             return app.clone();
         }
         let is_other = matches!(standing, Standing::Update | Standing::Ahead);
-        let versions = if is_other && !installed.is_empty() {
+        let versions = if is_other && !is_recorded && !installed.is_empty() {
             language::fill(Label::JobVersionChange, &[installed, version])
         } else {
             version.clone()

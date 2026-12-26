@@ -163,7 +163,7 @@ fn a_sheet_marks_the_record_and_a_job_starts_from_what_was_read() {
     };
     let mut recorded = anvil_at("store-recorded-sheet", "");
     option(&mut recorded, "Update");
-    prompt(&mut recorded);
+    assert_eq!(prompt(&mut recorded).name, "Anvil Backup 2.4.1", "it cannot mark the old one");
     assert_eq!(value(&page(&mut recorded), "Installed"), Some(format!("2.4.0 · {MARK}").as_str()));
     recorded.press(Key::B);
     assert_eq!(row_after(&mut recorded, "Update"), "2.4.1");

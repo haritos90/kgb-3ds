@@ -48,7 +48,7 @@ fn an_app_installs_updates_and_goes_as_one_of_homebrew_does() {
     assert_eq!(stands(&mut bench), [("Moth Radio".into(), Standing::Update)]);
     option(&mut bench, "Update");
     let sheet = prompt(&mut bench);
-    assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Update?", "Moth Radio 1.0.0 → 1.1.0"));
+    assert_eq!((sheet.title.as_str(), sheet.name.as_str()), ("Update?", "Moth Radio 1.1.0"));
     assert_eq!(lines(&sheet), ["Replaces moth-radio.3dsx", "Downloads from files.example.com"]);
     answer(&mut bench, Key::Y);
     finish(&mut bench);
