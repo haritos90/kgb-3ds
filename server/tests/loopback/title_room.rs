@@ -151,6 +151,8 @@ fn a_cancel_while_room_is_made_leaves_the_installed_title() {
 fn a_sender_gone_while_room_is_made_leaves_the_installed_title() {
     let (fixture, _, client) = waiting_for_room();
     drop(client);
+    // Its close arrives before a request sent after it.
+    assert_eq!(fixture.call("GET", "/:api/recent", &[], b"").status, 200);
     fs::remove_file(fixture.root.join(HELD)).unwrap();
     fixture.logged_at_rest();
     at_rest(&fixture);
