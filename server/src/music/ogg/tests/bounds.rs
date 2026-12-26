@@ -108,14 +108,14 @@ fn good_packets_that_give_no_sound_end_too() {
     assert_eq!(played.as_ref().err().and_then(Failure::carried), Some(Failure::SongDamaged));
 }
 
-/// Header packets on as few pages as hold them.
-fn write_packets(out: &mut Vec<u8>, serial: u32, packets: &[Vec<u8>]) {
+/// Header packets on pages of up to `parts` parts.
+fn write_packets(out: &mut Vec<u8>, serial: u32, packets: &[Vec<u8>], parts: usize) {
     let lacing = packets
         .iter()
         .flat_map(|packet| std::iter::repeat_n(255, packet.len() / 255).chain([(packet.len() % 255) as u8]));
     let (lacing, body) = (lacing.collect::<Vec<u8>>(), packets.concat());
     let (mut at, mut is_inside) = (0, false);
-    for (seq, page) in (1..).zip(lacing.chunks(255)) {
+    for (seq, page) in (1..).zip(lacing.chunks(parts)) {
         let size: usize = page.iter().map(|&part| usize::from(part)).sum();
         write_raw_page(out, u8::from(is_inside), 0, serial, seq, page, &body[at..at + size]);
         at += size;
@@ -123,18 +123,41 @@ fn write_packets(out: &mut Vec<u8>, serial: u32, packets: &[Vec<u8>]) {
     }
 }
 
-#[test]
-fn a_song_with_a_large_comment_opens_without_reading_it() {
+/// A song whose `comment` fills pages of `parts` parts.
+fn commented(comment: Vec<u8>, parts: usize) -> Vec<u8> {
     let (rate, serial) = (22_050, 0x1234_5678);
     let base = encode_ogg_sine(rate, 1, &[440.0], LENGTH, 64_000, &[]);
     let audio = page_spans(&base).into_iter().find(|&(from, _)| u64_le(&base[from..], 6).unwrap() > 0).unwrap().0;
+    let mut bytes = Vec::new();
+    write_ogg_page(&mut bytes, 0x02, 0, serial, 0, &[make_ident_packet(rate, 1, 64_000)]);
+    write_packets(&mut bytes, serial, &[comment, build_setup_packet(128)], parts);
+    bytes.extend(&base[audio..]);
+    bytes
+}
+
+#[test]
+fn a_large_cover_is_passed_in_few_reads_whatever_its_pages() {
+    let picture = [b"METADATA_BLOCK_PICTURE=".as_slice(), &vec![b'Q'; 2 * MIB]].concat();
+    let length = (picture.len() as u32).to_le_bytes();
+    let comment = [b"\x03vorbis\x03\0\0\0kgb\x01\0\0\0".as_slice(), &length, &picture, &[1]].concat();
+    let counts = [("small", 16), ("large", 255)].map(|(name, parts)| {
+        let fs = Counting::on(&format!("ogg-cover-{name}"));
+        let mut decoder = opened(&fs, &commented(comment.clone(), parts));
+        let to_open = fs.reads();
+        assert_eq!(drain_checked(&mut decoder).unwrap().len(), LENGTH, "{name}");
+        let before = fs.reads();
+        assert_eq!(probe(fs.open("/song.ogg").unwrap().as_mut()).unwrap().0.frames, Some(LENGTH as u64), "{name}");
+        (to_open, fs.reads() - before)
+    });
+    assert!(counts.iter().all(|&(to_open, for_tags)| to_open.max(for_tags) < 48), "{counts:?}");
+}
+
+#[test]
+fn a_song_with_a_large_comment_opens_without_reading_it() {
     let plain = b"\x03vorbis\x03\0\0\0kgb\0\0\0\0\x01".to_vec();
     let large = [plain.clone(), vec![0x5A; 8 * MIB]].concat();
     for (name, comment) in [("plain", plain), ("large", large)] {
-        let mut bytes = Vec::new();
-        write_ogg_page(&mut bytes, 0x02, 0, serial, 0, &[make_ident_packet(rate, 1, 64_000)]);
-        write_packets(&mut bytes, serial, &[comment, build_setup_packet(128)]);
-        bytes.extend(&base[audio..]);
+        let bytes = commented(comment, 255);
         let fs = Counting::on(&format!("ogg-comment-{name}"));
         let mut decoder = opened(&fs, &bytes);
         assert!(fs.bytes() < MIB, "{name}: {} read", fs.bytes());
