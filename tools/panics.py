@@ -4,7 +4,7 @@ import functools
 import re
 
 import call_sites
-import drops
+import objects
 import stack_rules
 from call_sites import PC, REGS
 
@@ -17,6 +17,7 @@ class After:
     def __init__(self, funcs, names, frames, calls, direct, elf, tables, reached, worst_stack):
         self.funcs, self.names, self.frames, self.calls, self.direct, self.elf = funcs, names, frames, calls, direct, elf
         self.tables, self.reached, self.worst_stack = tables, reached, worst_stack
+        self.objects = objects.Objects(elf, funcs)
         self.known_calls, self.messages, self.alone = {}, {}, {}
         self.by_name = {names[addr]: addr for addr in funcs}
         self.personalities = {self.by_name[name] for name in stack_rules.PERSONALITIES if name in self.by_name}
@@ -30,25 +31,10 @@ class After:
         others = set(self.hooks.values()) - {f"<{hook}{stack_rules.HOOK_SHIM}" for hook in stack_rules.HOOKS}
         return gone + [f"a panic hook that the check does not follow: {name}" for name in sorted(others)]
 
-    def methods(self, table):
-        """The functions of the table at `table`: a plain one, or a trait object's."""
-        is_table = self.elf.pointers.get(table) in self.funcs or self.elf.read_u32(table) == 0
-        found = self.listed(table, table) + self.listed(table, table + drops.TABLE_BYTES) if is_table else ()
-        # Another trait's table can stand among them.
-        return {addr for addr in found if addr in self.funcs}
-
-    def listed(self, table, at):
-        """The addresses that stand from `at` on, up to the next object."""
-        found = []
-        while at in self.elf.pointers and (at == table or at not in self.elf.starts):
-            found.append(self.elf.pointers[at])
-            at += 4
-        return found
-
     def held(self, addrs):
-        """Every function whose address, or whose object's table, the code at `addrs` holds."""
+        """Every function whose address the code at `addrs` holds, or finds in the data."""
         words = {word for addr in addrs for word in self.funcs[addr].held()}
-        return set().union(*({word} if word in self.funcs else self.methods(word) for word in words))
+        return set().union(*({word} if word in self.funcs else self.objects.functions(word) for word in words))
 
     def is_formatter(self, addr):
         return stack_rules.FORMATTER_RE.search(self.names[addr]) is not None
@@ -179,9 +165,9 @@ class After:
         found = self.held(self.reached[label] | self.ways(self.starts(label)).keys())
         for table in self.tables:
             # An error is formatted both ways, its table's first two methods.
-            both = self.listed(table, table + drops.TABLE_BYTES)[:2]
-            if len(both) == 2 and self.funcs.keys() >= {*both} and any(map(self.is_formatter, both)):
-                found |= self.methods(table)
+            both = {self.elf.pointers.get(table + at) if table + at < self.objects.bounds(table)[1] else None for at in (12, 16)}
+            if self.funcs.keys() >= both and any(map(self.is_formatter, both)):
+                found |= self.objects.functions(table)
         return frozenset(filter(self.is_formatter, found))
 
     @functools.cached_property
@@ -190,7 +176,7 @@ class After:
         payloads = self.held(addr for addr in self.funcs if self.hub in self.direct[addr])
         # The hook is handed what a payload's methods give.
         given, off = self.held(payloads), self.off_screen()
-        screen = self.need(self.hook, given.union(*map(self.methods, self.hooks)))
+        screen = self.need(self.hook, given.union(*map(self.objects.functions, self.hooks)))
         hook = screen if off is None else self.need(self.hook, given, off)
         return payloads, hook, screen, max(self.need(addr, payloads) for addr in self.called(self.hub) | payloads)
 

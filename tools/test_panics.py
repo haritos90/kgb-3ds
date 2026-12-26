@@ -37,6 +37,9 @@ TABLES = {PAYLOAD: ("get", "take"), ANY: ("type_id",), OTHER_TABLE: ("other",), 
 }
 
 
+DATA = {".rodata": elf_read.Section(".rodata", 1, PAYLOAD, 0, 0x1000)}
+
+
 def to(key):
     return f"{AT[key]:x} <{key}>"
 
@@ -69,7 +72,7 @@ FREE = 0x3000 // 4
 
 
 class AfterPanic(unittest.TestCase):
-    def verdict(self, names=None, tables=None, ratio=0.75, stack=0x3000, numbers=(), **changed):
+    def verdict(self, names=None, tables=None, ratio=0.75, stack=0x3000, numbers=(), plain=(), **changed):
         """The errors, and the figures of the hook, the rest of std and the screen's hook."""
         names = {at: name for key, at in AT.items() if (name := (NAMES | (names or {}))[key])}
         code = "".join(function(*(BODIES | changed).get(key, ("bx lr",)), start=AT[key]) for key in NAMES if AT[key] in names)
@@ -77,7 +80,7 @@ class AfterPanic(unittest.TestCase):
         for table, methods in (TABLES | (tables or {})).items():
             drop = AT["drop"] if table == OTHER_TABLE else 0
             words |= {table + 4 * i: word for i, word in enumerate((drop, 4, 4, *(AT.get(key, key) for key in methods)))}
-        words |= {PLAIN + 4 * i: AT[key] for i, key in enumerate(("type_id", "other", "type_id"))}
+        words |= {PLAIN + 4 * i: AT.get(key, key) for i, key in enumerate(plain or ("type_id", "other", "type_id"))}
         funcs = elf_read.parse_disasm(code)
         for fn in funcs.values():
             fn.numbers = set(numbers)
@@ -85,7 +88,7 @@ class AfterPanic(unittest.TestCase):
         with mock.patch("panics.check", side_effect=panics.check) as check:
             errors, report = check_stacks.analyze(
                 funcs, names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
-                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts=set(starts), symbols=[]),
+                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts={PLAIN, *starts}, sections=DATA, symbols=[]),
             )
         self.line = report[-1]
         if self.line is None:
@@ -269,32 +272,17 @@ class AfterPanic(unittest.TestCase):
         self.verdict(standing=(*BODIES["standing"], f".word 0x{AT['debug']:08x}"), debug=("sub sp, sp, #200", f".word 0x{AT['display']:08x}"), display=("sub sp, sp, #300",))
         self.assertEqual(self.message, ENTRY + MESSAGE + 300)
 
-    def reading(self, words, starts=(), numbers=()):
-        """What reads the tables of data with `words` at DEBUG; the linker wrote no address at `numbers`."""
-        after, data = object.__new__(panics.After), {DEBUG + 4 * i: word for i, word in enumerate(words)}
-        pointers = {at: word for at, word in data.items() if word >= min(AT.values()) and at not in numbers}
-        after.elf, after.funcs = mock.Mock(read_u32=data.get, pointers=pointers, starts=starts), dict.fromkeys(AT.values())
-        return after
-
     def test_a_number_that_equals_a_formatters_address_is_none(self):
         standing, place = (*BODIES["standing"], f".word 0x{AT['debug']:08x}"), AT["standing"] + 4 * len(BODIES["standing"])
         for numbers, cost in ((), 200), ([place], 0):
             self.verdict(standing=standing, debug=("sub sp, sp, #200",), numbers=numbers)
             self.assertEqual(self.message, ENTRY + MESSAGE + cost)
-        for numbers, found in ((), {AT["debug"]}), ([DEBUG + 12], set()):
-            self.assertEqual(self.reading((0, 4, 4, AT["debug"]), numbers=numbers).methods(DEBUG), found)
 
-    def test_a_table_is_read_up_to_the_next_object(self):
-        # Another trait's table is among the methods.
-        after = self.reading((0, 4, 4, AT["debug"], ANY, AT["other"], 7, AT["light"]), (DEBUG,))
-        self.assertEqual(after.methods(DEBUG), {AT["debug"], AT["other"]})
-        # Drop code follows the only method.
-        words, following = (0, 4, 4, AT["debug"], AT["drop"], 4, 4, AT["other"]), DEBUG + 16
-        for starts, listed in (((DEBUG, following), {AT["debug"]}), ((DEBUG,), {AT["debug"], AT["drop"]})):
-            after = self.reading(words, starts)
-            self.assertEqual(after.methods(DEBUG), listed)
-            self.assertEqual(after.methods(following), {AT["drop"], AT["other"]})
-            self.assertEqual(after.listed(DEBUG, following), [AT["drop"]] if len(listed) == 2 else [])
+    def test_a_pointer_goes_anywhere_in_an_object_that_the_path_holds(self):
+        light = ("sub sp, sp, #1000", f".word 0x{PLAIN:08x}", "ldr r3, [r0, #8]", "blx r3")
+        for plain, is_deep in (((7, 0, "other"), True), (("type_id", 7, 7, "other"), True), ((0, 4, 4, 7, "other"), True), ((7, OTHER_TABLE), True), ((7, 0), False)):
+            _, (*_, screen) = self.verdict(light=light, plain=plain, other=("sub sp, sp, #40000",))
+            self.assertEqual(screen >= 40000, is_deep, plain)
 
     def test_cold_code_on_the_way_to_a_panic_holds_formatters_too(self):
         names = {"other": "core::panicking::assert_failed::<x>", "cleanup": "core::panicking::assert_failed_inner"}

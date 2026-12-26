@@ -12,8 +12,46 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_stacks
+import elf_read
+import objects
 from test_call_sites import function
-from test_tables import GLUE, METHOD, REAL, image
+from test_tables import CODE, FUNCS, GLUE, METHOD, REAL, TABLE, WORK, image
+
+
+class Functions(unittest.TestCase):
+    """The functions that an object of the data leads to."""
+
+    def led_to(self, *words, **told):
+        """What each of the `words` of the data leads to."""
+        found = objects.Objects(image(*words, **told), FUNCS)
+        return [found.functions(TABLE + 4 * i) for i in range(len(words))]
+
+    def test_all_of_an_object_counts_and_nothing_of_the_next(self):
+        self.assertEqual(self.led_to(7, GLUE, 0, METHOD, WORK, 7, starts=(0, 4)), [{GLUE, METHOD}] * 4 + [{WORK}] * 2)
+        self.assertEqual(self.led_to(*REAL, GLUE, starts=(0, 4)), [{GLUE, METHOD}] * 4 + [{GLUE}])
+        self.assertEqual(self.led_to(7, 7), [set()] * 2)
+
+    def test_an_object_leads_to_those_that_it_holds(self):
+        self.assertEqual(self.led_to(TABLE + 8, 7, TABLE + 16, METHOD, WORK, starts=(0, 2, 4)), [{METHOD, WORK}] * 4 + [{WORK}])
+        # Each holds the other.
+        self.assertEqual(self.led_to(TABLE + 12, GLUE, TABLE, METHOD, starts=(0, 2)), [{GLUE, METHOD}] * 4)
+
+    def test_a_number_and_a_place_in_the_code_lead_nowhere(self):
+        self.assertEqual(self.led_to(GLUE, METHOD, numbers=[0]), [{METHOD}] * 2)
+        self.assertEqual(self.led_to(METHOD + 4, WORK), [{WORK}] * 2)
+        found = objects.Objects(image(*REAL), FUNCS)
+        self.assertEqual([found.functions(at) for at in (0, CODE, TABLE - 4, TABLE + 16)], [set()] * 4)
+
+    def test_every_section_but_the_code_and_the_threads_places_is_data(self):
+        for name, is_read in ((".data", True), (".init_array", True), (".text", False), (".tbss", False)):
+            sections = {name: elf_read.Section(name, 1, TABLE, 0, 8)}
+            elf = mock.Mock(pointers={TABLE + 4: GLUE}, starts=set(), sections=sections)
+            self.assertEqual(objects.Objects(elf, FUNCS).functions(TABLE), {GLUE} if is_read else set(), name)
+
+    def test_a_section_ends_an_object(self):
+        sections = {name: elf_read.Section(name, 1, at, 0, 8) for name, at in ((".rodata", TABLE), (".data", TABLE + 8))}
+        found = objects.Objects(mock.Mock(pointers={TABLE + 4: GLUE, TABLE + 12: WORK}, starts={TABLE}, sections=sections), FUNCS)
+        self.assertEqual([found.functions(TABLE + at) for at in (0, 4, 8, 12, 16)], [{GLUE}, {GLUE}, {WORK}, {WORK}, set()])
 
 
 class Untold(unittest.TestCase):
