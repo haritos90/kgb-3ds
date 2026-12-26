@@ -458,7 +458,9 @@ impl Playlists {
     fn tell_unsaved(&self, error: &io::Error, state: &State) {
         let fault = Fault::of_io(error);
         let mut inner = self.inner.locked();
-        if inner.unsaved.contains(&fault.failure) {
+        // An early edit's word goes first; the next try tells.
+        let is_held = matches!(inner.refused, Some(Refused::Create(_) | Refused::Edit(_)));
+        if is_held || inner.unsaved.contains(&fault.failure) {
             return;
         }
         inner.unsaved.push(fault.failure);

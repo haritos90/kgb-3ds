@@ -239,3 +239,19 @@ fn an_early_edit_over_a_file_that_cannot_be_read_is_told_once() {
     store.flush(&card.inner, &card.state).unwrap();
     assert!(loaded(&card.inner).is_favorite(SONG) && loaded(&card.inner).is_favorite(OTHER));
 }
+
+#[test]
+fn an_early_edit_without_room_is_told_before_the_save_that_fails() {
+    let fs = starred("playlists-two-words", SONG);
+    let at = |op: Op<'_>| matches!(op, Op::Create(_)).then_some(Act::Fail);
+    let card = Snag { inner: fs, state: state(), at: Box::new(at) };
+    let store = Playlists::with_max_bytes(100);
+    store.create("A list whose name takes room", &[]).unwrap();
+    store.toggle_favorite(OTHER).unwrap();
+    let words = [Refused::Edit(PlaylistError::TooLarge), Refused::Save(Failure::AccessDenied)];
+    for told in words.map(Some).into_iter().chain([None]) {
+        assert!(store.flush(&card, &card.state).is_err() && store.is_loaded());
+        assert_eq!(store.take_refused(), told);
+    }
+    assert_eq!(logged(&card.state), [format!("SAVE {PLAYLISTS_FILE}: access denied (permission denied)")]);
+}
