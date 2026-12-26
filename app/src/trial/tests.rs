@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use server::card::dirs;
 use server::host::HostSystem;
-use server::net::Server;
+use server::lock::LockExt;
 use server::platform::{Fs, Pacing};
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
 
@@ -325,6 +325,35 @@ fn a_refused_listener_is_paced_as_plain_until_one_gets_its_sizes() {
     run.is_refused = false;
     run.listen();
     assert_eq!(run.bench.app.io(), sized);
+}
+
+#[test]
+fn sizes_set_while_a_change_is_followed_get_their_own_listener() {
+    let mut run = Run::new("trial-late-sizes");
+    let smaller = Io { receive_buffer: 0x4000, ..MEASURED_IO };
+    // A change taken back still asks for a look.
+    [smaller, MEASURED_IO].into_iter().for_each(|io| _ = run.bench.fake.set_io(io));
+    *run.bench.fake.late_io.locked() = Some(smaller);
+    run.poll();
+    assert!(run.bench.app.server.is_some() && run.io() == smaller, "the sizes looked at were the listener's");
+    run.poll();
+    assert!(run.bench.app.server.is_none(), "the change went unseen");
+}
+
+#[test]
+fn sizes_set_while_no_server_is_there_wait_for_one() {
+    let mut run = Run::new("trial-sizes-between");
+    let smaller = Io { receive_buffer: 0x4000, ..MEASURED_IO };
+    run.close();
+    run.bench.fake.set_io(smaller);
+    run.poll();
+    // It asked for its sizes before they changed.
+    run.listen_with(MEASURED_IO);
+    run.poll();
+    assert!(run.bench.app.server.is_none(), "the change went unseen");
+    run.listen();
+    run.poll();
+    assert_eq!(run.server().buffers(), smaller.buffers());
 }
 
 #[test]

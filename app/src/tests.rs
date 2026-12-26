@@ -35,7 +35,7 @@ use server::host::HostSystem;
 use server::loader::Message;
 use server::lock::LockExt;
 use server::music::player::Output;
-use server::platform::{CoreLoad, ExefsPart, Fs, Media, PlayEvent, Space};
+use server::platform::{CoreLoad, ExefsPart, Fs, Io, Media, PlayEvent, Space};
 use server::state::{Note, State};
 use server::storage::joined::Storages;
 use server::storage::{GameCardSlot, Storage};
@@ -110,6 +110,8 @@ pub struct Fake {
     pub host: HostSystem,
     /// The socket sizes changed, as the console notes it.
     is_relistening: AtomicBool,
+    /// Set by somebody right after the pacing is next read.
+    pub late_io: Mutex<Option<Io>>,
     /// What downloads find; none is no network.
     site: Mutex<Option<Served>>,
     /// The address whose body breaks off halfway.
@@ -173,6 +175,7 @@ impl Fake {
             card,
             host,
             is_relistening: AtomicBool::default(),
+            late_io: Mutex::default(),
             site: Mutex::default(),
             cut: None,
             during: Mutex::default(),

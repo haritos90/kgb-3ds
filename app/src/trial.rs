@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use server::card;
 use server::config::Settings;
+use server::net::Server;
 use server::platform::{Io, MEASURED_IO, Worker};
 use server::state::Note as LogNote;
 use server::storage::NET_FILE;
@@ -56,8 +57,9 @@ impl Proof {
     pub fn follow(&mut self, app: &mut App, now: Instant) {
         self.follow_debug(app);
         self.judge(app);
-        let asked = app.plat.io().buffers();
-        if app.plat.take_relisten() && app.server.as_ref().is_some_and(|server| server.buffers() != asked) {
+        let Some(buffers) = app.server.as_ref().map(Server::buffers) else { return };
+        // Taken first: sizes set from here on raise it again.
+        if app.plat.take_relisten() && app.plat.io().buffers() != buffers {
             app.restart(Note::SocketSizeChanged, now);
         }
     }

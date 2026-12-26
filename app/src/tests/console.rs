@@ -73,7 +73,11 @@ impl Sockets for Fake {
 
 impl Pacing for Fake {
     fn io(&self) -> Io {
-        self.host.io()
+        let io = self.host.io();
+        if let Some(late) = self.late_io.locked().take() {
+            self.set_io(late);
+        }
+        io
     }
 
     fn set_io(&self, io: Io) -> bool {
