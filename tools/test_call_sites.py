@@ -189,7 +189,9 @@ class Values(unittest.TestCase):
         for lines, found in (
             (["mov r3, r1"], {("handed", 1, 0, False)}), (["movs r3, r1"], {("handed", 1, 0, False)}), (["adds r3, r1, #8"], {("handed", 1, 8, False)}), (["subs r3, r1, #8"], {("handed", 1, -8, False)}),
             (["ldr r3, [r1, #4]"], {("handed", 1, 4, True)}), (["ldr r3, [r1, #4]", "add r3, r3, #8"], {("handed", 1, 4, True)}), (["add r3, r1, #8", "ldr r3, [r3, #4]"], {("handed", 1, 12, True)}),
-            (["ldm r1!, {r2, r4}", "ldr r3, [r1, #4]"], {("handed", 1, 12, True)}), (["ldmda r1, {r2, r3}"], {("handed", 1, 0, True)}), (["ldmdb r1!, {r2, r3}"], {("handed", 1, -4, True)}),
+            (["ldm r1!, {r2, r4}", "ldr r3, [r1, #4]"], {("handed", 1, 12, True)}), (["ldmdb r1!, {r2, r4}", "ldr r3, [r1]"], {("handed", 1, -8, True)}),
+            (["add r3, r1, #8", "movne r3, r1", "add r3, r3, #4"], {("handed", 1, 12, False), ("handed", 1, 4, False)}),
+            (["ldmda r1, {r2, r3}"], {("handed", 1, 0, True)}), (["ldmdb r1!, {r2, r3}"], {("handed", 1, -4, True)}),
             (["ldr r3, [pc, #4]"], {("word", 0x100200, 0, False)}), (["ldr r3, [pc, #4]", "ldrne r3, [r1]"], {("word", 0x100200, 0, False), ("handed", 1, 0, True)}),
             (["mov r3, r5"], {("entry", 0x100000, 0, False)}), (["mov r3, #0"], {("made", 0x100000, 0, False)}), (["movs r3, #0"], {("made", 0x100000, 0, False)}),
         ):
@@ -199,8 +201,14 @@ class Values(unittest.TestCase):
             ((_, target, _),) = walk.calls
             self.assertEqual(walk.roots([target]), found, lines)
 
+    def test_a_store_at_a_place_that_a_register_tells_can_be_anywhere_near(self):
+        for line, exact, near in (("str r1, [r0, #4]", 1, 0), ("str r1, [r0, r2]", 0, 2), ("strex r3, r1, [r0]", 1, 0), ("strd r2, [r0, r4]", 0, 2), ("strb r1, [r0, r2]", 0, 0)):
+            fn = elf_read.parse_disasm(function(line, "bx lr"))[0x100000]
+            walk = Walk(fn.code, fn.words)
+            self.assertEqual((len(walk.stored), len(walk.scattered)), (exact, near), line)
+
     def test_only_the_number_0_is_nothing(self):
-        for line, is_nothing in (("mov r3, #0", True), ("movs r3, #0", True), ("movne r3, #0", True), ("mov r3, #4", False), ("mvn r3, #0", False), ("eor r3, r3, #0", False)):
+        for line, is_nothing in (("mov r3, #0", True), ("movs r3, #0", True), ("movne r3, #0", True), ("mov r3, #4", False), ("mov r3, #0x40", False), ("mvn r3, #0", False), ("eor r3, r3, #0", False)):
             fn = elf_read.parse_disasm(function(line, "blx r3"))[0x100000]
             walk = Walk(fn.code, fn.words)
             self.assertEqual(any(walk.is_nothing(what, of) for what, of, *_ in walk.roots([walk.calls[0][1]])), is_nothing, line)

@@ -68,18 +68,19 @@ class Settles(unittest.TestCase):
     def test_the_other_check_asks_its_own_rules(self):
         self.assertEqual(self.settled("svcControlMemory", "zz", settle=known_names.Rules(check_binary).settle, args=()), {("svcControlMemory", 0)})
 
-    def test_the_check_tells_of_two_names(self):
-        for twin, is_told in (("bsearch", True), ("zz", False)):
-            every, err = {"exit": [(CODE, "T")], twin: [(CODE, "T")]}, io.StringIO()
-            with (
-                mock.patch("elf_read.read_nm", return_value=({CODE: "exit"}, every)),
-                mock.patch("elf_read.read_objdump", return_value=function(*BOX_DROP)),
-                mock.patch("elf_read.Elf32", return_value=image()),
-                contextlib.redirect_stdout(io.StringIO()),
-                contextlib.redirect_stderr(err),
-            ):
-                self.assertEqual(check_stacks.main(["--elf", __file__]), 1)
-            self.assertEqual("the rules know one function by two names" in err.getvalue(), is_told)
+    def test_both_checks_tell_of_two_names(self):
+        for check, name, other in ((check_stacks, "exit", "bsearch"), (check_binary, "svcControlMemory", "userAppExit")):
+            for twin, is_told in ((other, True), ("zz", False)):
+                every, err = {name: [(CODE, "T")], twin: [(CODE, "T")]}, io.StringIO()
+                with (
+                    mock.patch("elf_read.read_nm", return_value=({CODE: name}, every)),
+                    mock.patch("elf_read.read_objdump", return_value=function(*BOX_DROP)),
+                    mock.patch("elf_read.Elf32", return_value=image()),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stderr(err),
+                ):
+                    self.assertEqual(check.main(["--elf", __file__]), 1)
+                self.assertEqual("the rules know one function by two names" in err.getvalue(), is_told, name)
 
 
 if __name__ == "__main__":
