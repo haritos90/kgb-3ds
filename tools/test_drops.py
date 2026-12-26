@@ -135,7 +135,7 @@ class Threads(unittest.TestCase):
         known = {at: f"app::f{at:x}" for at in code} | {ROOT: STANDING} | dict(names)
         budgets = {"Main": 0x40000, "Worker::Standing": 0x3000}
         errors, report = check_stacks.analyze(
-            funcs, known, {}, budgets, set(), overhead=0, tables=TABLES if tables is None else tables
+            funcs, known, {}, budgets, set(), overhead=0, tables=TABLES if tables is None else tables, coders=1
         )
         needed = int(report[0].split()[1])
         self.assertEqual(bool(errors), needed > 0x2400, errors)

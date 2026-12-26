@@ -16,6 +16,7 @@ import drops
 import elf_read
 import objects
 import panics
+import read_chains
 import stack_rules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -227,10 +228,13 @@ def analyze(
     overhead=stack_rules.TRAMPOLINE_OVERHEAD,
     tables=None,
     elf=None,
+    *,
+    coders,
 ):
     """Runs all stack-safety checks and returns `(errors, report_lines)`.
 
-    With `elf` the last two lines tell the deepest drop and what a panic needs."""
+    With `elf` the last two lines tell the deepest drop and what a panic needs.
+    `coders` is how many decoders of an archive can read from one another."""
     errors = []
     report = []
     frames, calls, direct_only, unresolved_routes = build_callgraph(
@@ -281,7 +285,7 @@ def analyze(
         budget = budgets[budget_key]
         graph = dropped.graph(addr)
         reached.setdefault(label, set()).update(graph[0])
-        raw_depth, chain = worst_stack(addr, *graph, addr_to_name)
+        raw_depth, chain = worst_stack(addr, *read_chains.unfold(addr, *graph, direct_only, addr_to_name, coders))
         total = raw_depth + overhead
         limit = int(budget * max_ratio)
         pct = 100.0 * total / budget if budget else 0.0
@@ -320,14 +324,10 @@ def analyze(
                 errors.append(f"disallowed threadCreate caller: {caller}")
             elif callee == "svcCreateThread" and caller not in stack_rules.ALLOWED_SVC_CREATE_THREAD:
                 errors.append(f"disallowed svcCreateThread caller: {caller}")
-            elif any(tok in callee for tok in stack_rules.STD_SPAWN_CALLEES) and not any(
-                p in caller for p in stack_rules.ALLOWED_STD_SPAWN
-            ):
+            elif any(tok in callee for tok in stack_rules.STD_SPAWN_CALLEES):
                 errors.append(f"disallowed std::thread::spawn caller: {caller} -> {callee}")
     for sym in all_by_name:
-        if any(tok in sym for tok in stack_rules.STD_SPAWN_CALLEES) and not any(
-            p in sym for p in stack_rules.ALLOWED_STD_SPAWN
-        ):
+        if any(tok in sym for tok in stack_rules.STD_SPAWN_CALLEES):
             errors.append(f"disallowed std::thread spawn symbol linked: {sym}")
 
     if elf is not None:
@@ -397,6 +397,7 @@ def main(argv=None):
         overhead=args.overhead,
         tables=tables,
         elf=elf,
+        coders=stack_rules.most_coders(args.root),
     )
     *threads, dropping, after_panic = report
     if not funcs:
@@ -414,6 +415,7 @@ def main(argv=None):
     if not threads:
         errors.append("zero thread roots checked in ELF")
     errors.extend(stack_rules.unmatched_rules(addr_to_name.values()))
+    errors.extend(read_chains.unlisted(addr_to_name, tables))
     errors.extend(drops.check_work(args.root))
 
     if args.verbose:

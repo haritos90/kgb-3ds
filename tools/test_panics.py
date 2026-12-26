@@ -89,6 +89,7 @@ class AfterPanic(unittest.TestCase):
             errors, report = check_stacks.analyze(
                 funcs, names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
                 max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts={PLAIN, *starts}, sections=DATA, symbols=[]),
+                coders=1,
             )
         self.line = report[-1]
         if self.line is None:

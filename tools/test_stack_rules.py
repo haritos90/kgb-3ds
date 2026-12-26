@@ -76,6 +76,7 @@ class TraitCallers(unittest.TestCase):
             " as server::platform::internet::Internet>": r"\.(?:link|fetch|handshake)\([^;{]*\b[Tt]rust\b",
             " as app::platform::Download>": r"\bdyn Download\b",
             " as server::music::player::types::Output>": r"\bdyn Output\b",
+            " as server::archive::Target>": r"\bdyn Target\b",
         }
         rules = dict(stack_rules.TRAIT_DISPATCH)
         for marker, ask in asks.items():
@@ -158,7 +159,7 @@ class TraitObjectDrops(unittest.TestCase):
     def verdict(self, name, method, code=CODE):
         """The check's result for a thread that calls `name`."""
         budgets = {"Main": 0x40000, "Worker::Standing": 0x3000}
-        return check_stacks.analyze(elf_read.parse_disasm(code), self.names(name, method), {}, budgets, set())
+        return check_stacks.analyze(elf_read.parse_disasm(code), self.names(name, method), {}, budgets, set(), coders=1)
 
     def assert_over_budget(self, name, code):
         errors, _ = self.verdict(name, self.METHODS[0], code)
@@ -218,7 +219,7 @@ class NewThreads(unittest.TestCase):
         places = {0x100000 + 0x100 * i: body for i, body in enumerate(bodies)}
         code = "".join(function(f"sub sp, sp, #{size}", *lines, start=at) for at, (_, size, *lines) in places.items())
         budgets = {"Main": 6000, "Worker::Standing": 0x3000, "Worker::Lane": 0x5000}
-        return check_stacks.analyze(elf_read.parse_disasm(code), {at: name for at, (name, *_) in places.items()}, {}, budgets, set())[0]
+        return check_stacks.analyze(elf_read.parse_disasm(code), {at: name for at, (name, *_) in places.items()}, {}, budgets, set(), coders=1)[0]
 
     def test_a_start_is_not_charged_for_what_the_new_thread_runs(self):
         # Lane may use 15,360 B: 2,048 for its start, 12,016 for its deepest call.
@@ -280,7 +281,10 @@ class ClosureRules(unittest.TestCase):
         "server::x509::path::walk",
         "app::homebrew::run::go",
         "<server::vfs::Served as server::platform::fs::Fs>::stat",
-        "server::archive::sevenz::list",
+        "<server::archive::Destination as server::archive::Target>::file",
+        "server::archive::unpack",
+        "server::archive::zip::extract::{closure#2}",
+        "server::archive::write_file::{closure#0}",
         "server::homebrew::response::ask",
     )
 
@@ -290,7 +294,7 @@ class ClosureRules(unittest.TestCase):
             ("<app::plat::sound::Sound as server::music::player::types::Output>::play", "no callee: server::music::player::types::Output"),
             ("<app::plat::Plat as server::platform::threads::Threads>::x", "no callee: server::platform::threads::Threads"),
             ("<sevenz_rust2::reader::BoundedReader<x> as alloc::io::read::Read>::read", "no callee: reads of an archive"),
-            ("server::archive::sevenz::list", "no caller: reads of an archive"),
+            ("server::archive::zip::extract::{closure#2}", "no callee: members of an archive"),
             ("server::x509::path::walk", "no caller: server::x509::verify::Verify"),
         ):
             errors = stack_rules.unmatched_rules([*named, *(name for name in self.DISPATCH if name != gone)])

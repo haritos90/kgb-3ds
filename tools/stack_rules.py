@@ -4,6 +4,7 @@ import os
 import re
 
 import call_sites
+import read_chains
 
 TRAMPOLINE_OVERHEAD = 2048
 DEFAULT_MAX_RATIO = 0.75
@@ -51,13 +52,9 @@ FRAME_CEILINGS = {
 ALLOWED_DYNAMIC_SP = {"archive_rename"}
 
 # Allowed callers of low-level thread creation primitives.
-ALLOWED_PTHREAD_CREATE = (
-    "app::plat::thread::",
-    "<lzma_rust2::lzma2_reader_mt::Lzma2ReaderMt<",
-)
+ALLOWED_PTHREAD_CREATE = ("app::plat::thread::",)
 ALLOWED_THREAD_CREATE = {"pthread_create", "ndspInit", "aptInit", "gspInit"}
 ALLOWED_SVC_CREATE_THREAD = {"threadCreate"}
-ALLOWED_STD_SPAWN = ("lzma_rust2::lzma2_reader_mt::Lzma2ReaderMt<",)
 STD_SPAWN_CALLEES = (
     "std::thread::spawn<",
     "std::thread::spawn::",
@@ -111,7 +108,7 @@ ALLOWED_SCC_PREFIXES = (
     "<ui::edit::vim::Vim>::",
 )
 
-# Non-thread FnOnce<()> vtable shims (callbacks, CRT hooks, dormant 7z MT).
+# Non-thread FnOnce<()> vtable shims (callbacks, CRT hooks).
 NON_THREAD_CLOSURES = (
     "<std::rt::lang_start<()>::",
     "<std::sys::personality::gcc::find_eh_action::",
@@ -128,7 +125,6 @@ NON_THREAD_CLOSURES = (
     "<<app::nav::music::views::scan::ScanJob>::run::",
     "<app::nav::music::resume::queue::build_resume_queue::",
     "<app::nav::lane::mark_finished as core::ops::function::FnOnce<()>>::",
-    "<std::thread::lifecycle::spawn_unchecked<<lzma_rust2::lzma2_reader_mt::Lzma2ReaderMt<",
 )
 
 # Maps thread closure symbol patterns to (label, budget_key).
@@ -252,6 +248,7 @@ TRAIT_DISPATCH = (
         and "Output>" not in n,
     ),
     (" as server::x509::verify::Verify>", lambda n: "server::x509::" in n and "Verify>" not in n),
+    (" as server::archive::Target>", lambda n: any(f"server::archive::{k}" in n for k in ("rar::extract", "sevenz::extract", "zip::extract", "unpack", "wants"))),
     (
         " as app::platform::Download>",
         lambda n: any(
@@ -293,6 +290,11 @@ def is_stream(name, kinds=("read::Read", "Read", "write::Write", "Write")):
     return any(f"::io::{kind}>" in name for kind in kinds)
 
 
+# What unpacks a member, handed to where the member goes.
+UNPACK_RE = re.compile(r"server::archive::\w+::extract(?:::\{closure#\d+\})+(?:::<.+>)?$")
+UNPACK_SHIM = " as core::ops::function::FnOnce<(&mut server::archive::Output,)>>::call_once::{shim:vtable#0}"
+
+
 # Calls through a wrapper: (what for, callee, caller).
 STREAM_DISPATCH = (
     (
@@ -300,10 +302,11 @@ STREAM_DISPATCH = (
         lambda n: "<app::plat::fs::Archive as server::platform::fs::Fs>" in n,
         lambda n: " as server::platform::fs::Fs>" in n and "app::plat::fs::Archive" not in n,
     ),
+    ("reads of an archive", read_chains.is_reader, read_chains.is_caller),
     (
-        "reads of an archive",
-        lambda n: ("sevenz" in n or "lzma" in n) and is_stream(n, ("read::Read", "Read")),
-        lambda n: ("server::archive::sevenz" in n or "sevenz_rust2::reader" in n) and "::io::read::Read>" not in n,
+        "members of an archive",
+        lambda n: UNPACK_RE.match(n) or n.startswith("<server::archive::") and n.endswith(UNPACK_SHIM),
+        lambda n: "server::archive::write_file" in n or " as server::archive::Target>" in n,
     ),
     (
         "bytes of a connection",
@@ -328,6 +331,12 @@ def parse_const_usize(text, name):
     if not match:
         raise ValueError(f"{name} not found")
     return int(match.group(1).replace("_", ""), 0)
+
+
+def most_coders(root):
+    """The most coders in a row that the 7z reader accepts."""
+    with open(os.path.join(root, "vendor/sevenz-rust2/src/reader.rs"), encoding="utf-8") as handle:
+        return parse_const_usize(handle.read(), "MAX_CODERS_IN_A_ROW")
 
 
 def parse_worker_roles(text):

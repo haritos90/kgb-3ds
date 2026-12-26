@@ -259,6 +259,7 @@ class AnalysisChecks(unittest.TestCase):
             elf_stacksize=0x40000,
             rsf_stacksize=0x40000,
             cia_stacksize=0x40000,
+            coders=1,
         )
         self.assertEqual(errors, [])
         self.assertEqual(len(report), 2)
@@ -280,7 +281,7 @@ class AnalysisChecks(unittest.TestCase):
             0x10004C: "<server::music::player::Player>::open_from",
             0x100098: "<server::music::mp3::Mp3 as server::music::decode::Decoder>::open",
         }
-        errors, _ = check_stacks.analyze(funcs, names, {}, sample_budgets(), set())
+        errors, _ = check_stacks.analyze(funcs, names, {}, sample_budgets(), set(), coders=1)
         joined = "\n".join(errors)
         self.assertIn("stack budget exceeded: Music", joined)
         self.assertIn("frame too large", joined)
@@ -291,7 +292,7 @@ class AnalysisChecks(unittest.TestCase):
   100000: e24ddd12 sub sp, sp, #1152
 """
         names = {0x100000: "app::crash::keep::<app::plat::bare::rest, app::plat::bare::add_panic>"}
-        errors, _ = check_stacks.analyze(elf_read.parse_disasm(disasm), names, {}, sample_budgets(), set())
+        errors, _ = check_stacks.analyze(elf_read.parse_disasm(disasm), names, {}, sample_budgets(), set(), coders=1)
         self.assertIn("frame too large: app::crash::keep", "\n".join(errors))
 
     def test_catches_http_route_handler_budget_overflow(self):
@@ -311,7 +312,7 @@ class AnalysisChecks(unittest.TestCase):
             0x10004C: "server::router::dispatch",
             0x100098: "server::api::status::info",
         }
-        errors, _ = check_stacks.analyze(funcs, names, {}, sample_budgets(), {"server::api::status::info"})
+        errors, _ = check_stacks.analyze(funcs, names, {}, sample_budgets(), {"server::api::status::info"}, coders=1)
         self.assertTrue(any("stack budget exceeded: Connection" in err for err in errors), errors)
 
     def test_catches_unclassified_closure_and_stacksize_mismatch(self):
@@ -324,7 +325,7 @@ class AnalysisChecks(unittest.TestCase):
             0x100000: "<app::brand_new::worker::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}",
         }
         errors, _ = check_stacks.analyze(
-            funcs, names, {}, sample_budgets(), set(), elf_stacksize=0x20000, rsf_stacksize=0x10000, cia_stacksize=0x8000
+            funcs, names, {}, sample_budgets(), set(), elf_stacksize=0x20000, rsf_stacksize=0x10000, cia_stacksize=0x8000, coders=1
         )
         joined = "\n".join(errors)
         self.assertIn("unclassified FnOnce<()> closure", joined)
@@ -363,7 +364,7 @@ class AnalysisChecks(unittest.TestCase):
                 (0x100210, "t")
             ],
         }
-        errors, _ = check_stacks.analyze(funcs, names, all_syms, sample_budgets(), set())
+        errors, _ = check_stacks.analyze(funcs, names, all_syms, sample_budgets(), set(), coders=1)
         joined = "\n".join(errors)
         self.assertIn("unallowlisted recursion SCC", joined)
         self.assertIn("dynamic SP allocation in app::bad::alloca_user", joined)
@@ -393,7 +394,7 @@ class AnalysisChecks(unittest.TestCase):
                 0x100020: "server::mdns::run_leaf",
             }
             budgets = sample_budgets() | {"Worker::Mdns": 0x8000}
-            errors, _ = check_stacks.analyze(funcs, names, {}, budgets, set())
+            errors, _ = check_stacks.analyze(funcs, names, {}, budgets, set(), coders=1)
             self.assertTrue(any("stack budget exceeded: Mdns" in err for err in errors), errors)
             self.assertTrue(any("top frames: server::mdns::run_body=16384B" in err for err in errors), errors)
 
@@ -418,7 +419,7 @@ class AnalysisChecks(unittest.TestCase):
             0x1000E0: "server::dav::get::get",
         }
         routes = {"server::api::debug::internet", "server::dav::get", "server::api::missing::nope"}
-        errors, _ = check_stacks.analyze(funcs, names, {}, sample_budgets(), routes)
+        errors, _ = check_stacks.analyze(funcs, names, {}, sample_budgets(), routes, coders=1)
         joined = "\n".join(errors)
         self.assertIn("stack budget exceeded: Connection", joined)
         self.assertIn("HTTP route handler resolved to zero ELF symbols: server::api::missing::nope", joined)
