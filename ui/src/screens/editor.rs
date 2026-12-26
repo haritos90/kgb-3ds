@@ -44,9 +44,9 @@ pub struct EditorLayout;
 /// The layout of every document on the editing page.
 pub static EDITOR_LAYOUT: EditorLayout = EditorLayout;
 
-/// A tab's room, in sixteenths of a pixel.
-fn tab_advance() -> i32 {
-    TAB_SPACES * i32::from(Text::Body.face().glyph(' ').advance)
+/// A tab's room, in whole pixels.
+fn tab_width() -> i32 {
+    (TAB_SPACES * i32::from(Text::Body.face().glyph(' ').advance) + SIXTEENTHS / 2) / SIXTEENTHS
 }
 
 impl Layout for EditorLayout {
@@ -55,7 +55,8 @@ impl Layout for EditorLayout {
     }
 
     fn wrap(&self, line: &str, row: &mut dyn FnMut(usize, usize)) {
-        let tab = Span::even(tab_advance());
+        // The text before it may end half a pixel later.
+        let tab = Span::even(tab_width() * SIXTEENTHS + SIXTEENTHS / 2);
         let spans = line.char_indices().zip(Text::Body.face().spans(line));
         let spans = spans.map(|(at, span)| (at, if at.1 == '\t' { tab } else { span }));
         wrap_spans(spans, line.len(), LIST_RIGHT - TEXT_LEFT, row);
@@ -68,8 +69,7 @@ impl Layout for EditorLayout {
 
 /// Each piece between tabs with its place; returns the width.
 fn tabbed(text: &str, mut piece: impl FnMut(i32, &str)) -> i32 {
-    let tab = (tab_advance() + SIXTEENTHS / 2) / SIXTEENTHS;
-    let mut x = 0;
+    let (tab, mut x) = (tab_width(), 0);
     for (i, part) in text.split('\t').enumerate() {
         x += if i > 0 { tab } else { 0 };
         piece(x, part);
@@ -282,5 +282,17 @@ mod tests {
         assert!(rows.iter().all(|row| EDITOR_LAYOUT.width(row) <= LIST_RIGHT - TEXT_LEFT), "{rows:?}");
         assert!((EDITOR_LAYOUT.width("\tkey") - EDITOR_LAYOUT.width("    key")).abs() <= 1);
         assert_eq!(EDITOR_LAYOUT.shown(), EDITOR_ROWS);
+    }
+
+    #[test]
+    fn rows_with_tabs_between_words_fit_the_page() {
+        let pieces = ["I\t", "*\t", "key\t", "\t", "name = 1\t"];
+        for piece in pieces {
+            let line = format!("{}end", piece.repeat(60));
+            EDITOR_LAYOUT.wrap(&line, &mut |start, end| {
+                let row = &line[start..end];
+                assert!(EDITOR_LAYOUT.width(row) <= LIST_RIGHT - TEXT_LEFT, "{row:?}: {}", EDITOR_LAYOUT.width(row));
+            });
+        }
     }
 }
