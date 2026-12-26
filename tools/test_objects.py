@@ -62,9 +62,9 @@ class Put(unittest.TestCase):
 
     STATIC, NEXT, CONSTANT = TABLE, TABLE + 8, TABLE + 0x100
 
-    def led_to(self, *lines, at=STATIC, name=".data", numbers=()):
+    def led_to(self, *lines, at=STATIC, name=".data", numbers=(), third=CONSTANT):
         """What the static at `at` leads to where `lines` run with it in `r0`, a function in `r1` and a constant object in `r2`."""
-        words = (self.STATIC, METHOD, self.CONSTANT)
+        words = (self.STATIC, METHOD, third)
         load = [f"ldr r{reg}, [pc, #{4 * len(lines) + 8}]" for reg in range(3)]
         funcs = elf_read.parse_disasm(function(*load, *lines, "bx lr", *(f".word 0x{word:08x}" for word in words), start=CODE)) | FUNCS
         funcs[CODE].numbers = {CODE + 4 * (len(load) + len(lines) + 1 + i) for i in numbers}
@@ -108,17 +108,23 @@ class Put(unittest.TestCase):
         for lines in (("ldr r1, [r1]",), ("ldr r1, [r1, #4]",), ("add r1, r1, #4",), ("ldr r1, [r1]", "ldr r1, [r1, #8]")):
             self.assertEqual(self.put({"f": ("ldr r0, =a", "ldr r1, =b", *lines, "str r1, [r0]")}, a=(), b=("on",)), [{"on"}, {"on"}], lines)
 
+    def test_what_is_put_where_a_static_points_to_counts_for_it(self):
+        for lines in (("ldr r0, [r0]", "str r1, [r0]"), ("ldr r0, [r0]", "str r1, [r0, #256]"), ("ldr r0, [r0, #4]", "ldr r0, [r0]", "str r1, [r0, r2]")):
+            self.assertEqual(self.put({"f": ("ldr r0, =a", "ldr r1, =on", *lines)}, a=(), b=()), [{"on"}, set()], lines)
+
     def test_what_a_called_function_puts_there_counts(self):
         gives = ("ldr r0, =a", "ldr r1, =b", "bl f")
         for code, is_put in (
             ({"memcpy": gives[:0]}, False), ({"f": ("str r1, [r0, #4]",)}, True), ({"f": ("str r0, [r1]",)}, False), ({"f": ("ldr r1, [r1]", "str r1, [r0]")}, True),
-            ({"f": ("str r2, [r0]",)}, False), ({"f": ("b g",), "g": ("str r1, [r0]",)}, True), ({"f": ("mov r2, r0", "mov r0, r1", "mov r1, r2", "bl g"), "g": ("str r1, [r0]",)}, False),
+            ({"f": ("str r2, [r0]",)}, False), ({"f": ("str r1, [r2]",)}, False), ({"f": ("str r1, [r0, r3]",)}, True), ({"f": ("b g",), "g": ("str r1, [r0]",)}, True), ({"f": ("mov r2, r0", "mov r0, r1", "mov r1, r2", "bl g"), "g": ("str r1, [r0]",)}, False),
             ({"f": ("blx r3",)}, True), ({"f": ("mov r1, #0", "blx r3")}, False),
             # Each calls the other, and only one puts it there.
             ({"f": ("push {r4, r5, r6, lr}", "mov r4, r0", "mov r5, r1", "bl g", "str r5, [r4]"), "g": ("b f",)}, True), ({"f": ("b g",), "g": ("b f",)}, False),
         ):
             code = {"f": ("bx lr",)} | code
             self.assertEqual(self.put({"app": gives, **code}, a=(), b=("on",)), [{"on"} if is_put else set(), {"on"}], code)
+        either = ("ldr r0, =a", "cmp r3, #0", "ldrne r0, =b", "ldr r1, =on", "bl f")
+        self.assertEqual(self.put({"app": either, "f": ("str r1, [r0]",)}, a=(), b=()), [{"on"}, {"on"}])
         for name, is_copy in (("memcpy", True), ("memmove", True), ("__aeabi_memcpy4", True), ("memcmp", False)):
             for order, found in ((("a", "b"), [{"on"}, {"on"}]), (("b", "a"), [set(), {"on"}])):
                 code = {name: ("bx lr",), "app": (f"ldr r0, ={order[0]}", f"ldr r1, ={order[1]}", f"bl {name}")}
@@ -131,6 +137,7 @@ class Put(unittest.TestCase):
     def test_a_number_is_put_nowhere(self):
         for numbers in ([0], [1]):
             self.assertEqual(self.led_to("str r1, [r0]", numbers=numbers), set())
+        self.assertEqual(self.led_to("str r1, [r0]", "str r1, [r2]", numbers=[0], third=self.NEXT), set())
 
 
 class Strays(unittest.TestCase):

@@ -80,6 +80,9 @@ class Follows(unittest.TestCase):
         base, data = HOOKS | {"on": ("bx lr",), "too": ("ldr r1, =on", "bl hook")}, {"first": ()}
         for lines in (("mov r1, #4", "bl hook"), ("cmp r0, #0", "mov r1, r5", "ldrne r1, =on", "bl hook"), ("ldr r1, [sp]", "bl hook")):
             self.assertEqual(self.refuse(base | {"app": lines}, data), "what f calls through a pointer is not known: app keeps one that is not followed", lines)
+        # One that is handed in memory is not looked for.
+        code = {"f": CALLS_STATIC, "keeps": ("ldr r1, [r1]", "ldr r0, =kept", "str r1, [r0]"), "app": ("ldr r1, =table", "bl keeps")}
+        self.assertIn("app keeps one that is not followed", self.refuse(code, {"kept": ("f",), "table": ("f",)}))
         # Someone who holds the library's function can hand it anything.
         for name in ("hook", "too"):
             told = self.refuse(base | {"too": ("bl hook",), "app": (f"ldr r3, ={name}",)}, data)
@@ -92,6 +95,7 @@ class Follows(unittest.TestCase):
         self.assertEqual(self.follow(base, names=names), {"on"})
         self.assertEqual(self.follow(base | {"h": ("mov r1, #0", "b f")}, names=names), {"on"})
         self.assertEqual(self.follow(base | {"g": ("ldr r1, =kept", "ldr r1, [r1]", "bl f")}, {"kept": ("on",)}, names=names), {"on"})
+        self.assertEqual(self.follow(base | {"g": ("ldr r1, =next", "ldr r1, [r1, #-4]", "bl f")}, {"kept": (*[None] * 63, "on"), "next": ()}, names=names), {"on"})
         for lines in (("mov r1, r5", "bl f"), ("mov r1, #4", "bl f"), ("ldr r1, =kept", "bl f")):
             self.assertIn("g gives _fwalk_sglue one that is not followed", self.refuse(base | {"g": lines}, {"kept": ("on",)}, names=names), lines)
         self.assertIn("more than one function is named _fwalk_sglue", self.refuse(base | {"h": ("bx lr",)}, names=names | {"h": "_fwalk_sglue"}))
@@ -106,10 +110,11 @@ class Follows(unittest.TestCase):
         # A list that is read from its end, up to the next object.
         self.assertEqual(self.follow(base | {"f": ("ldr r4, =next", "ldr r3, [r4, #-4]", "blx r3")}, {"kept": (*[None] * 63, "on"), "next": ()}), {"on"})
         self.assertIn("nothing puts a function into kept", self.refuse(base, {"kept": ()}))
-        for lines in (("ldr r1, [sp]", "str r1, [r0]"), ("bl other", "ldr r3, =kept", "str r0, [r3]"), ("ldr r1, [sp]", "cmp r2, #0", "ldrne r1, =other", "str r1, [r0]")):
+        for lines in (("ldr r1, [sp]", "str r1, [r0]"), ("bl other", "ldr r3, =kept", "str r0, [r3]"), ("ldr r1, [sp]", "cmp r2, #0", "ldrne r1, =other", "str r1, [r0]"), ("ldr r0, [r0]", "ldr r1, [sp]", "str r1, [r0, #4]")):
             self.assertIn("app keeps one that is not followed", self.refuse(base | {"app": ("ldr r0, =kept", *lines)}, {"kept": ("on",)}), lines)
         # Beside it anything may stand.
         self.assertEqual(self.follow(base | {"app": ("ldr r0, =kept", "ldr r1, [sp]", "str r1, [r0, #4]")}, {"kept": ("on",)}), {"on"})
+        self.assertEqual(self.follow(base | {"app": ("ldr r0, =kept", "mov r1, #0", "str r1, [r0]")}, {"kept": ("on",)}), {"on"})
         # What nobody can fill is empty.
         event = {"f": tuple(line.replace("kept", "gspEventCb") for line in CALLS_STATIC)}
         self.assertEqual(self.follow(event, {"gspEventCb": ()}), set())
@@ -126,8 +131,11 @@ class Follows(unittest.TestCase):
         rust = {"f": CALLS_STATIC, "on": ("bx lr",)}
         for data, why in (({"kept": ("on",)}, []), ({"kept": ()}, ["nothing puts a function into 0x500000"]), ({"kept": ("on",), "devoptab_list": ("kept",), "dotab_x": ("on",)}, [])):
             self.assertEqual(program(rust, data, names={"f": "app::f"})[0].errors, [f"what app::f calls through a pointer is not known: {each}" for each in why])
-        device = program({"f": ("ldr r3, =dotab_x", "ldr r3, [r3]", "blx r3"), "on": ("bx lr",)}, {"dotab_x": ("on",), "devoptab_list": ("dotab_x",)}, names={"f": "app::f"})[0]
-        self.assertEqual(device.errors, ["what app::f calls through a pointer is not known: it calls a device without the file calls"])
+        self.assertEqual(program({"f": ("ldr r2, =kept", "ldr r3, =on", "blx r3"), "on": ("bx lr",)}, {"kept": ()}, names={"f": "app::f"})[0].errors, [])
+        code = {"on": ("bx lr",), "app": ("ldr r0, =mine", "ldr r1, =dotab_x", "str r1, [r0]")}
+        for lines in (("ldr r3, =dotab_x", "ldr r3, [r3]", "blx r3"), ("ldr r3, =mine", "ldr r3, [r3]", "ldr r3, [r3, #8]", "blx r3"), ("ldr r3, =devoptab_list", "ldr r3, [r3]", "blx r3")):
+            device = program(code | {"f": lines}, {"dotab_x": ("on",), "devoptab_list": ("dotab_x",), "mine": ()}, names={"f": "app::f"})[0]
+            self.assertEqual(device.errors, ["what app::f calls through a pointer is not known: it calls a device without the file calls"], lines)
         # C++ has names with `::` too.
         self.assertEqual(len(program({"f": ("blx r0",)}, names={"f": "x::f()"}, raw="_ZN1x1fEv")[0].errors), 1)
 

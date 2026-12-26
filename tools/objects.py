@@ -60,13 +60,14 @@ class Objects:
             held = self.funcs[addr].held()
             stores = [(base, offset, values) for (base, offset), values in walk.stored.items()] + [(base, None, values) for base, values in walk.scattered.items()]
             for base, offset, values in stores:
-                for at in {of + step for what, of, step, is_loaded in walk.roots([base]) if what == "word" and of in held and not is_loaded}:
-                    if not (place := self.changing_at(at + (offset or 0))):
+                for at, is_loaded in {(of + step, is_loaded) for what, of, step, is_loaded in walk.roots([base]) if what == "word" and of in held}:
+                    # What a static points to counts as a part of it.
+                    if not (place := self.changing_at(at + (0 if is_loaded else offset or 0))):
                         continue
                     roots = walk.roots(values)
                     put[place] |= told(roots, held)
                     if not all(what in ("word", "handed") or walk.is_nothing(what, of) for what, of, *_ in roots):
-                        lost[place if offset is None else at + offset].add(addr)
+                        lost[place if is_loaded or offset is None else at + offset].add(addr)
                     if any(what == "handed" for what, *_ in roots):
                         keepers[addr].add(place)
             for to, calls in walk.passed.items():
@@ -117,7 +118,7 @@ class Objects:
         todo, kept = [*keepers], defaultdict(set)
         for addr in keepers:
             walk = self.walks[addr]
-            kept[addr] |= {of for values in [*walk.stored.values(), *walk.scattered.values()] for what, of, _, is_loaded in walk.roots(values) if what == "handed" and not is_loaded}
+            kept[addr] |= set().union(*(handed(walk, values) for values in [*walk.stored.values(), *walk.scattered.values()]))
         while todo:
             keeper = todo.pop()
             if keeper in self.pointers.values():
