@@ -15,6 +15,11 @@ use crate::language;
 use crate::tests::{Bench, Gate, answered, card, wait_until, wav};
 use crate::whole::FsExt;
 
+/// Whether the check of playlist `id` still holds.
+fn is_checked(bench: &Bench, id: &str) -> bool {
+    bench.nav.music.playlist_io.has_checked_playlist(id, bench.nav.music.playlists.stamp(id))
+}
+
 #[test]
 fn user_playlist_song_options_shows_remove_missing_on_valid_row() {
     let mut bench = music("music-user-playlist-remove-missing", &["live.wav", "gone.wav"]);
@@ -69,21 +74,20 @@ fn playlist_check_lru_preserves_multiple_playlists_and_evicts_at_cap() {
     bench.app.sd.remove_file("/music/gone_b.wav").unwrap();
 
     // Opening First then Second keeps both cached in LRU.
-    let rev = bench.nav.music.playlists.revision();
     bench.tap(Touch::Filter(3));
     bench.screens();
     bench.press(Key::Down);
     bench.press(Key::A);
     bench.screens();
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&first, rev));
+    assert!(is_checked(&bench, &first));
     assert_eq!(bench.nav.music.playlist_missing_count(&first), 1);
 
     bench.press(Key::B);
     bench.press(Key::Down);
     bench.press(Key::A);
     bench.screens();
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&first, rev), "First stays cached");
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&second, rev), "Second is cached");
+    assert!(is_checked(&bench, &first), "First stays cached");
+    assert!(is_checked(&bench, &second), "Second is cached");
     assert_eq!(bench.nav.music.playlist_io.checked_len(), 2);
     assert_eq!(bench.nav.music.playlist_missing_count(&first), 1);
     assert_eq!(bench.nav.music.playlist_missing_count(&second), 1);
@@ -96,20 +100,18 @@ fn playlist_check_lru_preserves_multiple_playlists_and_evicts_at_cap() {
         bench.nav.music.playlists.add_track(&id, "/music/a.wav").unwrap();
         extra.push(id);
     }
-    let rev = bench.nav.music.playlists.revision();
     // Step across 16 playlists from First through List 13.
     bench.press(Key::Up);
     bench.screens();
-    assert_eq!(bench.nav.music.playlist_io.checked_len(), 1);
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&first, rev));
-    assert!(!bench.nav.music.playlist_io.has_checked_playlist(&second, rev));
+    assert_eq!(bench.nav.music.playlist_io.checked_len(), 2, "new lists leave the checked ones");
+    assert!(is_checked(&bench, &first) && is_checked(&bench, &second));
     for _ in 0..15 {
         bench.press(Key::Down);
         bench.screens();
     }
     assert_eq!(bench.nav.music.playlist_io.checked_len(), 16);
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&first, rev));
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&second, rev));
+    assert!(is_checked(&bench, &first));
+    assert!(is_checked(&bench, &second));
 
     // Re-focus First to promote it ahead of Second.
     for _ in 0..15 {
@@ -123,9 +125,9 @@ fn playlist_check_lru_preserves_multiple_playlists_and_evicts_at_cap() {
     }
     bench.screens();
     assert_eq!(bench.nav.music.playlist_io.checked_len(), 16);
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&first, rev), "promoted First survives eviction");
-    assert!(!bench.nav.music.playlist_io.has_checked_playlist(&second, rev), "unpromoted Second evicted");
-    assert!(bench.nav.music.playlist_io.has_checked_playlist(&extra[14], rev));
+    assert!(is_checked(&bench, &first), "promoted First survives eviction");
+    assert!(!is_checked(&bench, &second), "unpromoted Second evicted");
+    assert!(is_checked(&bench, &extra[14]));
 
     // Invalidation clears every cached entry cleanly.
     bench.nav.music.playlist_io.invalidate_checked();
@@ -280,7 +282,6 @@ fn fast_scroll_at_top_level_playlists_cancels_previous_check_and_checks_next() {
     bench.nav.music.playlists.add_track(&alpha, "/music/a.wav").unwrap();
     bench.nav.music.playlists.add_track(&beta, "/music/b.wav").unwrap();
     bench.nav.music.playlists.add_track(&beta, "/music/gone_b.wav").unwrap();
-    let rev = bench.nav.music.playlists.revision();
     bench.tap(Touch::Tab(Tab::Music));
     bench.tap(Touch::Filter(3));
     bench.screens();
@@ -307,11 +308,11 @@ fn fast_scroll_at_top_level_playlists_cancels_previous_check_and_checks_next() {
     wait_until(
         || {
             bench.screens();
-            bench.nav.music.playlist_io.has_checked_playlist(&beta, rev)
+            is_checked(&bench, &beta)
         },
         "Beta check never completed",
     );
-    assert!(!bench.nav.music.playlist_io.has_checked_playlist(&alpha, rev), "cancelled Alpha not cached");
+    assert!(!is_checked(&bench, &alpha), "cancelled Alpha not cached");
     assert_eq!(bench.nav.music.playlist_missing_count(&beta), 1);
 }
 

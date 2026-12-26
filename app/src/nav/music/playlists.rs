@@ -15,7 +15,6 @@ pub(super) use check::{Io, find_missing_tracks, fold_key, is_missing_audio};
 pub(super) use picker::Picker;
 use server::failure::Failure;
 use server::music::playlists::{Brief, NAME_CHARS_MAX, PlaylistError};
-use server::paths;
 use server::toast::Toast;
 use ui::Label;
 use ui::model::{LineField, MusicView};
@@ -144,17 +143,13 @@ impl State {
         self.playlist_io.check_target = None;
         self.playlist_io.check_cancel = None;
         let Some(missing) = done.missing else { return };
-        if done.revision != self.playlists.revision() {
+        if done.stamp != self.playlists.stamp(&done.playlist_id) {
             return;
         }
         let playlist_id = done.playlist_id;
         let matches_open =
             self.music_view == MusicView::Playlists && self.location == Location::Playlist(playlist_id.clone());
-        self.playlist_io.put_checked(CheckedPlaylist {
-            playlist_id: playlist_id.clone(),
-            revision: done.revision,
-            missing,
-        });
+        self.playlist_io.put_checked(CheckedPlaylist { playlist_id: playlist_id.clone(), stamp: done.stamp, missing });
         if matches_open {
             self.resort_library_keeping_cursor();
         }
@@ -171,10 +166,10 @@ impl State {
         if done.is_cancelled {
             return;
         }
-        if matches && done.revision == self.playlists.revision() {
+        if matches && done.stamp == self.playlists.stamp(&done.playlist_id) {
             self.playlist_io.put_checked(CheckedPlaylist {
                 playlist_id: done.playlist_id,
-                revision: done.revision,
+                stamp: done.stamp,
                 missing: HashSet::new(),
             });
         }
@@ -190,9 +185,9 @@ impl State {
         if app.state.is_closing() {
             return;
         }
-        let revision = self.playlists.revision();
-        let wants = (id.to_string(), revision);
-        if self.playlist_io.touch_checked(id, revision) {
+        let stamp = self.playlists.stamp(id);
+        let wants = (id.to_string(), stamp);
+        if self.playlist_io.touch_checked(id, stamp) {
             if self.playlist_io.check_target.as_ref().is_some_and(|target| *target != wants) {
                 self.playlist_io.cancel_check();
             }
@@ -221,7 +216,7 @@ impl State {
         let (playlist_id, tracks) = (id.to_string(), list.tracks);
         let started = self.playlist_io.checking.start(app, move || {
             let missing = find_missing_tracks(fs.as_ref(), &state, &tracks, &stop, Some(&audio_active), true);
-            MissingCheck { id: check_id, playlist_id, revision, missing }
+            MissingCheck { id: check_id, playlist_id, stamp, missing }
         });
         if started {
             self.playlist_io.check_in_flight = Some(check_id);
@@ -237,7 +232,7 @@ impl State {
 
     /// Whether `path` in playlist `id` is known missing from card.
     pub(super) fn is_playlist_track_missing(&self, id: &str, path: &str) -> bool {
-        if let Some(checked) = self.playlist_io.checked_for(id, self.playlists.revision()) {
+        if let Some(checked) = self.playlist_io.checked_for(id, self.playlists.stamp(id)) {
             return checked.missing.contains(&fold_key(path));
         }
         if let Some(index) = self.library.as_deref()
@@ -246,7 +241,7 @@ impl State {
             && !self.root.is_empty()
             && holds(&self.root, path)
         {
-            return !index.songs.iter().any(|song| paths::is_same(&song.track.path, path));
+            return !index.holds(path);
         }
         false
     }
@@ -260,13 +255,13 @@ impl State {
 
     /// Removes missing tracks from playlist `id` and persists off-thread.
     pub(super) fn remove_missing_from_playlist(&mut self, app: &App, id: &str) {
-        let rev = self.playlists.revision();
-        let fresh_missing = self.playlist_io.checked_for(id, rev).map(|checked| checked.missing.clone());
+        let stamp = self.playlists.stamp(id);
+        let fresh_missing = self.playlist_io.checked_for(id, stamp).map(|checked| checked.missing.clone());
         if let Some(missing) = fresh_missing {
             let pruned = self.playlists.prune_missing(id, |path| !missing.contains(&fold_key(path)));
             self.playlist_io.put_checked(CheckedPlaylist {
                 playlist_id: id.to_string(),
-                revision: self.playlists.revision(),
+                stamp,
                 missing: HashSet::new(),
             });
             if pruned > 0 {
@@ -293,23 +288,11 @@ impl State {
         let started = self.playlist_io.pruning.start(app, move || {
             let Some(missing) = find_missing_tracks(fs.as_ref(), &state, &tracks, &stop, Some(&audio_active), false)
             else {
-                return PrunedPlaylist {
-                    id: prune_id,
-                    playlist_id: target,
-                    revision: playlists.revision(),
-                    pruned: 0,
-                    is_cancelled: true,
-                };
+                return PrunedPlaylist { id: prune_id, playlist_id: target, stamp, pruned: 0, is_cancelled: true };
             };
             let target = playlists.lasting_id(&target).unwrap_or(target);
             let pruned = playlists.prune_missing(&target, |path| !missing.contains(&fold_key(path)));
-            PrunedPlaylist {
-                id: prune_id,
-                playlist_id: target,
-                revision: playlists.revision(),
-                pruned,
-                is_cancelled: false,
-            }
+            PrunedPlaylist { id: prune_id, playlist_id: target, stamp, pruned, is_cancelled: false }
         });
         if started {
             self.playlist_io.prune_in_flight = Some(prune_id);

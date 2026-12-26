@@ -71,6 +71,9 @@ pub(super) struct Inner {
     pub pending: Vec<PendingOp>,
     /// Early IDs, and the ones they were exchanged for.
     pub exchanged: HashMap<String, String>,
+    /// When each list last gained a path, as a count.
+    pub gained: HashMap<String, u64>,
+    pub gains: u64,
     /// The song a screen last asked about.
     pub standing: Option<Standing>,
 }
@@ -91,6 +94,8 @@ impl Default for Inner {
             unsaved: Vec::new(),
             pending: Vec::new(),
             exchanged: HashMap::new(),
+            gained: HashMap::new(),
+            gains: 0,
             standing: None,
         }
     }
@@ -105,6 +110,12 @@ impl Inner {
         self.is_dirty = true;
         self.generation += 1;
         self.revision += 1;
+    }
+
+    /// List `id` holds a path it did not hold before.
+    pub(super) fn note_gain(&mut self, id: &str) {
+        self.gains += 1;
+        self.gained.insert(id.to_string(), self.gains);
     }
 
     /// Keeps a later version's file; early edits go.
@@ -247,6 +258,7 @@ impl Inner {
         if is_fav {
             self.favorites.insert(folded);
         }
+        self.note_gain(id);
         Ok(true)
     }
 
@@ -307,7 +319,9 @@ impl Inner {
             return 0;
         }
         let mut changed = 0usize;
+        let mut gaining = Vec::new();
         for list in &mut self.playlists {
+            let before = changed;
             let mut next = Vec::with_capacity(list.tracks.len());
             let mut seen = HashSet::with_capacity(list.tracks.len());
             for track in std::mem::take(&mut list.tracks) {
@@ -323,7 +337,11 @@ impl Inner {
                 }
             }
             list.tracks = next;
+            if changed > before {
+                gaining.push(list.id.clone());
+            }
         }
+        gaining.iter().for_each(|id| self.note_gain(id));
         if changed > 0 {
             self.rebuild_favorites();
         }

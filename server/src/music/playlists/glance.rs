@@ -56,6 +56,11 @@ impl Playlists {
         self.inner.locked().exchanged.get(id).cloned()
     }
 
+    /// Differs once playlist `id` gained a path.
+    pub fn stamp(&self, id: &str) -> u64 {
+        self.inner.locked().gained.get(id).copied().unwrap_or_default()
+    }
+
     /// Whether playlist `id` contains `path` (case-insensitive).
     pub fn contains(&self, id: &str, path: &str) -> bool {
         if id == FAVORITES_ID {

@@ -163,8 +163,16 @@ pub fn folded(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars().flat_map(char::to_uppercase).flat_map(char::to_lowercase)
 }
 
+#[cfg(not(target_os = "horizon"))]
+thread_local! {
+    /// Paths this thread compared, for tests.
+    pub static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Whether the card takes `first` and `second` for one path.
 pub fn is_same(first: &str, second: &str) -> bool {
+    #[cfg(not(target_os = "horizon"))]
+    COMPARED.set(COMPARED.get() + 1);
     if first.is_ascii() && second.is_ascii() {
         return first.eq_ignore_ascii_case(second);
     }

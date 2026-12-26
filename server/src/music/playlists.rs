@@ -249,6 +249,7 @@ impl Playlists {
         if inner.playlists.len() == before {
             return Err(PlaylistError::NotFound);
         }
+        inner.gained.remove(id);
         inner.record_pending(PendingOp::Delete { id: id.to_string() });
         inner.note_change();
         Ok(())
@@ -404,6 +405,7 @@ impl Playlists {
             Loaded::Missing => Vec::new(),
         };
         inner.ensure_favorites();
+        inner.note_gain(FAVORITES_ID);
         inner.next_id = 1;
         inner.sync_next_id();
         if inner.replay(pending, self.max_bytes) || is_damaged {

@@ -19,6 +19,7 @@ mod playlists;
 mod playlists_early;
 mod playlists_glance;
 mod playlists_kept;
+mod playlists_missing;
 mod progressive;
 mod reconcile;
 mod reconcile_edge;

@@ -22,7 +22,7 @@ pub(super) const CHECKED_PLAYLISTS_MAX: usize = 16;
 pub(super) struct MissingCheck {
     pub id: u64,
     pub playlist_id: String,
-    pub revision: u64,
+    pub stamp: u64,
     pub missing: Option<HashSet<String>>,
 }
 
@@ -30,15 +30,15 @@ pub(super) struct MissingCheck {
 pub(super) struct PrunedPlaylist {
     pub id: u64,
     pub playlist_id: String,
-    pub revision: u64,
+    pub stamp: u64,
     pub pruned: usize,
     pub is_cancelled: bool,
 }
 
-/// Cached missing tracks for one playlist at a known revision.
+/// Missing tracks of one playlist, until it gains a path.
 pub(super) struct CheckedPlaylist {
     pub playlist_id: String,
-    pub revision: u64,
+    pub stamp: u64,
     pub missing: HashSet<String>,
 }
 
@@ -87,14 +87,13 @@ impl Io {
         self.checked.clear();
     }
 
-    pub(super) fn checked_for(&self, id: &str, revision: u64) -> Option<&CheckedPlaylist> {
-        self.checked.iter().find(|entry| entry.playlist_id == id && entry.revision == revision)
+    pub(super) fn checked_for(&self, id: &str, stamp: u64) -> Option<&CheckedPlaylist> {
+        self.checked.iter().find(|entry| entry.playlist_id == id && entry.stamp == stamp)
     }
 
     /// Promotes a cached entry to most-recent; false on miss.
-    pub(super) fn touch_checked(&mut self, id: &str, revision: u64) -> bool {
-        let Some(pos) = self.checked.iter().position(|entry| entry.playlist_id == id && entry.revision == revision)
-        else {
+    pub(super) fn touch_checked(&mut self, id: &str, stamp: u64) -> bool {
+        let Some(pos) = self.checked.iter().position(|entry| entry.playlist_id == id && entry.stamp == stamp) else {
             return false;
         };
         if let Some(entry) = self.checked.remove(pos) {
@@ -105,7 +104,7 @@ impl Io {
 
     /// Stores a checked playlist within the bounded LRU cache.
     pub(super) fn put_checked(&mut self, next: CheckedPlaylist) {
-        self.checked.retain(|entry| entry.revision == next.revision && entry.playlist_id != next.playlist_id);
+        self.checked.retain(|entry| entry.playlist_id != next.playlist_id);
         while self.checked.len() >= CHECKED_PLAYLISTS_MAX {
             self.checked.pop_front();
         }
@@ -118,8 +117,8 @@ impl Io {
     }
 
     #[cfg(test)]
-    pub(in crate::nav::music) fn has_checked_playlist(&self, id: &str, revision: u64) -> bool {
-        self.checked_for(id, revision).is_some()
+    pub(in crate::nav::music) fn has_checked_playlist(&self, id: &str, stamp: u64) -> bool {
+        self.checked_for(id, stamp).is_some()
     }
 
     #[cfg(test)]

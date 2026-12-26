@@ -1,6 +1,7 @@
 //! Off-thread music library index grouped by Artists and Albums.
 
 mod build;
+mod places;
 mod progress;
 mod scan;
 #[cfg(test)]
@@ -79,9 +80,15 @@ pub struct LibraryIndex {
     pub artists: Vec<ArtistGroup>,
     pub albums: Vec<AlbumGroup>,
     pub is_capped: bool,
+    places: places::Places,
 }
 
 impl LibraryIndex {
+    /// Whether the file `path` is one of the songs.
+    pub fn holds(&self, path: &str) -> bool {
+        self.places.holds(&self.songs, path)
+    }
+
     pub fn tracks_for(&self, indices: &[usize]) -> Vec<Track> {
         indices.iter().filter_map(|&i| self.songs.get(i)).map(|song| song.track.clone()).collect()
     }

@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use super::places::Places;
 use super::{AlbumGroup, ArtistAlbum, ArtistGroup, LibraryIndex, LibrarySong};
 use crate::music::folder::cmp_natural;
 
@@ -122,7 +123,8 @@ pub fn build(songs: Vec<LibrarySong>, is_capped: bool) -> LibraryIndex {
             .then_with(|| left.is_various.cmp(&right.is_various))
     });
 
-    LibraryIndex { songs, artists: artist_groups, albums: album_groups, is_capped }
+    let places = Places::of(&songs);
+    LibraryIndex { songs, artists: artist_groups, albums: album_groups, is_capped, places }
 }
 
 /// Groups one artist's songs by album, unknown album last.
