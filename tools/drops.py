@@ -126,7 +126,7 @@ def _held(funcs, names, maker, drops):
     fn = funcs[maker]
     walk = call_sites.Walk(fn.code, fn.words)
     # Each load of a drop's address is a value of its own.
-    loads = {value for value, (what, *of) in walk.parts().items() if what == "word" and of[0] in drops}
+    loads = {value for value, (what, *of) in walk.parts.items() if what == "word" and of[0] in drops}
     seen, errors = set(), set()
     for (of, offset), put in walk.stored.items():
         held = loads & set().union(*map(walk.origins, put))

@@ -25,15 +25,17 @@ PAYLOAD_MAKER = f"alloc::io::error::{elf_read.PAYLOAD_MAKER}"
 COND = r"(eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)?"
 JUMP_RE = re.compile(rf"^b{COND}$")
 CALL_RE = re.compile(rf"^(?:blx?|bx){COND}$")
-WORD_RE = re.compile(rf"^(ldr|ldrd|str|strd|mov|add){COND}$")
+WORD_RE = re.compile(rf"^(ldr|ldrd|str|strd|mov|add|sub){COND}$")
 MANY_RE = re.compile(rf"^(ldm|stm)(ib)?{COND}$")
 TARGET_RE = re.compile(r"^(?:0x)?([0-9a-f]+)(?: <|$)")
-MEMORY_RE = re.compile(r"^(\w+), (?:\w+, )?\[(\w+)(?:, #(-?\w+))?\]$")
+MEMORY_RE = re.compile(r"^(\w+), (?:\w+, )?\[(\w+)(?:, #(-?\w+))?\](?:(!)|, #(-?\w+))?$")
 MOVED_RE = re.compile(r"^(\w+), (\w+)(?:, #(-?\w+))?$")
 CHANGED_BASE_RE = re.compile(r"\[(\w+)[^\]]*\]!|\[(\w+)\],|^(\w+)!")
 MEMORY = ("ldr", "str", "ldm", "stm", "vld", "vst", "push", "pop")
 ONLY_READS = ("cmp", "cmn", "tst", "teq", "str", "stm", "push", "vst", "vpush", "vcmp", "vmsr", "svc", "pld", "mcr", "nop", "udf", "clrex")
 SETS_FLAGS_RE = re.compile(rf"^(?:cmp|cmn|tst|teq|vmrs|msr|svc|blx?|.*s{COND}$)")
+WORKED_OUT_RE = re.compile(r"^(?:add|adc|sub|sbc|rsb|rsc|and|bic|orr|eor|mul|mla|mvn|lsl|lsr|asr|ror|mov\w* \w+, #)")
+INDEXED_RE = re.compile(rf"^ldr{COND} \w+, \[(?!sp\b)\w+, \w+(?:, lsl #\d+)?\]$")
 TWO_RESULTS = ("umull", "smull", "umlal", "smlal", "umaal", "mrrc", "vmov")
 
 
@@ -85,10 +87,12 @@ class Walk:
         self.passed = defaultdict(list)  # a function called, or None -> all registers each time
         self.lost = set()  # values used where they are not followed
         self.uses_pc = False  # whether `pc` is used in a way not followed
-        self.places = {}  # a word read from the stack -> where it stood
         self.stack = self.value("stack", 0)
         self._split()
         self._settle()
+        self.lines = {addr: f"{op} {args}" for addr, op, args in code}
+        # How the walk came by each value.
+        self.parts = {number: value for value, number in self.ids.items()}
 
     def value(self, *parts):
         return self.ids.setdefault(parts, len(self.ids))
@@ -201,8 +205,6 @@ class Walk:
         if op.startswith(MEMORY):
             stepped = {REGS.get(name) for names in CHANGED_BASE_RE.findall(args) for name in names}
             from_stack = {reg for reg in stepped & found if self._is_stack(state[reg])}
-            if "sp" in args or op.startswith("pop"):
-                self.places.update({now[reg]: (addr, None) for reg in found - stepped})
         else:
             read = {REGS[name] for name in re.findall(r"\w+", args.partition(",")[2]) if name in REGS}
             from_stack = found if any(reg == SP or self._is_stack(state[reg]) for reg in read) else ()
@@ -212,22 +214,27 @@ class Walk:
         """Follows a word moved, loaded or stored; false for anything else."""
         shape = WORD_RE.match(op)
         kind = shape and shape.group(1)
-        m = shape and (MOVED_RE if kind in ("mov", "add") else MEMORY_RE).match(args)
+        m = shape and (MOVED_RE if kind in ("mov", "add", "sub") else MEMORY_RE).match(args)
         if not m or m.group(1) not in REGS or m.group(2) not in REGS or m.group(1) in ("sp", "pc"):
             return False
         first, base, offset = REGS[m.group(1)], REGS[m.group(2)], int(m.group(3) or "0", 0)
-        if kind in ("mov", "add"):
-            if (kind == "add") != (m.group(3) is not None) or base == PC:
+        if kind in ("mov", "add", "sub"):
+            if (kind == "mov") != (m.group(3) is None) or base == PC:
                 return False
             value = self.stack if base == SP else state[base]
-            self._put(state, addr, shape.group(2), first, self._sum(value, offset) if kind == "add" else value)
+            self._put(state, addr, shape.group(2), first, self._sum(value, -offset if kind == "sub" else offset))
             return True
+        is_moved, after = m.group(4), m.group(5)
+        if (is_moved or after) and base in (SP, PC, first):
+            return False
         of, regs = state[base], (first, first + 1) if kind.endswith("d") else (first,)
         for i, reg in enumerate(regs):
             if kind.startswith("str"):
                 self._store(state, addr, shape.group(2), base, offset + 4 * i, reg)
             else:
                 self._put(state, addr, shape.group(2), reg, self._load(state, addr, base, of, offset + 4 * i, reg))
+        if is_moved or after:
+            self._put(state, addr, shape.group(2), base, self._sum(of, offset if is_moved else int(after, 0)))
         return True
 
     def _many(self, addr, op, args, state):
@@ -247,6 +254,8 @@ class Walk:
 
     def _sum(self, of, offset):
         of, before = self.sums.get(of, (of, 0))
+        if before + offset == 0:
+            return of
         value = self.value("sum", of, before + offset)
         self.sums[value] = of, before + offset
         return value
@@ -256,9 +265,7 @@ class Walk:
             word = self.words.get(((addr + 8) & ~3) + offset)
             return self.value("made", addr, reg) if word is None else self.value("word", word, addr)
         if base == SP:
-            value = self.value("made", addr, reg)
-            self.places[value] = state[SP], offset
-            return value
+            return self.value("made", addr, reg)
         of, before = self.sums.get(of, (of, 0))
         self.reads[of].add(before + offset)
         # The stack can hold any word, a table's first too.
@@ -297,27 +304,62 @@ class Walk:
                 todo += self.merged.get(each, ())
         return seen - self.merged.keys()
 
-    def may_be_one(self, value, other):
-        """Whether both can be one word, though read from the stack twice."""
-        ours, theirs = self.origins(value), self.origins(other)
-        places = [(self.places[a], self.places[b]) for a in ours & self.places.keys() for b in theirs & self.places.keys()]
-        # In another frame the same place has another offset.
-        return bool(ours & theirs) or any(a == b or a[0] != b[0] for a, b in places)
+    def is_worked_out(self, value):
+        """Whether `value` is a constant or the result of arithmetic, so no object that was handed over."""
+        what, of, *_ = self.parts[value]
+        return what in ("sum", "stack", "word") or what == "made" and WORKED_OUT_RE.match(self.lines[of]) is not None
 
-    def parts(self):
-        """How the walk came by each value."""
-        return {number: value for value, number in self.ids.items()}
+    def is_any_word(self, value):
+        """Whether the code does not show which word `value` is."""
+        what, of, *_ = self.parts[value]
+        return what == "slot" or what == "entry" and of != self.code[0][0] or what == "made" and not self.is_worked_out(value)
+
+    def bases(self, value):
+        """The words through which `value` was read, one after another."""
+        seen, todo = set(), [value]
+        while todo:
+            what, of, *_ = self.parts[todo.pop()]
+            if what == "load":
+                todo += self.origins(of) - seen
+                seen |= self.origins(of)
+        return seen
+
+    def may_be_one(self, value, other, asked=frozenset()):
+        """Whether both can be one word; false only if the code shows two."""
+        if (value, other) in asked:
+            return False
+        asked |= {(value, other), (other, value)}
+        return any(self._is_one(a, b, asked) or self._is_one(b, a, asked) for a in self.origins(value) for b in self.origins(other))
+
+    def _is_one(self, value, other, asked):
+        # No object read here holds its own address.
+        is_apart = other in self.bases(value) or value in self.bases(other) or self.is_worked_out(value) or self.is_worked_out(other)
+        if value == other or is_apart:
+            return value == other
+        what, base, *at = self.parts[value]
+        if what == "made" and self.parts[other][0] == "entry" and INDEXED_RE.match(self.lines[base]) and not self.is_any_word(other):
+            # An array holds what the function was given only if it put it there.
+            return any(other in self.origins(each) for each in self.lost.union(*self.stored.values()))
+        if what != "load":
+            return self.is_any_word(value)
+        what, of, *offset = self.parts[other]
+        if what == "load" and of == base:
+            # Two fields of one object never hold the same box.
+            return False
+        # Read from one place, or put there by this function.
+        read = [of] if what == "load" and at == offset else []
+        put = [to for (to, place), values in self.stored.items() if [place] == at and any(self.may_be_one(each, other, asked) for each in values)]
+        return any(self.may_be_one(base, each, asked) for each in read + put)
 
     def sources(self, values):
         """How the walk came by each of `values`: a word, a load, an entry."""
-        parts = self.parts()
-        return {parts[origin] for value in values for origin in self.origins(value)}
+        return {self.parts[origin] for value in values for origin in self.origins(value)}
 
 
 def classify(code, words, funcs):
     """`(address, kinds, functions named)` for each call through a pointer in `code`."""
     walk = Walk(code, words)
-    parts = walk.parts()
+    parts = walk.parts
     found = []
     for addr, target, argument in walk.calls:
         kinds, constants = set(), set()
@@ -326,13 +368,15 @@ def classify(code, words, funcs):
             if what == "word":
                 kinds.update({CODE} if of in funcs else {CODE, UNKNOWN})
                 constants.update({of} if of in funcs else ())
-            elif what != "load":
+            # A pointer that moves walks an array, not a table.
+            elif what != "load" or any(parts[each][0] == "sum" for each in walk.origins(of)):
                 kinds.add(UNKNOWN)
             elif rest[0] == 0:
                 is_table = walk.reads[of] & {SIZE, ALIGNMENT} and walk.tested & {origin, target}
                 # A callback stands beside its data; a table does not.
-                loads = [parts[each] for each in walk.origins(argument) if parts[each][0] == "load"]
-                is_callback = any(walk.may_be_one(base, of) for _, base, _ in loads)
+                is_callback = any(
+                    walk.is_any_word(each) or parts[each][0] == "load" and walk.may_be_one(parts[each][1], of) for each in walk.origins(argument)
+                )
                 kinds.add(DROP if is_table and not is_callback else UNKNOWN)
             else:
                 # Two paths that share the call each bring their object.

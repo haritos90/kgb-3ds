@@ -59,6 +59,13 @@ class Kinds(unittest.TestCase):
         self.assertEqual(kinds("ldm r4, {r0-r3}", "blx r3"), [{METHOD}])
         self.assertEqual(kinds("ldmib r4, {r1, r2}", "blx r1"), [{METHOD}])
         self.assertEqual(kinds("ldrd r2, [r4, #8]", "blx r3"), [{METHOD}])
+        self.assertEqual(kinds("ldr r3, [r4, #8]!", "blx r3"), [{METHOD}])
+        self.assertEqual(kinds("ldrd r2, [r4], #8", "blx r3"), [{METHOD}])
+
+    def test_a_function_of_an_array_stays_undecided(self):
+        for start in ("ldr r5, [pc, #20]", "mov r5, r0"):
+            for steps in (("ldr r3, [r5, #4]!",), ("ldr r3, [r5, #-4]!",), ("ldr r3, [r5, #4]", "add r5, r5, #4"), ("add r5, r5, #4", "ldr r3, [r5, #4]")):
+                self.assertEqual(kinds(start, *steps, "blx r3", "b 100004 <f+0x4>"), [{UNKNOWN}], steps)
 
     def test_a_pointer_called_on_its_own_object_is_an_errors_drop(self):
         for tag in ("cmp r2, #3", "cmpne r2, #3", "cmp r2, #35"):
@@ -105,23 +112,54 @@ class Values(unittest.TestCase):
                 self.assertIn(UNKNOWN, kinds(*steps, f"ldr r3, [r5, #{offset}]", "blx r3")[0], steps)
         # What the stack's words are used for is no pointer to it.
         for steps in (("mov r6, sp", "ldrb r5, [r6]"), ("mov r6, sp", "str r6, [r5]"), ("mov r6, sp", "ldrh r0, [r6, #2]!")):
-            self.assertEqual(kinds(*steps, "ldr r3, [r5, #12]", "blx r3"), [{METHOD}], steps)
+            self.assertEqual(kinds(*steps, "ldr r3, [r5, #16]", "blx r3"), [{METHOD}], steps)
 
-    def test_an_object_read_twice_from_the_stack_may_be_one(self):
-        def drop(first, second, *between):
-            return kinds("cmp r2, #3", f"ldr r4, [sp, #{first}]", "ldr r1, [r4, #12]", *between, f"ldr r0, [sp, #{second}]", "blx r1")[0]
+    # Ways to one word, of which the walk sees two; each ends with it in `{}`.
+    COPIES = (
+        ("str r4, [sp, #8]", "ldr {}, [sp, #8]"), ("push {{r4}}", "pop {{{}}}"), ("add r7, sp, #8", "str r4, [r7]", "ldr {}, [r7]"),
+        ("vmov s16, r4", "vmov {}, s16"), ("mov r0, r4", "bl 100200 <same>", "mov {}, r0"), ("str r4, [r7, r8]", "ldr {}, [r7, r8]"),
+        ("str r4, [r7, #8]", "ldr {}, [r7, #8]"), ("str r4, [r7, #8]", "add r8, r7, #4", "ldr {}, [r8, #4]"),
+        ("add r7, r4, #8", "sub {}, r7, #8"), ("add r7, r4, #8", "sub r7, r7, #4", "add {}, r7, #-4"),
+        ("str r7, [sp, #4]", "str r4, [r7, #8]", "ldr r8, [sp, #4]", "ldr {}, [r8, #8]"),
+        ("udf #1", "mov r7, r7", "mov {}, r5"), ("str r4, [r7], #8", "ldr {}, [r7, #-8]"), ("str r4, [r7, #8]!", "ldr {}, [r7]"),
+        ("add r8, r7, #16", "str r4, [r7, #8]", "ldr {}, [r8, #-8]!"), ("str r4, [r7, #8]", "ldr {}, [r7, r8, lsl #2]"),
+    )
 
-        self.assertEqual(drop(8, 8), {ERROR, METHOD})
-        self.assertEqual(drop(8, 16), {METHOD})
-        # The same place may have another offset now.
-        self.assertEqual(drop(8, 16, "sub sp, sp, #8"), {ERROR, METHOD})
-        self.assertEqual(drop(8, 16, "popne {r5, pc}"), {METHOD})
-        ways = ("ldr r2, [r4, #4]", "ldr r5, [sp, #8]", "ldr r1, [r5]", "ldr r2, [r5, #4]", "cmp r1, #0", "ldr r6, [sp, #8]", "ldr r0, [r6, #4]", "blx r1")
-        self.assertEqual(kinds(*ways), [{UNKNOWN}])
+    def test_an_object_under_two_values_may_be_one(self):
+        for copy in self.COPIES:
+            steps = [line.format("r6") for line in copy]
+            for table, data in (("r4", "r6"), ("r6", "r4")):
+                call = (f"ldr r1, [{table}, #12]", f"mov r0, {data}", "blx r1")
+                for tag, own in (("cmp r2, #3", ERROR), ("cmp r2, #9", UNKNOWN)):
+                    # Known to be the same, or taken for either.
+                    self.assertIn(kinds(tag, *steps, *call), ([{own}], [{own, METHOD}]), (copy, table))
+                callback = (f"ldr r1, [{table}]", f"ldr r2, [{table}, #4]", "cmp r1, #0", f"ldr r0, [{data}, #4]", "blx r1")
+                self.assertEqual(kinds(*steps, *callback), [{UNKNOWN}], (copy, table))
+        # Both read from the stack, from one place or from two.
+        for first, second in ((8, 8), (8, 16)):
+            twice = (f"ldr r4, [sp, #{first}]", "ldr r1, [r4, #12]", f"ldr r0, [sp, #{second}]", "blx r1")
+            self.assertEqual(kinds("cmp r2, #3", *twice), [{ERROR, METHOD}], second)
+            within = (f"ldr r7, [sp, #{first}]", "ldr r4, [r7, #4]", "ldr r1, [r4, #12]", f"ldr r8, [sp, #{second}]", "ldr r0, [r8, #4]", "blx r1")
+            self.assertEqual(kinds("cmp r2, #3", *within), [{ERROR, METHOD}], second)
+
+    def test_two_words_of_known_origin_are_two(self):
+        for steps in (
+            (), ("ldr r4, [r7, #4]", "ldr r6, [r7]"), ("ldr r4, [r7, #4]", "ldr r6, [r8, #8]"), ("ldr r6, [r7]",), ("add r6, r7, r8",),
+            ("ldr r4, [r7, #4]", "ldr r6, [r8, #4]"), ("str r5, [r7, #8]", "ldr r6, [r7, #8]"), ("str r4, [r7, #8]", "ldr r6, [r7]"),
+            ("ldr r5, [sp, #4]", "str r5, [r7]", "ldr r4, [r7, #4]", "ldr r6, [r7]"),
+            ("ldr r4, [sp, #4]", "mov r6, #1"), ("ldr r4, [sp, #4]", "add r6, sp, #32"), ("ldr r4, [sp, #4]", "add r6, r7, #8"), ("ldr r6, [sp, #4]", "ldr r4, [r6, #4]"),
+            ("ldr r6, [r7, #-8]!", "ldr r4, [r7, #4]"), ("ldr r6, [r7], #4", "ldr r4, [r7]"), ("ldrd r6, [r8], #8", "ldr r4, [r8]"),
+            ("ldr r4, [r7, r8, lsl #2]",), ("str r5, [r7, #8]", "ldr r4, [r7, r8]"), ("str r7, [r8, #4]", "ldr r4, [r8, #8]", "ldr r6, [r8, #4]"),
+        ):
+            self.assertEqual(kinds("cmp r2, #3", *steps, "ldr r1, [r4, #12]", "mov r0, r6", "blx r1"), [{METHOD}], steps)
+        # A callback's data is no result of arithmetic.
+        steps = ("ldr r1, [r4]", "ldr r2, [r4, #4]", "cmp r1, #0")
+        self.assertEqual(kinds(*steps, "add r0, r6, r2", "blx r1"), [{DROP}])
+        self.assertEqual(kinds(*steps, "ldr r0, [sp, #4]", "blx r1"), [{UNKNOWN}])
 
     def test_a_jump_to_the_first_instruction_keeps_what_the_caller_gave(self):
         self.assertEqual(kinds("blx r3", "ldr r3, [r4, #16]", "b 100000 <f>"), [{METHOD, UNKNOWN}])
-        table = ("cmp r1, #0", "blxne r1", "ldr r2, [r4, #4]", "ldr r1, [r4]", "b 100000 <f>")
+        table = ("cmp r1, #0", "mov r0, r5", "blxne r1", "ldr r2, [r4, #4]", "ldr r1, [r4]", "b 100000 <f>")
         self.assertEqual(kinds(*table), [{DROP, UNKNOWN}])
 
     def test_code_that_ends_a_way_does_not_run_on(self):
@@ -129,11 +167,13 @@ class Values(unittest.TestCase):
         for last in ("udf #65006", "trap ", "pop {r4, pc}", "bx lr"):
             self.assertEqual(kinds(*ways, last, "blx r3"), [{METHOD}], last)
         self.assertEqual(kinds(*ways, "nop", "blx r3"), [{METHOD, UNKNOWN}])
+        # What a return takes off the stack stays unseen after it.
+        self.assertEqual(kinds(ways[0], "popne {r3, pc}", "blx r3"), [{METHOD}])
 
     def test_a_changed_register_is_not_the_loaded_word(self):
         for change in (
-            "bl 100200 <g>", "mov r3, #1", "ldrb r3, [r3]", "pop {r3, r4}", "ldrd r2, [r5], #8", "umull r2, r3, r0, r1",
-            "ldr r0, [r3, #4]!", "ldr r3, [r5, r6, lsl #2]", "sub r3, r3, #4", "strex r3, r0, [r1]", "vmov r2, r3, d0",
+            "bl 100200 <g>", "mov r3, #1", "ldrb r3, [r3]", "pop {r3, r4}", "ldrd r2, [r5, r6]", "umull r2, r3, r0, r1",
+            "ldrb r0, [r3, #4]!", "ldm r3!, {r0, r1}", "ldr r3, [r5, r6, lsl #2]", "sub r3, r3, #4", "strex r3, r0, [r1]", "vmov r2, r3, d0",
         ):
             self.assertEqual(kinds("ldr r3, [r1, #12]", change, "blx r3"), [{UNKNOWN}], change)
         for reg in ("r0", "r1", "r2", "ip", "lr"):
@@ -156,7 +196,7 @@ class Values(unittest.TestCase):
     def test_a_loop_brings_its_later_value_back(self):
         loop = ("ldr r1, [r4, #12]", "blx r1", "ldr r1, [r5]", "b 100004 <f+0x4>")
         self.assertEqual(kinds(*loop), [{METHOD, UNKNOWN}])
-        steady = ("mov r5, r1", "ldr r3, [r5, #12]", "blx r3", "subs r6, r6, #1", "bne 100004 <f+0x4>")
+        steady = ("mov r5, r1", "ldr r3, [r5, #12]", "mov r0, r7", "blx r3", "subs r6, r6, #1", "bne 100004 <f+0x4>")
         self.assertEqual(kinds(*steady), [{METHOD}])
 
     def test_the_case_of_a_switch_starts_with_nothing_known(self):
