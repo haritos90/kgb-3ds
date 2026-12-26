@@ -231,11 +231,11 @@ fn groups(app: &StoreDetail) -> Vec<FactGroup> {
     ];
     let mut releases = vec![fact(Label::ReleaseLatest, &app.version), fact(Label::ReleaseReleased, &app.day)];
     let record = text(Label::ReleaseRecorded);
-    let told = |value: &str| if app.is_recorded { joined(value, &record) } else { own(value) };
+    let told = |value: &str, is_recorded| if is_recorded { joined(value, &record) } else { own(value) };
     if !app.installed.is_empty() {
-        releases.insert(1, fact(Label::ReleaseInstalled, &told(&app.installed)));
+        releases.insert(1, fact(Label::ReleaseInstalled, &told(&app.installed, app.is_recorded)));
     }
-    let mut here = vec![fact(Label::FactStatus, &told(&text(app.standing.label())))];
+    let mut here = vec![fact(Label::FactStatus, &told(&text(app.standing.label()), app.is_standing_recorded))];
     match &app.found {
         Some(Found::Title(id)) => here.push(fact(Label::FactTitleId, id)),
         Some(Found::File(path)) => here.push(fact(Label::FactFile, path)),
@@ -281,7 +281,8 @@ fn details_as(standing: Standing, first: usize) -> (TopScreen, BottomScreen) {
 /// The same, by the console or KGB's record alone.
 fn details_of(standing: Standing, is_recorded: bool, first: usize) -> (TopScreen, BottomScreen) {
     let found = Some(Found::File(own("/3ds/lantern-remote/lantern-remote-3ds-v1.3.0.3dsx")));
-    let app = StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), is_recorded, standing, found, ..long_card() };
+    let card = StoreDetail { installed: own("Lantern-Remote-3DS-v1.3.0"), standing, found, ..long_card() };
+    let app = StoreDetail { is_recorded, is_standing_recorded: is_recorded, ..card };
     let groups = groups(&app);
     let screen = properties_bottom(&app.name, &app.author, None, &groups);
     (properties_top(&groups, first), BottomScreen { tab: Tab::Store, ..screen })

@@ -153,6 +153,7 @@ fn detail_of(app: &Sample, description: &str) -> StoreDetail {
         version: own("2.4.1"),
         installed: String::new(),
         is_recorded: false,
+        is_standing_recorded: false,
         is_newest: false,
         day: dates::full(app.day),
         description: own(description),
@@ -184,7 +185,8 @@ fn newest_card() -> StoreDetail {
 
 /// The same card, told by KGB's record alone.
 fn recorded(card: StoreDetail) -> StoreDetail {
-    StoreDetail { is_recorded: true, ..card }
+    // Missing files are read, whatever tells the version.
+    StoreDetail { is_recorded: true, is_standing_recorded: card.standing != Standing::NoFiles, ..card }
 }
 
 /// A file that the store has a newer version of.
@@ -324,6 +326,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-panel-newest", all(newest_card(), 124)),
         ("store-panel-update-recorded", all(recorded(update_card()), 124)),
         ("store-panel-newest-recorded", all(recorded(newest_card()), 124)),
+        ("store-panel-version-recorded", all(StoreDetail { is_recorded: true, ..update_card() }, 124)),
+        ("store-panel-standing-recorded", all(StoreDetail { is_standing_recorded: true, ..newest_card() }, 124)),
         ("store-panel-file", all(file_card(), 122)),
         ("store-panel-file-recorded", all(recorded(outdated_file()), 122)),
         ("store-panel-doing", all(StoreDetail { doing: Some(doing(Label::JobDownloading, 45)), ..update_card() }, 124)),

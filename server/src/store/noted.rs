@@ -5,8 +5,8 @@ pub(super) mod titles;
 use self::titles::Titles;
 use super::note::{self, Noted, Offered, Origin};
 use super::words;
-use crate::homebrew::Release;
 use crate::homebrew::standing::{self, Standing};
+use crate::homebrew::{Release, known};
 use crate::paths;
 use crate::platform::Fs;
 pub use crate::titles::found::shows_program;
@@ -24,6 +24,15 @@ struct Run {
     /// A file that shows it is on the card.
     path: Option<String>,
     has_program: bool,
+    /// The file naming its version is as placed.
+    has_build: bool,
+}
+
+/// What a note tells in place of a reading.
+#[derive(Clone, Copy)]
+struct Beyond {
+    version: bool,
+    standing: bool,
 }
 
 /// An app of the table; its oldest version comes first.
@@ -55,6 +64,8 @@ impl NotedApp {
                 titles: run.placed.titles().to_vec(),
                 path: proof.map(|(file, _)| file.path.clone()),
                 has_program: run.placed.has_program(),
+                // Without a title, a file alone proves the run.
+                has_build: run.placed.titles().is_empty() || run.placed.stands(fs, known::TWILIGHT_VERSION.0),
             };
             // The version before its last update has no name here.
             let is_back = proof.is_some_and(|(_, is_back)| is_back);
@@ -89,16 +100,23 @@ impl Run {
         version == self.version || Version::parse(version).is_some_and(|own| standing::is_named(&self.version, own))
     }
 
-    /// Whether the note tells more than what was `read`.
-    fn tells_beyond(&self, read: &Installed) -> bool {
+    /// What the note tells beyond what was `read`.
+    fn beyond(&self, read: &Installed) -> Beyond {
         let is_alike = read.standing == self.standing();
-        let Some(version) = &read.version else { return is_alike || !read.is_told };
+        let Some(version) = &read.version else {
+            return Beyond { version: is_alike || !read.is_told, standing: !read.is_told };
+        };
         // The FIRM it placed runs from the next start on.
         if read.proofs.contains(&Proof::Running) && Version::parse(&self.version) > Version::parse(version) {
-            return true;
+            return Beyond { version: true, standing: true };
         }
-        let is_agreed = is_alike && self.is_of(version);
-        !(read.is_told || is_agreed)
+        // A build made before its tag names the last release.
+        let lags = read.source == Source::File && read.standing == Standing::Outdated && self.has_build;
+        if lags && self.offered != Offered::Newer {
+            return Beyond { version: false, standing: true };
+        }
+        let is_read = read.is_told || (is_alike && self.is_of(version));
+        Beyond { version: !is_read, standing: !is_read }
     }
 
     /// The app at `release` as the note alone tells it.
@@ -109,6 +127,7 @@ impl Run {
             standing: self.standing(),
             version: Some(self.version.clone()).filter(|version| !version.is_empty()),
             source: Source::Record,
+            judge: Source::Record,
             is_shared: false,
             is_told: false,
             readiness: None,
@@ -167,10 +186,21 @@ fn correct(
         let is_own = title.is_none_or(|title| titles::is_by(run.when, title.installed));
         // The table may not name the title its script installs.
         let read = every.filter(|_| !is_own).or_else(|| look.alone(release, &proof));
-        let tells = is_own && read.as_ref().is_none_or(|read| run.tells_beyond(read));
+        let both = Beyond { version: is_own, standing: is_own };
+        let tells = read.as_ref().filter(|_| is_own).map_or(both, |read| run.beyond(read));
         let is_alike = read.as_ref().and_then(|read| read.version.as_ref()).is_some_and(|version| run.is_of(version));
-        told.push(Told { release, is_ahead: run.offered == Offered::Older && (tells || is_alike) });
-        let shown = read.filter(|_| !tells).unwrap_or_else(|| run.recorded(release));
+        told.push(Told {
+            release,
+            is_ahead: run.offered == Offered::Older && (tells.standing || tells.version || is_alike),
+        });
+        let record = run.recorded(release);
+        let mut shown = read.unwrap_or_else(|| record.clone());
+        if tells.version {
+            (shown.version, shown.source) = (record.version, record.source);
+        }
+        if tells.standing {
+            (shown.standing, shown.judge) = (record.standing, record.judge);
+        }
         let proofs = joined(proofs, proof, is_own);
         let readiness = readiness.or_else(|| title.and_then(|title| title.readiness));
         let readiness = readiness.or_else(|| found_apps::without_title(&look.releases[release], proofs.iter()));

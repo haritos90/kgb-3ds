@@ -42,6 +42,7 @@ fn installed(release: usize, standing: Age) -> Installed {
         standing,
         version: Some("1.0.0".into()),
         source: Source::File,
+        judge: Source::File,
         is_shared: false,
         is_told: false,
         readiness: None,

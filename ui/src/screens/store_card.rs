@@ -133,11 +133,10 @@ fn stars(canvas: &mut Canvas, left: i32, count: &str) {
 fn recorded(canvas: &mut Canvas, app: &StoreDetail) {
     let (end, _) = status(canvas, app.standing, None);
     let record = canvas.label(Label::ReleaseRecorded);
-    // Missing files are read; the version alone is recorded.
-    let mark = if app.standing == Standing::NoFiles {
-        canvas.language.fill(Label::DetailPair, &[canvas.label(Label::FactVersion), record])
-    } else {
+    let mark = if app.is_standing_recorded {
         record.to_string()
+    } else {
+        canvas.language.fill(Label::DetailPair, &[canvas.label(Label::FactVersion), record])
     };
     let left = end + TEXT_GAP * 2;
     put(
@@ -159,7 +158,7 @@ fn found(canvas: &mut Canvas, app: &StoreDetail) {
         return;
     }
     // Without its title nothing shows a version.
-    if app.is_recorded && app.standing != Standing::NoTitle {
+    if (app.is_recorded || app.is_standing_recorded) && app.standing != Standing::NoTitle {
         return recorded(canvas, app);
     }
     let (label, place) = match &app.found {

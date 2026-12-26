@@ -186,6 +186,7 @@ fn app(app: &App, obj: Object) -> Object {
         .string("version", &release.version)
         .optional_string("installed", found.and_then(|found| found.version.as_deref()))
         .optional_string("installed_from", found.map(|found| found.source.key()))
+        .optional_string("standing_from", found.map(|found| found.judge.key()))
         .optional_string("released", Some(release.released.as_str()).filter(|day| !day.is_empty()))
         .optional_number("stars", release.stars.map(u64::from))
         .string("licence", &licence(&release.licence))

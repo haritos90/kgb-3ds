@@ -385,9 +385,10 @@ fn what_only_kgbs_record_tells_is_marked_on_cards_and_rows() {
     let in_list = |name: &str| count(words(&sample_top(name)), "KGB's record");
     let version = "Version · KGB's record";
     assert_eq!((on_card("store-panel-update", "KGB's record"), on_card("titles-panel-homebrew", version)), (0, 0));
-    for name in ["store-panel-update-recorded", "store-panel-newest-recorded", "store-panel-file-recorded"] {
-        assert_eq!(on_card(name, "KGB's record"), 1, "{name}");
+    for kind in ["update", "newest", "file", "standing"] {
+        assert_eq!(on_card(&format!("store-panel-{kind}-recorded"), "KGB's record"), 1, "{kind}");
     }
+    assert_eq!(on_card("store-panel-version-recorded", version), 1);
     // Missing files are read: only the version is marked.
     assert_eq!((on_card("store-panel-no-files", version), on_card("store-panel-no-files-recorded", version)), (0, 1));
     assert_eq!(on_card("titles-panel-homebrew-recorded", version), 1);

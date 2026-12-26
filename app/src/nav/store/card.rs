@@ -7,13 +7,13 @@ use server::store::words::licence;
 use server::store::{self, SortKey};
 use server::time::{self, DateFormat};
 use server::title_id;
-use server::titles::found::{Installed, Proof};
+use server::titles::found::{Installed, Proof, Source};
 use server::titles::ready::Readiness;
 use ui::Label;
 use ui::lang::capitalized;
 use ui::model::{FactGroup, Found, Pair, Standing, StoreDetail, StoreRow, Tone};
 
-use super::homebrew::is_recorded;
+use super::homebrew::{is_broken, is_recorded};
 use crate::language;
 use crate::nav::fact_page::{NONE, fact, group};
 use crate::nav::titles::release::{in_full, latest};
@@ -87,6 +87,8 @@ pub fn detail(app: App, date: DateFormat) -> StoreDetail {
         version: latest(release).unwrap_or_default(),
         installed: found.and_then(|found| found.version.as_deref()).map_or_default(in_full),
         is_recorded: found.is_some_and(is_recorded),
+        // Missing files are read, whatever tells the version.
+        is_standing_recorded: found.is_some_and(|found| found.judge == Source::Record) && !is_broken(&app),
         is_newest,
         day: day(release, date),
         description: release.description.clone(),
@@ -144,9 +146,7 @@ fn here(app: &StoreDetail) -> FactGroup {
         Found::Title(id) => fact(Label::FactTitleId, id.as_str()),
         Found::File(path) => fact(Label::FactFile, path.as_str()),
     });
-    // Missing files are read, whatever tells the version.
-    let is_recorded = app.is_recorded && !matches!(app.standing, Standing::NoTitle | Standing::NoFiles);
-    let standing = || marked(language::text(app.standing.label()), is_recorded);
+    let standing = || marked(language::text(app.standing.label()), app.is_standing_recorded);
     let status = fact(Label::FactStatus, app.doing.as_ref().map_or_else(standing, |doing| doing.text.clone()));
     group(Label::GroupHere, [status].into_iter().chain(found).collect())
 }

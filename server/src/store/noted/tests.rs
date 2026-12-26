@@ -13,6 +13,7 @@ use crate::homebrew::tests::{app, published};
 use crate::homebrew::update::digest_of;
 use crate::host::{HostFs, HostSystem};
 use crate::platform::{Media, Title};
+use crate::sources;
 use crate::state::{Kind, Reach, State};
 use crate::storage::{RELEASES_FILE, STORE_FILE};
 use crate::store::homebrew::{Apps, View};
@@ -98,6 +99,7 @@ impl Card {
         let table = KeptTable::read(&self.fs, &KeptTable::default(), 100, &job.transfer);
         let mut families = known_families(titles.to_vec());
         table.programs.apply(&mut families);
+        sources::apply(&mut families, &sources::scan(&self.fs, &[], &job.transfer));
         let rows = rows(families, self.files.clone(), &self.firms, &[], releases, Order::default());
         let noted = NotedApps::read(&self.fs, &table.releases.releases);
         (Apps::noted(&table, &noted, &rows), outdated(&rows))
@@ -319,6 +321,7 @@ fn an_app_ahead_of_its_table_is_installed_and_no_update() {
         standing: Standing::Current,
         version: None,
         source: Source::File,
+        judge: Source::File,
         is_shared: false,
         is_told: false,
         readiness: None,

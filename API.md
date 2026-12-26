@@ -378,7 +378,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 `store/homebrew` answers:
 
 ```
-{"state":"current","table":true,"total":421,"matched":1,"counts":{"all":1,"installed":1,"updates":1,"new":0,"essentials":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":1}],"first":0,"apps":[{"key":"0123456789abcdef0123456789abcdef","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","installed_from":"title","released":"2026-08-03","stars":211,"licence":"GPL-3.0","categories":["utility","save-tool"],"standing":"update","state":null,"title":"000400000F7A0100","file":null,"description":"Backs up save data."}]}
+{"state":"current","table":true,"total":421,"matched":1,"counts":{"all":1,"installed":1,"updates":1,"new":0,"essentials":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":1}],"first":0,"apps":[{"key":"0123456789abcdef0123456789abcdef","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","installed_from":"title","standing_from":"title","released":"2026-08-03","stars":211,"licence":"GPL-3.0","categories":["utility","save-tool"],"standing":"update","state":null,"title":"000400000F7A0100","file":null,"description":"Backs up save data."}]}
 ```
 
 | Field | Holds |
@@ -391,7 +391,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 | `first` | The place asked for. |
 | `key` | The app's name in the table: 32 hex digits that stay with it. |
 | `version`, `installed` | The newest version, and the installed one, or `null` when it cannot be told. |
-| `installed_from` | What tells `installed` and `standing`: `title` for the installed title, `file` for the app's file or the program that runs, `record` for KGB's own record where nothing on the console tells them, or `null` when the app is not installed. |
+| `installed_from`, `standing_from` | What tells `installed`, and what tells `standing`: `title` for the installed title, `file` for the app's file or the program that runs, `record` for KGB's own record where nothing on the console tells it, or `null` when the app is not installed. |
 | `released`, `stars` | The day of the newest version as `YYYY-MM-DD`, and its stars on GitHub, or `null`. |
 | `standing` | `update` when a newer version is out, `installed`, `new` for an app that joined the store in the last 30 days, or `absent`. |
 | `state` | For an app that comes as a DS-type title, as read from the console: `ready`; `title_missing` when its files are on the card and its title is not installed; `files_missing` when its title is installed and the program it starts is not on the card; `unknown` when the card could not be read for that program. `null` for every other app, and for an installed one whose files KGB does not know. |

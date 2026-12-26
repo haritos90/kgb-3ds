@@ -91,7 +91,7 @@ enum Rank {
     Dated,
 }
 
-/// What tells an app's version and how it stands.
+/// What tells an app's version, or how it stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// Its installed title.
@@ -212,7 +212,10 @@ pub struct Installed {
     pub standing: Standing,
     /// The installed version; a dated file tells none.
     pub version: Option<String>,
+    /// What tells the version, or that there is none.
     pub source: Source,
+    /// What tells the standing.
+    pub judge: Source,
     /// Other rows name all its proofs: they prove no app.
     pub is_shared: bool,
     /// Its number or hash tells how it stands, no day.
@@ -426,11 +429,12 @@ fn installed(at: usize, release: &Release, mut proofs: Vec<Shown>) -> Option<Ins
     let standing = deciding().map(|shown| shown.standing).fold(Standing::Unknown, worse);
     let telling = deciding().find(|shown| shown.version.is_some()).or_else(|| deciding().next())?;
     let (version, source) = (telling.version.clone(), telling.source);
-    let is_told = deciding().filter(|shown| shown.standing == standing).all(|shown| shown.is_told);
+    let judging = || deciding().filter(|shown| shown.standing == standing);
+    let (is_told, judge) = (judging().all(|shown| shown.is_told), judging().next()?.source);
     let told = proofs.iter().find_map(|shown| shown.readiness);
     let proofs: Vec<Proof> = proofs.into_iter().map(|shown| shown.proof).collect();
     let readiness = told.or_else(|| without_title(release, proofs.iter()));
-    Some(Installed { release: at, proofs, standing, version, source, is_shared, is_told, readiness })
+    Some(Installed { release: at, proofs, standing, version, source, judge, is_shared, is_told, readiness })
 }
 
 /// Whether the Titles scan reads the file at `path` itself.

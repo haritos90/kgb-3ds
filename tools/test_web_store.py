@@ -75,7 +75,7 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(parts.map((part) => fs.readFileSync(part, "utf8")).join("\n"), context);
-vm.runInContext("globalThis.page = { storeNeeds, storeKeeps, storeDrawn, storePlaces, storeOpen, storeScrolled, storeFollow, storePick, storeMove, storeChoose, storeSort, storeSeek, storeActs, storeLater, storeVersion, storeMark, gameCard }; globalThis.storePaint = storePaint;", context);
+vm.runInContext("globalThis.page = { storeNeeds, storeKeeps, storeDrawn, storePlaces, storeOpen, storeScrolled, storeFollow, storePick, storeMove, storeChoose, storeSort, storeSeek, storeActs, storeLater, storeVersion, storeMark, gameCard, appCard }; globalThis.storePaint = storePaint;", context);
 const { page } = context;
 const settle = async () => { for (let n = 0; n < 30; n++) await new Promise((wake) => setImmediate(wake)); };
 async function rest() {
@@ -339,6 +339,15 @@ class Card(unittest.TestCase):
     def test_a_game_is_never_offered_for_download(self):
         [_, _, card] = run(("open", "games"), ("rest",), ("gameCard", {"id": "0004000000126300", "name": "Skyglider Resort", "installed": False}))
         self.assertIn("fact_download=value_not_offered;", card)
+
+    def test_only_what_the_record_tells_is_marked(self):
+        app = {"key": "1", "version": "v2.4.1", "installed": "v2.4.0", "categories": [], "standing": "update"}
+        tells = [("title", "title"), ("record", "record"), ("record", "title"), ("file", "record")]
+        cards = run(*(("appCard", {**app, "installed_from": version, "standing_from": standing}) for version, standing in tells))
+        version, standing = "detail_pair 2.4.0 release_recorded;", "fact_status=detail_pair "
+        self.assertEqual([(version in card, standing in card) for card in cards], [(False, False), (True, True), (True, False), (False, True)])
+        [broken] = run(("appCard", {**app, "installed_from": "record", "standing_from": "record", "state": "files_missing"}))
+        self.assertEqual((version in broken, standing in broken), (True, False))
 
     def test_a_plain_version_loses_its_letter(self):
         self.assertEqual(

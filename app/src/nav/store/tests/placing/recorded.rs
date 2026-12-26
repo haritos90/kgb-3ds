@@ -1,8 +1,17 @@
 //! A version that KGB's record alone tells, on every screen.
 
+use server::homebrew::Release;
+use server::homebrew::standing::Standing as Age;
+use server::store::homebrew::App as StoreApp;
+use server::time::DateFormat;
+use server::titles::found::{Installed as Found, Proof, Source as Told};
+use server::titles::ready::Readiness;
+use ui::Label;
 use ui::model::{Attribute, CellValue, TitleDetail, TitleLine, TitleRow};
 
 use super::*;
+use crate::nav::fact_page::group;
+use crate::nav::store::card::{More, detail, groups};
 
 const MARK: &str = "KGB's record";
 
@@ -72,6 +81,38 @@ fn a_version_that_only_the_note_knows_is_shown_as_kgbs_record() {
     assert_eq!(cell(&card, Attribute::Latest), &text("2.4.1", Tone::Good));
     assert_eq!(card.tags, [format!("Version · {MARK}")]);
     assert_eq!((value(&facts, "Version"), value(&facts, MARK)), (Some("—"), Some("2.4.0")));
+}
+
+#[test]
+fn a_version_and_a_standing_are_each_marked_by_what_tells_them() {
+    let release = Release { version: "v2.4.1".into(), ..Release::default() };
+    let marks = |source: Told, judge: Told, readiness: Option<Readiness>| {
+        let found = Found {
+            release: 0,
+            proofs: vec![Proof::Title(ANVIL)],
+            standing: Age::Current,
+            version: Some("v2.4.1".into()),
+            source,
+            judge,
+            is_shared: false,
+            is_told: false,
+            readiness,
+        };
+        let standing = server::store::Standing::Installed;
+        let shown =
+            detail(StoreApp { place: 0, release: &release, standing, found: Some(&found) }, DateFormat::default());
+        let notes = group(Label::GroupNotes, Vec::new());
+        let page = groups(&shown, Vec::new(), More { notes, before: None, wiki: None });
+        let facts = page.into_iter().flat_map(|group| group.facts).filter(|fact| fact.value.ends_with(MARK));
+        (shown.is_recorded, shown.is_standing_recorded, facts.map(|fact| fact.label).collect::<Vec<_>>())
+    };
+    let none: Vec<String> = Vec::new();
+    assert_eq!(marks(Told::Title, Told::Title, None), (false, false, none));
+    assert_eq!(marks(Told::Record, Told::Title, None), (true, false, vec!["Installed".into()]));
+    assert_eq!(marks(Told::File, Told::Record, None), (false, true, vec!["Status".into()]));
+    assert_eq!(marks(Told::Record, Told::Record, None).2, ["Installed", "Status"]);
+    let without_files = marks(Told::Record, Told::Record, Some(Readiness::NoFiles));
+    assert_eq!(without_files, (true, false, vec!["Installed".into()]), "missing files are read");
 }
 
 #[test]

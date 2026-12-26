@@ -3,17 +3,26 @@
 use super::*;
 use crate::catalog::Class;
 use crate::firm::{FirmFile, Luma};
+use crate::homebrew::known;
 use crate::time::DAY_SECONDS;
 
 pub(super) const NEWEST: (&str, &str) = ("v5.3.0", "2026-05-01");
 pub(super) const OLDER: (&str, &str) = ("v5.2.0", "2026-04-01");
 const NEWER: (&str, &str) = ("v5.4.0", "2026-06-01");
 
-/// How an app stands, its version, and what tells them.
-pub(super) type Told = (Shown, Option<String>, Source);
+/// How an app stands, its version, and what tells each.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Told {
+    standing: Shown,
+    version: Option<String>,
+    source: Source,
+    judge: Source,
+}
 
+/// All told by `source`.
 pub(super) fn told(standing: Shown, version: &str, source: Source) -> Told {
-    (standing, Some(version).filter(|version| !version.is_empty()).map(Into::into), source)
+    let version = Some(version).filter(|version| !version.is_empty()).map(Into::into);
+    Told { standing, version, source, judge: source }
 }
 
 pub(super) const fn number(major: u16, minor: u16) -> u16 {
@@ -47,7 +56,7 @@ impl Card {
         let apps = self.apps_of(origin, std::slice::from_ref(release), titles);
         let app = apps.app(0).unwrap();
         let found = app.found.unwrap();
-        (app.standing, found.version.clone(), found.source)
+        Told { standing: app.standing, version: found.version.clone(), source: found.source, judge: found.judge }
     }
 }
 
@@ -189,11 +198,53 @@ fn a_firm_that_carries_its_version_tells_it() {
             FirmFile { path: path.into(), title: "GodMode9".into(), version: version.into(), ..FirmFile::default() };
         Card { firms: vec![Firm::File(file)], ..Card::new("reading-firm", &[(path, LATE)]) }
     };
-    for (version, noted, standing) in [("v5.2.0", NEWEST, Shown::Update), ("v5.3.0", OLDER, Shown::Installed)] {
+    for (version, standing) in [("v5.2.0", Shown::Update), ("v5.3.0", Shown::Installed)] {
         let card = build(version);
-        card.note(Origin::Table, "GodMode9", noted.0, noted.1, card.placed(path));
+        card.note(Origin::Table, "GodMode9", OLDER.0, OLDER.1, card.placed(path));
         assert_eq!(card.told(&Origin::Table, &release, &[]), told(standing, &version[1..], Source::File));
     }
+}
+
+#[test]
+fn a_build_that_lags_behind_its_release_asks_for_no_update_forever() {
+    let (payload, settings) = ("/luma/payloads/GodMode9.firm", known::TWILIGHT_VERSION.0);
+    let file =
+        FirmFile { path: payload.into(), title: "GodMode9".into(), version: "v5.2.9".into(), ..FirmFile::default() };
+    let menu = Title { id: TWILIGHT_TITLE, media: Some(Media::Nand), installed: Some(LATE), ..paddle(0) };
+    let cases =
+        [("GodMode9", payload, vec![Firm::File(file)], None), ("TWiLight Menu++", settings, vec![], Some(menu))];
+    for (name, path, firms, title) in cases {
+        let release = Release { ids: title.iter().map(|title| title.id).collect(), ..app(name, NEWEST.0, NEWEST.1) };
+        let card = Card { firms, ..Card::new("reading-lagging", &[(path, LATE)]) };
+        let write = |seconds: u64| {
+            std::fs::write(card.root.join(&path[1..]), b"\0v5.2.9\0").unwrap();
+            let file = std::fs::File::options().write(true).open(card.root.join(&path[1..])).unwrap();
+            file.set_modified(UNIX_EPOCH + Duration::from_secs(seconds)).unwrap();
+        };
+        let titles: Vec<Title> = title.into_iter().collect();
+        write(LATE);
+        let mut placed = card.placed(path);
+        titles.iter().for_each(|title| placed.add_title(title.id));
+        let run = note::Installed { app: name.into(), placed, ..run(&Origin::Table, NEWEST) };
+        card.keep(run);
+        let lagging = Told { judge: Source::Record, ..told(Shown::Installed, "5.2.9", Source::File) };
+        assert_eq!(card.told(&Origin::Table, &release, &titles), lagging, "{name}");
+        // Another file with the same words is another build.
+        write(LATE + 60);
+        assert_eq!(card.told(&Origin::Table, &release, &titles), told(Shown::Update, "5.2.9", Source::File), "{name}");
+    }
+}
+
+#[test]
+fn a_standing_that_a_number_tells_is_no_record_though_the_version_is() {
+    // Every package says 1.0, whatever the release's name.
+    let release = listed(Some(number(1, 0)));
+    let paddle = Paddle { card: "reading-half", origin: &Origin::Table, release: &release };
+    let of = |noted, version| paddle.after(noted, version, 60);
+    let recorded = |standing, version| Told { judge: Source::Title, ..told(standing, version, Source::Record) };
+    assert_eq!(of(NEWEST, number(1, 1)), recorded(Shown::Installed, "v5.3.0"));
+    assert_eq!(of(OLDER, number(0, 9)), recorded(Shown::Update, "v5.2.0"));
+    assert_eq!(of(OLDER, number(1, 1)), told(Shown::Installed, "", Source::Title), "the note is of another copy");
 }
 
 #[test]
@@ -205,7 +256,7 @@ fn a_firm_that_two_rows_name_is_the_noted_app_and_tells_its_version() {
         FirmFile { path: path.into(), title: "GodMode9".into(), version: "v5.2.0".into(), ..FirmFile::default() };
     let card = Card { firms: vec![Firm::File(file)], ..Card::new("reading-shared", &[(path, LATE)]) };
     assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
-    card.note(Origin::Table, "GodMode9", NEWEST.0, NEWEST.1, card.placed(path));
+    card.note(Origin::Table, "GodMode9", OLDER.0, OLDER.1, card.placed(path));
     assert_eq!(card.standings(&releases, &[]).0, [(Shown::Update, 1), (Shown::Absent, 0)]);
 }
 

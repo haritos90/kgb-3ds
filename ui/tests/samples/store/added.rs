@@ -146,6 +146,7 @@ fn detail(app: &Sample, version: &str, day: &str, description: &str) -> StoreDet
         version: own(version),
         installed: String::new(),
         is_recorded: false,
+        is_standing_recorded: false,
         is_newest: false,
         day: dates::full(day),
         description: own(description),

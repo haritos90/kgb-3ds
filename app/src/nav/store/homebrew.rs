@@ -56,7 +56,7 @@ pub fn is_broken(app: &App) -> bool {
     app.found.and_then(|found| found.readiness).is_some_and(Readiness::is_broken)
 }
 
-/// Whether KGB's record alone tells of `found`.
+/// Whether KGB's record alone tells the version of `found`.
 pub fn is_recorded(found: &Installed) -> bool {
     found.source == Source::Record
 }
