@@ -182,6 +182,34 @@ def worst_stack(root, frames, calls, addr_to_name, stack_dp=None, is_left_out=st
     return total, chain
 
 
+def object_at(elf, addr):
+    """The object of data that `addr` lies in, in words."""
+    for start, size, kind, name in elf.symbols:
+        if kind == elf_read.STT_OBJECT and start <= addr < start + size:
+            return f"byte {addr - start} of {name}, an object of {size} B at {start:#x}"
+    start = max((at for at in elf.starts if at <= addr), default=addr)
+    end = min((at for at in elf.starts if at > addr), default=start)
+    return f"byte {addr - start} of a nameless object of {end - start} B at {start:#x}"
+
+
+def deepest_drop(dropped, tables, elf):
+    """The line that tells which table makes dropping an unknown object cost most."""
+    known, dp = dropped.any & dropped.frames.keys(), build_stack_dp(dropped.frames, dropped.calls, dropped.names)
+    needs = {
+        table: worst_stack(drop, dropped.frames, dropped.calls, dropped.names, dp)[0]
+        for table, (drop, _) in tables.items()
+        if drop in known
+    }
+    if not needs:
+        return None
+    table = max(needs, key=needs.get)
+    size, alignment = (elf.read_u32(table + at) for at in (4, 8))
+    return (
+        f"check_stacks: dropping an unknown object: at most {needs[table]} B, by {dropped.names[tables[table][0]]}; "
+        f"its table at {table:#x} (size {size}, alignment {alignment}) is {object_at(elf, table)}"
+    )
+
+
 def analyze(
     funcs,
     addr_to_name,
@@ -201,7 +229,7 @@ def analyze(
 ):
     """Runs all stack-safety checks and returns `(errors, report_lines)`.
 
-    With `elf` the last line tells what a panic needs."""
+    With `elf` the last two lines tell the deepest drop and what a panic needs."""
     errors = []
     report = []
     frames, calls, direct_only, unresolved_routes = build_callgraph(
@@ -305,7 +333,7 @@ def analyze(
         after = panics.After(funcs, addr_to_name, frames, calls, direct_only, elf, tables or {}, reached, worst_stack)
         wrong, line = panics.check(after, {label: budgets[key] for _, label, key, _ in thread_roots}, max_ratio)
         errors += wrong
-        report.append(line)
+        report += [deepest_drop(dropped, tables or {}, elf), line]
 
     if sevenz_path is not None:
         errors.extend(stack_rules.check_sevenz_single_thread(sevenz_path))
@@ -363,7 +391,7 @@ def main(argv=None):
         tables=tables,
         elf=elf,
     )
-    *threads, after_panic = report
+    *threads, dropping, after_panic = report
     if not funcs:
         errors.append("no functions parsed from ELF disassembly")
     elif sum(len(fn.direct_calls) for fn in funcs.values()) == 0:
@@ -382,8 +410,8 @@ def main(argv=None):
     if args.verbose:
         for line in threads:
             print(line)
-    if after_panic:
-        print(after_panic)
+    for line in filter(None, (dropping, after_panic)):
+        print(line)
     for name in stack_rules.misnamed_drops(funcs, addr_to_name):
         print(f"check_stacks: note: not the drop its name says: {name}")
     for name in drops.unproved(funcs, addr_to_name, tables):

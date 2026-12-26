@@ -410,5 +410,40 @@ class Threads(unittest.TestCase):
             self.assertEqual("no trait object's table found" in err.getvalue(), refused)
 
 
+class Deepest(unittest.TestCase):
+    """The line that tells which table makes the drop of an unknown object cost most."""
+
+    def lines(self, *words, **told):
+        """What the check prints of a program with the data `words`."""
+        out, bodies = io.StringIO(), {
+            ROOT: ("bl 100100 <site>",), SITE: BOX_DROP, GLUE: ("sub sp, sp, #64",), WORK: ("sub sp, sp, #32", "bl 100600 <x>"), METHOD: ("sub sp, sp, #4096",),
+        }
+        with (
+            mock.patch("elf_read.read_nm", return_value=({at: f"app::f{at:x}" for at in bodies}, {})),
+            mock.patch("elf_read.read_objdump", return_value="".join(function(*lines, start=at) for at, lines in bodies.items())),
+            mock.patch("elf_read.Elf32", return_value=image(*words, **told)),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            check_stacks.main(["--elf", __file__])
+        return [line for line in out.getvalue().splitlines() if "unknown object:" in line]
+
+    def test_the_line_names_the_table_and_its_object(self):
+        two = (GLUE, 12, 4, METHOD, WORK, 24, 8, METHOD, 7)
+        line = (
+            "check_stacks: dropping an unknown object: at most 4128 B, by app::f100400; "
+            "its table at 0x500010 (size 24, alignment 8) is byte 0 of a nameless object of 20 B at 0x500010"
+        )
+        self.assertEqual(self.lines(*two, 7, starts=(0, 4, 9)), [line])
+        # The pixels that a pointer leads to lie deep within an object.
+        held = self.lines(*two, TABLE + 16, 7, starts=(0, 10))
+        self.assertEqual([told.partition(" is ")[2] for told in held], ["byte 16 of a nameless object of 40 B at 0x500000"])
+        named = self.lines(*two, starts=(0, 4), named=[(4, 20, "ui::font::REGULAR_13")])
+        self.assertEqual([told.partition(" is ")[2] for told in named], ["byte 0 of ui::font::REGULAR_13, an object of 20 B at 0x500010"])
+
+    def test_a_program_without_drop_code_has_no_line(self):
+        self.assertEqual(self.lines(0, 12, 4, METHOD), [])
+
+
 if __name__ == "__main__":
     unittest.main()

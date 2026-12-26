@@ -82,7 +82,7 @@ class AfterPanic(unittest.TestCase):
         with mock.patch("panics.check", side_effect=panics.check) as check:
             errors, report = check_stacks.analyze(
                 elf_read.parse_disasm(code), names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
-                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get),
+                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, starts=set(starts), symbols=[]),
             )
         self.line = report[-1]
         if self.line is None:
@@ -332,13 +332,13 @@ class AfterPanic(unittest.TestCase):
             mock.patch("elf_read.read_nm", return_value=({}, {})),
             mock.patch("elf_read.read_objdump", return_value=""),
             mock.patch("elf_read.Elf32", return_value=image()) as elf,
-            mock.patch("check_stacks.analyze", return_value=([], ["a thread", "what a panic needs"])) as analyze,
+            mock.patch("check_stacks.analyze", return_value=([], ["a thread", "the deepest drop", "what a panic needs"])) as analyze,
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(io.StringIO()),
         ):
             check_stacks.main(["--elf", __file__])
         self.assertIs(analyze.call_args.kwargs["elf"], elf.return_value)
-        self.assertIn("what a panic needs", out.getvalue().splitlines())
+        self.assertEqual(out.getvalue().splitlines()[:2], ["the deepest drop", "what a panic needs"])
         self.assertNotIn("a thread", out.getvalue().splitlines())
 
 
