@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::SOCKETS;
-use crate::reach::Files;
+use crate::reach::{Files, nearest};
 use crate::scan::{name_before, words};
 
 /// A field of a struct.
@@ -12,28 +12,6 @@ struct Field<'a> {
     holder: &'a str,
     name: &'a str,
     kind: &'a str,
-}
-
-/// How far apart two modules are; none is unrelated.
-fn distance(first: &str, second: &str) -> Option<u8> {
-    let module = |path: &str| path.trim_end_matches(".rs").trim_end_matches("/mod").to_string();
-    let folder = |path: &str| path.rsplit_once('/').map(|(folder, _)| folder.to_string());
-    let (first, second) = (module(first), module(second));
-    let is_in = |inner: &str, outer: &str| inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('/'));
-    if first == second {
-        Some(0)
-    } else if is_in(&first, &second) || is_in(&second, &first) {
-        Some(1)
-    } else {
-        (folder(&first) == folder(&second)).then_some(2)
-    }
-}
-
-/// The items nearest to `path`, by the path each has.
-fn nearest<T>(items: Vec<(&str, T)>, path: &str) -> Vec<T> {
-    let far: Vec<_> = items.into_iter().filter_map(|(at, item)| Some((distance(at, path)?, item))).collect();
-    let least = far.iter().map(|(far, _)| *far).min();
-    far.into_iter().filter(|(far, _)| Some(*far) == least).map(|(_, item)| item).collect()
 }
 
 /// Every struct's fields, and the structs that hold a socket.

@@ -74,6 +74,11 @@ impl UploadAsk<'_> {
     fn is_ranged(&self) -> bool {
         matches!(self, UploadAsk::Start { is_ranged: true, .. } | UploadAsk::Resume { .. })
     }
+
+    /// Whether the server must name this upload.
+    fn wants_token(&self) -> bool {
+        matches!(self, UploadAsk::Start { token: None, is_ranged: true, .. })
+    }
 }
 
 /// Holds an upload path; released on drop.
@@ -217,6 +222,8 @@ impl State {
         ask: UploadAsk<'_>,
         issue: impl FnOnce() -> String,
     ) -> Result<Claimed, Failure> {
+        // Drawn by the system, so before the lock is taken.
+        let issued = ask.wants_token().then(issue);
         let now = Instant::now();
         self.end_stale_held(now);
         let deadline = now + UPLOAD_TAKEOVER_TIMEOUT;
@@ -238,7 +245,7 @@ impl State {
         let now = Instant::now();
         let found = claims.find_part(path);
         let Picked { tag, lease, is_restart, has_held, touched } =
-            pick_held(&mut claims, path, ask, found, now, issue)?;
+            pick_held(&mut claims, path, ask, found, now, issued)?;
         let expired_files = claims.drain_abandoned(path);
         claims.writers.push(Writer {
             path: path.into(),

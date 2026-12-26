@@ -1,11 +1,10 @@
 //! What code runs through the functions it calls, by name.
 
+mod handed;
+
 use std::collections::{HashMap, HashSet};
 
 use crate::scan::{Function, Whose, calls, functions, locked_parts};
-
-/// A name that more functions share tells no lock.
-const MOST_ALIKE: usize = 4;
 
 /// The locks' own calls, which every caller makes.
 const LOCKS: &str = "server/src/lock.rs";
@@ -14,10 +13,10 @@ const LOCKS: &str = "server/src/lock.rs";
 #[rustfmt::skip]
 const COMMON: &[&str] = &[
     "all", "and_then", "any", "as_ref", "as_str", "clear", "clone", "collect", "contains", "drain", "extend", "filter",
-    "find", "first", "flush", "fmt", "get", "insert", "into", "is_empty", "is_finished", "iter", "join", "last", "len",
-    "lock", "map", "max", "min", "next", "parse", "peek", "poll", "pop", "position", "push", "read", "remove", "replace",
-    "retain", "send", "set", "sort", "split", "start", "starts_with", "swap", "take", "then", "trim", "update", "wait",
-    "write", "zip",
+    "find", "first", "flush", "fmt", "get", "insert", "inspect", "into", "is_empty", "is_finished", "iter", "join",
+    "last", "len", "lock", "map", "max", "min", "next", "parse", "peek", "poll", "pop", "position", "push", "read",
+    "remove", "replace", "retain", "send", "set", "sort", "split", "start", "starts_with", "swap", "take", "then",
+    "trim", "update", "wait", "write", "zip",
 ];
 
 /// Stripped code by path.
@@ -37,6 +36,28 @@ pub fn lock_name(path: &str, name: &str) -> String {
 /// Whether the file at `path` belongs to module `name`.
 fn is_module(path: &str, name: &str) -> bool {
     path.trim_end_matches(".rs").split('/').any(|part| part == name)
+}
+
+/// How far apart two modules are; none is unrelated.
+fn distance(first: &str, second: &str) -> Option<u8> {
+    let module = |path: &str| path.trim_end_matches(".rs").trim_end_matches("/mod").to_string();
+    let folder = |path: &str| path.rsplit_once('/').map(|(folder, _)| folder.to_string());
+    let (first, second) = (module(first), module(second));
+    let is_in = |inner: &str, outer: &str| inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('/'));
+    if first == second {
+        Some(0)
+    } else if is_in(&first, &second) || is_in(&second, &first) {
+        Some(1)
+    } else {
+        (folder(&first) == folder(&second)).then_some(2)
+    }
+}
+
+/// The items nearest to `path`, by the path each has.
+pub fn nearest<T>(items: Vec<(&str, T)>, path: &str) -> Vec<T> {
+    let far: Vec<_> = items.into_iter().filter_map(|(at, item)| Some((distance(at, path)?, item))).collect();
+    let least = far.iter().map(|(far, _)| *far).min();
+    far.into_iter().filter(|(far, _)| Some(*far) == least).map(|(_, item)| item).collect()
 }
 
 impl<'a> Reach<'a> {
@@ -65,8 +86,13 @@ impl<'a> Reach<'a> {
             Whose::Named(other) if other.starts_with(char::is_uppercase) => those(&|_, of| of == other),
             Whose::Named(module) => those(&|file, of| of.is_empty() && is_module(file, module)),
             Whose::Nobody => {
-                let near = those(&|file, of| of.is_empty() && file == path);
-                if near.is_empty() { those(&|_, of| of.is_empty()) } else { near }
+                let is_seen = |at: &usize| {
+                    let (file, function) = &self.functions[*at];
+                    function.is_open || distance(file, path).is_some_and(|far| far < 2)
+                };
+                let free: Vec<_> = those(&|_, of| of.is_empty()).into_iter().filter(is_seen).collect();
+                let near = nearest(free.iter().map(|at| (self.functions[*at].0, *at)).collect(), path);
+                if near.is_empty() { free } else { near }
             }
         }
     }
@@ -88,15 +114,17 @@ impl<'a> Reach<'a> {
         }
     }
 
-    /// The locks that `code` may take, itself or through others.
-    pub fn locks_of(&self, code: &'a Files) -> HashSet<String> {
-        let (mut locks, mut seen) = (HashSet::new(), HashSet::new());
+    /// Locks `code` may take, by names `most` functions share.
+    pub fn locks_of(&self, code: &'a Files, most: usize) -> HashMap<String, HashSet<&'a str>> {
+        let (mut locks, mut seen) = (HashMap::<_, HashSet<_>>::new(), HashSet::new());
         let begun = code.iter().flat_map(|(path, code)| functions(code).into_iter().map(move |one| (&**path, one)));
-        let mut waiting: Vec<(&str, Function<'_>)> = begun.collect();
+        let mut waiting: Vec<(&str, Function<'a>)> = begun.collect();
         while let Some((path, function)) = waiting.pop() {
-            locks.extend(locked_parts(function.body).iter().map(|locked| lock_name(path, locked.lock)));
+            for locked in locked_parts(function.body) {
+                locks.entry(lock_name(path, locked.lock)).or_default().insert(function.name);
+            }
             let meant = calls(function.body).map(|call| self.meant(path, function.kind, call));
-            let fresh = meant.filter(|all| all.len() <= MOST_ALIKE).flatten().filter(|at| seen.insert(*at));
+            let fresh = meant.filter(|all| all.len() <= most).flatten().filter(|at| seen.insert(*at));
             waiting.extend(fresh.map(|at| self.functions[at]));
         }
         locks

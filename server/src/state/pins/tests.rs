@@ -128,6 +128,25 @@ fn a_draw_for_either_realm_lands_on_no_pin_kept_or_retired_for_any() {
 }
 
 #[test]
+fn a_draw_keeps_nobody_waiting_and_heeds_what_was_drawn_meanwhile() {
+    let state = lit(&both());
+    let (now, next) = (at(&state, 1), at(&state, 31));
+    let mut offers = offering([135_791, 246_802]);
+    let nand = state.nand_pin(now, |bytes| {
+        assert!(state.pins.drawn.try_locked().is_some(), "the others wait for the draw");
+        // The page's PIN takes the number first.
+        state.page_pin(now, spelling(135_791))?;
+        offers(bytes)
+    });
+    assert_eq!((digits(nand), digits(state.page_pin(now, spelling(1)))), ("246802".into(), "135791".into()));
+    let page = state.page_pin(next, |bytes| {
+        state.page_pin(next, spelling(7))?;
+        spelling(8)(bytes)
+    });
+    assert_eq!(digits(page), "000007", "one window shows one PIN");
+}
+
+#[test]
 fn a_nand_pin_turns_with_the_page_pin_and_expires_as_it_does() {
     let state = lit(&both());
     let page = state.page_pin(at(&state, 29), spelling(482_913)).unwrap().unwrap();

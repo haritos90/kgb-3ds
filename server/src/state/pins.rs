@@ -88,6 +88,13 @@ impl Drawer {
     fn current(&self, window: u64) -> u64 {
         self.kept().map(|old| old.window).fold(window, u64::max)
     }
+
+    /// The newest PIN, while `window` needs no other.
+    fn standing(&self, realm: Realm, window: u64) -> Option<Pin> {
+        // A window already drawn, or behind the newest, draws nothing.
+        let newest = self.of(realm).last().filter(|newest| newest.window >= window && newest.is_free());
+        newest.map(|newest| newest.pin)
+    }
 }
 
 impl Pins {
@@ -97,25 +104,36 @@ impl Pins {
         realm: Realm,
         window: u64,
         retired: impl Iterator<Item = Pin>,
-        random: impl FnMut(&mut [u8]) -> io::Result<()>,
+        mut random: impl FnMut(&mut [u8]) -> io::Result<()>,
     ) -> io::Result<Pin> {
-        let mut drawer = self.drawn.locked();
-        let newest = drawer.of(realm).last().copied();
-        // A window already drawn, or behind the newest, draws nothing.
-        if let Some(newest) = newest.filter(|newest| newest.window >= window && newest.is_free()) {
-            return Ok(newest.pin);
+        let drawer = self.drawn.locked();
+        if let Some(pin) = drawer.standing(realm, window) {
+            return Ok(pin);
         }
-        let window = drawer.current(window);
         // A PIN kept, even expired, would open again.
-        let taken: Vec<Pin> = drawer.kept().map(|old| old.pin).chain(retired).collect();
-        let pin = Pin::new_besides(&taken, random)?;
-        let drawn = drawer.of_mut(realm);
-        drawn.retain(|old| window - old.window < KEPT_PINS);
-        // A window may draw more than once: count too.
-        let excess = drawn.len().saturating_sub(usize::try_from(KEPT_PINS - 1).unwrap_or(usize::MAX));
-        drawn.drain(..excess);
-        drawn.push(Drawn { window, pin, is_spent: false, opener: None });
-        Ok(pin)
+        let mut taken: Vec<Pin> = drawer.kept().map(|old| old.pin).chain(retired).collect();
+        drop(drawer);
+        loop {
+            // The system draws it, so nobody waits at the lock.
+            let pin = Pin::new_besides(&taken, &mut random)?;
+            let mut drawer = self.drawn.locked();
+            // Another may have been drawn meanwhile, or this very one.
+            if let Some(pin) = drawer.standing(realm, window) {
+                return Ok(pin);
+            }
+            if drawer.kept().any(|old| old.pin == pin) {
+                taken.push(pin);
+                continue;
+            }
+            let window = drawer.current(window);
+            let drawn = drawer.of_mut(realm);
+            drawn.retain(|old| window - old.window < KEPT_PINS);
+            // A window may draw more than once: count too.
+            let excess = drawn.len().saturating_sub(usize::try_from(KEPT_PINS - 1).unwrap_or(usize::MAX));
+            drawn.drain(..excess);
+            drawn.push(Drawn { window, pin, is_spent: false, opener: None });
+            return Ok(pin);
+        }
     }
 
     /// Whether NAND's `typed` is `ip`'s, the first to open.

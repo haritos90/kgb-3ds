@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use crate::reach::{Files, Reach, lock_name};
 use crate::scan::{
-    find_function_body, functions, locked_parts, mask_worker_closures, name_before, strip_comments_and_strings, words,
-    worker_closures,
+    calls, find_function_body, functions, locked_parts, mask_worker_closures, name_before, strip_comments_and_strings,
+    words, worker_closures,
 };
 use crate::source::{Source, sources};
 use crate::{INLINE_COMBINATORS, WAIT_PATTERNS, hits, is_main_ui_file, main_ui_code};
@@ -37,6 +37,9 @@ const STREAM_PATTERNS: &[&str] = &[".flush(", ".peek(", ".read(", ".read_exact("
 
 /// What closes the sockets a field holds, by dropping them.
 const DROPS: &[&str] = &[".clear(", ".drain(", ".retain(", ".truncate(", " = None"];
+
+/// Requests to the console's services by other names.
+const SERVICE_PATTERNS: &[&str] = &[".generate_random_bytes(", ".random(", ".secret(", "svcSendSyncRequest("];
 
 /// How a thread's end is awaited.
 const EXIT_PATTERNS: &[&str] = &["exited.wait("];
@@ -103,15 +106,19 @@ impl<'a> Finder<'a> {
 #[derive(Debug)]
 struct Held {
     path: String,
+    /// The function that holds it.
+    holder: String,
     lock: String,
     calls: Vec<String>,
 }
 
-/// Every lock that `files` hold over a socket call.
-fn held_over_sockets(files: &Files) -> Vec<Held> {
-    let (finder, own) = (Finder::new(files), own(files));
+/// Every lock that `files` hold over what `slow` finds.
+fn held_over(files: &Files, slow: impl Fn(&str, &str) -> Vec<String>) -> Vec<Held> {
+    let own = own(files);
     let reach = Reach::new(&own);
-    let leading = reach.leading(|path, code| !finder.calls(path, code).is_empty());
+    let leading = reach.leading(|path, code| !slow(path, code).is_empty());
+    let handed = reach
+        .handed(|path, kind, code| !slow(path, code).is_empty() || leading.calls_in(path, kind, code).next().is_some());
     let mut held = Vec::new();
     for (path, code) in files {
         for function in functions(code) {
@@ -122,15 +129,39 @@ fn held_over_sockets(files: &Files) -> Vec<Held> {
                     guard => locked.part.replace(&format!(" {guard}."), &format!(" {}.", locked.lock)),
                 };
                 let part = own_code(&part);
-                let mut calls = finder.calls(path, &part);
+                let mut calls = slow(path, &part);
                 calls.extend(leading.calls_in(path, function.kind, &part).map(|name| format!("{name}(")));
+                let handed = reach.runs_handed(&handed, path, &function, &part);
+                calls.extend(handed.into_iter().map(|name| format!("{name}, a closure")));
                 if !calls.is_empty() {
-                    held.push(Held { path: path.clone(), lock: lock_name(path, locked.lock), calls });
+                    let (holder, lock) = (function.name.into(), lock_name(path, locked.lock));
+                    held.push(Held { path: path.clone(), holder, lock, calls });
                 }
             }
         }
     }
     held
+}
+
+/// Every lock that `files` hold over a socket call.
+fn held_over_sockets(files: &Files) -> Vec<Held> {
+    let finder = Finder::new(files);
+    held_over(files, |path, code| finder.calls(path, code))
+}
+
+/// The requests `code` sends to the console's services itself.
+fn service_calls(_: &str, code: &str) -> Vec<String> {
+    // Named as `AM_GetTitleInfo`: the service, then the request.
+    let is_service = |name: &&str| {
+        name.split_once('_').is_some_and(|(service, request)| {
+            service.len() > 1
+                && service.bytes().all(|letter| letter.is_ascii_uppercase() || letter.is_ascii_digit())
+                && request.starts_with(|letter: char| letter.is_ascii_uppercase())
+                && request.contains(|letter: char| letter.is_ascii_lowercase())
+        })
+    };
+    let named = calls(code).map(|(_, name)| name).filter(is_service).map(|name| format!("{name}("));
+    named.chain(hits(code, SERVICE_PATTERNS).into_iter().map(|(_, call)| call)).collect()
 }
 
 /// The waits and socket calls `code` makes itself.
@@ -182,7 +213,7 @@ fn carried<'a>(code: &'a str, kind: &str) -> Vec<&'a str> {
 fn a_socket_call_under_a_lock_is_found() {
     let sample = r"
         fn look(pool: &Pool) -> bool {
-            let mut queue = pool.queue.locked();
+            let mut queue: MutexGuard<'_, Queue> = pool.queue.locked();
             if queue.is_full() {
                 drop(queue);
                 first.shutdown(how);
@@ -256,18 +287,62 @@ fn end_page(page: &TcpStream) { page.shutdown(how); }
     let found: Vec<_> = held.iter().map(|held| (&*held.lock, held.calls.join(" "))).collect();
     let expected = [("news", "cut("), ("news", "cut("), ("swept", "cut("), ("page", "readers.clear(")];
     assert_eq!(found, expected.map(|(lock, call)| (lock, call.to_string())));
-    assert_eq!(Reach::new(&files).locks_of(&screen).into_iter().collect::<Vec<_>>(), ["news"]);
+    assert_eq!(Reach::new(&files).locks_of(&screen, 1).into_keys().collect::<Vec<_>>(), ["news"]);
 }
 
 #[test]
 fn no_socket_is_called_under_a_lock_of_the_server_or_the_screen() {
     let (files, screen) = (programs(), screen());
     let own = own(&files);
-    let taken = Reach::new(&own).locks_of(&screen);
-    assert!(taken.contains("claims") && taken.contains("transfers"), "{taken:?}");
+    let taken = Reach::new(&own).locks_of(&screen, 4);
+    assert!(taken.contains_key("claims") && taken.contains_key("transfers"), "{taken:?}");
     let is_net = |path: &str| path == "server/src/net.rs" || path.starts_with("server/src/net/");
     let mut faults = held_over_sockets(&files);
-    faults.retain(|held| held.path != CLOSING && (is_net(&held.path) || taken.contains(&held.lock)));
+    faults.retain(|held| held.path != CLOSING && (is_net(&held.path) || taken.contains_key(&held.lock)));
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+#[test]
+fn a_closure_run_under_a_lock_is_followed() {
+    let tickets = r"
+impl Tickets {
+    fn claim(&self, path: &str, issue: impl FnOnce(&str, u8) -> String) {
+        let tickets = self.tickets.locked();
+        tickets.add(path, issue);
+    }
+    fn renew<F: Fn() -> u8>(&self, from: Vec<(u8, u8)>, issue: F) { self.renewed.locked().push(issue()); }
+    fn look(&self, issue: impl Fn() -> u8) { let ticket = *self.ticket.locked(); issue(); }
+    fn count(&self, issue: u8) { self.count.locked().push(issue); }
+}
+impl Shelf {
+    fn add(&mut self, path: &str, issue: impl FnOnce(&str, u8) -> String) { self.all.push(issue(path, 1)); }
+}
+fn drawn(plat: &Plat) -> impl Fn() -> u8 { || plat.secret(1) }
+fn ask(tickets: &Tickets) {
+    tickets.claim(path, |path, length| draw(path, length));
+    tickets.renew(all, drawn(plat));
+    tickets.look(|| PS_GenerateRandomBytes(1));
+    tickets.count(plat.secret(1));
+}
+fn draw(path: &str, length: u8) -> String { PS_GenerateRandomBytes(length) }
+    ";
+    let files = vec![("server/src/tickets.rs".to_string(), tickets.to_string())];
+    let held = held_over(&files, service_calls);
+    let found: Vec<_> = held.iter().map(|held| (&*held.holder, held.calls.join(" "))).collect();
+    let expected = [("claim", "issue, a closure"), ("renew", "issue, a closure")];
+    assert_eq!(found, expected.map(|(holder, call)| (holder, call.to_string())));
+}
+
+#[test]
+fn no_service_of_the_console_is_asked_under_a_lock_of_the_screen() {
+    let (files, screen) = (programs(), screen());
+    let own = own(&files);
+    let taken = Reach::new(&own).locks_of(&screen, 1);
+    assert!(taken.contains_key("claims") && taken.contains_key("drawn"), "{taken:?}");
+    let mut faults = held_over(&files, service_calls);
+    // Its holder alone takes it: nobody else waits.
+    let keeps_waiting = |held: &Held| taken.get(&held.lock)?.iter().find(|taker| **taker != held.holder).copied();
+    faults.retain(|held| keeps_waiting(held).is_some());
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
@@ -282,7 +357,11 @@ fn halting_the_server_takes_no_lock_and_leads_to_no_socket_and_no_wait() {
         let (open, end) = find_function_body(code, "halt").expect(file);
         let halt = &code[open..end];
         let mut found = blocking_calls(&finder, file, halt);
-        found.extend(hits(halt, &[".locked()", "release("]).into_iter().map(|(_, call)| call));
+        found.extend(
+            hits(halt, &[".locked()", ".read_locked()", ".write_locked()", "release("])
+                .into_iter()
+                .map(|(_, call)| call),
+        );
         found.extend(blocking.calls_in(file, kind, halt).map(Into::into));
         assert!(found.is_empty(), "{file}: {found:#?}");
     }

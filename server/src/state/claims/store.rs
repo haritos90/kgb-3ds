@@ -269,7 +269,7 @@ pub(super) fn pick_held(
     ask: UploadAsk<'_>,
     found: Option<usize>,
     now: Instant,
-    issue: impl FnOnce() -> String,
+    issued: Option<String>,
 ) -> Result<Picked, Failure> {
     match ask {
         UploadAsk::Start { token, is_ranged, .. } => {
@@ -286,8 +286,8 @@ pub(super) fn pick_held(
                 let tag = is_ranged.then(|| UploadTag::Chosen(value.into()));
                 Ok(Picked { tag, lease: Some(lease), is_restart: true, has_held: false, touched: false })
             } else {
-                let tag = is_ranged
-                    .then(|| token.map_or_else(|| UploadTag::Issued(issue()), |value| UploadTag::Chosen(value.into())));
+                let chosen = token.map(|value| UploadTag::Chosen(value.into()));
+                let tag = chosen.or(issued.map(UploadTag::Issued)).filter(|_| is_ranged);
                 Ok(Picked { tag, lease: None, is_restart: false, has_held: false, touched: false })
             }
         }

@@ -45,6 +45,20 @@ fn a_non_stream_claim_is_never_taken_over() {
 }
 
 #[test]
+fn a_token_is_drawn_while_nobody_waits_for_the_claims() {
+    let state = State::new(Settings::default());
+    let ask = |token| UploadAsk::Start { peer: PEER, token, is_ranged: true };
+    let issue = || {
+        assert!(state.claims.try_locked().is_some(), "the screens wait for the draw");
+        "issued-1".into()
+    };
+    let claimed = state.claim_upload("/d/big.bin", None, ask(None), issue).unwrap();
+    assert_eq!(claimed.tag, Some(UploadTag::Issued("issued-1".into())));
+    let chosen = state.claim_upload("/d/other.bin", None, ask(Some("mine")), || panic!("it has a token")).unwrap();
+    assert_eq!(chosen.tag, Some(UploadTag::Chosen("mine".into())));
+}
+
+#[test]
 #[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn a_stalled_writer_is_cut_and_its_path_taken() {
     let (state, (mut client, served)) = (State::new(Settings::default()), joined());

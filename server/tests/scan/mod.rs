@@ -313,9 +313,11 @@ pub fn locked_parts(code: &str) -> Vec<Locked<'_>> {
         let head = code[begun..at].trim_start();
         let held = code[..at].trim_end().trim_end_matches("()");
         let lock = name_before(held, held.len());
-        let (names, _) = head.strip_prefix("let ").unwrap_or(head).split_once(" = ").unwrap_or_default();
-        let name = names.trim_start_matches("mut ");
-        if code[from..].starts_with(';') && !name.is_empty() && name.bytes().all(is_word) {
+        let (names, value) = head.strip_prefix("let ").unwrap_or(head).split_once(" = ").unwrap_or_default();
+        let name = names.trim_start_matches("mut ").split(": ").next().unwrap_or_default();
+        // A star copies the value and lets the lock go.
+        let is_guard = !value.starts_with('*') && !name.is_empty() && name.bytes().all(is_word);
+        if code[from..].starts_with(';') && is_guard {
             return Locked { lock, guard: name, part: until_dropped(code, from, name) };
         }
         // One of several guards, held until their block ends.
@@ -334,7 +336,11 @@ pub fn locked_parts(code: &str) -> Vec<Locked<'_>> {
 pub struct Function<'a> {
     /// The type or trait it belongs to, if any.
     pub kind: &'a str,
+    /// Called from other modules than its own too.
+    pub is_open: bool,
     pub name: &'a str,
+    /// What it takes and gives.
+    pub head: &'a str,
     pub body: &'a str,
 }
 
@@ -360,7 +366,10 @@ pub fn functions(code: &str) -> Vec<Function<'_>> {
         let length = code[from..].bytes().position(|byte| !is_word(byte)).filter(|length| *length > 0)?;
         let open = body_open(bytes, from + length)?;
         let kind = kinds.iter().find(|(block, _)| block.contains(&at)).map_or("", |(_, kind)| kind);
-        Some(Function { kind, name: &code[from..from + length], body: &code[open..brace_end(bytes, open)] })
+        let (name, head) = code[from..open].split_at(length);
+        let line = code[..at].rsplit(['\n', ';', '}']).next().unwrap_or_default();
+        let is_open = line.trim_start().starts_with("pub");
+        Some(Function { kind, is_open, name, head, body: &code[open..brace_end(bytes, open)] })
     });
     whole.collect()
 }
@@ -380,6 +389,11 @@ pub enum Whose<'a> {
 
 /// Every call that `code` makes, and whose function it names.
 pub fn calls(code: &str) -> impl Iterator<Item = (Whose<'_>, &str)> {
+    calls_at(code).map(|(_, call)| call)
+}
+
+/// Every call that `code` makes, with where its bracket opens.
+pub fn calls_at(code: &str) -> impl Iterator<Item = (usize, (Whose<'_>, &str))> {
     code.match_indices('(').filter_map(|(at, _)| {
         let name = name_before(code, at);
         let before = &code[..at - name.len()];
@@ -390,6 +404,6 @@ pub fn calls(code: &str) -> impl Iterator<Item = (Whose<'_>, &str)> {
             None if before.ends_with('.') => Whose::Value,
             None => Whose::Nobody,
         };
-        (code[..at].ends_with(name) && !name.is_empty() && !before.ends_with("fn ")).then_some((whose, name))
+        (code[..at].ends_with(name) && !name.is_empty() && !before.ends_with("fn ")).then_some((at, (whose, name)))
     })
 }
