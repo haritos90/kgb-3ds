@@ -81,9 +81,11 @@ let storeRowsHtml = "",
   storeToolsHtml = "";
 const storeChoice = (pick, label, now, options, cls = "") =>
   `<label class="par${cls}"><span>${esc(label)}</span><select data-pick="${pick}">${options.map(([v, text]) => `<option value="${esc(v)}"${v === now ? " selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
+// The answer once its numbers are known.
+const storeCounted = ({ shown }) => (shown && shown.answer.state !== "loading" ? shown.answer : null);
 function storeTools() {
   const place = storePlace(),
-    answer = place.shown?.answer,
+    answer = storeCounted(place),
     order = storeOrder(),
     [sort, d] = S.sort[order],
     all = ["", T.chip_all],
@@ -97,7 +99,7 @@ function storeTools() {
   if (S.store === "homebrew") {
     const found = answer?.categories || [],
       named = found.some((c) => c.name === place.category) || !place.category ? found : [...found, { name: place.category, apps: 0 }];
-    choices = storeChoice("category", T.view_category, place.category, [all, ...named.map((c) => [c.name, capital(c.name) + " · " + count(c.apps)])]);
+    choices = storeChoice("category", T.view_category, place.category, [all, ...named.map((c) => [c.name, capital(c.name) + (answer ? " · " + count(c.apps) : "")])]);
   } else {
     choices =
       storeChoice("kind", T.view_type, place.kind, [all, ...Object.entries(storeKinds)]) +
@@ -143,14 +145,14 @@ function storeEmpty({ shown, failed, kind, genre }) {
   return empty("store", state === "checking" ? T.empty_store_checking : T.empty_store_never);
 }
 function storeFoot() {
-  const { shown } = storePlace(),
-    { state, table, matched } = shown?.answer || {},
+  const place = storePlace(),
+    { state, table, matched } = place.shown?.answer || {},
     hasRows = table || matched > 0,
     note = !hasRows ? "" : state === "checking" ? T.store_checking : state === "failed" ? T.store_check_failed : "",
     words = S.q[S.store].trim();
   $("foot").hidden = false;
   $("foot").innerHTML =
-    `<span>${shown ? esc(counted(T.count_items, matched)) : ""}</span>` +
+    `<span>${storeCounted(place) ? esc(counted(T.count_items, matched)) : ""}</span>` +
     (note ? `<span class="aw">${esc(note)}</span>` : "") +
     (words ? `<span class="r">“${esc(words)}”</span>` : "");
 }

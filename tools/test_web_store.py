@@ -30,6 +30,7 @@ function element() {
   box.body = body;
   box.ends = ends;
   box.querySelectorAll = (what) => {
+    if (what === "[data-count]") return (box.counts = [...box.innerHTML.matchAll(/data-count="(\w+)"/g)].map(([, key]) => ({ dataset: { count: key } })));
     if (what !== "[data-n]") return [];
     const rows = body.innerHTML.split("data-n=").length - 1;
     return Array.from({ length: rows }, (_, n) => ({ getBoundingClientRect: () => ({ top: n * 28, bottom: n * 28 + 28 }) }));
@@ -68,7 +69,7 @@ const context = {
       const [first, count] = ["first", "count"].map((key) => Number(at.searchParams.get(key))),
         matched = at.searchParams.get("q") ? 10 : at.searchParams.get("filter") === "play_later" ? table.marked : table[section];
       const rows = Array.from({ length: Math.max(0, Math.min(count, matched - first)) }, (_, n) => row(section, first + n));
-      resolve({ state: table.state, table: table.table, matched, counts: { all: matched, play_later: table.marked }, categories: [], first, [section === "games" ? "games" : "apps"]: rows });
+      resolve({ state: table.state, table: table.table, matched, counts: { all: matched, installed: 0, not_installed: matched, updates: 0, new: 0, essentials: 0, play_later: table.marked }, categories: [], first, [section === "games" ? "games" : "apps"]: rows });
     }, 1));
   },
 };
@@ -102,6 +103,7 @@ const calls = {
   narrow: (is) => (context.narrow.matches = is),
   later: async () => { const sent = page.storeLater(page.storePlaces.games.shown.row, "DELETE"); await rest(); return sent; },
   html: () => elements.list.innerHTML,
+  numbers: () => ({ filters: elements.storeTools.counts.map((span) => span.textContent), category: elements.storeTools.innerHTML.match(/ selected>([^<]*)/)[1], foot: elements.foot.innerHTML }),
   asked: () => asked.splice(0),
   notices: () => notices.splice(0),
   kept: () => storage,
@@ -301,6 +303,17 @@ class Failures(unittest.TestCase):
         self.assertEqual(html, "empty:empty_play_later")
         *_, html = run(("table", {"marked": 0}), ("open", "games"), ("rest",), later, ("storeChoose", {"genre": "rpg"}), ("rest",), ("html",))
         self.assertEqual(html, "empty:empty_no_match")
+
+
+class Numbers(unittest.TestCase):
+    def test_no_number_stands_until_the_console_has_read_its_apps(self):
+        loading, read = {"homebrew": 0, "table": False, "state": "loading"}, {"homebrew": 412, "table": True, "state": "current"}
+        *_, before, _, _, _, after = run(
+            ("table", loading), ("follow", "1"), ("open", "homebrew"), ("rest",), ("storeChoose", {"category": "utility"}), ("rest",), ("numbers",),
+            ("table", read), ("follow", "2"), ("rest",), ("numbers",),
+        )
+        self.assertEqual(before, {"filters": [""] * 5, "category": "Utility", "foot": "<span></span>"})
+        self.assertEqual(after, {"filters": ["412", "0", "0", "0", "0"], "category": "Utility · 0", "foot": "<span>count_items 412</span>"})
 
 
 class Card(unittest.TestCase):

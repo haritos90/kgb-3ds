@@ -386,7 +386,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 | `state` | How the last check of the homebrew table went: `current`, `never`, `checking` or `failed`; `loading` until the console has read its apps. |
 | `table` | Whether there is a table to list; without one the apps are empty. |
 | `total`, `matched` | The apps of the whole table, and those the filter, the category and the search keep. |
-| `counts` | How many apps each `filter` would keep under the other choices. |
+| `counts` | How many apps each `filter` would keep under the other choices. While `state` is `loading` these numbers, `total` and `matched` are not known yet and stand as 0. |
 | `categories` | Each category of the apps the filter and the search keep, and how many of them it has. |
 | `first` | The place asked for. |
 | `key` | The app's name in the table: 32 hex digits that stay with it. |
