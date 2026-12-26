@@ -4,10 +4,11 @@ use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::thread;
 
 use server::config::{Settings, UndoSpace};
 use server::host::{HostFs, HostSystem};
-use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
+use server::platform::{Entry, FileRead, FileWrite, Fs, Space, Worker};
 
 use crate::fixture::{Ask, Client, Fixture, ask, spawn, wait_until};
 use crate::waiting::PATIENCE;
@@ -28,7 +29,7 @@ const ASKS: [(Ask<'static>, u16); 6] = [
 /// Holds every file operation of a card while shut.
 struct Gate {
     is_shut: AtomicBool,
-    /// Operations that have reached the gate.
+    /// Operations of requests that have reached the gate.
     reached: AtomicUsize,
 }
 
@@ -38,7 +39,10 @@ impl Gate {
     }
 
     fn pass(&self) {
-        self.reached.fetch_add(1, Ordering::AcqRel);
+        // The server's own work at its start is no request.
+        if thread::current().name() == Some(Worker::Connection.as_str()) {
+            self.reached.fetch_add(1, Ordering::AcqRel);
+        }
         wait_until(|| !self.is_shut.load(Ordering::Acquire));
     }
 
