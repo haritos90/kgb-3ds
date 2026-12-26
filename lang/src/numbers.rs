@@ -10,6 +10,14 @@ const COMMA: &str = ",";
 const SPACE: &str = "\u{a0}";
 const APOSTROPHE: &str = "\u{2019}";
 const NOTHING: &str = "";
+/// More decimals would not fit `steps`.
+const MOST_PLACES: usize = 3;
+/// The bits of its mantissa that a float stores.
+const MANTISSA_BITS: u32 = 52;
+/// The one above them, left out.
+const HIDDEN_BIT: u64 = 1 << MANTISSA_BITS;
+/// The stored exponent from which a float has no fraction.
+const WHOLE_EXPONENT: u64 = 1023 + MANTISSA_BITS as u64;
 
 /// Number marks, named by the thousands mark, then the decimal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,11 +90,15 @@ impl Marks {
 
     /// `value` with `places` decimals, its whole part grouped by thousands.
     pub fn number(self, value: f64, places: usize) -> String {
-        let text = format!("{value:.places$}");
-        let (whole, decimals) = text.split_once('.').map_or((text.as_str(), None), |(whole, rest)| (whole, Some(rest)));
-        let sign = if whole.starts_with('-') { "-" } else { NOTHING };
-        let grouped = self.grouped(whole.trim_start_matches('-'));
-        decimals.map_or_else(|| format!("{sign}{grouped}"), |rest| format!("{sign}{grouped}{}{rest}", self.decimal))
+        let places = places.min(MOST_PLACES);
+        let step = 10u64.pow(places as u32);
+        let steps = steps(value, step);
+        let sign = if value.is_sign_negative() { "-" } else { NOTHING };
+        let grouped = self.count(steps / step);
+        match places {
+            0 => format!("{sign}{grouped}"),
+            _ => format!("{sign}{grouped}{}{:0places$}", self.decimal, steps % step),
+        }
     }
 
     /// A whole count, its thousands set apart, such as `1,240`.
@@ -99,6 +111,21 @@ impl Marks {
         let lead = (digits.len() - 1) % GROUP_DIGITS + 1;
         let rest = digits.as_bytes()[lead..].chunks(GROUP_DIGITS).map(String::from_utf8_lossy);
         std::iter::once(digits[..lead].into()).chain(rest).collect::<Vec<_>>().join(self.group)
+    }
+}
+
+/// `value` in steps, unsigned, rounded as Rust writes a float.
+fn steps(value: f64, step: u64) -> u64 {
+    let bits = value.abs().to_bits();
+    let mantissa = ((bits & (HIDDEN_BIT - 1)) | HIDDEN_BIT) * step;
+    match WHOLE_EXPONENT.saturating_sub(bits >> MANTISSA_BITS) {
+        0 => (value.abs() as u64).saturating_mul(step),
+        shift @ 1..=63 => {
+            let (whole, half) = (mantissa >> shift, 1 << (shift - 1));
+            let rest = mantissa & ((half << 1) - 1);
+            whole + u64::from(rest > half || (rest == half && whole % 2 == 1))
+        }
+        _ => 0,
     }
 }
 
@@ -174,6 +201,19 @@ mod tests {
         assert_eq!(marks.number(1000.0, 1), "1\u{a0}000.0");
         assert_eq!(marks.number(-1234.5, 1), "-1\u{a0}234.5");
         assert_eq!(marks.count(u64::MAX), "18\u{a0}446\u{a0}744\u{a0}073\u{a0}709\u{a0}551\u{a0}615");
+    }
+
+    #[test]
+    fn decimals_are_those_the_library_writes() {
+        let marks = marked(NumberFormat::NonePoint);
+        let halves = (0..400).map(|n| f64::from(n) / 8.0);
+        let shares = (0..4000).map(|n| f64::from(n) * 1023.99 / 3999.0);
+        let odd =
+            [0.05, 0.15, 0.95, 0.995, 1.005, 9.995, 1e-9, 1e-300, 5e-324, 1_234_567.8, 4_503_599_627_370_497.5, 1e16];
+        let values = halves.chain(shares).chain(odd).flat_map(|value| [value, -value]);
+        for (value, places) in values.flat_map(|value| (0..=MOST_PLACES).map(move |places| (value, places))) {
+            assert_eq!(marks.number(value, places), format!("{value:.places$}"), "{value:e}");
+        }
     }
 
     #[test]

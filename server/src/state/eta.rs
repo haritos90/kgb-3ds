@@ -94,7 +94,7 @@ impl Countdown {
         let end = match self.end {
             Some(end) if jump == Jump::Never || jump == Jump::WhenFar && !is_far(end) => {
                 let settled = 1.0 - (-waited / ETA_SETTLE.as_secs_f64()).exp();
-                end + ((aim - end) * settled).clamp(-LEAN * waited, LEAN * waited)
+                end + ((aim - end) * settled).max(-LEAN * waited).min(LEAN * waited)
             }
             _ => aim,
         };

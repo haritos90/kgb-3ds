@@ -11,12 +11,12 @@ use crate::state::Note;
 const LOGGED_BYTES: u64 = 256 * 1024;
 /// A value the platform does not tell.
 const UNKNOWN: &str = "?";
-const BYTES_PER_MB: f64 = 1e6;
 
-/// Megabytes per second; zero for no time.
-fn mb_per_second(bytes: u64, time: Duration) -> f64 {
-    let seconds = time.as_secs_f64();
-    if seconds > 0.0 { bytes as f64 / BYTES_PER_MB / seconds } else { 0.0 }
+/// Hundredths of a megabyte per second; zero for no time.
+fn speed(bytes: u64, time: Duration) -> u64 {
+    // A byte a microsecond is a megabyte a second.
+    let micros = time.as_micros() as u64;
+    (bytes * 100 + micros / 2).checked_div(micros).unwrap_or(0)
 }
 
 /// Average bytes of the calls that moved some.
@@ -32,7 +32,8 @@ fn words(context: &Runtime, connection: &Connection, tally: &Tally, worker: u32)
     let (receive, send) = context.system.socket_buffers().unwrap_or_default();
     let place = context.system.placement().map(|at| (at.core.to_string(), format!("0x{:X}", at.priority)));
     let (core, priority) = place.unwrap_or_else(|| (UNKNOWN.into(), UNKNOWN.into()));
-    let mut text = format!("bytes={moved} ms={} mb_s={:.2}", time.as_millis(), mb_per_second(moved, time));
+    let speed = speed(moved, time);
+    let mut text = format!("bytes={moved} ms={} mb_s={}.{:02}", time.as_millis(), speed / 100, speed % 100);
     let read_average = average(reads, read_waits, read_bytes);
     let write_average = average(writes, write_waits, written_bytes);
     write!(text, " reads={reads} read_avg={read_average} read_max={largest_read} read_waits={read_waits}")
@@ -63,4 +64,16 @@ pub(super) fn note(context: &Runtime, connection: &mut Connection, worker: u32) 
     }
     let note = if tally.read_bytes >= tally.written_bytes { Note::transfer_stats_in } else { Note::transfer_stats_out };
     context.state.log(note(&connection.label, &words(context, connection, &tally, worker)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speeds_are_in_hundredths_of_a_megabyte() {
+        let millis = |millis| Duration::from_millis(millis);
+        assert_eq!([speed(3_456_789, millis(1000)), speed(1 << 32, millis(2500))], [346, 171_799]);
+        assert_eq!([speed(300_000, millis(0)), speed(0, millis(9))], [0, 0]);
+    }
 }

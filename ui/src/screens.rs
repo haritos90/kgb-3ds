@@ -144,6 +144,8 @@ const UNITS: [Label; 4] = [Label::SizeKilobytes, Label::SizeMegabytes, Label::Si
 const WIDEST_UNITS: f64 = 1024.0;
 /// Decimals a size in a unit past bytes shows.
 const SIZE_PLACES: usize = 1;
+/// The least value whose tenths read `100.0`.
+const WIDE: f64 = 99.95;
 
 /// A size in the unit that fits it.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -179,7 +181,7 @@ impl SizeParts {
 
     /// Whether its tenths take more than four characters.
     pub(super) fn is_wide(self) -> bool {
-        self.unit != Label::SizeBytes && format!("{:.SIZE_PLACES$}", self.value).len() > 4
+        self.unit != Label::SizeBytes && self.value >= WIDE
     }
 
     /// `number` in the unit's text.
@@ -236,6 +238,9 @@ mod tests {
             ("150.0".into(), "150".into(), true)
         );
         assert!(!SizeParts::of(1000).is_wide() && !SizeParts::of(99 << 20).is_wide());
+        for parts in (100_000..105_000).chain([1 << 50]).map(SizeParts::of) {
+            assert_eq!(parts.is_wide(), parts.number(locale.marks).len() > 4, "{parts:?}");
+        }
     }
 
     #[test]
