@@ -45,6 +45,8 @@ TWO_RESULTS = ("umull", "smull", "umlal", "smlal", "umaal", "mrrc", "vmov")
 
 
 CONDITION_RE = re.compile(r"(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)s?$")
+# These end like a condition, but always run.
+ALWAYS = ("adcs", "bics", "lsls", "mls", "movs", "muls", "rscs", "sbcs", "smlals", "smulls", "svc", "teq", "umlals", "umulls")
 
 
 def listed(args):
@@ -236,7 +238,9 @@ class Walk:
         else:
             read = {REGS[name] for name in re.findall(r"\w+", args.partition(",")[2]) if name in REGS}
             from_stack = found if any(reg == SP or self._is_stack(state[reg]) for reg in read) else ()
-        state.update(now | {reg: self.stack for reg in from_stack if reg != SP})
+        condition = op[-2:] if op not in ALWAYS and CONDITION_RE.search(op[-2:]) else None
+        for reg, value in (now | {reg: self.stack for reg in from_stack if reg != SP}).items():
+            self._put(state, addr, condition, reg, value)
 
     def _word(self, addr, op, args, state):
         """Follows a word moved, loaded or stored; false for anything else."""

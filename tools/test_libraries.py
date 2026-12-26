@@ -93,6 +93,8 @@ class Follows(unittest.TestCase):
             told = self.refuse(base | {"too": ("bl hook",), "app": (f"ldr r3, ={name}",)}, data)
             self.assertIn(f"{name} keeps one that is not followed", told)
         self.assertIn("nothing puts a function into first", self.refuse(HOOKS, data))
+        # What stays of before a condition is not 0.
+        self.assertIn("app keeps one", self.refuse(base | {"app": ("ldr r1, [sp]", "cmp r0, #0", "moveq r1, #0", "bl hook")}, data))
 
     def test_a_function_that_is_handed_on_is_followed_by_register(self):
         base = {"f": ("blx r1",), "g": ("ldr r1, =on", "bl f"), "on": ("bx lr",)}

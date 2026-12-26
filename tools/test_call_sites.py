@@ -193,6 +193,9 @@ class Values(unittest.TestCase):
             (["add r3, r1, #8", "movne r3, r1", "add r3, r3, #4"], {("handed", 1, 12, False), ("handed", 1, 4, False)}),
             (["ldmda r1, {r2, r3}"], {("handed", 1, 0, True)}), (["ldmdb r1!, {r2, r3}"], {("handed", 1, -4, True)}),
             (["ldr r3, [pc, #4]"], {("word", 0x100200, 0, False)}), (["ldr r3, [pc, #4]", "ldrne r3, [r1]"], {("word", 0x100200, 0, False), ("handed", 1, 0, True)}),
+            # Under a condition the value of before may stay.
+            (["mov r3, r1", "moveq r3, #0"], {("handed", 1, 0, False), ("made", 0x100004, 0, False)}), (["mov r3, r1", "movs r3, #0"], {("made", 0x100004, 0, False)}), (["mov r3, r1", "bics r3, r2, #1"], {("made", 0x100004, 0, False)}),
+            (["mov r3, r1", "bicls r3, r2, #1"], {("handed", 1, 0, False), ("made", 0x100004, 0, False)}), (["mov r3, r1", "ldrbne r3, [r2]"], {("handed", 1, 0, False), ("made", 0x100004, 0, False)}),
             (["mov r3, r5"], {("entry", 0x100000, 0, False)}), (["mov r3, #0"], {("made", 0x100000, 0, False)}), (["movs r3, #0"], {("made", 0x100000, 0, False)}),
         ):
             code = [*lines, "blx r3", *["bx lr"] * (2 - len(lines)), word]
