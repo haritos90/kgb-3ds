@@ -2,7 +2,7 @@
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, RwLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::battery::Tracker;
@@ -135,8 +135,6 @@ pub struct State {
     released: Condvar,
     /// The kept list of part files on the card.
     part_list: PartList,
-    /// Server accept flag poked when part files are abandoned.
-    reap_wake: Mutex<Option<Weak<AtomicBool>>>,
     sessions: Sessions,
     /// Moves when PIN access starts again: sessions and tickets end.
     access: AtomicU32,
@@ -218,7 +216,6 @@ impl State {
             claims: Mutex::default(),
             released: Condvar::new(),
             part_list: PartList::default(),
-            reap_wake: Mutex::default(),
             sessions: Sessions::default(),
             access: AtomicU32::new(0),
             nand_access: AtomicU32::new(0),
@@ -245,17 +242,6 @@ impl State {
             battery: Mutex::default(),
             extensions: extensions::Extensions::default(),
         })
-    }
-
-    /// Sets the accept flag poked when part files are abandoned.
-    pub(crate) fn set_reap_wake(&self, wake: Option<Weak<AtomicBool>>) {
-        *self.reap_wake.locked() = wake;
-    }
-
-    pub(super) fn wake_reaper(&self) {
-        if let Some(flag) = self.reap_wake.locked().as_ref().and_then(Weak::upgrade) {
-            flag.store(true, Ordering::Release);
-        }
     }
 
     /// Holds the undo space for one change at a time.

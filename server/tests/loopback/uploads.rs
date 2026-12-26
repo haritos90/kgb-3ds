@@ -297,7 +297,7 @@ fn tokenized_delete_console_cancel_restart_total_and_duplicate_headers() {
     assert_eq!(fixture.call("POST", "/:api/cancel", &[], b"").status, 200);
     assert_eq!(ranged_with(&fixture, "/:api/install/Tok.cia", &package, 0, package.len(), "inst-2").status, 201);
 
-    // Console cancel reaps the abandoned part file on disk.
+    // After a console cancel, the app reaps the part file.
     assert_eq!(ranged_with(&fixture, "/d/console.bin", small, 0, 4, "tok-c").status, 202);
     let id = fixture
         .state
@@ -307,7 +307,8 @@ fn tokenized_delete_console_cancel_restart_total_and_duplicate_headers() {
         .unwrap()
         .id();
     assert!(fixture.state.cancel(id));
-    wait_until(|| !exists(&fixture, "/d/.console.bin.kgb-part"));
+    fixture.state.reap_abandoned(fixture.storages.as_ref());
+    assert!(!exists(&fixture, "/d/.console.bin.kgb-part"));
 
     // Cancel all also clears unlisted held homebrew parts.
     assert_eq!(ranged_with(&fixture, "/:api/install/unlisted.3dsx", small, 0, 4, "u1").status, 202);

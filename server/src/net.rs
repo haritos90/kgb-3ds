@@ -199,7 +199,6 @@ impl Server {
         // Dropping the server stops the threads started so far.
         let mut server = Self { pool: pool.clone(), mdns: None };
         let pool_context = &pool.context;
-        pool_context.state.set_reap_wake(Some(Arc::downgrade(&pool.rouse)));
         let worker_pool = pool.clone();
         let started = hire(&pool)
             .and_then(|()| pool_context.system.spawn(Worker::Accept, Box::new(move || accept(&worker_pool, listener))));
@@ -265,7 +264,6 @@ impl Server {
             responder.stop();
         }
         *pool.context.host.locked() = None;
-        pool.context.state.set_reap_wake(None);
         pool.context.state.set_listening(None);
     }
 }
@@ -295,10 +293,13 @@ fn accept(pool: &Arc<Pool>, listener: TcpListener) {
     let mut failures = 0;
     while !pool.context.is_stopped() {
         let heard = pool.context.system.readable(listener.as_raw_fd(), accept_deadline(pool), Wake::Idle(&pool.rouse));
+        // The next server may want the port at once.
+        if pool.context.is_stopped() {
+            break;
+        }
         pool.rouse.store(false, Ordering::Release);
         pool.closing.sweep();
         turn_away_stale(pool);
-        pool.context.state.reap_abandoned(pool.context.card.as_ref());
         pool.context.state.shelf().sweep(Instant::now());
         match heard {
             Ok(true) => {}
@@ -357,8 +358,7 @@ fn end_connections(pool: &Pool) {
 }
 /// The accept wait: short while connections close or queue up.
 fn accept_deadline(pool: &Pool) -> Deadline {
-    let is_tending =
-        !pool.closing.is_empty() || !pool.queue.locked().waiting.is_empty() || pool.context.state.has_abandoned_parts();
+    let is_tending = !pool.closing.is_empty() || !pool.queue.locked().waiting.is_empty();
     Deadline::after(if is_tending { SWEEP } else { ACCEPT_RENEW })
 }
 /// Answers 503 to connections that waited too long.

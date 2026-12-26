@@ -152,24 +152,22 @@ impl Claims {
 
     /// Drops expired idle held parts and queues their files.
     #[optimize(size)]
-    pub(super) fn purge_expired(&mut self, now: Instant) -> bool {
-        let mut added = false;
+    pub(super) fn purge_expired(&mut self, now: Instant) {
         let mut kept = Vec::with_capacity(self.parts.len());
         for part in std::mem::take(&mut self.parts) {
             if now >= part.since + HELD_UPLOAD_GRACE && !self.has_active_writer(&part.path) {
                 if let Some(file) = part.file {
-                    added |= self.push_abandoned(part.path, file);
+                    self.push_abandoned(part.path, file);
                 }
             } else {
                 kept.push(part);
             }
         }
         self.parts = kept;
-        added
     }
 
     /// Evicts the oldest idle file-backed held part when full.
-    pub(super) fn evict_oldest_idle(&mut self) -> Option<(u64, bool)> {
+    pub(super) fn evict_oldest_idle(&mut self) -> Option<u64> {
         let at = self
             .parts
             .iter()
@@ -178,17 +176,17 @@ impl Claims {
             .min_by_key(|(_, part)| part.since)
             .map(|(at, _)| at)?;
         let part = self.parts.remove(at);
-        let added = part.file.is_some_and(|file| self.push_abandoned(part.path, file));
-        Some((part.id, added))
+        if let Some(file) = part.file {
+            self.push_abandoned(part.path, file);
+        }
+        Some(part.id)
     }
 
     /// Queues a removal; none is forgotten before its file goes.
-    pub(super) fn push_abandoned(&mut self, path: String, file: String) -> bool {
-        if self.abandoned.iter().any(|item| item.file == file) {
-            return false;
+    pub(super) fn push_abandoned(&mut self, path: String, file: String) {
+        if self.abandoned.iter().all(|item| item.file != file) {
+            self.abandoned.push(Abandoned { path, file });
         }
-        self.abandoned.push(Abandoned { path, file });
-        true
     }
 
     /// Drops queued removals for a path or part file.

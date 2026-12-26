@@ -2,6 +2,8 @@
 
 use super::shares::{Console, HALF, STRANGER, answered};
 use super::*;
+use crate::card::create_empty;
+use crate::state::UploadTag;
 
 /// Connections of one stranger that get a worker.
 const SERVED: usize = WORKERS / 2;
@@ -68,6 +70,36 @@ fn a_halt_alone_ends_every_connection_and_worker() {
     at_once(|| console.empty());
     assert!(!console.is_anyone_waiting());
     wait_until(|| console.server.pool.queue.locked().live == 0, "the workers' end");
+}
+
+#[test]
+fn a_halted_listener_goes_before_it_tends_anything() {
+    let (console, waits) = watched("net-unit-ends-port", LONG);
+    let pool = &console.server.pool;
+    waits.recv_timeout(PATIENCE).unwrap();
+    let _busy = pool.closing.held();
+    console.server.halt();
+    pool.accept_exited.wait(PATIENCE);
+    assert!(pool.accept_exited.is_set(), "the port waits for the connections being closed");
+}
+
+#[test]
+fn a_halted_listener_leaves_the_part_files_to_others() {
+    let (console, waits) = watched("net-unit-ends-parts", LONG);
+    let (pool, state) = (&console.server.pool, &console.server.pool.context.state);
+    let (card, part) = (pool.context.card.as_ref(), "/left.bin.kgb-part");
+    create_empty(card, part).unwrap();
+    let busy = hold_up(pool, &waits);
+    let claim = state.claim("/left.bin", None, false).unwrap();
+    claim.hold_part(8, STRANGER.into(), UploadTag::Chosen("tok".into()), Some(part.into()));
+    drop(claim);
+    state.abandon_idle_parts();
+    console.server.halt();
+    drop(busy);
+    pool.accept_exited.wait(PATIENCE);
+    assert!(pool.accept_exited.is_set() && card.stat(part).is_ok(), "the port waits for the card");
+    state.reap_abandoned(card);
+    assert!(card.stat(part).is_err());
 }
 
 #[test]

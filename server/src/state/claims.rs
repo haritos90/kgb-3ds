@@ -86,15 +86,12 @@ impl UploadClaim {
     /// Reserves the path while this ranged upload waits paused.
     #[optimize(size)]
     pub fn hold_part(&self, total: u64, peer: IpAddr, tag: UploadTag, file: Option<String>) -> u64 {
-        let (lease, evicted, wake) = {
+        let (lease, evicted) = {
             let mut claims = self.state.claims.locked();
             claims.clear_abandoned(&self.path, file.as_deref());
             claims.parts.retain(|part| part.path != self.path);
-            let (evicted, wake) = if claims.parts.len() >= MAX_HELD_PARTS {
-                claims.evict_oldest_idle().map_or((None, false), |(id, added)| (Some(id), added))
-            } else {
-                (None, false)
-            };
+            let is_full = claims.parts.len() >= MAX_HELD_PARTS;
+            let evicted = if is_full { claims.evict_oldest_idle() } else { None };
             let lease = claims.next_lease();
             claims.parts.push(HeldPart {
                 id: lease,
@@ -105,13 +102,10 @@ impl UploadClaim {
                 file,
                 since: Instant::now(),
             });
-            (lease, evicted, wake)
+            (lease, evicted)
         };
         if let Some(id) = evicted {
             self.state.end_held_lease(id, &JobEnd::Failed(Failure::UploadInterrupted.into()));
-        }
-        if wake {
-            self.state.wake_reaper();
         }
         lease
     }
@@ -192,36 +186,25 @@ impl State {
         let deadline = now + takeover.unwrap_or_default();
         let spare = edit_part(path);
         let mut claims = self.claims.locked();
-        let mut wake = claims.purge_expired(now);
+        claims.purge_expired(now);
         // Folded wider than any card folds: one file, one claim.
         while let Some(w) = claims.writers.iter().find(|w| overlaps(&w.path, path)) {
             // Only the exact path's stream may be taken over.
             if !is_takeover || w.path != path || w.stream.is_none() || Instant::now() >= deadline {
-                drop(claims);
-                if wake {
-                    self.wake_reaper();
-                }
                 return None;
             }
             let stream = w.stream.clone();
             drop(claims);
             claims = self.end_writer(stream, path);
-            wake |= claims.purge_expired(Instant::now());
+            claims.purge_expired(Instant::now());
         }
         let blocked =
             claims.conflicts_other(path, spare.as_deref()) || (!is_takeover && claims.find_part(path).is_some());
         if blocked {
-            drop(claims);
-            if wake {
-                self.wake_reaper();
-            }
             return None;
         }
         claims.writers.push(Writer { path: path.into(), part: spare, stream, is_ranged: false, peer: None, tag: None });
         drop(claims);
-        if wake {
-            self.wake_reaper();
-        }
         Some(UploadClaim { state: self.clone(), path: path.into() })
     }
 
@@ -239,40 +222,23 @@ impl State {
         let deadline = now + UPLOAD_TAKEOVER_TIMEOUT;
         let spare = upload_part(path);
         let mut claims = self.claims.locked();
-        let mut wake = claims.purge_expired(now);
+        claims.purge_expired(now);
         while let Some(w) = claims.writers.iter().find(|w| overlaps(&w.path, path)) {
             if !can_takeover(w, path, &ask) || Instant::now() >= deadline {
-                drop(claims);
-                if wake {
-                    self.wake_reaper();
-                }
                 return Err(ask.conflict());
             }
             let stream = w.stream.clone();
             drop(claims);
             claims = self.end_writer(stream, path);
-            wake |= claims.purge_expired(Instant::now());
+            claims.purge_expired(Instant::now());
         }
         if claims.conflicts_other(path, spare.as_deref()) {
-            drop(claims);
-            if wake {
-                self.wake_reaper();
-            }
             return Err(ask.conflict());
         }
         let now = Instant::now();
         let found = claims.find_part(path);
         let Picked { tag, lease, is_restart, has_held, touched } =
-            match pick_held(&mut claims, path, ask, found, now, issue) {
-                Ok(picked) => picked,
-                Err(failure) => {
-                    drop(claims);
-                    if wake {
-                        self.wake_reaper();
-                    }
-                    return Err(failure);
-                }
-            };
+            pick_held(&mut claims, path, ask, found, now, issue)?;
         let expired_files = claims.drain_abandoned(path);
         claims.writers.push(Writer {
             path: path.into(),
@@ -283,9 +249,6 @@ impl State {
             tag: tag.clone(),
         });
         drop(claims);
-        if wake {
-            self.wake_reaper();
-        }
         if touched {
             self.touch_held(path, now);
         }
@@ -321,28 +284,16 @@ impl State {
 
     /// Whether an active or paused upload touches `path`.
     pub fn is_uploading_within(&self, path: &str) -> bool {
-        let (uploading, wake) = {
-            let mut claims = self.claims.locked();
-            let wake = claims.purge_expired(Instant::now());
-            (claims.is_uploading_within(path), wake)
-        };
-        if wake {
-            self.wake_reaper();
-        }
-        uploading
+        let mut claims = self.claims.locked();
+        claims.purge_expired(Instant::now());
+        claims.is_uploading_within(path)
     }
 
     /// Whether a held upload or active part file touches `path`.
     pub fn has_part_within(&self, path: &str) -> bool {
-        let (has, wake) = {
-            let mut claims = self.claims.locked();
-            let wake = claims.purge_expired(Instant::now());
-            (claims.has_part_within(path), wake)
-        };
-        if wake {
-            self.wake_reaper();
-        }
-        has
+        let mut claims = self.claims.locked();
+        claims.purge_expired(Instant::now());
+        claims.has_part_within(path)
     }
 
     pub(super) fn has_active_writer(&self, path: &str) -> bool {
@@ -351,28 +302,16 @@ impl State {
 
     /// Whether a paused upload holds the exact `path`.
     pub(super) fn has_held_part(&self, path: &str) -> bool {
-        let (has, wake) = {
-            let mut claims = self.claims.locked();
-            let wake = claims.purge_expired(Instant::now());
-            (claims.parts.iter().any(|part| part.path == path), wake)
-        };
-        if wake {
-            self.wake_reaper();
-        }
-        has
+        let mut claims = self.claims.locked();
+        claims.purge_expired(Instant::now());
+        claims.parts.iter().any(|part| part.path == path)
     }
 
     /// Whether a paused upload holds any spelling of `path`.
     pub(super) fn has_held_part_same(&self, path: &str) -> bool {
-        let (has, wake) = {
-            let mut claims = self.claims.locked();
-            let wake = claims.purge_expired(Instant::now());
-            (claims.find_part(path).is_some(), wake)
-        };
-        if wake {
-            self.wake_reaper();
-        }
-        has
+        let mut claims = self.claims.locked();
+        claims.purge_expired(Instant::now());
+        claims.find_part(path).is_some()
     }
 
     /// Releases a held reservation only if it still carries `lease`.
@@ -382,51 +321,33 @@ impl State {
 
     /// Drops a cancelled or expired held part and queues removal.
     pub(super) fn abandon_part(&self, path: &str, lease: Option<u64>) {
-        let wake = {
-            let mut claims = self.claims.locked();
-            if claims.has_ranged_writer(path) {
-                return;
-            }
-            let matches = |part: &HeldPart| part.path == path && lease.is_none_or(|id| part.id == id);
-            if let Some(at) = claims.parts.iter().position(matches) {
-                let part = claims.parts.remove(at);
-                part.file.is_some_and(|file| claims.push_abandoned(part.path, file))
-            } else {
-                false
-            }
-        };
-        if wake {
-            self.wake_reaper();
+        let mut claims = self.claims.locked();
+        if claims.has_ranged_writer(path) {
+            return;
+        }
+        let matches = |part: &HeldPart| part.path == path && lease.is_none_or(|id| part.id == id);
+        let Some(at) = claims.parts.iter().position(matches) else { return };
+        let part = claims.parts.remove(at);
+        if let Some(file) = part.file {
+            claims.push_abandoned(part.path, file);
         }
     }
 
     /// Drops idle file-backed held parts and queues their removal.
     #[optimize(size)]
     pub fn abandon_idle_parts(&self) {
-        let wake = {
-            let mut claims = self.claims.locked();
-            let mut added = false;
-            let mut kept = Vec::with_capacity(claims.parts.len());
-            for part in std::mem::take(&mut claims.parts) {
-                if part.file.is_some() && !claims.has_active_writer(&part.path) {
-                    if let Some(file) = part.file {
-                        added |= claims.push_abandoned(part.path, file);
-                    }
-                } else {
-                    kept.push(part);
+        let mut claims = self.claims.locked();
+        let mut kept = Vec::with_capacity(claims.parts.len());
+        for part in std::mem::take(&mut claims.parts) {
+            if part.file.is_some() && !claims.has_active_writer(&part.path) {
+                if let Some(file) = part.file {
+                    claims.push_abandoned(part.path, file);
                 }
+            } else {
+                kept.push(part);
             }
-            claims.parts = kept;
-            added
-        };
-        if wake {
-            self.wake_reaper();
         }
-    }
-
-    /// Whether abandoned part files wait to be removed.
-    pub fn has_abandoned_parts(&self) -> bool {
-        !self.claims.locked().abandoned.is_empty()
+        claims.parts = kept;
     }
 
     /// Purges expired held parts and reports idle abandoned files.
