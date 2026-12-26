@@ -21,9 +21,9 @@ fn rows(sheet: &Prompt) -> Vec<(&str, bool, bool)> {
     sheet.choices.iter().map(|row| (row.label.as_str(), row.key == Some(PICK_KEY), row.is_on)).collect()
 }
 
-/// The scripts of every run so far.
-fn ran(bench: &Bench) -> Vec<String> {
-    bench.app.store_runs().iter().map(|run| run.script.clone()).collect()
+/// The script of each run.
+fn scripts(runs: &[Arc<Follow>]) -> Vec<&str> {
+    runs.iter().map(|run| run.script.as_str()).collect()
 }
 
 #[test]
@@ -53,11 +53,11 @@ fn add_ons_are_ticked_beside_the_apps_script_and_run_after_it() {
         assert!(facts.iter().any(|(_, value)| value == path), "{path}: {facts:?}");
     }
     assert!(facts.iter().any(|(_, value)| value == "[Add-on] Themes"), "{facts:?}");
-    answer(&mut bench, Key::Y);
+    let runs = confirm_all(&mut bench);
+    assert_eq!(scripts(&runs), ["lantern.3dsx", "[Add-on] Themes", "[OPTIONAL] Music"]);
     finish(&mut bench);
-    assert_eq!(ran(&bench), ["lantern.3dsx", "[Add-on] Themes", "[OPTIONAL] Music"]);
     assert_eq!(on_card(&bench, MUSIC).as_deref(), Some(&b"music"[..]));
-    assert!(bench.app.store_runs().iter().all(|run| bench.nav.store.work.is_plain(run)));
+    assert!(runs.iter().all(|run| run.is_ended() && bench.nav.store.work.is_plain(run)));
 }
 
 #[test]
@@ -75,9 +75,8 @@ fn an_installed_app_takes_add_ons_alone() {
     let alone = prompt(&mut bench);
     assert_eq!((alone.title.as_str(), alone.name.as_str()), ("Install add-ons?", "Lantern Sync"));
     assert_eq!(lines(&alone)[0], "Writes music.bin");
-    answer(&mut bench, Key::Y);
+    assert_eq!(scripts(&confirm_all(&mut bench)), ["[OPTIONAL] Music"]);
     finish(&mut bench);
-    assert_eq!(ran(&bench).last().map(String::as_str), Some("[OPTIONAL] Music"));
     assert_eq!(bench.app.state.finished_installs().len(), 2);
     assert_eq!(standing(&mut bench), Standing::Installed, "an add-on says nothing of the app");
 }

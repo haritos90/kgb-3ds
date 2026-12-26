@@ -26,6 +26,7 @@ use server::config::UndoSpace;
 use server::homebrew::fetch::DATA_BASE;
 use server::host::Site;
 use server::platform::Fs;
+use server::store::follow::Follow;
 use sha2::{Digest, Sha256};
 use ui::model::{BottomScreen, Line, Prompt, Tone};
 
@@ -186,6 +187,15 @@ fn every_fact(bench: &mut Bench) -> Vec<(String, String)> {
 pub(super) fn page(bench: &mut Bench) -> Vec<(String, String)> {
     let Top::Properties(page) = bench.screens().0.body else { panic!("no facts above the sheet") };
     paired(page.rows.rows)
+}
+
+/// Confirms the sheet; every run it queues, in order.
+fn confirm_all(bench: &mut Bench) -> Vec<Arc<Follow>> {
+    let installer = bench.app.installer().unwrap();
+    // Held: queueing another run drops those that ended.
+    let _held = wait_some(|| installer.hold(), "a free queue");
+    answer(bench, Key::Y);
+    bench.app.store_runs()
 }
 
 /// Waits for every job's end; the lists follow.

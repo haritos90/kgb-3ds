@@ -258,10 +258,9 @@ fn it_updates_the_program_and_no_extra() {
     publish(&mut bench);
     option(&mut bench, "Update all");
     assert_eq!(prompt(&mut bench).title, "Update 3 apps?");
-    answer(&mut bench, Key::Y);
+    let runs = confirm_all(&mut bench);
+    assert_eq!(runs.iter().map(|run| run.script.as_str()).collect::<Vec<_>>(), ["app.3dsx"; 3]);
     finish(&mut bench);
-    let scripts: Vec<String> = bench.app.store_runs().iter().map(|run| run.script.clone()).collect();
-    assert_eq!(scripts, ["app.3dsx"; 3]);
     assert_eq!(list(&mut bench).counts[2], 0);
 }
 
