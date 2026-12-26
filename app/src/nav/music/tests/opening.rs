@@ -107,7 +107,10 @@ fn b_cancels_slow_open_and_discards_stale_read_when_opening_another() {
     // Releasing lets First finish (discarded) and then starts Second.
     drop(guard);
     wait_read(&bench);
+    // Held, Second outlives the frame that starts it.
+    let guard = pause.hold();
     bench.screens();
+    drop(guard);
     wait_read(&bench);
     assert_eq!(names(&mut bench), ["b"], "stale First result discarded and Second shown");
     assert!(!bench.nav.music.folders.has("/music/First"), "cancelled read was not cached");
