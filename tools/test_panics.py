@@ -19,10 +19,10 @@ from test_call_sites import function
 from test_drops import STANDING
 
 NAMES = {
-    "main": "app::main", "standing": STANDING, "fmt": "core::panicking::panic_fmt", "hub": stack_rules.PANIC_HUB,
+    "main": "app::main", "standing": STANDING, "again": STANDING.replace("pass<x>", "pass<y>"), "fmt": "core::panicking::panic_fmt", "hub": stack_rules.PANIC_HUB,
     "raise": "_Unwind_RaiseException", "rust": "__rustc::rust_panic", "resume": "_Unwind_Resume",
     "eh": stack_rules.PERSONALITIES[0], **{f"pr{i}": name for i, name in enumerate(stack_rules.PERSONALITIES[1:])},
-    "get": "<x::Payload as alloc::panicking::PanicPayload>::get", "type_id": "<&str as core::any::Any>::type_id",
+    "get": "<x::Payload as alloc::panicking::PanicPayload>::get", "take": "<x::Payload as alloc::panicking::PanicPayload>::take_box", "type_id": "<&str as core::any::Any>::type_id",
     "hook": stack_rules.HOOK, "keep": stack_rules.KEEP, "is_screen": stack_rules.IS_SCREEN, "light": "app::plat::led::clear",
     "ctru": stack_rules.HOOKS[1], "default": stack_rules.HOOKS[2], **{f"shim{i}": f"<{hook}{stack_rules.HOOK_SHIM}" for i, hook in enumerate(stack_rules.HOOKS)},
     "open": "app::plat::bare::open", "files": "<app::plat::fs::Archive as server::platform::fs::Fs>::open", "other": "server::x::f", "drop": "core::ptr::drop_glue::<x>",
@@ -31,7 +31,7 @@ NAMES = {
 }
 AT = {key: 0x200000 + 0x100 * i for i, key in enumerate(NAMES)}
 PAYLOAD, ANY, HOOK_TABLES, OTHER_TABLE, PLAIN, DEBUG = 0x500000, 0x500020, (0x500040, 0x500060, 0x500080), 0x5000A0, 0x5000C0, 0x5000E0
-TABLES = {PAYLOAD: ("get",), ANY: ("type_id",), OTHER_TABLE: ("other",), DEBUG: ("debug",)} | {
+TABLES = {PAYLOAD: ("get", "take"), ANY: ("type_id",), OTHER_TABLE: ("other",), DEBUG: ("debug",)} | {
     table: (f"shim{i}", f"shim{i}", key) for i, (table, key) in enumerate(zip(HOOK_TABLES, ("hook", "ctru", "default"), strict=True))
 }
 
@@ -238,6 +238,18 @@ class AfterPanic(unittest.TestCase):
         self.assertTrue(errors[0].startswith(f"the message of a panic needs {FREE + 8} B, more than the {FREE} B that Standing keeps free: core::panicking::panic_fmt=32B > "), errors[0])
         self.assertTrue(errors[0].endswith(f"> core::fmt::write=56B > <server::x::Fault as core::fmt::Debug>::fmt={room + 8}B"), errors[0])
         self.assertEqual(self.verdict(standing=standing, debug=(f"sub sp, sp, #{room + 8}",), stack=0x4000)[0], [])
+
+    def test_every_thread_of_a_name_counts(self):
+        for key in ("standing", "again"):
+            self.verdict(**{key: (*BODIES["standing"], f".word 0x{AT['debug']:08x}")}, debug=("sub sp, sp, #200",))
+            self.assertEqual(self.message, ENTRY + MESSAGE + 200, key)
+            figures = self.verdict(**{key: (*BODIES["standing"], f"bl {to('cleanup')}")}, cleanup=("sub sp, sp, #2000",))[1]
+            self.assertEqual(figures[1], 2000, key)
+
+    def test_the_deepest_of_a_payloads_methods_formats_the_message(self):
+        for key, other in (("get", "take"), ("take", "get")):
+            self.verdict(**{key: ("sub sp, sp, #80", f"bl {to('write')}"), other: ("sub sp, sp, #8", f"bl {to('write')}")})
+            self.assertEqual(self.message, ENTRY + MESSAGE + 80, key)
 
     def test_a_message_is_formatted_with_what_the_thread_holds(self):
         deep = {"debug": ("sub sp, sp, #200",)}
