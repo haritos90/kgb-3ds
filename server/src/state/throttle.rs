@@ -1,11 +1,13 @@
 //! Wrong PINs: an address is locked, then all wait.
 
-use std::collections::{HashMap, HashSet};
+mod few;
+
 use std::hash::{BuildHasher, RandomState};
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use self::few::{Few, MAX_ADDRESSES};
 use super::{Note, Realm};
 use crate::lock::LockExt;
 use crate::period::{PIN_FAILURE_FADE, PIN_FIRST_LOCK, PIN_FIRST_PAUSE, PIN_LONGEST_LOCK, PIN_LONGEST_PAUSE};
@@ -14,8 +16,6 @@ use crate::period::{PIN_FAILURE_FADE, PIN_FIRST_LOCK, PIN_FIRST_PAUSE, PIN_LONGE
 const FREE_FAILURES: u32 = 5;
 /// Wrong PINs from all addresses before new ones wait.
 const FREE_FAILURES_OF_ALL: u32 = 10;
-/// Addresses remembered at most; the stalest goes first.
-const MAX_ADDRESSES: usize = 64;
 /// Refusal lines a window, of every kind together.
 const TOLD_PER_WINDOW: usize = 8;
 
@@ -94,7 +94,7 @@ pub(crate) struct Struck {
 /// The addresses behind `all`, as guessers at one realm's PIN.
 #[derive(Default)]
 struct Guessers {
-    known: HashSet<IpAddr>,
+    known: Vec<IpAddr>,
     /// Joined one guesser with one typo: it may try again.
     retrying: Option<IpAddr>,
 }
@@ -111,8 +111,8 @@ impl Guessers {
         if failures == 1 && self.known.len() == 1 && !self.known.contains(&ip) {
             self.retrying = Some(ip);
         }
-        if self.known.len() < MAX_ADDRESSES {
-            self.known.insert(ip);
+        if self.known.len() < MAX_ADDRESSES && !self.known.contains(&ip) {
+            self.known.push(ip);
         }
     }
 
@@ -122,16 +122,16 @@ impl Guessers {
     }
 
     fn remove(&mut self, ip: IpAddr) {
-        self.known.remove(&ip);
+        self.known.retain(|known| *known != ip);
         self.end_retry(ip);
     }
 }
 
 #[derive(Default)]
 struct Book {
-    addresses: HashMap<IpAddr, Strikes>,
+    addresses: Few<Strikes>,
     /// Addresses that last showed a right PIN or ticket.
-    proven: HashMap<IpAddr, Proof>,
+    proven: Few<Proof>,
     all: Option<Strikes>,
     /// Held from the page; any proof takes its address out.
     normal: Guessers,
@@ -156,9 +156,9 @@ impl Book {
 
     /// The wait before `ip`'s PIN for `needed` is read.
     fn wait(&self, ip: IpAddr, needed: Realm, now: Instant) -> Option<Duration> {
-        let own = self.addresses.get(&ip).map(|strikes| strikes.locked_until);
+        let own = self.addresses.find(ip).map(|strikes| strikes.locked_until);
         // A proof passes the pause until its holder's wrong PIN.
-        let is_proven = self.proven.get(&ip).is_some_and(|proof| proof.realm >= needed);
+        let is_proven = self.proven.find(ip).is_some_and(|proof| proof.realm >= needed);
         let of_all = self.pause(ip, needed).filter(|_| !is_proven);
         let until = own.into_iter().chain(of_all).max()?;
         Some(until.saturating_duration_since(now)).filter(|left| !left.is_zero())
@@ -169,17 +169,16 @@ impl Book {
         if self.pause(ip, Realm::Nand).is_none_or(|until| until <= now) {
             return Realm::Nand;
         }
-        self.proven.get(&ip).map_or(Realm::Normal, |proof| proof.realm)
+        self.proven.find(ip).map_or(Realm::Normal, |proof| proof.realm)
     }
 
     /// Counts `ip`'s wrong PIN, `guess` hashed; none when repeated.
     fn strike(&mut self, ip: IpAddr, guess: u64, now: Instant) -> Option<Struck> {
-        self.proven.remove(&ip);
+        self.proven.remove(ip);
         self.normal.end_retry(ip);
         self.nand.end_retry(ip);
-        self.addresses.retain(|_, strikes| !strikes.is_spent(now));
-        make_room(&mut self.addresses, ip, |strikes| strikes.last);
-        let own = self.addresses.entry(ip).or_insert(Strikes::none(now));
+        self.addresses.retain(|strikes| !strikes.is_spent(now));
+        let own = self.addresses.of(ip, Strikes::none(now), |strikes| strikes.last);
         if own.guess == Some(guess) {
             own.last = now;
             return None;
@@ -207,7 +206,7 @@ impl Book {
 }
 
 /// A kind of refusal logged a few times a window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
     /// A password that is no PIN.
     Password,
@@ -234,11 +233,11 @@ struct Told {
     /// The window `lines` belongs to.
     window: u64,
     /// The kinds logged in `window`, and for which addresses.
-    lines: HashSet<(Refused, IpAddr)>,
+    lines: Vec<(Refused, IpAddr)>,
     /// Whether `window` said that more went unwritten.
     is_cut: bool,
     /// Each address's last expired PIN, hashed, and when.
-    expired: HashMap<IpAddr, (u64, Instant)>,
+    expired: Few<(u64, Instant)>,
 }
 
 /// Wrong PINs of every address.
@@ -248,16 +247,6 @@ pub(crate) struct Throttle {
     told: Mutex<Told>,
     /// Hashes wrong PINs, so none is kept.
     salt: RandomState,
-}
-
-/// Makes room for `ip` in a full map.
-fn make_room<T>(map: &mut HashMap<IpAddr, T>, ip: IpAddr, at: impl Fn(&T) -> Instant) {
-    if map.len() >= MAX_ADDRESSES && !map.contains_key(&ip) {
-        let stalest = map.iter().min_by_key(|(_, kept)| at(kept)).map(|(stale, _)| *stale);
-        if let Some(stale) = stalest {
-            map.remove(&stale);
-        }
-    }
 }
 
 impl Throttle {
@@ -296,12 +285,12 @@ impl Throttle {
 
     /// Forgets every proof.
     pub(crate) fn forget_proofs(&self) {
-        self.book.locked().proven.clear();
+        self.book.locked().proven = Few::default();
     }
 
     /// Keeps a proof `ip` still has among those used last.
     pub(crate) fn keep_proof(&self, ip: IpAddr, now: Instant) {
-        if let Some(proof) = self.book.locked().proven.get_mut(&ip) {
+        if let Some(proof) = self.book.locked().proven.find_mut(ip) {
             proof.at = now;
         }
     }
@@ -315,7 +304,7 @@ impl Throttle {
 
     /// Forgets the proofs that showed a NAND PIN.
     pub(crate) fn forget_nand_proofs(&self) {
-        self.book.locked().proven.retain(|_, proof| proof.realm < Realm::Nand);
+        self.book.locked().proven.retain(|proof| proof.realm < Realm::Nand);
     }
 
     /// What `ip`'s refusal of `kind` writes in `window`: once each.
@@ -329,7 +318,7 @@ impl Throttle {
         if told.lines.contains(&(kind, ip)) {
             Tell::Nothing
         } else if told.lines.len() < TOLD_PER_WINDOW {
-            told.lines.insert((kind, ip));
+            told.lines.push((kind, ip));
             Tell::Line
         } else if std::mem::replace(&mut told.is_cut, true) {
             Tell::Nothing
@@ -342,8 +331,9 @@ impl Throttle {
     pub(crate) fn is_new_expired(&self, ip: IpAddr, pin: &str, now: Instant) -> bool {
         let hashed = self.salt.hash_one(pin);
         let mut told = self.told.locked();
-        make_room(&mut told.expired, ip, |&(_, at)| at);
-        told.expired.insert(ip, (hashed, now)).is_none_or(|(before, _)| before != hashed)
+        // For a new address every pin is new.
+        let kept = told.expired.of(ip, (!hashed, now), |&(_, at)| at);
+        std::mem::replace(kept, (hashed, now)).0 != hashed
     }
 
     /// Notes what `ip` showed, if that still `is_current`.
@@ -359,8 +349,7 @@ impl Throttle {
         if !is_current() {
             return;
         }
-        make_room(&mut book.proven, ip, |proof| proof.at);
-        let proof = book.proven.entry(ip).or_insert(Proof { realm, at: now });
+        let proof = book.proven.of(ip, Proof { realm, at: now }, |proof| proof.at);
         *proof = Proof { realm: proof.realm.max(realm), at: now };
         // No guesser, though its wrong PINs still count.
         book.normal.remove(ip);
@@ -371,7 +360,7 @@ impl Throttle {
             return;
         }
         // Its own wrong PINs no longer count against all.
-        let forgiven = book.addresses.remove(&ip).map_or(0, |strikes| strikes.failures(now));
+        let forgiven = book.addresses.remove(ip).map_or(0, |strikes| strikes.failures(now));
         if let Some(all) = &mut book.all {
             all.forgive(forgiven, now);
         }

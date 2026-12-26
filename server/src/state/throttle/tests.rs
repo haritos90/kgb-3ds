@@ -140,13 +140,16 @@ fn only_a_person_signing_in_takes_the_wrong_pins_out_of_the_count() {
 #[test]
 fn addresses_are_remembered_up_to_a_limit() {
     let (throttle, now) = (Throttle::default(), Instant::now());
-    assert_eq!(strikes(&throttle, address(0), 1, now)[0].failures, 1);
+    (0..2).for_each(|n| assert_eq!(strikes(&throttle, address(n), 1, now)[0].failures, 1));
     let later = now + Duration::from_millis(1);
-    (1..=MAX_ADDRESSES).for_each(|n| assert_eq!(strikes(&throttle, address(n), 1, later)[0].failures, 1));
-    assert_eq!(throttle.book.locked().addresses.len(), MAX_ADDRESSES);
-    assert!(!throttle.book.locked().addresses.contains_key(&address(0)));
+    // The first in the list is not the stalest now.
+    throttle.strike(address(0), "999999", 0, later);
+    (2..=MAX_ADDRESSES).for_each(|n| assert_eq!(strikes(&throttle, address(n), 1, later)[0].failures, 1));
+    assert_eq!(throttle.book.locked().addresses.iter().count(), MAX_ADDRESSES);
+    let is_known = |n| throttle.book.locked().addresses.find(address(n)).is_some();
+    assert!(is_known(0) && !is_known(1) && is_known(MAX_ADDRESSES));
     (0..=MAX_ADDRESSES).for_each(|n| throttle.admit(address(n), Realm::Normal, false, later));
-    assert_eq!(throttle.book.locked().proven.len(), MAX_ADDRESSES);
+    assert_eq!(throttle.book.locked().proven.iter().count(), MAX_ADDRESSES);
 }
 
 #[test]
@@ -163,7 +166,7 @@ fn refusals_told_once_are_bounded_and_push_out_no_wrong_pin() {
     assert_eq!(tells(&told(Refused::Password, 2), Tell::Line), TOLD_PER_WINDOW);
     (0..=MAX_ADDRESSES).for_each(|n| assert!(throttle.is_new_expired(address(n), "482913", later)));
     assert!(!throttle.is_new_expired(address(MAX_ADDRESSES), "482913", later));
-    assert_eq!(throttle.told.locked().expired.len(), MAX_ADDRESSES);
+    assert_eq!(throttle.told.locked().expired.iter().count(), MAX_ADDRESSES);
     assert!(throttle.wait(HOME, Realm::Nand, later).is_some(), "its lock kept");
 }
 
@@ -181,7 +184,7 @@ fn a_count_of_all_faded_out_forgets_who_was_behind_it() {
 fn a_wrong_pin_is_forgiven_one_per_fade_and_not_all_at_once() {
     let (throttle, now) = (Throttle::default(), Instant::now());
     strikes(&throttle, HOME, 8, now);
-    let failures = |at: Instant| throttle.book.locked().addresses[&HOME].failures(at);
+    let failures = |at: Instant| throttle.book.locked().addresses.find(HOME).unwrap().failures(at);
     assert_eq!(failures(now + PIN_FAILURE_FADE * 3), 5);
     assert_eq!(failures(now + PIN_FAILURE_FADE * 7 + Duration::from_secs(299)), 1);
     // Half an hour of rest no longer wipes the slate.
@@ -242,7 +245,7 @@ impl Guesser {
         while self.now < end {
             let wait = |ip: IpAddr| self.throttle.wait(ip, Realm::Normal, self.now).unwrap_or_default();
             let plain = (1..=addresses).map(address).min_by_key(|ip| wait(*ip)).unwrap_or(HOME);
-            let is_proven = |ip: &IpAddr| self.throttle.book.locked().proven.contains_key(ip);
+            let is_proven = |ip: &IpAddr| self.throttle.book.locked().proven.find(*ip).is_some();
             let spare = proofs.iter().copied().find(is_proven).filter(|_| !wait(plain).is_zero());
             self.guess(spare.unwrap_or(plain), end);
         }
@@ -435,7 +438,7 @@ fn one_address_repeating_a_wrong_pin_locks_only_itself() {
     let throttle = Throttle::default();
     assert!(stale(&throttle, 1, 120).iter().all(Option::is_none));
     let now = Instant::now() + Duration::from_hours(2);
-    let locked = throttle.book.locked().addresses[&address(1)].locked_until.saturating_duration_since(now);
+    let locked = throttle.book.locked().addresses.find(address(1)).unwrap().locked_until.saturating_duration_since(now);
     assert!(locked > PIN_LONGEST_LOCK / 2, "{locked:?}");
     // A phone mistypes once, then proves the PIN: none waits.
     throttle.strike(HOME, "123456", 0, now);
