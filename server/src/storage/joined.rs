@@ -212,6 +212,10 @@ impl Fs for Storages {
     fn cluster(&self) -> Option<u64> {
         self.cluster_of(self.room)
     }
+
+    fn titles_root(&self) -> Option<String> {
+        self.sd.titles_root()
+    }
 }
 
 #[cfg(test)]

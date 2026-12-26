@@ -70,4 +70,8 @@ pub trait Fs: Send + Sync {
     fn cluster(&self) -> Option<u64> {
         None
     }
+    /// Where the console keeps its own titles; none when untold.
+    fn titles_root(&self) -> Option<String> {
+        None
+    }
 }

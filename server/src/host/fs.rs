@@ -19,11 +19,19 @@ pub struct HostFs {
     storage: Storage,
     /// Names held as the card holds them, when set.
     names: Option<CardNames>,
+    /// The console's own title folder, when it tells one.
+    titles_root: Option<String>,
 }
 impl HostFs {
     pub fn new(root: impl AsRef<Path>) -> io::Result<Self> {
         fs::create_dir_all(&root)?;
-        Ok(Self { root: root.as_ref().canonicalize()?, space: None, storage: Storage::Sd, names: None })
+        Ok(Self {
+            root: root.as_ref().canonicalize()?,
+            space: None,
+            storage: Storage::Sd,
+            names: None,
+            titles_root: None,
+        })
     }
     fn card_names(&mut self) -> &mut CardNames {
         let root = &self.root;
@@ -61,6 +69,11 @@ impl HostFs {
     }
     pub fn with_space(mut self, space: Space) -> Self {
         self.space = Some(space);
+        self
+    }
+    /// Tells `root` as the console's own title folder.
+    pub fn with_titles_root(mut self, root: String) -> Self {
+        self.titles_root = Some(root);
         self
     }
     /// Stands in for `storage` instead of the SD card.
@@ -292,6 +305,9 @@ impl Fs for HostFs {
     }
     fn cluster(&self) -> Option<u64> {
         ffi::cluster(&self.root).ok()
+    }
+    fn titles_root(&self) -> Option<String> {
+        self.titles_root.clone()
     }
 }
 

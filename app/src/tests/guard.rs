@@ -141,6 +141,10 @@ impl Fs for SharedFs {
     fn cluster(&self) -> Option<u64> {
         self.0.cluster()
     }
+
+    fn titles_root(&self) -> Option<String> {
+        self.0.titles_root()
+    }
 }
 
 /// Filesystem wrapper panicking on armed main-thread calls.
@@ -229,5 +233,10 @@ impl<F: Fs> Fs for GuardedFs<F> {
     fn cluster(&self) -> Option<u64> {
         self.guard.check("Fs::cluster()");
         self.inner.cluster()
+    }
+
+    fn titles_root(&self) -> Option<String> {
+        self.guard.check("Fs::titles_root()");
+        self.inner.titles_root()
     }
 }

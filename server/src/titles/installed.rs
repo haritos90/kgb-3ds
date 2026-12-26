@@ -14,7 +14,7 @@ const DSI_PLATFORM: u32 = 0x0003_0000;
 const CATEGORY_UNFLAGGED: u32 = 0x7FFF;
 
 /// The newest `.tmd` time in a title's content folder.
-fn tmd_time(fs: &dyn Fs, content: &str) -> Option<u64> {
+pub(super) fn tmd_time(fs: &dyn Fs, content: &str) -> Option<u64> {
     let mut names = Vec::new();
     fs.list(content, &mut |entry| {
         if !entry.is_folder && paths::has_extension(&entry.name, &["tmd"]) {
@@ -28,7 +28,7 @@ fn tmd_time(fs: &dyn Fs, content: &str) -> Option<u64> {
 }
 
 /// The content folder of `title` below `root`.
-fn content(root: &str, title: u64) -> String {
+pub(super) fn content(root: &str, title: u64) -> String {
     paths::join(&paths::join(root, &folder(title)), CONTENT)
 }
 
@@ -57,8 +57,10 @@ impl<'a> Dates<'a> {
     pub fn of(&self, title: &Title) -> Option<u64> {
         let fs = self.fs;
         match title.media? {
+            // Another console's folder may hold an older copy.
             Media::Sd => {
-                self.roots.get_or_init(|| roots_of(fs)).iter().find_map(|root| tmd_time(fs, &content(root, title.id)))
+                let roots = self.roots.get_or_init(|| roots_of(fs)).iter();
+                roots.filter_map(|root| tmd_time(fs, &content(root, title.id))).max()
             }
             Media::Nand => tmd_time(fs, &nand_content(title.id)),
             Media::GameCard => None,
@@ -123,6 +125,27 @@ mod tests {
         let sd = [HUNTERS, UPDATE, UNDATED].map(|id| title(id, Media::Sd));
         let titles: Vec<Title> = sd.into_iter().chain([title(PLAZA, Media::Nand)]).collect();
         assert_eq!(dated(&fs, &titles), [Some(INSTALLED), Some(UPDATED), None, None]);
+    }
+
+    #[test]
+    fn a_title_is_dated_in_the_consoles_own_folder() {
+        const OTHER: &str = "ffffffffffffffffffffffffffffffff";
+        for (test, own, other) in [("newer", UPDATED, INSTALLED), ("older", INSTALLED, UPDATED)] {
+            let root = fresh(&format!("installed-own-{test}"));
+            for (id0, seconds) in [(ID0, own), (OTHER, other)] {
+                let title = root.join("Nintendo 3DS").join(id0).join(ID1).join("title/00040000/00126300");
+                tmd(&title.join("content"), "00000000.tmd", seconds);
+            }
+            let hunters = [title(HUNTERS, Media::Sd)];
+            let told = |id0: &str| {
+                let own = format!("/Nintendo 3DS/{id0}/{ID1}");
+                dated(&HostFs::new(&root).unwrap().with_titles_root(own), &hunters)
+            };
+            assert_eq!((told(ID0), told(OTHER)), (vec![Some(own)], vec![Some(other)]));
+            // No folder tells: the newest copy is the likeliest.
+            assert_eq!(dated(&HostFs::new(&root).unwrap(), &hunters), [Some(UPDATED)]);
+            assert_eq!(told("0"), [Some(UPDATED)], "a folder that is not there");
+        }
     }
 
     #[test]

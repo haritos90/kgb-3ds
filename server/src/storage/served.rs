@@ -154,6 +154,10 @@ impl Fs for Served {
     fn cluster(&self) -> Option<u64> {
         self.storages.cluster_of(Storage::Sd)
     }
+
+    fn titles_root(&self) -> Option<String> {
+        self.storages.titles_root()
+    }
 }
 
 #[cfg(test)]

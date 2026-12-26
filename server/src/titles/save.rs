@@ -1,5 +1,6 @@
 //! The size of a title's save and extra data.
 
+use super::installed::{content, tmd_time};
 use crate::card::{TITLE_DATA, tree_bytes};
 use crate::paths;
 use crate::platform::Fs;
@@ -30,8 +31,19 @@ fn id_folders(fs: &dyn Fs, path: &str) -> Vec<String> {
     listed.map_or_default(|()| found)
 }
 
-/// The console's title folders on the card, per ID pair.
+/// The console's title folder in `told`, narrow or wide letters.
+pub fn root_in(told: &[u8]) -> Option<String> {
+    let text: String = told.iter().filter(|byte| **byte != 0).map(|byte| char::from(*byte)).collect();
+    let parts: Vec<&str> = text.split('/').collect();
+    let ids = parts.windows(2).find(|pair| pair.iter().all(|part| is_id(part)))?;
+    Some(paths::join(&paths::join(TITLE_DATA, ids[0]), ids[1]))
+}
+
+/// The console's own title folder, else every candidate.
 pub(super) fn roots(fs: &dyn Fs) -> Vec<String> {
+    if let Some(own) = fs.titles_root().filter(|own| is_folder(fs, own)) {
+        return vec![own];
+    }
     id_folders(fs, TITLE_DATA).into_iter().flat_map(|id0| id_folders(fs, &id0)).collect()
 }
 
@@ -44,10 +56,10 @@ fn is_folder(fs: &dyn Fs, path: &str) -> bool {
     fs.stat(path).is_ok_and(|found| found.is_folder)
 }
 
-/// The root holding the installed `title`: the console's own.
+/// The root of the installed `title`, by its newest copy.
 fn installed_root(fs: &dyn Fs, roots: &[String], title: u64) -> Option<String> {
-    let folder = folder(title);
-    roots.iter().find(|root| is_folder(fs, &paths::join(&paths::join(root, &folder), CONTENT))).cloned()
+    let there = roots.iter().filter(|root| is_folder(fs, &content(root, title)));
+    there.rev().max_by_key(|root| tmd_time(fs, &content(root, title))).cloned()
 }
 
 /// Bytes of save data `title` keeps on the card.
@@ -96,6 +108,36 @@ mod tests {
         std::fs::write(title.join("data/00000002.sav"), [0u8; 100]).unwrap();
         assert_eq!(save_bytes(&fs, 0x0004_0000_0012_6300), Some(612));
         assert_eq!(save_bytes(&fs, 0x0004_0000_0005_5D00), None);
+    }
+
+    #[test]
+    fn save_data_is_read_in_the_consoles_own_folder() {
+        let (title, fs) = card("save-own");
+        let console = title.ancestors().nth(3).unwrap().to_path_buf();
+        for (root, bytes) in [(console.clone(), 512), (console.with_file_name("ffffffffffffffffffffffffffffffff"), 9)] {
+            let home = root.join("title/00040000/00126300");
+            for folder in ["content", "data"] {
+                std::fs::create_dir_all(home.join(folder)).unwrap();
+            }
+            std::fs::write(home.join("data/00000001.sav"), vec![0u8; bytes]).unwrap();
+        }
+        for (id1, bytes) in [(ID1, 512), ("ffffffffffffffffffffffffffffffff", 9)] {
+            let fs = HostFs::new(fs.root()).unwrap().with_titles_root(format!("/Nintendo 3DS/{ID0}/{id1}"));
+            assert_eq!(save_bytes(&fs, 0x0004_0000_0012_6300), Some(bytes));
+        }
+    }
+
+    #[test]
+    fn the_consoles_folder_is_read_from_any_form_of_its_path() {
+        let path = format!("/Nintendo 3DS/{ID0}/{ID1}");
+        let wide = |text: &str| text.encode_utf16().flat_map(u16::to_le_bytes).chain([0; 8]).collect::<Vec<u8>>();
+        for told in [path.clone(), format!("sdmc:{path}/"), format!("sdmc{path}\0")] {
+            assert_eq!(root_in(told.as_bytes()), Some(path.clone()));
+            assert_eq!(root_in(&wide(&told)), Some(path.clone()));
+        }
+        for unsound in [String::new(), "sdmc:/".into(), format!("/Nintendo 3DS/{ID0}"), format!("/{ID0}/x/{ID1}")] {
+            assert_eq!(root_in(unsound.as_bytes()), None, "{unsound}");
+        }
     }
 
     #[test]

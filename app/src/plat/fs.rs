@@ -9,19 +9,23 @@ use ctru_sys::{
     FS_DirectoryEntry, FS_MediaType, FS_OPEN_CREATE, FS_OPEN_READ, FS_OPEN_WRITE, FS_Path, FS_SystemMediaType,
     FSDIR_Close, FSDIR_Read, FSFILE_Close, FSFILE_Flush, FSFILE_GetSize, FSFILE_Read, FSFILE_SetSize, FSFILE_Write,
     FSUSER_CloseArchive, FSUSER_ControlArchive, FSUSER_CreateDirectory, FSUSER_CreateFile,
-    FSUSER_DeleteDirectoryRecursively, FSUSER_DeleteFile, FSUSER_GetArchiveResource, FSUSER_OpenArchive,
-    FSUSER_OpenDirectory, FSUSER_OpenFile, FSUSER_RenameDirectory, FSUSER_RenameFile, Handle, PATH_ASCII, PATH_BINARY,
-    PATH_EMPTY, PATH_UTF16, SYSTEM_MEDIATYPE_CTR_NAND, SYSTEM_MEDIATYPE_SD, SYSTEM_MEDIATYPE_TWL_NAND,
+    FSUSER_DeleteDirectoryRecursively, FSUSER_DeleteFile, FSUSER_GetArchiveResource, FSUSER_GetSdmcCtrRootPath,
+    FSUSER_OpenArchive, FSUSER_OpenDirectory, FSUSER_OpenFile, FSUSER_RenameDirectory, FSUSER_RenameFile, Handle,
+    PATH_ASCII, PATH_BINARY, PATH_EMPTY, PATH_UTF16, SYSTEM_MEDIATYPE_CTR_NAND, SYSTEM_MEDIATYPE_SD,
+    SYSTEM_MEDIATYPE_TWL_NAND,
 };
 use server::card;
 use server::clock;
 use server::failure::Failure;
 use server::platform::{Entry, FileRead, FileWrite, Fs, SaveArchive, Space};
 use server::storage::{self, Storage};
+use server::titles;
 
 use super::result::{check, error};
 
 const DIR_ENTRIES_PER_READ: usize = 32;
+/// More than the path of the console's title folder.
+const ROOT_PATH_BYTES: usize = 512;
 
 /// What a storage holds, in clusters.
 pub fn archive_resource(media: FS_SystemMediaType) -> io::Result<FS_ArchiveResource> {
@@ -454,5 +458,13 @@ impl Fs for Archive {
     fn cluster(&self) -> Option<u64> {
         let resource = archive_resource(self.media().ok()?).ok()?;
         Some(u64::from(resource.clusterSize))
+    }
+
+    fn titles_root(&self) -> Option<String> {
+        self.media().ok().filter(|media| *media == SYSTEM_MEDIATYPE_SD)?;
+        let mut told = [0u8; ROOT_PATH_BYTES];
+        // SAFETY: `told` holds `told.len()` bytes.
+        check(unsafe { FSUSER_GetSdmcCtrRootPath(told.as_mut_ptr(), told.len() as u32) }).ok()?;
+        titles::root_in(&told)
     }
 }

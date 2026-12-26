@@ -39,7 +39,7 @@ use crate::version::Version;
 
 pub use self::installed::Dates;
 pub use self::reader::{Run, read_all, scan};
-pub use self::save::{extdata_bytes, save_bytes};
+pub use self::save::{extdata_bytes, root_in, save_bytes};
 pub use self::uninstall::{Removal, uninstall};
 
 /// A listed system app, else the game.
