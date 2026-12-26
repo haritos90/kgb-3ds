@@ -18,7 +18,7 @@ TABLE_BYTES = 12
 # In each, only the thread that starts work can drop it unrun.
 WORK_FILES = {
     "app/src/nav/files/work.rs": "9be5c62c",
-    "app/src/plat/camera.rs": "cacccdeb",
+    "app/src/plat/camera.rs": "0bceb003",
     "app/src/plat/contract.rs": "ebf73fe8",
     "app/src/plat/thread.rs": "e6ac1a67",
     "app/src/starting.rs": "0f453760",

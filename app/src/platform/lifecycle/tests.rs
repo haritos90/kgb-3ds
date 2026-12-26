@@ -132,8 +132,35 @@ fn no_hook_and_no_exit_waits_for_a_change_that_never_ends() {
 
 #[test]
 fn a_change_that_was_late_once_is_waited_for_no_more() {
-    let is_awaited = |change| State { stage: Stage::Away, change }.is_awaited();
-    assert_eq!([Change::Over, Change::Runs, Change::Late].map(is_awaited), [false, true, false]);
+    assert_eq!([Change::Over, Change::Runs, Change::Late].map(Change::is_awaited), [false, true, false]);
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn an_end_that_was_late_once_is_waited_for_no_more() {
+    let ending = Ending::awaited();
+    assert!(!ending.comes_within(Duration::ZERO));
+    let (tells, told) = channel();
+    let is_over = thread::scope(|scope| {
+        scope.spawn(|| tells.send(ending.comes_within(WAIT * 2)).unwrap());
+        let is_over = told.recv_timeout(WAIT);
+        ending.came();
+        is_over
+    });
+    assert_eq!(is_over, Ok(false), "HOME, sleep and exit wait for it again");
+    assert!(ending.comes_within(Duration::ZERO), "it has let everything go");
+    assert!(Ending::past().comes_within(Duration::ZERO));
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn an_end_is_waited_for_until_it_comes() {
+    let ending = Ending::awaited();
+    thread::scope(|scope| {
+        let waiting = scope.spawn(|| ending.comes_within(WAIT));
+        ending.came();
+        assert!(waiting.join().unwrap());
+    });
 }
 
 /// Whether what waited while away was opened, once `back` ran.

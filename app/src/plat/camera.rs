@@ -3,7 +3,7 @@
 use std::ffi::{c_int, c_void};
 use std::io::{self, ErrorKind};
 use std::mem::ManuallyDrop;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 
 use ctru_sys::{
     CAMU_Activate, CAMU_ClearBuffer, CAMU_GetBufferErrorInterruptEvent, CAMU_GetMaxBytes, CAMU_IsBusy,
@@ -14,13 +14,13 @@ use ctru_sys::{
     svcCreateEvent, svcSignalEvent, svcSleepThread, svcWaitSynchronizationN,
 };
 use server::failure::{Failure, Fault};
-use server::lock::{CondvarExt, LockExt};
+use server::lock::LockExt;
 
 use super::result::{check, detail};
 use super::{MAIN_CORE, thread};
 use crate::crash;
 use crate::period::{CAMERA_BUSY_PAUSE, CAMERA_STOP_WAIT, CHANGE_WAIT};
-use crate::platform::{Camera, Ended, HEIGHT, Lifecycle, PIXELS, Picture, Recoveries, WIDTH};
+use crate::platform::{Camera, Ended, Ending, HEIGHT, Lifecycle, PIXELS, Picture, Recoveries, WIDTH};
 
 /// Above the screen thread, so that no transfer is missed.
 const PRIORITY: c_int = 0x1A;
@@ -51,8 +51,8 @@ struct Block([u16; BLOCK]);
 /// What the capture thread and the screen share.
 struct Shared {
     state: Mutex<State>,
-    /// Told once the thread has let everything go.
-    over: Condvar,
+    /// Comes once the thread has let everything go.
+    ending: Ending,
 }
 
 struct State {
@@ -63,7 +63,6 @@ struct State {
     spare: Vec<Arc<[u16]>>,
     ended: Option<Ended>,
     is_stopping: bool,
-    is_over: bool,
 }
 
 impl Shared {
@@ -83,13 +82,8 @@ impl Shared {
 
     /// Signals the stop and waits; false if the thread lingers.
     fn stop_and_wait(&self) -> bool {
-        let mut state = self.state.locked();
-        state.is_stopping = true;
-        if let Some(stop) = state.stop {
-            // SAFETY: the open event, closed only under this lock.
-            check(unsafe { svcSignalEvent(stop) }).ok();
-        }
-        self.over.wait_timeout_while_locked(state, CAMERA_STOP_WAIT, |state| !state.is_over).is_over
+        self.signal_stop();
+        self.ending.comes_within(CAMERA_STOP_WAIT)
     }
 }
 
@@ -116,15 +110,8 @@ pub fn resume() {
 
 /// A session already halted when suspended before open.
 fn halted_session() -> Box<dyn Camera> {
-    let state = State {
-        stop: None,
-        newest: None,
-        spare: Vec::new(),
-        ended: Some(Ended::Halted),
-        is_stopping: true,
-        is_over: true,
-    };
-    Box::new(Session { shared: Arc::new(Shared { state: Mutex::new(state), over: Condvar::new() }) })
+    let state = State { stop: None, newest: None, spare: Vec::new(), ended: Some(Ended::Halted), is_stopping: true };
+    Box::new(Session { shared: Arc::new(Shared { state: Mutex::new(state), ending: Ending::past() }) })
 }
 
 /// Starts the outer camera on its own thread.
@@ -140,8 +127,8 @@ fn start() -> io::Result<Box<dyn Camera>> {
     // SAFETY: a live local for the new event.
     checked("svcCreateEvent", Failure::CameraFailed, unsafe { svcCreateEvent(&raw mut stop, RESET_STICKY) })?;
     let spare = (0..FRAMES).map(|_| Arc::from(vec![0; PIXELS])).collect();
-    let state = State { stop: Some(stop), newest: None, spare, ended: None, is_stopping: false, is_over: false };
-    let shared = Arc::new(Shared { state: Mutex::new(state), over: Condvar::new() });
+    let state = State { stop: Some(stop), newest: None, spare, ended: None, is_stopping: false };
+    let shared = Arc::new(Shared { state: Mutex::new(state), ending: Ending::awaited() });
     let transfer = vec![Block([0; BLOCK]); BLOCKS].into_boxed_slice();
     *RUNNING.locked() = Some(shared.clone());
     // Asked after `RUNNING` is set, which a late hook stops.
@@ -214,10 +201,10 @@ impl Drop for Over<'_> {
         if state.ended.is_none() {
             state.ended = Some(Ended::Failed(Failure::CameraFailed.into()));
         }
-        (state.newest, state.is_over) = (None, true);
+        state.newest = None;
         state.spare.clear();
         drop(state);
-        self.0.over.notify_all();
+        self.0.ending.came();
         drop(RUNNING.locked().take_if(|running| Arc::ptr_eq(running, self.0)));
     }
 }

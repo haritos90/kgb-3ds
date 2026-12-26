@@ -1,4 +1,4 @@
-//! A service that gives way to HOME and sleep.
+//! What gives way to HOME and sleep, and the waits.
 
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -15,7 +15,7 @@ enum Stage {
     Closing,
 }
 
-/// The service's opening or closing.
+/// A service's opening or closing, or a thread's whole run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Change {
     Over,
@@ -24,16 +24,16 @@ enum Change {
     Late,
 }
 
+impl Change {
+    /// Whether HOME, sleep and closing still wait for it.
+    fn is_awaited(self) -> bool {
+        self == Change::Runs
+    }
+}
+
 struct State {
     stage: Stage,
     change: Change,
-}
-
-impl State {
-    /// Whether HOME, sleep and closing still wait for a change.
-    fn is_awaited(&self) -> bool {
-        self.change == Change::Runs
-    }
 }
 
 /// Opens and closes a service only while here.
@@ -98,7 +98,7 @@ impl Lifecycle {
         if state.stage == Stage::Here {
             state.stage = Stage::Away;
         }
-        stop(self.outlasts(state))
+        stop(outlasts(&self.changed, state, self.patience, |state| &mut state.change))
     }
 
     /// The app has the console again.
@@ -115,7 +115,7 @@ impl Lifecycle {
         let mut state = self.state.locked();
         state.stage = Stage::Closing;
         self.changed.notify_all();
-        self.outlasts(state);
+        outlasts(&self.changed, state, self.patience, |state| &mut state.change);
     }
 
     fn run<T>(&self, mut state: MutexGuard<'_, State>, change: impl FnOnce() -> T) -> T {
@@ -132,15 +132,50 @@ impl Lifecycle {
         }
         state
     }
+}
 
-    /// Waits for a change; true if it is late.
-    fn outlasts(&self, state: MutexGuard<'_, State>) -> bool {
-        let mut state = self.changed.wait_timeout_while_locked(state, self.patience, |state| state.is_awaited());
-        if state.is_awaited() {
-            state.change = Change::Late;
-        }
-        state.change == Change::Late
+/// The end of a thread that holds a service.
+pub struct Ending {
+    change: Mutex<Change>,
+    over: Condvar,
+}
+
+impl Ending {
+    /// The end of a thread that may still run.
+    pub fn awaited() -> Ending {
+        Ending { change: Mutex::new(Change::Runs), over: Condvar::new() }
     }
+
+    /// The end of what never ran.
+    pub fn past() -> Ending {
+        Ending { change: Mutex::new(Change::Over), over: Condvar::new() }
+    }
+
+    /// The thread holds nothing any more.
+    pub fn came(&self) {
+        *self.change.locked() = Change::Over;
+        self.over.notify_all();
+    }
+
+    /// Waits up to `patience`, once; true if it came.
+    pub fn comes_within(&self, patience: Duration) -> bool {
+        !outlasts(&self.over, self.change.locked(), patience, |change| change)
+    }
+}
+
+/// Waits for a change; true if it is late.
+fn outlasts<T>(
+    changed: &Condvar,
+    state: MutexGuard<'_, T>,
+    patience: Duration,
+    change: fn(&mut T) -> &mut Change,
+) -> bool {
+    let mut state = changed.wait_timeout_while_locked(state, patience, |state| change(state).is_awaited());
+    let change = change(&mut state);
+    if change.is_awaited() {
+        *change = Change::Late;
+    }
+    *change == Change::Late
 }
 
 #[cfg(test)]
