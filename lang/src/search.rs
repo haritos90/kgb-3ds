@@ -140,6 +140,11 @@ impl Terms {
         self.words().all(|word| folded.contains(word))
     }
 
+    /// Whether all that these match, `older` matches too.
+    pub fn narrows(&self, older: &Terms) -> bool {
+        older.matches_plain(&self.folded)
+    }
+
     /// The bytes it holds besides its own size.
     pub fn bytes(&self) -> usize {
         self.folded.capacity()
@@ -213,6 +218,18 @@ mod tests {
         let folded = folded("Quarry Hunters\tKettle Ink");
         assert!(Terms::of("kettle QUARRY").matches_plain(&folded) && !Terms::of("kettle zebra").matches_plain(&folded));
         assert!(!Terms::of("hunterskettle").matches_plain(&folded) && Terms::default().matches_plain(""));
+    }
+
+    #[test]
+    fn a_longer_word_or_another_narrows_a_search() {
+        let narrows = |text: &str, older: &str| Terms::of(text).narrows(&Terms::of(older));
+        for (text, older) in [("quarry", "quarr"), ("quarry", "arr"), ("ink quarry", "QUARRY"), ("a", ""), ("É", "e")]
+        {
+            assert!(narrows(text, older), "{text} after {older}");
+        }
+        for (text, older) in [("quarr", "quarry"), ("", "a"), ("quarry", "quarry ink"), ("ink kettle", "inkk")] {
+            assert!(!narrows(text, older), "{text} after {older}");
+        }
     }
 
     #[test]

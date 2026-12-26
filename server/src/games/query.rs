@@ -66,22 +66,45 @@ impl Counts {
 impl Catalogue {
     /// The rows `query` keeps, in its order.
     pub fn query(&self, fs: &dyn Fs, query: &Query, marks: &RowMarks) -> io::Result<Matches> {
-        self.run(fs, query, marks, &mut Scratch::new(self.rows(), &query.text))
+        self.query_from(fs, query, marks, None)
+    }
+
+    /// The same, sought among `older` rows where that will do.
+    pub fn query_from(
+        &self,
+        fs: &dyn Fs,
+        query: &Query,
+        marks: &RowMarks,
+        older: Option<&Matches>,
+    ) -> io::Result<Matches> {
+        self.run(fs, (query, older), marks, &mut Scratch::new(self.rows(), &query.text))
     }
 
     pub(super) fn run(
         &self,
         fs: &dyn Fs,
-        query: &Query,
+        (query, older): (&Query, Option<&Matches>),
         marks: &RowMarks,
         scratch: &mut Scratch,
     ) -> io::Result<Matches> {
         marks.check(self)?;
         let mut index = self.open(fs)?;
-        keep_by_facts(index.as_mut(), self.head, Filter::of(query), scratch)?;
-        if !scratch.terms.is_empty() {
+        let filter = Filter::of(query);
+        let older = older.filter(|older| older.catalogue == *self).map(|older| &older.basis);
+        let is_text_met = match older.filter(|older| older.holds(filter, &scratch.terms)) {
+            Some(older) => {
+                scratch.kept = older.rows.clone();
+                older.terms == scratch.terms
+            }
+            None => {
+                keep_by_facts(index.as_mut(), self.head, filter, scratch)?;
+                scratch.terms.is_empty()
+            }
+        };
+        if !is_text_met {
             keep_by_texts(index.as_mut(), self.head, scratch)?;
         }
+        let basis = Basis { filter, terms: scratch.terms.clone(), rows: scratch.kept.clone() };
         if query.is_one_per_game {
             let regions = regions_shown(query.region_first);
             one_per_game(index.as_mut(), self.head, &regions, marks, scratch)?;
@@ -92,7 +115,7 @@ impl Catalogue {
             scratch.kept.keep(&marks.installed, query.presence == Presence::Installed);
         }
         let rows = ordered(index.as_mut(), self.head, query.sort, scratch)?;
-        Ok(Matches { catalogue: *self, rows, counts })
+        Ok(Matches { catalogue: *self, basis, rows, counts })
     }
 }
 
@@ -195,10 +218,27 @@ fn ordered(index: &mut dyn FileRead, head: Head, sort: Sort, scratch: &mut Scrat
     Ok(rows)
 }
 
+/// The rows a query's facts and words keep, every copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Basis {
+    filter: Filter,
+    terms: Terms,
+    rows: RowSet,
+}
+
+impl Basis {
+    /// Whether all that `filter` and `terms` keep is here.
+    fn holds(&self, filter: Filter, terms: &Terms) -> bool {
+        self.filter == filter && terms.narrows(&self.terms)
+    }
+}
+
 /// The rows a query kept, in its order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Matches {
     catalogue: Catalogue,
+    /// Before one copy per game was left.
+    basis: Basis,
     rows: Vec<u16>,
     counts: Counts,
 }
@@ -229,7 +269,7 @@ impl Matches {
 
     /// The bytes it holds besides its own size.
     pub fn bytes(&self) -> usize {
-        self.rows.capacity() * size_of::<u16>()
+        self.rows.capacity() * size_of::<u16>() + self.basis.rows.bytes() + self.basis.terms.bytes()
     }
 
     /// Up to `count` games from place `first`; none past it.

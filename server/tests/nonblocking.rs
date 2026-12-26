@@ -163,6 +163,7 @@ const FS_PATTERNS: &[&str] = &[
     "play_later::listing(",
     "later::add(",
     "browse(",
+    "browse_from(",
     ".shelf().games(",
     "shelf.games(",
     "shelf.marks(",

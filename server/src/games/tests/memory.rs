@@ -23,9 +23,10 @@ fn a_query_works_within_its_stated_bytes() {
     for query in &queries {
         let mut scratch = Scratch::new(catalogue.rows(), &query.text);
         let made = scratch.bytes();
-        let matches = catalogue.run(&fs, query, &marks, &mut scratch).unwrap();
+        let matches = catalogue.run(&fs, (query, None), &marks, &mut scratch).unwrap();
         assert!(made <= bound && scratch.bytes() == made, "{made} {} {bound}", scratch.bytes());
-        assert_eq!(matches.bytes(), matches.len() * size_of::<u16>());
+        let basis = matches.bytes() - matches.len() * size_of::<u16>();
+        assert!(basis <= bound - CHUNK_BYTES, "{basis}");
     }
 }
 

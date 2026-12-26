@@ -96,7 +96,7 @@ impl Source {
     pub fn read(
         &self,
         view: &View,
-        known: Option<Rows>,
+        (known, older): (Option<Rows>, Option<&Rows>),
         at: usize,
         count: usize,
     ) -> std::result::Result<Answer, Unread> {
@@ -104,13 +104,21 @@ impl Source {
         if let Some(unread) = unlisted.take_if(|_| view.filter == Filter::PlayLater) {
             return Err(unread);
         }
-        let answer = self.browse(view, known, at, count).map_err(|error| Unread { file: GAMES_FILE, error })?;
+        let answer =
+            self.browse(view, (known, older), at, count).map_err(|error| Unread { file: GAMES_FILE, error })?;
         Ok(Answer { unlisted, ..answer })
     }
 
-    fn browse(&self, view: &View, known: Option<Rows>, at: usize, count: usize) -> io::Result<Answer> {
+    fn browse(
+        &self,
+        view: &View,
+        (known, older): (Option<Rows>, Option<&Rows>),
+        at: usize,
+        count: usize,
+    ) -> io::Result<Answer> {
         let fs = self.fs.as_ref();
-        let rows = known.map_or_else(|| games::browse(&self.shelf, fs, view, &self.installed()), Ok)?;
+        let ask = || games::browse_from(&self.shelf, fs, view, &self.installed(), older);
+        let rows = known.map_or_else(ask, Ok)?;
         let first = start(at, count, rows.len());
         let window = self.dated(rows.window(fs, first, count)?);
         let is_unindexed = !rows.has_table() && matches!(self.shelf.games(fs), Ok(Found::Unindexed));

@@ -12,6 +12,7 @@ pub(crate) mod fixture;
 mod lists;
 mod lookups;
 mod memory;
+mod narrowing;
 mod regions;
 
 /// An empty card with the app's folder.

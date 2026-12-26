@@ -175,6 +175,14 @@ impl Rows {
         self.len() == 0
     }
 
+    /// What the table answered; none for Play later.
+    fn matches(&self) -> Option<&Matches> {
+        match &self.source {
+            Source::Table { matches, .. } => Some(matches),
+            Source::List(_) => None,
+        }
+    }
+
     /// Whether the card holds an indexed table.
     pub fn has_table(&self) -> bool {
         self.table.is_some()
@@ -234,7 +242,22 @@ impl Iterator for Reading {
 
 /// The rows `view` keeps, with every filter's count.
 pub fn browse(shelf: &Shelf, fs: &dyn Fs, view: &View, installed: &TitleIds) -> io::Result<Rows> {
-    rows(shelf, fs, view, installed, |catalogue, query, marks| Ok(Arc::new(catalogue.query(fs, &query, marks)?)))
+    browse_from(shelf, fs, view, installed, None)
+}
+
+/// The same, sought among `older` rows where that will do.
+pub fn browse_from(
+    shelf: &Shelf,
+    fs: &dyn Fs,
+    view: &View,
+    installed: &TitleIds,
+    older: Option<&Rows>,
+) -> io::Result<Rows> {
+    let older = older.and_then(Rows::matches);
+    let find = |catalogue: &Catalogue, query: Query, marks: &Arc<RowMarks>| {
+        Ok(Arc::new(catalogue.query_from(fs, &query, marks, older)?))
+    };
+    rows(shelf, fs, view, installed, find)
 }
 
 /// Like `browse`, keeping a page's last answer on the shelf.

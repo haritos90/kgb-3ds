@@ -1,5 +1,7 @@
 //! Views of a made-up games table.
 
+mod typing;
+
 use super::*;
 use crate::card::write_whole;
 use crate::games::play_later;
@@ -154,11 +156,11 @@ fn an_unreadable_play_later_fails_only_its_own_view() {
 }
 
 #[test]
-fn a_view_holds_two_bytes_a_row_and_two_bits_for_marks() {
+fn a_view_holds_two_bytes_a_row_kept_and_three_bits_of_each() {
     let (fs, _, catalogue) = indexed("store-bytes", fixture::table().as_bytes());
     let view = View { is_one_per_game: false, ..View::default() };
     let (rows, _) = seen(&Shelf::default(), &fs, &view, &TitleIds::default());
     let Source::Table { matches, marks } = &rows.source else { panic!("{rows:?}") };
-    assert_eq!(matches.bytes(), rows.len() * size_of::<u16>());
+    assert_eq!(matches.bytes(), rows.len() * size_of::<u16>() + RowMarks::bytes_for(catalogue.rows()) / 2);
     assert_eq!(marks.bytes(), RowMarks::bytes_for(catalogue.rows()));
 }

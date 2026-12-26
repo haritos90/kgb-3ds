@@ -128,4 +128,4 @@ pub fn read_some_at(file: &mut dyn FileRead, at: u64, buffer: &mut [u8]) -> io::
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

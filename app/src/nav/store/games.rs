@@ -205,8 +205,9 @@ impl Games {
         let overtaken = Overtaken::default();
         self.asked = Some((key.view.clone(), overtaken.clone()));
         let source = Source::of(app, installed).until(overtaken);
+        let older = self.shown.as_ref().map(|shown| shown.answer.rows.clone());
         let job = move || {
-            let answer = source.read(&key.view, known, at, WINDOW_ROWS);
+            let answer = source.read(&key.view, (known, older.as_ref()), at, WINDOW_ROWS);
             (key, answer)
         };
         self.pause = (!self.lane.start(app, job)).then(|| Instant::now() + RETRY_PAUSE);
