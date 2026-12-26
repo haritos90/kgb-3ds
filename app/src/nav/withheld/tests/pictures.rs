@@ -7,9 +7,10 @@ use ui::Canvas;
 use ui::model::{Spot, TextPage};
 
 use super::*;
+use crate::nav::files::actions::Action;
 use crate::nav::files::edit::tests::{in_nand, listed as in_files, pump};
 use crate::nav::link::TYPE;
-use crate::nav::tests::{answer, typed_line};
+use crate::nav::tests::{answer, choose, typed_line};
 use crate::nav::withheld::starred::{Reads, star};
 use crate::remote::Source;
 use crate::tests::SpyFs;
@@ -230,13 +231,21 @@ fn a_typed_link_is_starred_at_the_console_and_kept_from_a_page() {
 
 #[test]
 fn a_typed_name_and_a_search_stay_in_a_picture() {
-    let mut bench = in_files("picture-line");
-    bench.tap(Touch::Search);
-    bench.nav.typed(Some("quarry 246810".into()));
-    let (top, bottom) = bench.screens();
-    assert!(format!("{bottom:?}").contains(FIRST), "{bottom:?}");
-    let whole = plain(&top, &bottom);
-    assert!(shot(&bench, (top, bottom), Source::Console) == [whole], "neither is a secret");
+    for is_search in [true, false] {
+        let mut bench = in_files(&format!("picture-line-{is_search}"));
+        if is_search {
+            bench.tap(Touch::Search);
+        } else {
+            choose(&mut bench, "notes.txt", Action::Rename);
+        }
+        bench.nav.typed(Some("quarry 246810".into()));
+        let (top, bottom) = bench.screens();
+        let Bottom::Keyboard(board) = &bottom.body else { panic!("not the keys") };
+        assert_eq!(board.line.as_ref().map(|line| line.text.as_str()), Some("quarry 246810"));
+        assert_eq!(bench.nav.types_text(), !is_search);
+        let whole = plain(&top, &bottom);
+        assert!(shot(&bench, (top, bottom), Source::Console) == [whole], "a search: {is_search}");
+    }
 }
 
 #[test]
