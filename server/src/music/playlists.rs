@@ -69,6 +69,17 @@ pub enum PlaylistError {
     Newer,
 }
 
+/// What could not be kept, until the screen says it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refused {
+    /// The file could not be written.
+    Save(Failure),
+    /// A playlist made before the load.
+    Create(PlaylistError),
+    /// Another edit made before the load.
+    Edit(PlaylistError),
+}
+
 /// Shared playlist store, loaded and saved off the screen thread.
 pub struct Playlists {
     inner: Mutex<Inner>,
@@ -116,8 +127,8 @@ impl Playlists {
         (inner.is_dirty && !is_outgrown) || !inner.pending.is_empty()
     }
 
-    /// Why edits were not kept; told once.
-    pub fn take_refused(&self) -> Option<PlaylistError> {
+    /// What was not kept, and why; told once.
+    pub fn take_refused(&self) -> Option<Refused> {
         self.inner.locked().refused.take()
     }
 
@@ -410,7 +421,7 @@ impl Playlists {
         };
         let Some(text) = encode(&snapshot, self.max_bytes) else {
             let mut inner = self.inner.locked();
-            (inner.outgrown, inner.refused) = (Some(generation), Some(PlaylistError::TooLarge));
+            (inner.outgrown, inner.refused) = (Some(generation), Some(Refused::Save(Failure::TooLarge)));
             return Err(Failure::TooLarge.io(io::ErrorKind::FileTooLarge));
         };
         card::ensure_dirs(fs, dirs::APP)?;

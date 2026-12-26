@@ -1829,6 +1829,8 @@ error_destination_exists	SMALL	316	53	destination exists
 error_file_changed	SMALL	316	53	file changed since it was read
 error_too_large	SMALL	316	53	file too large
 error_playlists_newer	SMALL	316	53	playlists made by a later version
+error_playlists_full	SMALL	316	53	no room for another playlist
+error_playlist_full	SMALL	316	53	the playlist is full
 error_exefs_too_large	SMALL	316	53	ExeFS file over the 16 MiB limit
 error_fat_limit	SMALL	316	53	file exceeds FAT limit
 error_cia_too_large	BODY	316	45	CIA over the 4 GiB file limit
@@ -2225,6 +2227,8 @@ fix_remove_store	SMALL	316	53	remove a store first
 fix_signed_store	SMALL	316	53	look for the app under {strip_homebrew}
 fix_other_song	SMALL	316	53	choose another song
 fix_update_app	SMALL	316	53	update KGB
+fix_delete_playlist	SMALL	316	53	delete a playlist first
+fix_remove_song	SMALL	316	53	remove a song from it first
 fix_dump_sound_firmware	BODY	316	45	dump it from Rosalina's menu
 music_lid_keys_off	SMALL	200	33	No keys while screens are off
 setting_music_lid_keys	BODY	110	15	Closed-lid keys

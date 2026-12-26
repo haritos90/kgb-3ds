@@ -204,7 +204,7 @@ fn a_rename_that_outgrows_the_file_drops_no_song() {
     assert_eq!(store.playlist(&list).unwrap().tracks.len(), songs);
 
     // Said once, and not tried again as it stands.
-    assert_eq!((store.take_refused(), store.take_refused()), (Some(PlaylistError::TooLarge), None));
+    assert_eq!((store.take_refused(), store.take_refused()), (Some(Refused::Save(Failure::TooLarge)), None));
     assert!(store.is_dirty() && !store.needs_flush());
     let lines = state.with_log_since(0, |fresh| {
         fresh.lines.map(|line| line.text(lang::Language::DEFAULT.locale())).collect::<Vec<_>>()

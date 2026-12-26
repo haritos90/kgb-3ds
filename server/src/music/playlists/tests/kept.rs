@@ -143,7 +143,7 @@ fn no_edit_is_taken_that_a_later_versions_file_would_lose() {
     store.load(&fs, &state());
 
     // Edits made before the load go, with a word.
-    assert_eq!((store.take_refused(), store.take_refused()), (Some(PlaylistError::Newer), None));
+    assert_eq!((store.take_refused(), store.take_refused()), (Some(Refused::Edit(PlaylistError::Newer)), None));
     let only_favorites = Playlists::default().snapshot();
     assert_eq!((store.snapshot(), store.is_favorite(OTHER)), (only_favorites.clone(), false));
 

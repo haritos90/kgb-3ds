@@ -899,6 +899,8 @@ Every failure has a `code` and a status. `error` is the English text of the defa
 | `song_unsupported` | 415 | Song format not supported |
 | `sound_firmware_missing` | 404 | No sound firmware in the HOME Menu |
 | `playlists_newer` | 409 | Playlists made by a later version |
+| `playlists_full` | 409 | No room for another playlist |
+| `playlist_full` | 409 | The playlist is full |
 | `core_missing` | 404 | No RetroArch core title installed |
 | `core_path_too_long` | 400 | Path too long for RetroArch |
 | `core_path_unreadable` | 400 | Path RetroArch cannot open |

@@ -122,6 +122,8 @@ destination_exists	412	error_destination_exists	fix_other_name
 file_changed	412	error_file_changed	fix_refresh
 too_large	413	error_too_large	fix_smaller
 playlists_newer	409	error_playlists_newer	fix_update_app
+playlists_full	409	error_playlists_full	fix_delete_playlist
+playlist_full	409	error_playlist_full	fix_remove_song
 exefs_too_large	413	error_exefs_too_large	fix_export_in_godmode9
 fat_limit	413	error_fat_limit	fix_split_file
 cia_too_large	413	error_cia_too_large	fix_install_directly

@@ -1,7 +1,7 @@
 //! What open screens do once the saved playlists are read.
 
 use server::failure::Failure;
-use server::music::playlists::{PlaylistError, Playlists, is_early};
+use server::music::playlists::{Playlists, Refused, is_early};
 use server::music::resume::ResumeSource;
 use server::toast::Toast;
 use ui::model::MusicView;
@@ -42,13 +42,12 @@ impl State {
 
     /// Tells what could not be kept; true when something was.
     pub(super) fn tell_refused(&self, app: &App) -> bool {
-        let Some(error) = self.playlists.take_refused() else { return false };
-        let toast = match error {
-            PlaylistError::TooLarge => Toast::PlaylistsNotSaved,
-            PlaylistError::DuplicateName | PlaylistError::TooManyPlaylists => Toast::NotCreated,
-            _ => Toast::NotChanged,
-        };
-        toast_playlist_error(app, toast, error);
+        match self.playlists.take_refused() {
+            None => return false,
+            Some(Refused::Save(cause)) => app.refusals.because(Toast::PlaylistsNotSaved, cause),
+            Some(Refused::Create(error)) => toast_playlist_error(app, Toast::NotCreated, error),
+            Some(Refused::Edit(error)) => toast_playlist_error(app, Toast::NotChanged, error),
+        }
         true
     }
 

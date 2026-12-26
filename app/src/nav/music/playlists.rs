@@ -61,9 +61,9 @@ fn name_line(name: &str) -> LineField {
 fn toast_playlist_error(app: &App, toast: Toast, error: PlaylistError) {
     match error {
         PlaylistError::DuplicateName => app.refusals.because(toast, Failure::Exists),
-        PlaylistError::TooManyPlaylists | PlaylistError::TooManyTracks | PlaylistError::TooLarge => {
-            app.refusals.because(toast, Failure::TooLarge);
-        }
+        PlaylistError::TooManyPlaylists => app.refusals.because(toast, Failure::PlaylistsFull),
+        PlaylistError::TooManyTracks => app.refusals.because(toast, Failure::PlaylistFull),
+        PlaylistError::TooLarge => app.refusals.because(toast, Failure::TooLarge),
         PlaylistError::EmptyName | PlaylistError::InvalidPath => app.refusals.toast(Toast::NameNotAllowed, &[]),
         PlaylistError::NotFound => app.refusals.because(toast, Failure::NotFound),
         PlaylistError::Protected => app.refusals.because(toast, Failure::AccessDenied),

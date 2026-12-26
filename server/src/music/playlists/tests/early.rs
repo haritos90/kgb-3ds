@@ -58,7 +58,10 @@ fn an_early_edit_the_saved_lists_leave_no_room_for_is_told() {
     saved.add_track(&road, "/x.mp3").unwrap();
     saved.flush(&fs, &state()).unwrap();
     let size = format::encoded_bytes(&saved.snapshot());
-    let most = [(FILE_BYTES_MAX as usize, PlaylistError::DuplicateName), (size, PlaylistError::TooLarge)];
+    let most = [
+        (FILE_BYTES_MAX as usize, Refused::Create(PlaylistError::DuplicateName)),
+        (size, Refused::Create(PlaylistError::TooLarge)),
+    ];
     for ((most, refused), name) in most.into_iter().zip(["road", "A"]) {
         let store = Playlists::with_max_bytes(most);
         let early = store.create(name, &[]).unwrap();

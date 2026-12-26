@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use super::glance::Standing;
-use super::{FAVORITES_ID, PLAYLISTS_MAX, Playlist, PlaylistError, TRACKS_MAX, fold_key, format, is_valid_path};
+use super::{
+    FAVORITES_ID, PLAYLISTS_MAX, Playlist, PlaylistError, Refused, TRACKS_MAX, fold_key, format, is_valid_path,
+};
 use crate::paths;
 
 /// Starts a saved playlist's ID.
@@ -62,7 +64,7 @@ pub(super) struct Inner {
     /// The generation too large for the file.
     pub outgrown: Option<u64>,
     /// What could not be kept, until the screen says it.
-    pub refused: Option<PlaylistError>,
+    pub refused: Option<Refused>,
     pub pending: Vec<PendingOp>,
     /// Early IDs, and the ones they were exchanged for.
     pub exchanged: HashMap<String, String>,
@@ -104,7 +106,7 @@ impl Inner {
     /// Keeps a later version's file; early edits go.
     pub(super) fn give_way(&mut self, early: &[PendingOp]) {
         let is_edit = |op: &PendingOp| !matches!(op, PendingOp::RemapPrefix { .. });
-        let refused = early.iter().any(is_edit).then_some(PlaylistError::Newer);
+        let refused = early.iter().any(is_edit).then_some(Refused::Edit(PlaylistError::Newer));
         let revision = self.revision + 1;
         *self = Inner { is_loaded: true, is_newer: true, revision, refused, ..Inner::default() };
     }
@@ -327,7 +329,7 @@ impl Inner {
     /// Whether an early edit was kept; notes a refusal.
     fn is_kept(&mut self, edit: Result<bool, PlaylistError>) -> bool {
         edit.unwrap_or_else(|error| {
-            self.refused.get_or_insert(error);
+            self.refused.get_or_insert(Refused::Edit(error));
             false
         })
     }
@@ -345,7 +347,10 @@ impl Inner {
             match op {
                 PendingOp::Create { id, name } => {
                     let made = self.create_raw(&name, &[], max_bytes);
-                    changed |= self.is_kept(made.as_ref().map(|_| true).map_err(|error| *error));
+                    changed |= made.is_ok();
+                    if let Err(error) = made {
+                        self.refused.get_or_insert(Refused::Create(error));
+                    }
                     id_map.insert(id, made.ok());
                 }
                 PendingOp::Rename { id, name } => {

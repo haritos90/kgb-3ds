@@ -59,3 +59,41 @@ fn playlists_of_a_later_version_refuse_edits_and_say_why() {
     assert!(said(&bench).is_none() && bench.nav.music.playlists.snapshot().len() == 1);
     bench.app.music.quit();
 }
+
+/// The toast after a load that follows `early` edits.
+fn told_after_the_load(name: &str, saved: &str, most: usize, early: impl Fn(&Bench)) -> Option<(Toast, String)> {
+    let mut bench = music(name, &["a.wav"]);
+    bench.app.sd.mkdirs(dirs::APP).unwrap();
+    // Without its sum the file is read as damaged.
+    bench.app.sd.write_all(PLAYLISTS_FILE, format!("playlists\t1\n{saved}").as_bytes()).unwrap();
+    bench.nav.music.playlists = Arc::new(Playlists::with_max_bytes(most));
+    early(&bench);
+    bench.screens();
+    bench.screens_at_rest();
+    assert!(bench.nav.music.playlists.is_loaded());
+    let told = said(&bench);
+    bench.screens();
+    assert!(said(&bench).is_none(), "{name}: told once");
+    bench.app.music.quit();
+    told
+}
+
+#[test]
+fn playlists_an_early_edit_without_room_is_told_for_what_it_was() {
+    let star = |bench: &Bench| assert!(bench.nav.music.playlists.toggle_favorite("/music/a.wav").unwrap());
+    let list = |bench: &Bench| drop(bench.nav.music.playlists.create("Zed", &[]).unwrap());
+    let short = "p\tfavorites\ts\t\np\tu-1\tu\tA list with a name that takes up room\n";
+    let told = told_after_the_load("music-playlists-early-star", short, 100, star);
+    assert_eq!(told, Some((Toast::NotChanged, "Not changed: file too large".into())));
+    let told = told_after_the_load("music-playlists-early-list", short, 99, list);
+    assert_eq!(told, Some((Toast::NotCreated, "Not created: file too large".into())));
+
+    let songs = (0..2000).map(|at| format!("t\t/music/{at}.mp3\n")).collect::<Vec<_>>().concat();
+    let told =
+        told_after_the_load("music-playlists-early-songs", &format!("p\tfavorites\ts\t\n{songs}"), 2 << 20, star);
+    assert_eq!(told, Some((Toast::NotChanged, "Not changed: the playlist is full".into())));
+    let lists = (1..64).map(|at| format!("p\tu-{at}\tu\tList {at}\n")).collect::<Vec<_>>().concat();
+    let told =
+        told_after_the_load("music-playlists-early-lists", &format!("p\tfavorites\ts\t\n{lists}"), 2 << 20, list);
+    assert_eq!(told, Some((Toast::NotCreated, "Not created: no room for another playlist".into())));
+}
