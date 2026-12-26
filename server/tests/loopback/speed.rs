@@ -204,7 +204,12 @@ fn a_listener_refused_its_buffers_is_paced_as_a_plain_one() {
     // As with every fallback: free to try, never kept.
     let tune = |query: &str| fixture.call("POST", &format!("/:api/debug/tune?{query}"), &[], b"").status;
     assert_eq!((tune("keep=1"), fixture.state.settings().io), (409, MEASURED_IO));
-    assert_eq!((tune("write=8192"), fixture.system.io()), (200, Io { write_max: 8192, ..plain }));
+    let tried = Io { write_max: 8192, ..plain };
+    assert_eq!((tune("write=8192"), fixture.system.io()), (200, tried.still_asking(&MEASURED_IO)));
+    assert_eq!(fixture.system.io_over(fixture.server.buffers()), tried);
+    assert_eq!(fixture.system.io().buffers(), MEASURED_IO.buffers(), "the next listener still asks for its sizes");
+    let sizes = "socket=0&receive=0&send=0";
+    assert_eq!((tune(sizes), fixture.system.io().buffers()), (200, (0, 0)), "given up by hand");
 }
 
 #[test]

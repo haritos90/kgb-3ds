@@ -183,8 +183,23 @@ impl Io {
 
     /// This pacing; the plain one if its buffers were refused.
     fn over(self, buffers: (u32, u32)) -> Io {
-        let is_refused = buffers == (0, 0) && self.buffers() != (0, 0);
-        if is_refused { self.plain() } else { self }
+        let is_refused = buffers == (0, 0);
+        match (self.is_fallback, is_refused) {
+            _ if self.buffers() == (0, 0) => self,
+            (false, false) => self,
+            (false, true) => self.plain(),
+            // Its values were picked for plain sockets.
+            (true, false) => self.by_choice(&MEASURED_IO),
+            (true, true) => Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..self },
+        }
+    }
+
+    /// Picked on plain sockets, it still asks for `asked`'s sizes.
+    pub fn still_asking(self, asked: &Io) -> Io {
+        if !self.is_fallback {
+            return self;
+        }
+        Io { socket: asked.socket, receive_buffer: asked.receive_buffer, send_buffer: asked.send_buffer, ..self }
     }
 
     /// Keeps its sizes; `kept` replaces what else a fallback set.
@@ -268,6 +283,18 @@ mod tests {
         assert_eq!(plain, Io { queue: 3, is_full_speed: true, ..MEASURED_IO.plain() });
         let by_hand = Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..asked };
         assert_eq!(by_hand.over((0, 0)), by_hand, "nothing was refused");
+    }
+
+    #[test]
+    fn a_value_picked_on_a_refused_listener_lasts_as_long_as_that_one() {
+        let slower = Io { write_max: 0x2000, ..MEASURED_IO.over((0, 0)) };
+        let stored = slower.still_asking(&MEASURED_IO);
+        assert_eq!(stored.buffers(), MEASURED_IO.buffers(), "the next listener asks for them");
+        assert_eq!(stored.over((0, 0)), slower);
+        assert_eq!(stored.over(MEASURED_IO.buffers()), MEASURED_IO, "sized buffers need their rests");
+        assert_eq!(slower.still_asking(&MEASURED_IO.plain()), slower, "a run given up for plain sockets stays so");
+        let by_hand = Io { socket: 0x4000, ..slower }.by_choice(&MEASURED_IO);
+        assert_eq!(by_hand.still_asking(&MEASURED_IO), by_hand);
     }
 
     #[test]

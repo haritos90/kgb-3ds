@@ -313,11 +313,24 @@ fn a_refused_listener_is_paced_as_plain_until_one_gets_its_sizes() {
     run.listen();
     run.poll();
     assert_eq!((run.bench.app.io(), run.outcome()), (plain_io(), (MEASURED_IO, 0)));
-    // The pacing in force, picked by hand, restarts nothing.
-    run.bench.fake.set_io(run.bench.app.io());
+    // Another value picked meanwhile leaves the sizes asked for.
+    let slower = Io { write_max: 0x2000, ..run.bench.app.io() };
+    run.bench.fake.set_io(slower.still_asking(&run.io()));
+    run.poll();
+    assert!(run.bench.app.server.is_some(), "no size changed");
+    assert_eq!((run.bench.app.io(), run.io().buffers()), (slower, MEASURED));
+    run.close();
+    run.is_refused = false;
+    run.listen();
+    assert_eq!((run.server().buffers(), run.bench.app.io()), (MEASURED, MEASURED_IO));
+    run.close();
+    run.is_refused = true;
+    run.listen();
+    // Plain sockets picked by hand are what it has already.
+    run.bench.fake.set_io(plain_io());
     run.poll();
     assert!(run.bench.app.server.is_some());
-    let sized = Io { read_pause_ms: 4, ..MEASURED_IO };
+    let sized = Io { receive_buffer: 0x4000, read_pause_ms: 4, ..MEASURED_IO };
     run.bench.fake.set_io(sized);
     assert_eq!(run.bench.app.io(), sized, "sizes just picked are not refused yet");
     run.poll();

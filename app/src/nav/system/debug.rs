@@ -240,7 +240,8 @@ impl State {
             Picked::Close => None,
             Picked::Chosen(i) => {
                 if let Some(value) = offer.values.get(i) {
-                    frame.app.plat.set_io(row.chosen(io, *value, &frame.app.state.settings().io));
+                    let picked = row.chosen(io, *value, &frame.app.state.settings().io);
+                    frame.app.plat.set_io(picked.still_asking(&frame.app.plat.io()));
                 }
                 None
             }
@@ -298,7 +299,16 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use server::host::HostSystem;
+    use server::net::Server;
+    use server::platform::Pacing;
+    use server::time::Formats;
+
     use super::*;
+    use crate::buttons::Buttons;
+    use crate::tests::{Bench, answered};
 
     #[test]
     fn another_buffer_size_chosen_on_the_page_ends_a_fallback() {
@@ -311,5 +321,29 @@ mod tests {
         assert_eq!(DebugRow::ReadPause.chosen(fallback, 4, &kept), Io { read_pause_ms: 4, ..fallback });
         let tried = Io { read_pause_ms: 4, ..MEASURED_IO };
         assert_eq!(DebugRow::SocketBuffer.chosen(tried, 0x4000, &kept), Io { socket: 0x4000, ..tried });
+    }
+
+    #[test]
+    fn a_value_picked_on_a_refused_listener_leaves_its_sizes_asked_for() {
+        let mut bench = Bench::new("debug-refused-listener", Some(&answered()));
+        let mut system = HostSystem::default();
+        system.fail_sizes = true.into();
+        system.set_io(MEASURED_IO);
+        let installer = bench.app.installer().unwrap();
+        let app = &mut bench.app;
+        let server = Server::start(Arc::new(system), app.storages.clone(), app.state.clone(), installer, 0);
+        app.server = Some(server.unwrap());
+        app.plat.set_io(MEASURED_IO);
+        // The listener asked for these sizes already.
+        app.plat.take_relisten();
+        let mut page = State::new(Formats::default());
+        let offer = DebugRow::ReadPause.offer(&bench.app.io());
+        let slower = offer.values.iter().position(|pause| *pause == 8).unwrap();
+        page.debug = Place::at(HEADING + 3, TOTAL, MENU_WINDOW);
+        page.debug_pick = Some(pick::open(slower, offer.values.len()));
+        let (pressed, none) = (Buttons::from(Key::A), Buttons::empty());
+        page.debug_input(&Frame::new(&bench.app, &bench.view), &Keys::new(pressed, pressed, pressed, (none, 0), None));
+        assert_eq!(bench.app.io(), Io { read_pause_ms: 8, ..MEASURED_IO.plain() });
+        assert_eq!(bench.app.plat.io().buffers(), MEASURED_IO.buffers());
     }
 }

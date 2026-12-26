@@ -161,7 +161,7 @@ pub(crate) fn tune(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
         let io = chosen(request, from, &runtime.state.settings().io)?;
         let service = checked(request, "socket_service", is_socket_service)?;
         let is_saved = is_reset || service.is_some() || request.query("keep").is_some();
-        if (is_saved && io.is_fallback) || !runtime.system.set_io(io) {
+        if (is_saved && io.is_fallback) || !runtime.system.set_io(io.still_asking(&runtime.system.io())) {
             return Err(Failure::NotAdjustable.into());
         }
         COUNTERS.iter().for_each(|counter| counter.store(0, Ordering::Relaxed));
