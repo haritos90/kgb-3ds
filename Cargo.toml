@@ -61,9 +61,11 @@ min_ident_chars = "warn"
 # Words a letter apart, like `held` and `hold`, are distinct.
 similar_names = "allow"
 
-# embedded-tls 0.19.0, p384 0.13.1, rar-codec 0.1.11 and sevenz-rust2 0.27.0, changes marked in their source.
+# embedded-tls 0.19.0, lzma-rust2 0.26.0, p384 0.13.1, rar-codec 0.1.11 and
+# sevenz-rust2 0.27.0, changes marked in their source.
 [patch.crates-io]
 embedded-tls = { path = "vendor/embedded-tls" }
+lzma-rust2 = { path = "vendor/lzma-rust2" }
 p384 = { path = "vendor/p384" }
 rar-codec = { path = "vendor/rar-codec" }
 sevenz-rust2 = { path = "vendor/sevenz-rust2" }

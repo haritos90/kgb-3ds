@@ -421,6 +421,41 @@ mod tests {
 
     #[cfg(feature = "compress")]
     #[test]
+    fn lzma2_properties_may_change_between_chunks() {
+        use std::io::Write;
+
+        use lzma_rust2::{Lzma2Options, Lzma2Writer};
+
+        let noise = (0..4000u32).flat_map(|n| n.wrapping_mul(0x9E37_79B1).to_le_bytes());
+        let data: Vec<u8> = noise.chain(b"text ".repeat(900)).collect();
+        let (mut packed, mut expected) = (Vec::new(), Vec::new());
+        for (lc, lp, pb) in [(3, 0, 2), (0, 2, 0), (1, 1, 4), (4, 0, 1), (4, 0, 1), (0, 0, 0)] {
+            let mut options = Lzma2Options::with_preset(1);
+            (options.lzma_options.lc, options.lzma_options.lp) = (lc, lp);
+            options.lzma_options.pb = pb;
+            // The end of the stream before.
+            packed.pop();
+            let mut writer = Lzma2Writer::new(packed, options);
+            writer.write_all(&data).unwrap();
+            packed = writer.finish().unwrap();
+            expected.extend_from_slice(&data);
+        }
+        let mut decoder = add_decoder(
+            &packed[..],
+            expected.len() as u64,
+            &coder(EncoderMethod::ID_LZMA2, vec![24]),
+            &Password::empty(),
+            usize::MAX,
+            1,
+        )
+        .unwrap();
+        let mut output = Vec::new();
+        decoder.read_to_end(&mut output).unwrap();
+        assert!(output == expected);
+    }
+
+    #[cfg(feature = "compress")]
+    #[test]
     fn raw_lzma_accepts_optional_end_marker_and_defers_size_errors() {
         use std::io::Write;
 

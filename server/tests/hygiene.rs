@@ -93,6 +93,7 @@ const ALLOWED: &[(&str, Rule, &str)] = &[
     ("server/tests/hygiene.rs", Rule::Role, "this test names the roles it bans"),
     ("LICENSE", Rule::Role, "the licence's own text"),
     ("vendor/embedded-tls/LICENSE", Rule::Role, "the licence's own text"),
+    ("vendor/lzma-rust2/LICENSE", Rule::Role, "the licence's own text"),
     ("vendor/p384/LICENSE-APACHE", Rule::Role, "the licence's own text"),
     ("vendor/p384/Cargo.toml", Rule::Email, "the crate's authors, as published"),
     ("vendor/pthread-3ds/LICENSE-APACHE", Rule::Role, "the licence's own text"),
