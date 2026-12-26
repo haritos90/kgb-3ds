@@ -4,7 +4,7 @@ use static_assertions::const_assert;
 use std::mem;
 use std::sync::atomic::AtomicI32;
 
-use crate::cond::{Arbiter, Cond};
+use crate::cond::{Arbiter, Cond, Moment};
 use crate::mutex;
 
 // Differs from the published 5d9e47a, which hands everything here to libctru's
@@ -47,7 +47,8 @@ impl Arbiter for Kernel {
     }
 }
 
-/// Waits on `cond` with `lock` held; true when `limit` nanoseconds ran out.
+/// Waits on `cond` with `lock` held; true when the kernel says that `limit`
+/// nanoseconds ran out.
 unsafe fn wait(cond: *mut libc::pthread_cond_t, lock: *mut libc::pthread_mutex_t, limit: Option<i64>) -> bool {
     // The mutex is let go and taken as its own kind asks, recursive or not.
     let unlock = || {
@@ -57,6 +58,20 @@ unsafe fn wait(cond: *mut libc::pthread_cond_t, lock: *mut libc::pthread_mutex_t
         mutex::pthread_mutex_lock(lock);
     };
     (*cond.cast::<Cond>()).wait(&Kernel, limit, unlock, relock)
+}
+
+/// The clock's time, or what reading it failed with.
+unsafe fn now() -> Result<Moment, libc::c_int> {
+    let mut now = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 0,
+    };
+    let r = libc::gettimeofday(&mut now, std::ptr::null_mut());
+    if r != 0 {
+        return Err(r);
+    }
+
+    Ok(Moment { seconds: now.tv_sec, nanoseconds: now.tv_usec as i64 * 1_000 })
 }
 
 #[no_mangle]
@@ -100,32 +115,16 @@ pub unsafe extern "C" fn pthread_cond_timedwait(
     abstime: *const libc::timespec,
 ) -> libc::c_int {
     // The kernel expects a duration, but we have an absolute timestamp.
-    // Convert to a duration before calling it.
-
-    // Get the current time so we can make a duration
-    let mut now = libc::timeval {
-        tv_sec: 0,
-        tv_usec: 0,
+    let end = Moment { seconds: (*abstime).tv_sec, nanoseconds: (*abstime).tv_nsec as i64 };
+    let limit = match now() {
+        Ok(now) => now.until(end),
+        Err(r) => return r,
     };
-    let r = libc::gettimeofday(&mut now, std::ptr::null_mut());
-    if r != 0 {
-        return r;
-    }
 
-    // Calculate the duration
-    let duration_nsec = (*abstime)
-        .tv_sec
-        // Get the difference in seconds
-        .saturating_sub(now.tv_sec)
-        // Convert to nanoseconds
-        .saturating_mul(1_000_000_000)
-        // Add the difference in nanoseconds
-        .saturating_add((*abstime).tv_nsec as i64)
-        .saturating_sub(now.tv_usec as i64 * 1_000)
-        // Don't go negative
-        .max(0);
-
-    if wait(cond, lock, Some(duration_nsec)) {
+    // The kernel's word is not enough, see `Arbiter`. After a wake the clock is
+    // not read again. It shows whole milliseconds, so less than one left counts
+    // as none: std checks `ETIMEDOUT` by a finer clock, but believes a 0.
+    if wait(cond, lock, Some(limit)) && now().is_ok_and(|now| now.may_be_past(end)) {
         libc::ETIMEDOUT
     } else {
         0

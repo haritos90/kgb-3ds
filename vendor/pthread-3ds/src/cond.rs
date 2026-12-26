@@ -12,14 +12,43 @@ const REST: i64 = 1_000_000;
 
 /// What the kernel does for a thread that waits.
 pub trait Arbiter {
-    /// Sleeps if `word` is below `value`; true when `limit` nanoseconds ran out.
+    /// Sleeps if `word` is below `value`; true when it says that `limit`
+    /// nanoseconds ran out.
     ///
-    /// No signal comes between the look and the sleep.
+    /// No signal comes between the look and the sleep. True alone proves
+    /// nothing: a kernel may say so too when it did not sleep.
     fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> bool;
     /// Wakes `count` threads that sleep on `word`, all if negative.
     fn signal(&self, word: &AtomicI32, count: i32);
     /// Sleeps for `nanoseconds`.
     fn rest(&self, nanoseconds: i64);
+}
+
+/// How far the clock can lag, in nanoseconds: it counts whole milliseconds.
+const CLOCK_STEP: i64 = 1_000_000;
+
+/// A time by the clock.
+#[derive(Clone, Copy)]
+pub struct Moment {
+    pub seconds: i64,
+    pub nanoseconds: i64,
+}
+
+impl Moment {
+    /// Nanoseconds from here to `end`; none once it has passed.
+    pub fn until(self, end: Moment) -> i64 {
+        end.seconds
+            .saturating_sub(self.seconds)
+            .saturating_mul(1_000_000_000)
+            .saturating_add(end.nanoseconds)
+            .saturating_sub(self.nanoseconds)
+            .max(0)
+    }
+
+    /// Whether `end` may have passed, for all that the clock tells.
+    pub fn may_be_past(self, end: Moment) -> bool {
+        self.until(end) < CLOCK_STEP
+    }
 }
 
 /// All zeros is a variable that nobody waits on.
@@ -48,7 +77,8 @@ impl Cond {
         arbiter.signal(&self.number, count);
     }
 
-    /// Called with the mutex held; true when `limit` nanoseconds ran out.
+    /// Called with the mutex held; true when the kernel says that `limit`
+    /// nanoseconds ran out.
     pub fn wait(&self, arbiter: &impl Arbiter, limit: Option<i64>, unlock: impl FnOnce(), lock: impl FnOnce()) -> bool {
         let seen = self.number.load(Relaxed);
         self.waiters.store(self.waiters.load(Relaxed) + 1, Relaxed);

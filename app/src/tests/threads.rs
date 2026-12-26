@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ptr;
 
+use cond::Moment;
 use table::{PThread, finished, started};
 
 const ID: u32 = 7;
@@ -95,4 +96,24 @@ fn a_thread_stays_until_it_is_joined_and_goes_once_detached() {
     threads.get_mut(&(ID + 1)).unwrap().is_detached = true;
     finished(&mut threads, ID + 1, 5);
     assert!(!threads.contains_key(&(ID + 1)));
+}
+
+#[test]
+fn the_time_left_ends_at_zero_and_never_overflows() {
+    let at = |seconds, nanoseconds| Moment { seconds, nanoseconds };
+    let now = at(1000, 500_000);
+    assert_eq!([now.until(at(1000, 3_000_000)), now.until(at(1001, 0))], [2_500_000, 999_500_000]);
+    let passed = [now, at(1000, 499_999), at(999, 999_999_999), at(0, 0), at(i64::MIN, 0)];
+    assert_eq!(passed.map(|end| now.until(end)), [0; 5]);
+    assert_eq!(now.until(at(i64::MAX, 999_999_999)), i64::MAX - 500_000);
+}
+
+#[test]
+fn a_deadline_between_two_milliseconds_counts_as_past_at_the_first() {
+    let at = |nanoseconds| Moment { seconds: 1000, nanoseconds };
+    let end = at(2_500_000);
+    let shown = [0, 1_000_000, 2_000_000, 3_000_000];
+    assert_eq!(shown.map(|now| at(now).may_be_past(end)), [false, false, true, true]);
+    // A whole millisecond left is one the clock shows.
+    assert_eq!([at(1_500_000), at(1_500_001)].map(|now| now.may_be_past(end)), [false, true]);
 }

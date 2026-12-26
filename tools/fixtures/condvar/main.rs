@@ -60,9 +60,12 @@ fn a_wait_lets_go_and_takes_the_mutex_by_its_kind() {
 #[test]
 fn a_timed_wait_passes_the_time_left_and_tells_how_it_ended() {
     let steps = ["LightLock_Unlock", "sleep below 1 at 0 for 2500000", "LightLock_Lock"].map(String::from);
-    assert_eq!(timed_wait(0, 1_000), (0, steps.to_vec(), 1), "woken");
-    let (answer, calls, _) = timed_wait(RAN_OUT, 2_500);
-    assert_eq!((answer, calls), (ETIMEDOUT, steps.to_vec()), "its time is up");
+    assert_eq!(timed_wait(0, 1_000), (0, steps.to_vec(), 1), "woken, without a second look");
+    assert_eq!(timed_wait(0, 9_000), (0, steps.to_vec(), 1), "woken, however late");
+    assert_eq!(timed_wait(RAN_OUT, 0), (0, steps.to_vec(), 2), "it did not sleep");
+    assert_eq!(timed_wait(RAN_OUT, 2_500), (ETIMEDOUT, steps.to_vec(), 2), "its time is up");
+    assert_eq!(timed_wait(RAN_OUT, 1_501), (ETIMEDOUT, steps.to_vec(), 2), "up, and the clock lags");
+    assert_eq!(timed_wait(RAN_OUT, 1_500), (0, steps.to_vec(), 2), "the clock would show it");
 }
 
 #[test]
