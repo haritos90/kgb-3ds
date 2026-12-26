@@ -7,6 +7,7 @@ use server::time::DateFormat;
 use server::titles::Family;
 use server::titles::found::{Installed, Proof, Source};
 use server::titles::homebrew::HomebrewFile;
+use server::titles::ready::Readiness;
 use server::titles::rows::{News, Other, Row};
 use server::titles::title_type;
 use server::version::Version;
@@ -18,6 +19,13 @@ use super::card::{self, Offer};
 use super::panel::{self, Look, NONE, fact};
 use crate::language;
 use crate::nav::Frame;
+
+/// What KGB's record alone tells of a row.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Recorded<'a> {
+    pub version: Option<&'a str>,
+    pub is_standing: bool,
+}
 
 /// `Warn` when outdated, `Muted` when unknown.
 pub(super) fn tone(standing: Standing) -> Tone {
@@ -128,9 +136,15 @@ impl State {
         apps.app(news.release?.try_into().ok()?)?.found.filter(|found| speaks_of(row, found))
     }
 
-    /// The version that only KGB's record tells of `row`.
-    pub(super) fn recorded(&self, row: &Row) -> Option<&str> {
-        self.store_app(row).filter(|found| found.source == Source::Record)?.version.as_deref()
+    /// What only KGB's record tells of `row`.
+    pub(super) fn recorded(&self, row: &Row) -> Recorded<'_> {
+        let Some(found) = self.store_app(row) else { return Recorded::default() };
+        // Missing files are read, whatever tells the version.
+        let is_broken = found.readiness.is_some_and(Readiness::is_broken);
+        Recorded {
+            version: found.version.as_deref().filter(|_| found.source == Source::Record),
+            is_standing: found.judge == Source::Record && !is_broken,
+        }
     }
 
     /// Gives `rows` the standing that KGB's record judges.
@@ -177,7 +191,7 @@ impl State {
         frame: &Frame,
         file: &HomebrewFile,
         news: &News,
-        record: Option<&str>,
+        record: Recorded<'_>,
     ) -> TitleDetail {
         let release = self.release(news);
         let name = display(release, file.name()).to_string();

@@ -260,9 +260,9 @@ fn a_files_unread_attributes_show_the_dash() {
     let gba = titles.rom_card(&frame, &rom(RomKind::Gba, "/gba/Green Gem.gba"), &[]);
     let retro = titles.rom_card(&frame, &rom(RomKind::Retro(System::Snes), "/roms/snes/Sky Racer.sfc"), &[]);
     let firm = Firm::File(FirmFile { path: "/firm/Tool.firm".into(), ..FirmFile::default() });
-    let firm = titles.firm_card(&frame, &firm, &news, None);
-    let luma = titles.firm_card(&frame, &Firm::Luma(Luma::default()), &news, None);
-    let file = titles.file_card(&frame, &HomebrewFile::default(), &news, None);
+    let firm = titles.firm_card(&frame, &firm, &news, Recorded::default());
+    let luma = titles.firm_card(&frame, &Firm::Luma(Luma::default()), &news, Recorded::default());
+    let file = titles.file_card(&frame, &HomebrewFile::default(), &news, Recorded::default());
     for detail in [&ds, &gba, &retro, &firm, &luma, &file] {
         let unread = detail
             .cells

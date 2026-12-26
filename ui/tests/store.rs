@@ -391,7 +391,9 @@ fn what_only_kgbs_record_tells_is_marked_on_cards_and_rows() {
     assert_eq!(on_card("store-panel-version-recorded", version), 1);
     // Missing files are read: only the version is marked.
     assert_eq!((on_card("store-panel-no-files", version), on_card("store-panel-no-files-recorded", version)), (0, 1));
-    assert_eq!(on_card("titles-panel-homebrew-recorded", version), 1);
+    for (kind, mark) in [("homebrew", "KGB's record"), ("version", version), ("standing", "Status · KGB's record")] {
+        assert_eq!(on_card(&format!("titles-panel-{kind}-recorded"), mark), 1, "{kind}");
+    }
     assert_eq!((in_list("titles-list-homebrew"), in_list("titles-list-homebrew-recorded")), (0, 2));
 }
 

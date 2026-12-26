@@ -105,7 +105,7 @@ fn a_version_that_only_the_note_knows_is_shown_as_kgbs_record() {
     assert_eq!((row.detail.as_str(), row.is_recorded, row.tone), ("2.4.0", true, Tone::Warn));
     assert_eq!(cell(&card, Attribute::Version), &text("2.4.0", Tone::Plain));
     assert_eq!(cell(&card, Attribute::Latest), &text("2.4.1", Tone::Good));
-    assert_eq!(card.tags, [format!("Version · {MARK}")]);
+    assert_eq!(card.tags, [MARK]);
     assert_eq!((value(&facts, "Version"), value(&facts, MARK)), (Some("—"), Some("2.4.0")));
 }
 
@@ -138,7 +138,9 @@ fn titles_count_no_update_where_the_record_tells_the_newest() {
     assert_eq!(in_store(&mut bench), ("2.4.1".into(), true, facts));
     let (row, card, _) = in_titles(&mut bench);
     assert_eq!((row.detail.as_str(), row.is_recorded, row.tone), ("1.0.0", false, Tone::Plain));
+    assert_eq!(cell(&card, Attribute::Version), &text("1.0.0", Tone::Plain));
     assert_eq!(cell(&card, Attribute::Latest), &text("—", Tone::Muted));
+    assert_eq!(card.tags, [format!("Status · {MARK}")]);
     assert_eq!(bench.nav.titles.outdated_homebrew(), Some(0));
 }
 

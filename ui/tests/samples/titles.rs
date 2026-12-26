@@ -250,10 +250,12 @@ fn checkpoint_app(is_checked: bool) -> BottomScreen {
     homebrew(card.played(is_checked.then_some((95, 14, "2026-11-24"))), "2 of 8")
 }
 
-/// The same app, its version told by KGB's record alone.
-fn recorded_app() -> BottomScreen {
-    let mark = language().join(Label::DetailPair, &[text(Label::FactVersion), text(Label::ReleaseRecorded)]);
-    let card = app(CHECKPOINT, CHECKPOINT_PUBLISHER, "5.2.0").with(Attribute::Latest, toned("5.3.0", Tone::Good));
+/// The same app, all or one `part` by KGB's record.
+fn recorded_app(part: Option<Label>, version: &str, latest: CellValue) -> BottomScreen {
+    let record = text(Label::ReleaseRecorded);
+    let of = |part| language().join(Label::DetailPair, &[text(part), record.clone()]);
+    let mark = part.map_or_else(|| record.clone(), of);
+    let card = app(CHECKPOINT, CHECKPOINT_PUBLISHER, version).with(Attribute::Latest, latest);
     homebrew(card.tags(&[mark]).played(Some((95, 14, "2026-11-24"))), "2 of 8")
 }
 
@@ -355,7 +357,9 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("titles-panel-system", system_card()),
         ("titles-panel-card", card_game()),
         ("titles-panel-homebrew", checkpoint_app(true)),
-        ("titles-panel-homebrew-recorded", recorded_app()),
+        ("titles-panel-homebrew-recorded", recorded_app(None, "5.2.0", toned("5.3.0", Tone::Good))),
+        ("titles-panel-version-recorded", recorded_app(Some(Label::FactVersion), "5.3.0", dash())),
+        ("titles-panel-standing-recorded", recorded_app(Some(Label::FactStatus), "1.0.0", dash())),
         ("titles-panel-unchecked", checkpoint_app(false)),
         ("titles-panel-file", checkpoint_file()),
         ("titles-panel-file-bare", bare_file()),

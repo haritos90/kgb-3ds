@@ -321,7 +321,7 @@ impl State {
                 let row = &self.shown[i];
                 let release = self.published_for(row).map(|(release, _)| release);
                 let doing = release.and_then(|release| self.doing(&release.name));
-                line((row, release, doing), self.recorded(row), self.look_at(i), columns, clock, cut)
+                line((row, release, doing), self.recorded(row).version, self.look_at(i), columns, clock, cut)
             }),
         })
     }

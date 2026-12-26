@@ -294,7 +294,7 @@ impl State {
         let released = day.map_or_else(|| NONE.to_string(), |seconds| language::date(seconds, frame.settings.date));
         let also = news.other.map(|form| fact(Label::FactAlso, release::other(form)));
         let facts = [fact(Label::ReleaseLatest, latest), fact(Label::ReleaseReleased, released)];
-        let record = self.current_row().and_then(|row| self.recorded(row));
+        let record = self.current_row().and_then(|row| self.recorded(row).version);
         let noted = record.map(|record| fact(Label::ReleaseRecorded, release::in_full(record)));
         noted.into_iter().chain(facts).chain(also).chain(release::about(found)).collect()
     }

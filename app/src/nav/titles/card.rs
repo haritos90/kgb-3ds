@@ -18,6 +18,7 @@ use ui::model::{Attribute, CardType, CellValue, Letter, Line, Part, TableCell, T
 use ui::screens;
 
 use super::panel::{self, Look, NONE, PENDING};
+use super::release::Recorded;
 use super::{State, facts, release};
 use crate::language;
 use crate::nav::Frame;
@@ -60,13 +61,13 @@ pub(super) struct Offer {
     values: Vec<(Attribute, CellValue)>,
     /// Base, update and DLC, for their letters.
     parts: [Part; 3],
-    /// Whether KGB's record alone tells the version.
-    is_recorded: bool,
+    /// Whether KGB's record alone tells the version, the standing.
+    is_recorded: [bool; 2],
 }
 
 impl Offer {
     pub(super) fn new(card: CardType) -> Offer {
-        Offer { card, values: Vec::new(), parts: [Part::Absent; 3], is_recorded: false }
+        Offer { card, values: Vec::new(), parts: [Part::Absent; 3], is_recorded: [false; 2] }
     }
 
     /// `value` for `attribute`.
@@ -76,11 +77,23 @@ impl Offer {
     }
 
     /// The version of `record`, where nothing read tells one.
-    pub(super) fn recorded(mut self, record: Option<&str>) -> Offer {
-        let Some(record) = record.filter(|_| self.value(Attribute::Version) == dash()) else { return self };
+    pub(super) fn recorded(mut self, Recorded { version, is_standing }: Recorded<'_>) -> Offer {
+        let version = version.filter(|_| self.value(Attribute::Version) == dash());
+        self.is_recorded = [version.is_some(), is_standing];
+        let Some(version) = version else { return self };
         self.values.retain(|(offered, _)| *offered != Attribute::Version);
-        self.is_recorded = true;
-        self.with(Attribute::Version, plain(release::in_full(record)))
+        self.with(Attribute::Version, plain(release::in_full(version)))
+    }
+
+    /// The pill of what the record alone tells.
+    fn mark(&self) -> Option<String> {
+        let part = match self.is_recorded {
+            [false, false] => return None,
+            [true, true] => return Some(language::string(Label::ReleaseRecorded)),
+            [true, false] => Label::FactVersion,
+            [false, true] => Label::FactStatus,
+        };
+        Some(language::fill(Label::DetailPair, &[part, Label::ReleaseRecorded].map(language::text)))
     }
 
     /// The words of `label`, when there is one.
@@ -127,14 +140,10 @@ impl Offer {
 
     /// The card named `name`, without a line or other pills.
     pub(super) fn detail(self, name: String, date: DateFormat) -> TitleDetail {
-        let mark = || {
-            language::current()
-                .join(Label::DetailPair, &[Label::FactVersion, Label::ReleaseRecorded].map(language::text))
-        };
         TitleDetail {
             name,
             description: String::new(),
-            tags: self.is_recorded.then(mark).into_iter().collect(),
+            tags: self.mark().into_iter().collect(),
             state: None,
             card: self.card,
             cells: self.cells(date),
@@ -427,7 +436,7 @@ fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) ->
 
 impl State {
     /// A title's card, its play from the console's record.
-    pub(super) fn family_card(&self, frame: &Frame, family: &Family, news: &News, record: Option<&str>) -> TitleDetail {
+    pub(super) fn family_card(&self, frame: &Frame, family: &Family, news: &News, record: Recorded<'_>) -> TitleDetail {
         let (date, look) = (frame.settings.date, self.current_look());
         let game = family.base.as_ref().map(|game| game.id);
         let [time, launches, last] = self.played.values(game, date);
