@@ -319,7 +319,10 @@ class Threads(unittest.TestCase):
             twice = (*self.KEEPER[:11], "mov r1, r4", drop, "udf #1", *self.KEEPER[14:], *second)
             self.assertEqual(self.error(maker=twice), 16 + needed, second)
         # One load, for one error that is seen and one that is not.
-        again = {"on the stack": ("str r2, [sp, #8]", "str r3, [sp, #12]"), "elsewhere": ("bl 100a00 <fill>",), "in a pair": ("vmov d0, r2, r3",)}
+        again = {
+            "on the stack": ("str r2, [sp, #8]", "str r3, [sp, #12]"), "elsewhere": ("bl 100a00 <fill>",), "in a pair": ("vmov d0, r2, r3",),
+            "through a pointer": ("blx r7",), "in another place of the object": ("str r2, [r0, #16]",),
+        }
         for why, use in again.items():
             self.assertEqual(maker(*one[:5], *use, *done), 16 + 16384, why)
         self.assertEqual(maker(*one[:5], "nop", *done), 16 + 64)
