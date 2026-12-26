@@ -31,6 +31,16 @@ enum Filed {
     Gone,
 }
 
+/// A copy that no run installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Second {
+    None,
+    OlderFile,
+    NewerFile,
+    OlderTitle,
+    NewerTitle,
+}
+
 /// The copy that tells for the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Speaker {
@@ -179,7 +189,7 @@ const RECORDED: [Says; 6] = [
     (Ahead, "v5.4.0", Record, Record),
 ];
 
-/// A title that is not the run's, by `Noted`.
+/// A title that is not the run's, alone, by `Noted`.
 const TITLE_READ: [(Number, [Says; 3]); 8] = [
     (Number::Newest, [(Installed, "5.3.0", Title, Title); 3]),
     (Number::Older, [(Update, "5.2.0", Title, Title); 3]),
@@ -193,6 +203,47 @@ const TITLE_READ: [(Number, [Says; 3]); 8] = [
         [(Update, "5.2.0", Title, Title), (Installed, "5.3.0", Title, Title), (Ahead, "5.4.0", Title, Title)],
     ),
     (Number::Nothing, [(Installed, "", Title, Title); 3]),
+];
+
+/// The same beside an older listed title, a newer one.
+const TITLE_BESIDE: [(Number, [[Says; 2]; 3]); 5] = [
+    (Number::Newest, [[OLDER_TITLE, NEWER_TITLE]; 3]),
+    (Number::Below, [[(Update, "1.0.0", Title, Title); 2]; 3]),
+    (Number::Above, [[OLDER_TITLE, (Installed, "6.0.0", Title, Title)]; 3]),
+    (Number::Noted, [[OLDER_TITLE; 2], [OLDER_TITLE, NEWER_TITLE], [OLDER_TITLE, (Ahead, "5.4.0", Title, Title)]]),
+    (Number::Nothing, [[OLDER_TITLE, NEWER_TITLE]; 3]),
+];
+
+const OLDER_TITLE: Says = (Update, "5.2.0", Title, Title);
+const NEWER_TITLE: Says = (Installed, "5.3.0", Title, Title);
+
+/// File changed, then gone: signed list first, then added store.
+const EVERY: [(Second, [Option<Says>; 4]); 5] = [
+    (Second::None, [NEWER_FILE, None, NEWER_FILE, None]),
+    // An added store's app needs a script that places it.
+    (Second::OlderFile, [OLDER_FILE, OLDER_FILE, NEWER_FILE, None]),
+    (Second::NewerFile, [NEWER_FILE, NEWER_FILE, NEWER_FILE, None]),
+    (Second::OlderTitle, [Some(OLDER_TITLE); 4]),
+    (Second::NewerTitle, [Some(NEWER_TITLE); 4]),
+];
+
+/// The same where that title is another app's now.
+const EVERY_BESIDE_ANOTHERS: [(Second, [Option<Says>; 4]); 5] = [
+    (Second::None, [NEWER_FILE, None, NEWER_FILE, None]),
+    (Second::OlderFile, [OLDER_FILE, OLDER_FILE, NEWER_FILE, None]),
+    (Second::NewerFile, [NEWER_FILE, NEWER_FILE, NEWER_FILE, None]),
+    // There two apps of one store name both titles.
+    (Second::OlderTitle, [Some(OLDER_TITLE), Some(OLDER_TITLE), NEWER_FILE, None]),
+    (Second::NewerTitle, [Some(NEWER_TITLE), Some(NEWER_TITLE), NEWER_FILE, None]),
+];
+
+const OLDER_FILE: Option<Says> = Some((Update, "", File, File));
+const NEWER_FILE: Option<Says> = Some((Installed, "", File, File));
+
+/// A payload that changed since tells its version.
+const PAYLOAD: [(Program, Says); 2] = [
+    (Program::NewestPayload, (Installed, "5.3.0", File, File)),
+    (Program::OlderPayload, (Update, "5.2.0", File, File)),
 ];
 
 /// A file as KGB left it, by `Noted`; then undone.
@@ -227,6 +278,15 @@ impl From<Says> for Told {
     fn from((standing, version, source, judge): Says) -> Told {
         let version = Some(version).filter(|version| !version.is_empty()).map(Into::into);
         Told { standing, version, source, judge }
+    }
+}
+
+impl Second {
+    const ALL: [Second; 5] =
+        [Second::None, Second::OlderFile, Second::NewerFile, Second::OlderTitle, Second::NewerTitle];
+
+    fn is_title(self) -> bool {
+        matches!(self, Second::OlderTitle | Second::NewerTitle)
     }
 }
 

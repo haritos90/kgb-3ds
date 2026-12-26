@@ -6,25 +6,6 @@ use crate::homebrew::standing::unique_id;
 use crate::platform::Title;
 use crate::time::DAY_SECONDS;
 
-/// A copy that no run installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Second {
-    None,
-    OlderFile,
-    NewerFile,
-    OlderTitle,
-    NewerTitle,
-}
-
-impl Second {
-    const ALL: [Second; 5] =
-        [Second::None, Second::OlderFile, Second::NewerFile, Second::OlderTitle, Second::NewerTitle];
-
-    fn is_title(self) -> bool {
-        matches!(self, Second::OlderTitle | Second::NewerTitle)
-    }
-}
-
 /// Apps in one reading; many more take longer each.
 const AT_ONCE: usize = 16;
 
@@ -236,8 +217,8 @@ impl Row<'_> {
         format!("{run}+\t{}\t{look}\n{title}", self.file())
     }
 
-    /// What the tables say; `unnoted` is seen without the note.
-    fn expected(&self, unnoted: Option<&Told>) -> Option<Told> {
+    /// What the tables say.
+    fn expected(&self) -> Option<Told> {
         let Row { place, way, number, noted, .. } = *self;
         let kept = match (noted, way.is_exact) {
             (Noted::Older, true) => Kept::OlderExact,
@@ -247,16 +228,29 @@ impl Row<'_> {
             (Noted::Newer, true) => Kept::NewerExact,
             (Noted::Newer, false) => Kept::Newer,
         };
-        // One more title counts too where none is KGB's.
-        let is_ahead = (number, noted, place.second) == (Number::Noted, Noted::Newer, Second::NewerTitle);
-        let is_shared = place.second.is_title() && !is_ahead;
-        match cells(&SPEAKERS, way.titled)[place.filed as usize] {
-            Speaker::Title => Some(cells(&TITLE, number)[kept as usize].into()),
-            Speaker::TitleRead if !is_shared => Some(cells(&TITLE_READ, number)[noted as usize].into()),
-            Speaker::File => Some(cells(&FILE, place.program)[noted as usize].into()),
-            Speaker::FileBack => Some(cells(&FILE, place.program)[3].into()),
-            Speaker::TitleRead | Speaker::Every => unnoted.cloned(),
+        let says = match cells(&SPEAKERS, way.titled)[place.filed as usize] {
+            Speaker::Title => cells(&TITLE, number)[kept as usize],
+            Speaker::TitleRead if place.second.is_title() => {
+                cells(&TITLE_BESIDE, number)[noted as usize][usize::from(place.second == Second::NewerTitle)]
+            }
+            Speaker::TitleRead => cells(&TITLE_READ, number)[noted as usize],
+            Speaker::File => cells(&FILE, place.program)[noted as usize],
+            Speaker::FileBack => cells(&FILE, place.program)[3],
+            Speaker::Every => return self.every().map(Into::into),
+        };
+        Some(says.into())
+    }
+
+    /// What every copy there tells.
+    fn every(&self) -> Option<Says> {
+        let Place { origin, program, filed, second } = self.place;
+        // Any title goes before a file.
+        if *program != Program::Plain && *filed == Filed::Changed && !second.is_title() {
+            return Some(*cells(&PAYLOAD, *program));
         }
+        let table = if self.way.titled == Titled::Anothers { &EVERY_BESIDE_ANOTHERS } else { &EVERY };
+        let column = usize::from(!origin.is_signed()) * 2 + usize::from(*filed == Filed::Gone);
+        cells(table, *second)[column]
     }
 }
 
@@ -303,19 +297,13 @@ impl Place {
     fn walk(&self, card: &Card, rows: &[Row]) -> Vec<String> {
         let releases: Vec<Release> = rows.iter().flat_map(Row::releases).collect();
         let titles: Vec<Title> = rows.iter().flat_map(Row::titles).collect();
-        let seen = |note: String| {
-            std::fs::write(card.root.join(&STORE_FILE[1..]), note).unwrap();
-            let apps = card.apps_of(&self.origin, &releases, &titles);
-            let of = |row: &Row| {
-                let at = releases.iter().position(|release| release.name == row.name())?;
-                Told::of(&apps, u16::try_from(at).unwrap())
-            };
-            rows.iter().map(of).collect::<Vec<Option<Told>>>()
-        };
-        let (unnoted, noted) = (seen(String::new()), seen(rows.iter().map(Row::note).collect()));
+        let note: String = rows.iter().map(Row::note).collect();
+        std::fs::write(card.root.join(&STORE_FILE[1..]), note).unwrap();
+        let apps = card.apps_of(&self.origin, &releases, &titles);
         let mut wrong = Vec::new();
-        for ((row, unnoted), seen) in rows.iter().zip(&unnoted).zip(noted) {
-            let expected = row.expected(unnoted.as_ref());
+        for row in rows {
+            let at = releases.iter().position(|release| release.name == row.name()).unwrap();
+            let (seen, expected) = (Told::of(&apps, u16::try_from(at).unwrap()), row.expected());
             if seen != expected {
                 let Way { titled, on, .. } = row.way;
                 let of = format!("{titled:?} {:?} {on:?} {:?} {:?}", row.note().lines().last(), row.number, row.noted);
