@@ -21,8 +21,10 @@ const PROBE_READ_BYTES: usize = 16 * 1024;
 const REFILL_BELOW: usize = READ_BYTES / 2;
 /// Bad frames in a row that make it damaged.
 const BAD_FRAMES_MAX: u32 = 64;
-/// Bytes in a row without sound that make it damaged.
+/// Bytes without sound in one block that make it damaged.
 const BARREN_BYTES_MAX: usize = 512 * 1024;
+/// The longest frame there is.
+const FRAME_BYTES_MAX: usize = 2881;
 /// Frames decoded unheard to reach a place near the start.
 const SKIP_FRAMES_MAX: u64 = 1 << 16;
 /// Maximum stacked ID3v2 headers parsed at file start.
@@ -336,8 +338,8 @@ impl Mp3 {
 
     /// Decodes the next frame into `pcm`; false at the end.
     #[optimize(speed)]
-    fn decode_next(&mut self, end: u64) -> io::Result<bool> {
-        let (mut bad, mut barren) = (0, 0);
+    fn decode_next(&mut self, end: u64, barren: &mut usize) -> io::Result<bool> {
+        let mut bad = 0;
         loop {
             if self.filled - self.used < REFILL_BELOW {
                 self.refill(end)?;
@@ -346,8 +348,8 @@ impl Mp3 {
                 return Ok(false);
             }
             let passed = self.pass_tag();
-            barren += passed;
-            if barren > BARREN_BYTES_MAX {
+            *barren += passed;
+            if *barren > BARREN_BYTES_MAX {
                 return Err(damaged());
             }
             if passed > 0 {
@@ -357,9 +359,10 @@ impl Mp3 {
             let is_lost = matches!(result, Err(DecodeError::NoFrame));
             let passed = if is_lost { self.tag_within(consumed) } else { consumed };
             self.used += passed;
-            barren += passed;
+            *barren += passed;
             match result {
                 Ok(info) if info.samples_produced > 0 => {
+                    *barren -= passed.min(FRAME_BYTES_MAX);
                     self.channels = usize::from(info.channels.num());
                     self.pending = (0, info.samples_produced);
                     return Ok(true);
@@ -401,7 +404,7 @@ impl Decoder for Mp3 {
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize> {
         let Some(layout) = self.layout else { return Ok(0) };
         let limit = layout.has_gapless.then_some(layout.format.frames.unwrap_or(0));
-        let mut given = 0;
+        let (mut given, mut barren) = (0, 0);
         while given < out.len() {
             if let Some(cap) = limit
                 && self.emitted >= cap
@@ -410,7 +413,7 @@ impl Decoder for Mp3 {
             }
             let (from, to) = self.pending;
             if from == to {
-                if !self.decode_next(layout.end)? {
+                if !self.decode_next(layout.end, &mut barren)? {
                     break;
                 }
                 continue;

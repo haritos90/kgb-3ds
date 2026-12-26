@@ -1,4 +1,5 @@
 use super::*;
+use crate::music::ring::BLOCK_FRAMES;
 
 const MIB: usize = 1024 * 1024;
 
@@ -64,4 +65,40 @@ fn a_seek_table_of_zeros_does_not_decode_its_way_to_the_place() {
     assert!(fs.bytes() - before < 256 * 1024, "{} bytes read", fs.bytes() - before);
     let rest = drain(&mut decoder).len() as u64;
     assert!(rest.abs_diff(total / 2) < total / 20, "{rest} after the middle of {total}");
+}
+
+/// Songs whose good frames each end a window of zeros.
+fn scattered_frames(holes: usize) -> Vec<u8> {
+    let mut bytes = mp3(&tone(RATE, 440.0, 0.3, 1), RATE, 1, false);
+    let next = |from: usize| from + 1 + bytes[from + 1..].windows(2).position(|two| *two == bytes[..2]).unwrap();
+    let second = next(0);
+    let pair = bytes[..next(second)].to_vec();
+    let mut end = READ_BYTES;
+    for _ in 0..holes {
+        bytes.resize(end - pair.len(), 0);
+        bytes.extend(&pair);
+        // The pair's second frame starts the next window.
+        end += 4 * READ_BYTES - (pair.len() - second);
+    }
+    bytes
+}
+
+#[test]
+fn a_block_of_scattered_frames_reads_only_so_far() {
+    let fs = Counting::on("mp3-scattered");
+    put(&fs.card, "/song.mp3", &scattered_frames(20));
+    let mut decoder = Mp3::new();
+    decoder.open(fs.open("/song.mp3").unwrap()).unwrap();
+    let mut block = vec![[0; 2]; BLOCK_FRAMES];
+    let cause = loop {
+        let before = fs.bytes();
+        let read = decoder.read(&mut block);
+        assert!(fs.bytes() - before < 640 * 1024, "{} bytes read for a block", fs.bytes() - before);
+        match read {
+            Ok(0) => break None,
+            Ok(_) => {}
+            Err(cause) => break Some(cause),
+        }
+    };
+    assert_eq!(cause.as_ref().and_then(Failure::carried), Some(Failure::SongDamaged));
 }
