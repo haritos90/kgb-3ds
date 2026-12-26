@@ -17,6 +17,7 @@ import panics
 import stack_rules
 from test_call_sites import function
 from test_drops import STANDING
+from test_tables import image
 
 NAMES = {
     "main": "app::main", "standing": STANDING, "again": STANDING.replace("pass<x>", "pass<y>"), "fmt": "core::panicking::panic_fmt", "hub": stack_rules.PANIC_HUB,
@@ -330,7 +331,7 @@ class AfterPanic(unittest.TestCase):
         with (
             mock.patch("elf_read.read_nm", return_value=({}, {})),
             mock.patch("elf_read.read_objdump", return_value=""),
-            mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict, section_bytes=lambda name: None)) as elf,
+            mock.patch("elf_read.Elf32", return_value=image()) as elf,
             mock.patch("check_stacks.analyze", return_value=([], ["a thread", "what a panic needs"])) as analyze,
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(io.StringIO()),

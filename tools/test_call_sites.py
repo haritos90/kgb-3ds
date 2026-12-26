@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_stacks
 import elf_read
 from call_sites import CODE, DROP, ERROR, METHOD, PAYLOAD_MAKER, UNKNOWN, sites
+from test_tables import image
 
 
 def function(*lines, start=0x100000, name="f"):
@@ -221,7 +222,7 @@ class Tally(unittest.TestCase):
         with (
             mock.patch("elf_read.read_nm", return_value=({}, {})),
             mock.patch("elf_read.read_objdump", return_value=code),
-            mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict, section_bytes=lambda name: None)),
+            mock.patch("elf_read.Elf32", return_value=image()),
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):

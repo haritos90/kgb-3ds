@@ -6,7 +6,6 @@ import contextlib
 import io
 import os
 import shutil
-import struct
 import sys
 import unittest
 from unittest import mock
@@ -17,8 +16,8 @@ import check_stacks
 import drops
 import elf_read
 from call_sites import PAYLOAD_MAKER
-from elf_read import Section
 from test_call_sites import BOX_DROP, function
+from test_tables import image
 
 ROOT, SITE, MAKER, GLUE, WORK, OTHER = 0x100000, 0x100100, 0x100200, 0x100300, 0x100400, 0x100500
 METHOD, OUTER, INNER, PAYLOAD = 0x100600, 0x100700, 0x100800, 0x100900
@@ -27,42 +26,6 @@ TABLES = {TABLE: (GLUE, METHOD), WORK_TABLE: (WORK, ROOT), PAYLOAD_TABLE: (PAYLO
 STANDING = "<<app::platform::standing::Standing>::pass<x>::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}"
 BIG = "sub sp, sp, #16384"
 MADE = PAYLOAD_MAKER.rpartition("::")[2]
-
-
-class Image:
-    """An ELF with nothing but one section of data."""
-
-    def __init__(self, *words, name=".rodata"):
-        self.words = words
-        self.sections = {name: Section(name, 1, TABLE, 0, 4 * len(words))}
-
-    def section_bytes(self, name):
-        return struct.pack(f"<{len(self.words)}I", *self.words) if name in self.sections else None
-
-
-class Tables(unittest.TestCase):
-    def tables(self, *words):
-        return drops.read_tables(Image(*words, 0, 0, 0), dict.fromkeys((GLUE, WORK, METHOD)))
-
-    def test_a_table_is_drop_code_a_size_an_alignment_and_methods(self):
-        self.assertEqual(self.tables(GLUE, 12, 4, METHOD, METHOD), {TABLE: (GLUE, METHOD)})
-        self.assertEqual(self.tables(0, 1, 1, METHOD), {TABLE: (0, METHOD)})
-        self.assertEqual(self.tables(7, GLUE, 0, 8, METHOD), {TABLE + 4: (GLUE, METHOD)})
-        self.assertEqual(self.tables(GLUE, 4096, 4096, METHOD), {TABLE: (GLUE, METHOD)})
-
-    def test_every_section_of_data_is_read(self):
-        for name in (".rodata", ".data", ".data.rel.ro"):
-            self.assertEqual(drops.read_tables(Image(GLUE, 12, 4, METHOD, name=name), dict.fromkeys((GLUE, METHOD))), {TABLE: (GLUE, METHOD)}, name)
-
-    def test_the_last_method_of_a_table_starts_no_other(self):
-        self.assertEqual(self.tables(GLUE, 12, 4, METHOD, 0, 16, 8, WORK), {TABLE: (GLUE, METHOD), TABLE + 16: (0, WORK)})
-
-    def test_other_words_are_no_table(self):
-        for words in (
-            (GLUE, 12, 3, METHOD), (GLUE, 10, 4, METHOD), (GLUE, 12, 0, METHOD), (GLUE, GLUE, 4, METHOD),
-            (0, 12, 4, 7), (GLUE, 0x4000, 0x4000, METHOD),
-        ):
-            self.assertEqual(self.tables(*words), {}, words)
 
 
 class Work(unittest.TestCase):
@@ -396,7 +359,7 @@ class Threads(unittest.TestCase):
             with (
                 mock.patch("elf_read.read_nm", return_value=(known, {})),
                 mock.patch("elf_read.read_objdump", return_value="".join(function(*lines, start=at) for at, lines in code.items())),
-                mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict)),
+                mock.patch("elf_read.Elf32", return_value=image()),
                 mock.patch("drops.read_tables", return_value=TABLES),
                 contextlib.redirect_stdout(out),
                 contextlib.redirect_stderr(io.StringIO()),
@@ -419,12 +382,11 @@ class Threads(unittest.TestCase):
     def test_the_check_follows_the_tables_of_the_file(self):
         code = function("bl 100100 <site>", start=ROOT) + function(*BOX_DROP, start=SITE) + function(BIG, start=GLUE)
         for table, exceeded in (((GLUE, 12, 4, METHOD), True), ((0, 12, 4, GLUE), False)):
-            elf, err = Image(*table, 0, 0, 0), io.StringIO()
-            elf.stack_sizes = dict
+            err = io.StringIO()
             with (
                 mock.patch("elf_read.read_nm", return_value=({ROOT: STANDING, SITE: "x", GLUE: "y"}, {})),
                 mock.patch("elf_read.read_objdump", return_value=code),
-                mock.patch("elf_read.Elf32", return_value=elf),
+                mock.patch("elf_read.Elf32", return_value=image(*table)),
                 mock.patch("drops.check_work", return_value=["work is named elsewhere"]),
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(err),
@@ -439,7 +401,7 @@ class Threads(unittest.TestCase):
             with (
                 mock.patch("elf_read.read_nm", return_value=({}, {})),
                 mock.patch("elf_read.read_objdump", return_value=""),
-                mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict)),
+                mock.patch("elf_read.Elf32", return_value=image()),
                 mock.patch("drops.read_tables", return_value=tables),
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(err),

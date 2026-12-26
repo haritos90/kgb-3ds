@@ -11,7 +11,8 @@ import call_sites
 import stack_rules
 
 DATA_SECTIONS = (".rodata", ".data", ".data.rel.ro")
-MAX_ALIGNMENT = 4096
+# Drop code, a size and an alignment, before the methods.
+TABLE_BYTES = 12
 
 # Files that handle the work of threads, with a digest of the code read.
 # In each, only the thread that starts work can drop it unrun.
@@ -81,27 +82,23 @@ def check_work(root):
     return [f"threads' work is in files that were not read as they are now: {listed}. {WORK_ADVICE}"] if files else []
 
 
-def starts_table(words, i, funcs, lowest):
-    """Whether drop code, a size and an alignment stand at word `i`."""
-    drop, size, alignment = words[i : i + 3]
-    is_power = 0 < alignment <= MAX_ALIGNMENT and alignment & (alignment - 1) == 0
-    return (drop == 0 or drop in funcs) and is_power and size % alignment == 0 and size < lowest
-
-
 def read_tables(elf, funcs):
-    """The drop code, or 0, and the first method of each trait object's table."""
-    tables = {}
-    # A greater number is an address, not an object's size.
-    lowest = min(funcs, default=0)
-    for name in DATA_SECTIONS:
-        raw = elf.section_bytes(name) or b""
-        words = struct.unpack(f"<{len(raw) // 4}I", raw[: len(raw) // 4 * 4])
-        for i in range(len(words) - 3):
-            drop, size, _, method = words[i : i + 4]
-            # The last method of a table can stand before the next one.
-            is_method = drop and size == 0 and starts_table(words, i + 1, funcs, lowest)
-            if (drop or method in funcs) and starts_table(words, i, funcs, lowest) and not is_method:
-                tables[elf.sections[name].addr + 4 * i] = drop, method
+    """The drop code, or 0, and the first method of each trait object's table.
+
+    A table is an object of its own, so a mark or a pointer tells where it starts."""
+    tables, starts, pointers = {}, elf.starts, elf.pointers
+    spans = [(each.addr, each.addr + each.size) for name in DATA_SECTIONS if (each := elf.sections.get(name))]
+    for at in sorted(starts.union(pointers.values())):
+        is_data = any(start <= at <= end - TABLE_BYTES for start, end in spans)
+        # The next object starts within these words.
+        is_short = at in starts and not starts.isdisjoint((at + 4, at + 8))
+        if not is_data or is_short or at + 4 in pointers or at + 8 in pointers:
+            continue
+        drop, size, alignment = struct.unpack("<3I", elf.read_bytes(at, TABLE_BYTES))
+        method = None if at + TABLE_BYTES in starts else pointers.get(at + TABLE_BYTES)
+        is_code = pointers.get(at) in funcs or drop == 0 and method in funcs
+        if is_code and alignment.bit_count() == 1 and size % alignment == 0:
+            tables[at] = drop, method
     return tables
 
 

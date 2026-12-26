@@ -18,6 +18,7 @@ import check_stacks
 import elf_read
 import stack_rules
 from test_call_sites import function
+from test_tables import image
 
 
 def shipped_functions():
@@ -192,7 +193,7 @@ class TraitObjectDrops(unittest.TestCase):
             with (
                 mock.patch("elf_read.read_nm", return_value=(self.names(self.WRITE, self.METHODS[0]), {})),
                 mock.patch("elf_read.read_objdump", return_value=code),
-                mock.patch("elf_read.Elf32", return_value=mock.Mock(stack_sizes=dict, section_bytes=lambda name: None)),
+                mock.patch("elf_read.Elf32", return_value=image()),
                 contextlib.redirect_stdout(out),
                 contextlib.redirect_stderr(io.StringIO()),
             ):

@@ -1,5 +1,6 @@
 """Reads 32-bit ARM ELF headers, attributes, symbols and disassembly."""
 
+import functools
 import os
 import re
 import shutil
@@ -13,6 +14,8 @@ ELF_CLASS_32 = 1
 ELF_DATA_LSB = 1
 EM_ARM = 40
 PT_LOAD = 1
+STT_OBJECT = 1
+R_ARM_ABS32 = 2
 EF_ARM_ABI_FLOAT_HARD = 0x00000400
 
 FP_ARCH_NAMES = {
@@ -240,6 +243,24 @@ class Elf32:
         if not sec:
             return None
         return self.data[sec.offset : sec.offset + sec.size]
+
+    @functools.cached_property
+    def symbols(self):
+        """The address, size, type and name of each symbol."""
+        raw, names = (self.section_bytes(name) or b"" for name in (".symtab", ".strtab"))
+        found = struct.iter_unpack("<IIIBBH", raw)
+        return [(addr, size, info & 15, names[at : names.index(b"\0", at)].decode()) for at, addr, size, info, _, _ in found]
+
+    @functools.cached_property
+    def starts(self):
+        """Where an object of data starts: the compiler marks each one."""
+        return {addr for addr, _, _, name in self.symbols if name == "$d" or name.startswith("$d.")}
+
+    @functools.cached_property
+    def pointers(self):
+        """The address at each place where the linker wrote one."""
+        relocations = b"".join(self.section_bytes(name) for name in self.sections if name.startswith(".rel."))
+        return {at: self.read_u32(at) for at, info in struct.iter_unpack("<II", relocations) if info & 0xFF == R_ARM_ABS32}
 
     def vaddr_to_offset(self, vaddr):
         for seg in self.segments:

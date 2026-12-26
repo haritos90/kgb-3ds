@@ -31,8 +31,11 @@ def build_synthetic_elf(
     e_flags=elf_read.EF_ARM_ABI_FLOAT_HARD,
     fp_arch_val=2,
     extra_sections=(),
+    rodata_name=".rodata",
 ):
-    """Builds a valid 32-bit LE ARM ELF with `.text`, `.rodata` and `.ARM.attributes`."""
+    """Builds a valid 32-bit LE ARM ELF with `.text`, `.rodata`, `.ARM.attributes` and more.
+
+    Each of `extra_sections` has a name, and its bytes or only their number."""
     shstr = bytearray(b"\x00")
 
     def add_name(name):
@@ -51,16 +54,20 @@ def build_synthetic_elf(
     sec_specs = [
         ("", 0, 0, 0, 0),
         (".text", 1, 0x100000, text_off, text_size),
-        (".rodata", 1, rodata_vaddr, ro_off, len(rodata)),
+        (rodata_name, 1, rodata_vaddr, ro_off, len(rodata)),
         (".ARM.attributes", 0x70000003, 0, attr_off, len(attr_bytes)),
     ]
-    for sec_name, sec_size in extra_sections:
-        sec_specs.append((sec_name, 1, 0, 0, sec_size))
+    extra_off = attr_off + len(attr_bytes)
+    extra_bytes = b"".join(held for _, held in extra_sections if isinstance(held, bytes))
+    for sec_name, held in extra_sections:
+        is_held = isinstance(held, bytes)
+        sec_specs.append((sec_name, 1, 0, extra_off if is_held else 0, len(held) if is_held else held))
+        extra_off += len(held) if is_held else 0
     shstr_index = len(sec_specs)
     sec_specs.append((".shstrtab", 3, 0, 0, 0))
 
     name_offs = [add_name(spec[0]) if spec[0] else 0 for spec in sec_specs]
-    shstr_off = attr_off + len(attr_bytes)
+    shstr_off = attr_off + len(attr_bytes) + len(extra_bytes)
     shstr_off = (shstr_off + 3) & ~3
     sh_off = shstr_off + len(shstr)
     sh_off = (sh_off + 3) & ~3
@@ -96,7 +103,8 @@ def build_synthetic_elf(
     struct.pack_into("<8I", buf, ph_off, 1, text_off, 0x100000, 0x100000, 0x100, text_memsz, 5, 0x1000)
     struct.pack_into("<8I", buf, ph_off + 32, 1, ro_off, rodata_vaddr, rodata_vaddr, len(rodata), len(rodata), 4, 0x1000)
     buf[ro_off : ro_off + len(rodata)] = rodata
-    buf[attr_off : attr_off + len(attr_bytes)] = attr_bytes
+    held = attr_bytes + extra_bytes
+    buf[attr_off : attr_off + len(held)] = held
     buf[shstr_off : shstr_off + len(shstr)] = shstr
 
     for i, ((_name, kind, addr, off, size), name_off) in enumerate(zip(sec_specs, name_offs)):
