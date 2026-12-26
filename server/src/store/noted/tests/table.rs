@@ -17,6 +17,8 @@ enum Titled {
     Before,
     Anothers,
     Gone,
+    /// The run placed files alone.
+    None,
 }
 
 /// The same run's program file, in the tables' order.
@@ -57,7 +59,7 @@ enum Speaker {
 }
 
 /// Who speaks, by the file's state; no second copy matters.
-const SPEAKERS: [(Titled, [Speaker; 5]); 5] = [
+const SPEAKERS: [(Titled, [Speaker; 5]); 6] = [
     (Titled::AsLeft, [Speaker::Title, Speaker::Title, Speaker::Title, Speaker::Title, Speaker::Title]),
     (
         Titled::Replaced,
@@ -66,7 +68,24 @@ const SPEAKERS: [(Titled, [Speaker; 5]); 5] = [
     (Titled::Before, [Speaker::File, Speaker::File, Speaker::FileBack, Speaker::TitleRead, Speaker::TitleRead]),
     (Titled::Anothers, [Speaker::File, Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
     (Titled::Gone, [Speaker::File, Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
+    (Titled::None, [Speaker::File, Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
 ];
+
+/// Which is asked, of one run's payload and `.3dsx`.
+const ASKED: [(Filed, Asked); 5] = [
+    (Filed::AsLeft, Asked::Payload),
+    (Filed::LeftBefore, Asked::Payload),
+    (Filed::Back, Asked::Payload),
+    (Filed::Changed, Asked::Payload),
+    (Filed::Gone, Asked::Plain),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asked {
+    /// It tells its version, changed or not.
+    Payload,
+    Plain,
+}
 
 /// The run's release beside the list's v5.3.0, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +120,9 @@ enum Number {
     Below,
     /// Not sure: above it.
     Above,
+    /// The same two, for the package is one of two.
+    BelowOne,
+    AboveOne,
     /// The noted release's own, no package number.
     Noted,
     Nothing,
@@ -118,7 +140,7 @@ enum Program {
 type Says = (Shown, &'static str, Source, Source);
 
 /// A title as KGB left it, by `Kept`.
-const TITLE: [(Number, [Says; 6]); 8] = [
+const TITLE: [(Number, [Says; 6]); 10] = [
     (
         Number::Newest,
         [
@@ -165,6 +187,8 @@ const TITLE: [(Number, [Says; 6]); 8] = [
     ),
     (Number::Below, RECORDED),
     (Number::Above, RECORDED),
+    (Number::BelowOne, RECORDED),
+    (Number::AboveOne, RECORDED),
     (
         Number::Noted,
         [
@@ -206,10 +230,12 @@ const TITLE_READ: [(Number, [Says; 3]); 8] = [
 ];
 
 /// The same beside an older listed title, a newer one.
-const TITLE_BESIDE: [(Number, [[Says; 2]; 3]); 5] = [
+const TITLE_BESIDE: [(Number, [[Says; 2]; 3]); 7] = [
     (Number::Newest, [[OLDER_TITLE, NEWER_TITLE]; 3]),
     (Number::Below, [[(Update, "1.0.0", Title, Title); 2]; 3]),
     (Number::Above, [[OLDER_TITLE, (Installed, "6.0.0", Title, Title)]; 3]),
+    (Number::BelowOne, [[(Update, "1.0.0", Title, Title); 2]; 3]),
+    (Number::AboveOne, [[OLDER_TITLE, (Installed, "6.0.0", Title, Title)]; 3]),
     (Number::Noted, [[OLDER_TITLE; 2], [OLDER_TITLE, NEWER_TITLE], [OLDER_TITLE, (Ahead, "5.4.0", Title, Title)]]),
     (Number::Nothing, [[OLDER_TITLE, NEWER_TITLE]; 3]),
 ];
@@ -308,6 +334,8 @@ impl Number {
             Number::Higher => (number(1, 1), Some(number(1, 0))),
             Number::Below => (number(1, 0), None),
             Number::Above => (number(6, 0), None),
+            Number::BelowOne => (number(1, 0), Some(number(5, 3))),
+            Number::AboveOne => (number(6, 0), Some(number(5, 3))),
             Number::Noted => (number(5, 2 + noted as u16), None),
             Number::Nothing => (0, None),
         }

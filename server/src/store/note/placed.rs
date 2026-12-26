@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::{ENTRY_BYTES, File, Stamp, Stands, escaped, folded};
-use crate::paths;
 use crate::platform::Fs;
 use crate::store::place;
+use crate::titles::launcher;
 use crate::undo::Seen;
+use crate::{firm, paths};
 
 /// A file or folder a script moved but never placed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,6 +175,11 @@ impl Placed {
         let of = |wanted| self.there(fs, telling).find(|(_, stands)| *stands == wanted);
         let new = of(Stands::AsLeft).map(|(file, _)| (file, false));
         new.or_else(|| of(Stands::Back).map(|(file, _)| (file, true)))
+    }
+
+    /// Its programs that may name their version, as each stands.
+    pub fn versioned(&self, fs: &dyn Fs) -> Vec<(&File, Stands)> {
+        self.there(fs, |path| firm::is_firm(path) || launcher::is_launcher(path)).collect()
     }
 
     /// The nearest thing it moved that is or holds `path`.

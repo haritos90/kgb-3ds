@@ -44,6 +44,7 @@ fn ways() -> Vec<Way> {
         way(Titled::Gone, |own| format!("\t{own}/{OWN}"), None),
         way(Titled::Gone, |own| format!("\t{own}/{}/stayed", LATE - DAYS), None),
         way(Titled::Gone, |_| String::new(), None),
+        way(Titled::None, |_| String::new(), None),
     ]);
     ways
 }
@@ -134,7 +135,24 @@ struct Place {
     origin: Origin,
     program: Program,
     filed: Filed,
+    /// The run's `.3dsx` beside its payload.
+    plain: Option<Filed>,
     second: Second,
+}
+
+impl Filed {
+    const ALL: [Filed; 5] = [Filed::AsLeft, Filed::LeftBefore, Filed::Back, Filed::Changed, Filed::Gone];
+
+    /// The line of the file at `path` in the note.
+    fn line(self, path: &str) -> String {
+        let look = match self {
+            Filed::AsLeft | Filed::Gone => format!("0/{LATE}"),
+            Filed::LeftBefore => format!("9/{LATE}\t\t0/{LATE}\tsame"),
+            Filed::Back => format!("9/{LATE}\t\t0/{LATE}"),
+            Filed::Changed => format!("9/{LATE}"),
+        };
+        format!("+\t{path}\t{look}\n")
+    }
 }
 
 impl Row<'_> {
@@ -147,15 +165,18 @@ impl Row<'_> {
         PADDLE + ((self.at as u64 * 2 + u64::from(is_second)) << 8)
     }
 
-    fn file(&self) -> String {
-        if self.place.program == Program::Plain {
-            format!("/3ds/{}.3dsx", self.name())
-        } else {
-            format!("/luma/payloads/{}.firm", self.name())
+    /// The run's files, and how each stands.
+    fn placed(&self) -> Vec<(String, Filed)> {
+        let Place { program, filed, plain, .. } = self.place;
+        let of_3ds = |filed| (format!("/3ds/{}.3dsx", self.name()), filed);
+        if *program == Program::Plain {
+            return vec![of_3ds(*filed)];
         }
+        let payload = (format!("/luma/payloads/{}.firm", self.name()), *filed);
+        std::iter::once(payload).chain(plain.map(of_3ds)).collect()
     }
 
-    /// Its own file and the second, with their times.
+    /// The run's files and the second, with their times.
     fn files(&self) -> Vec<(String, u64)> {
         let second = |on| (format!("/3ds/old/{}.3dsx", self.name()), on);
         let second = match self.place.second {
@@ -163,12 +184,13 @@ impl Row<'_> {
             Second::NewerFile => Some(second(LATE)),
             _ => None,
         };
-        (self.place.filed != Filed::Gone).then(|| (self.file(), LATE)).into_iter().chain(second).collect()
+        let there = self.placed().into_iter().filter(|(_, filed)| *filed != Filed::Gone);
+        there.map(|(path, _)| (path, LATE)).chain(second).collect()
     }
 
     fn firm(&self) -> Option<Firm> {
         let version = self.place.program.version().filter(|_| self.place.filed != Filed::Gone)?;
-        let (path, title, version) = (self.file(), self.name(), version.into());
+        let (path, title, version) = (self.placed().remove(0).0, self.name(), version.into());
         Some(Firm::File(FirmFile { path, title, version, ..FirmFile::default() }))
     }
 
@@ -197,24 +219,19 @@ impl Row<'_> {
             Second::NewerTitle => Some(second(3, OWN + DAY_SECONDS)),
             _ => None,
         };
-        (self.way.titled != Titled::Gone).then_some(own).into_iter().chain(second).collect()
+        let is_there = !matches!(self.way.titled, Titled::Gone | Titled::None);
+        is_there.then_some(own).into_iter().chain(second).collect()
     }
 
     /// The note of its run.
     fn note(&self) -> String {
         let store = if let Origin::Added(store) = &self.place.origin { format!("@{store}") } else { String::new() };
         let (version, released) = self.noted.release();
-        let look = match self.place.filed {
-            Filed::AsLeft | Filed::Gone => format!("0/{LATE}"),
-            Filed::LeftBefore => format!("9/{LATE}\t\t0/{LATE}\tsame"),
-            Filed::Back => format!("9/{LATE}\t\t0/{LATE}"),
-            Filed::Changed => format!("9/{LATE}"),
-        };
-        let run = format!("run\t{store}\t{}\ta\t{version}\t{released}\t{LATE}\n", self.name());
+        let files: String = self.placed().iter().map(|(path, filed)| filed.line(path)).collect();
         let cell = (self.way.cell)(self.number.beside(self.noted).0);
         let title = format!("=\t{:016X}{cell}\n", self.id(false));
-        let title = if self.place.program == Program::Plain { title } else { String::new() };
-        format!("{run}+\t{}\t{look}\n{title}", self.file())
+        let title = if self.way.titled == Titled::None { String::new() } else { title };
+        format!("run\t{store}\t{}\ta\t{version}\t{released}\t{LATE}\n{files}{title}", self.name())
     }
 
     /// What the tables say.
@@ -228,14 +245,15 @@ impl Row<'_> {
             (Noted::Newer, true) => Kept::NewerExact,
             (Noted::Newer, false) => Kept::Newer,
         };
-        let says = match cells(&SPEAKERS, way.titled)[place.filed as usize] {
+        let (program, filed) = place.asked();
+        let says = match cells(&SPEAKERS, way.titled)[filed as usize] {
             Speaker::Title => cells(&TITLE, number)[kept as usize],
             Speaker::TitleRead if place.second.is_title() => {
                 cells(&TITLE_BESIDE, number)[noted as usize][usize::from(place.second == Second::NewerTitle)]
             }
             Speaker::TitleRead => cells(&TITLE_READ, number)[noted as usize],
-            Speaker::File => cells(&FILE, place.program)[noted as usize],
-            Speaker::FileBack => cells(&FILE, place.program)[3],
+            Speaker::File => cells(&FILE, program)[noted as usize],
+            Speaker::FileBack => cells(&FILE, program)[3],
             Speaker::Every => return self.every().map(Into::into),
         };
         Some(says.into())
@@ -243,39 +261,58 @@ impl Row<'_> {
 
     /// What every copy there tells.
     fn every(&self) -> Option<Says> {
-        let Place { origin, program, filed, second } = self.place;
+        let (Place { origin, second, .. }, (program, filed)) = (self.place, self.place.asked());
         // Any title goes before a file.
-        if *program != Program::Plain && *filed == Filed::Changed && !second.is_title() {
-            return Some(*cells(&PAYLOAD, *program));
+        if program != Program::Plain && filed == Filed::Changed && !second.is_title() {
+            return Some(*cells(&PAYLOAD, program));
         }
         let table = if self.way.titled == Titled::Anothers { &EVERY_BESIDE_ANOTHERS } else { &EVERY };
-        let column = usize::from(!origin.is_signed()) * 2 + usize::from(*filed == Filed::Gone);
+        let column = usize::from(!origin.is_signed()) * 2 + usize::from(filed == Filed::Gone);
         cells(table, *second)[column]
     }
 }
 
 impl Place {
+    /// The run's program that is asked, and how it stands.
+    fn asked(&self) -> (Program, Filed) {
+        match self.plain {
+            Some(plain) if *cells(&ASKED, self.filed) == Asked::Plain => (Program::Plain, plain),
+            _ => (self.program, self.filed),
+        }
+    }
+
+    /// The `ways` walked here.
+    fn ways<'a>(&self, ways: &'a [Way]) -> Vec<&'a Way> {
+        let first = |titled: Titled| ways.iter().find(move |way| way.titled == titled).unwrap();
+        match (self.program, self.plain) {
+            (Program::Plain, _) => ways.iter().collect(),
+            // One way of each state tells enough of a payload.
+            (_, None) => SPEAKERS.map(|(titled, _)| first(titled)).to_vec(),
+            (_, Some(_)) => vec![first(Titled::None)],
+        }
+    }
+
+    /// Whether a title may have `number` here.
+    fn may_have(&self, titled: Titled, number: Number) -> bool {
+        let is_told = match number {
+            Number::Older | Number::Lower | Number::Higher => !self.second.is_title(),
+            // Beside two titles one number is not sure.
+            Number::BelowOne | Number::AboveOne => self.second.is_title(),
+            Number::Newest | Number::Below | Number::Above | Number::Noted | Number::Nothing => true,
+        };
+        // An added store's file has no package numbers.
+        let is_listed = self.origin.is_signed() || number.beside(Noted::Newest).1.is_none();
+        // Without the title its number is nowhere.
+        let is_there = !matches!(titled, Titled::Gone | Titled::None) || number == Number::Nothing;
+        is_told && is_listed && is_there
+    }
+
     /// Every row that may be here.
     fn rows<'a>(&'a self, ways: &'a [Way]) -> Vec<Row<'a>> {
-        // No list has a payload with a title.
-        let is_of_file = |way: &&Way| self.program == Program::Plain || way.titled == Titled::Gone;
-        // An added store's file has no package numbers.
-        let is_possible = |number: Number| {
-            let has_packed = number.beside(Noted::Newest).1.is_some();
-            // Beside two titles one number is not sure.
-            let is_of_one = matches!(number, Number::Older | Number::Lower | Number::Higher);
-            (self.origin.is_signed() || !has_packed) && !(is_of_one && self.second.is_title())
-        };
-        // Without the title its number is nowhere.
-        let is_told = |way: &Way, number| way.titled != Titled::Gone || number == Number::Nothing;
         let mut rows = Vec::new();
-        for way in ways.iter().filter(is_of_file) {
-            for number in TITLE
-                .map(|(number, _)| number)
-                .into_iter()
-                .filter(|number| is_possible(*number) && is_told(way, *number))
-            {
-                rows.extend(Noted::ALL.map(|noted| Row { at: 0, place: self, way, number, noted }));
+        for way in self.ways(ways) {
+            for (number, _) in TITLE.iter().filter(|(number, _)| self.may_have(way.titled, *number)) {
+                rows.extend(Noted::ALL.map(|noted| Row { at: 0, place: self, way, number: *number, noted }));
             }
         }
         rows.iter_mut().enumerate().for_each(|(at, row)| row.at = at % AT_ONCE);
@@ -314,25 +351,31 @@ impl Place {
     }
 }
 
+/// Every card that is walked.
+fn places() -> Vec<Place> {
+    let mut places = Vec::new();
+    let mut add = |origin: &Origin, program, filed, plain| {
+        places.extend(Second::ALL.map(|second| Place { origin: origin.clone(), program, filed, plain, second }));
+    };
+    for filed in Filed::ALL {
+        origins().iter().for_each(|origin| add(origin, Program::Plain, filed, None));
+        // An added store reads no payload's version.
+        for program in [Program::NewestPayload, Program::OlderPayload] {
+            add(&Origin::Table, program, filed, None);
+            Filed::ALL.iter().for_each(|plain| add(&Origin::Table, program, filed, Some(*plain)));
+        }
+    }
+    places
+}
+
 #[test]
 fn every_combination_ends_as_the_tables_say() {
     let (mut wrong, mut walked, ways) = (Vec::new(), 0, ways());
-    for origin in origins() {
-        for program in [Program::Plain, Program::NewestPayload, Program::OlderPayload] {
-            // An added store reads no payload's version.
-            if program != Program::Plain && !origin.is_signed() {
-                continue;
-            }
-            for filed in [Filed::AsLeft, Filed::LeftBefore, Filed::Back, Filed::Changed, Filed::Gone] {
-                for second in Second::ALL {
-                    let place = Place { origin: origin.clone(), program, filed, second };
-                    let rows = place.rows(&ways);
-                    walked += rows.len();
-                    let card = Place::card(&rows);
-                    wrong.extend(rows.chunks(AT_ONCE).flat_map(|rows| place.walk(&card, rows)));
-                }
-            }
-        }
+    for place in places() {
+        let rows = place.rows(&ways);
+        walked += rows.len();
+        let card = Place::card(&rows);
+        wrong.extend(rows.chunks(AT_ONCE).flat_map(|rows| place.walk(&card, rows)));
     }
     let first = wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n");
     assert!(wrong.is_empty(), "{} of {walked} rows end otherwise:\n{first}", wrong.len());

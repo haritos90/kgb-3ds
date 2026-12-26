@@ -22,6 +22,11 @@ const BUTTON_JOIN: char = '_';
 /// Luma3DS versions from this major on keep `config.ini`.
 const INI_MAJOR_MIN: u32 = 11;
 
+/// Whether `path` names a FIRM file.
+pub fn is_firm(path: &str) -> bool {
+    paths::has_extension(path, &[EXTENSION])
+}
+
 /// Luma3DS as its kernel reports it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Luma {

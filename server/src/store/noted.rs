@@ -25,6 +25,8 @@ struct Run {
     path: Option<String>,
     /// That file is back at the release before, unnamed here.
     is_back: bool,
+    /// Its programs that may name their version.
+    versioned: Vec<(String, Stands)>,
     has_program: bool,
     /// The file naming its version is as placed.
     has_build: bool,
@@ -37,6 +39,24 @@ struct There<'a> {
     whose: Whose,
     /// Seconds since 1970, as it was installed.
     on: Option<u64>,
+}
+
+/// The copy that speaks for an app.
+struct Speaker<'a> {
+    run: &'a Run,
+    proof: Proof,
+    says: Says,
+}
+
+/// How a copy speaks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Says {
+    /// As its run left it: the note tells the rest.
+    AsLeft,
+    /// As a file of the release before.
+    Back,
+    /// As without a note.
+    Read,
 }
 
 /// What a note tells in place of a reading.
@@ -69,7 +89,7 @@ impl NotedApp {
     #[optimize(size)]
     fn all(fs: &dyn Fs, noted: &Noted, origin: &Origin, releases: &[Release]) -> Vec<NotedApp> {
         let of = |run: &note::Installed, release: &Release| {
-            let proof = run.placed.proof(fs);
+            let (proof, versioned) = (run.placed.proof(fs), run.placed.versioned(fs).into_iter());
             let mut build = run.placed.there(fs, |path| paths::is_same(path, known::TWILIGHT_VERSION.0));
             Run {
                 version: run.version.clone(),
@@ -78,9 +98,9 @@ impl NotedApp {
                 titles: run.placed.titles().filter_map(|id| Some((id, run.mark(id)?))).collect(),
                 path: proof.map(|(file, _)| file.path.clone()),
                 is_back: proof.is_some_and(|(_, is_back)| is_back),
+                versioned: versioned.map(|(file, stands)| (file.path.clone(), stands)).collect(),
                 has_program: run.placed.has_program(),
-                // Without a title, a file alone proves the run.
-                has_build: run.placed.titles().next().is_none() || build.any(|(_, stands)| stands == Stands::AsLeft),
+                has_build: build.any(|(_, stands)| stands == Stands::AsLeft),
             }
         };
         let apps = releases.iter().enumerate().filter_map(|(at, release)| {
@@ -91,13 +111,14 @@ impl NotedApp {
         apps.collect()
     }
 
-    /// The copy that speaks: its run, and whether as left.
+    /// The copy that speaks; a file `tells` its version.
     #[optimize(size)]
     fn here(
         &self,
         has_title: &dyn Fn(Mark, u64) -> bool,
         now: &dyn Fn(u64) -> Option<Stamp>,
-    ) -> Option<(&Run, Proof, bool)> {
+        tells: &dyn Fn(&str) -> bool,
+    ) -> Option<Speaker<'_>> {
         let there = |run| {
             move |(id, mark): &(u64, Mark)| {
                 let now = has_title(*mark, *id).then(|| now(*id))?;
@@ -109,13 +130,16 @@ impl NotedApp {
         let titles: Vec<There> = self.runs.iter().flat_map(|run| run.titles.iter().filter_map(there(run))).collect();
         let as_left = self.runs.iter().find_map(|run| {
             let title = titles.iter().find(|title| std::ptr::eq(title.run, run) && title.whose == Whose::Own);
-            let is_silent = || titles.iter().any(|title| title.came_after(run));
-            let file = || run.path.clone().filter(|_| !is_silent()).map(Proof::Path);
-            title.map(|title| Proof::Title(title.id)).or_else(file).map(|proof| (run, proof, true))
+            if let Some(title) = title {
+                return Some(Speaker { run, proof: Proof::Title(title.id), says: Says::AsLeft });
+            }
+            let is_silent = titles.iter().any(|title| title.came_after(run));
+            let (path, says) = run.file(tells).filter(|_| !is_silent)?;
+            Some(Speaker { run, proof: Proof::Path(path.into()), says })
         });
         as_left.or_else(|| {
             let title = titles.iter().find(|title| title.whose == Whose::Another).or(titles.first())?;
-            Some((title.run, Proof::Title(title.id), false))
+            Some(Speaker { run: title.run, proof: Proof::Title(title.id), says: Says::Read })
         })
     }
 }
@@ -129,6 +153,18 @@ impl There<'_> {
 }
 
 impl Run {
+    /// Its file that speaks, best one that `tells` a version.
+    fn file(&self, tells: &dyn Fn(&str) -> bool) -> Option<(&str, Says)> {
+        let of = |is_back| if is_back { Says::Back } else { Says::AsLeft };
+        let telling = self.versioned.iter().filter(|(path, _)| tells(path)).min_by_key(|(_, stands)| *stands);
+        match telling {
+            // What replaced it tells its own version.
+            Some((_, Stands::Changed)) => None,
+            Some((path, stands)) => Some((path, of(*stands == Stands::Back))),
+            None => self.path.as_deref().map(|path| (path, of(self.is_back))),
+        }
+    }
+
     /// As its file alone proves it.
     fn undone(&self) -> Run {
         Run { version: String::new(), offered: Offered::Newer, ..self.clone() }
@@ -153,7 +189,7 @@ impl Run {
     fn is_untouched(&self, source: Source, proof: &Proof) -> bool {
         let is_exact = |(title, mark): &(u64, Mark)| *proof == Proof::Title(*title) && mark.is_exact();
         match source {
-            Source::File => self.has_build,
+            Source::File => self.has_build || matches!(proof, Proof::Path(_)),
             Source::Title => self.titles.iter().any(is_exact),
             Source::Record => false,
         }
@@ -234,9 +270,12 @@ fn correct(
     for app in apps {
         let release = app.release;
         let now = |id| titles::family(look.rows, id).map(|title| times.of(title));
-        let here = app.here(&|mark, id| has_title(release, mark, id), &now);
+        let tells =
+            |path: &str| look.alone(release, &Proof::Path(path.into())).is_some_and(|read| read.version.is_some());
+        let here = app.here(&|mark, id| has_title(release, mark, id), &now, &tells);
         // Its own copy speaks, whatever others stand beside it.
-        let Some((run, proof, is_own)) = here else { continue };
+        let Some(Speaker { run, proof, says }) = here else { continue };
+        let is_own = says != Says::Read;
         let place = found.binary_search_by_key(&release, |app| app.release);
         // The program was not placed by the note's runs.
         if !run.has_program && place.is_ok_and(|at| found[at].proofs.iter().any(shows_program)) {
@@ -245,7 +284,7 @@ fn correct(
         let every = place.ok().map(|at| found.remove(at));
         let (proofs, readiness) = every.as_ref().map_or_default(|app| (app.proofs.clone(), app.readiness));
         let title = if let Proof::Title(id) = proof { titles::family(look.rows, id) } else { None };
-        let undone = (run.is_back && matches!(proof, Proof::Path(_))).then(|| run.undone());
+        let undone = (says == Says::Back).then(|| run.undone());
         let run = undone.as_ref().unwrap_or(run);
         // The table may not name the title its script installs.
         let read = every.filter(|app| !is_own && app.proofs.contains(&proof)).or_else(|| look.alone(release, &proof));
