@@ -57,6 +57,11 @@ impl FileCursor {
         self.allowance = bytes;
     }
 
+    /// Bytes it may still read.
+    pub(super) fn allowed(&self) -> u64 {
+        self.allowance
+    }
+
     pub(super) fn seek_to(&mut self, at: u64) {
         self.pos = at.min(self.size);
     }
@@ -180,7 +185,12 @@ pub trait Decoder: Send {
     /// Fills `out` from where it stands; zero at the end.
     fn read(&mut self, out: &mut [Frame]) -> io::Result<usize>;
     /// Moves near `frame`, to where it says; refused, it stays.
-    fn seek(&mut self, frame: u64) -> io::Result<u64>;
+    fn seek(&mut self, frame: u64) -> io::Result<u64> {
+        let mut left = SEEK_BYTES_MAX;
+        self.seek_within(frame, &mut left)
+    }
+    /// As `seek`; what it reads comes off `left` bytes.
+    fn seek_within(&mut self, frame: u64, left: &mut u64) -> io::Result<u64>;
     /// Lets the file go.
     fn close(&mut self);
 }

@@ -5,7 +5,7 @@ use std::io;
 use super::{FlacState, Layout};
 use crate::bytes::u16_be;
 use crate::music::damaged;
-use crate::music::decode::{BLOCK_BYTES_MAX, FileCursor, SEEK_BYTES_MAX};
+use crate::music::decode::{BLOCK_BYTES_MAX, FileCursor};
 
 /// Maximum byte span decoded linearly rather than bisecting.
 const LINEAR_SEEK_BYTES: u64 = 32 * 1024;
@@ -278,11 +278,12 @@ impl FlacState {
         Err(damaged())
     }
 
-    pub(super) fn seek_to(&mut self, frame: u64, samples: &mut Vec<i32>) -> io::Result<u64> {
+    pub(super) fn seek_to(&mut self, frame: u64, samples: &mut Vec<i32>, left: &mut u64) -> io::Result<u64> {
         let (at, into, length) = (self.cursor.position(), self.cursor_in_block, self.block_len);
         let (block_at, current) = (self.block_at, self.current_frame);
-        self.cursor.allow(SEEK_BYTES_MAX);
+        self.cursor.allow(*left);
         let sought = self.find_frame(frame, samples);
+        *left = self.cursor.allowed();
         if sought.is_err() {
             self.cursor.allow(BLOCK_BYTES_MAX);
             self.clear_block();

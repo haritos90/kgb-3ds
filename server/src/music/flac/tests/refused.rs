@@ -140,3 +140,34 @@ fn a_song_resumed_in_its_damaged_part_begins_near_it() {
     // The seek refused, then the damage reached.
     assert_eq!(bench.failed(), ["/0.flac"; 2]);
 }
+
+#[test]
+fn a_refused_start_shows_the_place_it_stands_at() {
+    const BLOCK: usize = 4096;
+    const BLOCKS: usize = 120;
+    // One number, one channel, 16 bits: each block as long.
+    const BLOCK_BYTES: usize = 6 + 1 + 2 * BLOCK + 2;
+    let level = |block: usize| block as i16 * 100;
+    let samples: Vec<i32> = (0..BLOCKS * BLOCK).map(|at| i32::from(level(at / BLOCK))).collect();
+    let spec = FlacSpec {
+        rate: 8000,
+        channels: 1,
+        bits: 16,
+        block_size: BLOCK as u16,
+        with_seektable: true,
+        with_picture: false,
+        comments: &[],
+    };
+    let mut song = encode_flac(&samples, &spec);
+    let first = song.len() - BLOCKS * BLOCK_BYTES;
+    let block = |at: usize| first + at * BLOCK_BYTES;
+    // Block 90 lies in place of the fifth; noise follows.
+    song.copy_within(block(90)..block(91), block(5));
+    song[block(9)..].fill(0x55);
+    let mut bench = Bench::of("flac-refused-place", &[song]);
+    let millis = |block: usize| (block * BLOCK) as u64 / 8;
+    bench.play(millis(80));
+    assert_eq!(bench.player.view(&bench.out).elapsed, millis(90));
+    bench.turn(BLOCK);
+    assert_eq!(bench.out.played[BLOCK / 2][0], level(90));
+}

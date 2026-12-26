@@ -2,6 +2,7 @@
 
 use std::io;
 
+use super::super::decode::SEEK_BYTES_MAX;
 use super::super::queue::Repeat;
 use super::super::{Format, Kind, unsupported};
 use super::feed::clamped_start_frame;
@@ -162,7 +163,8 @@ impl Player {
     /// Seeks to `frame`, or near before it if refused.
     fn seek_near(&mut self, track: usize, format: Format, frame: u64) -> u64 {
         let decoder = self.decoders.of(format.codec);
-        let cause = match decoder.seek(frame) {
+        let mut left = SEEK_BYTES_MAX;
+        let cause = match decoder.seek_within(frame, &mut left) {
             Ok(at) => return at,
             Err(cause) => cause,
         };
@@ -170,9 +172,12 @@ impl Player {
         let (mut stands, mut refused) = (0, frame);
         for _ in 0..NEAR_TRIES {
             let middle = stands + (refused - stands) / 2;
-            match decoder.seek(middle) {
-                Ok(at) if at < refused => stands = at,
-                _ => refused = middle,
+            match decoder.seek_within(middle, &mut left) {
+                Ok(at) => stands = at,
+                Err(_) => refused = middle,
+            }
+            if stands >= refused {
+                break;
             }
         }
         self.tell_unsought(track, cause);

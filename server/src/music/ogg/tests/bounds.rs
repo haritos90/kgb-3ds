@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::super::page::OGG_MAGIC;
 use super::super::*;
 use super::edge::{extract_audio_packets, make_ident_packet, write_raw_page};
@@ -5,7 +7,9 @@ use super::resync::{drain_checked, page_spans};
 use super::{build_setup_packet, encode_ogg_sine, write_ogg_page};
 use crate::bytes::u64_le;
 use crate::failure::Failure;
-use crate::music::tests::{Counting, put};
+use crate::music::player::{Command, Player, Status};
+use crate::music::queue::Track;
+use crate::music::tests::{Counting, Fake, put};
 use crate::platform::Fs;
 
 const MIB: usize = 1024 * 1024;
@@ -52,6 +56,22 @@ fn a_seek_among_false_pages_reads_little_and_leaves_the_song_where_it_stood() {
     let mut second = vec![[0i16; 2]; 3000];
     assert_eq!(decoder.read(&mut second).unwrap(), second.len());
     assert_eq!([first, second].concat(), expected, "the song moved");
+}
+
+#[test]
+fn a_start_among_false_pages_reads_no_more_than_one_seek() {
+    let bytes = split_by(&false_pages(24 * MIB));
+    let fs = Counting::on("ogg-false-start");
+    opened(&fs, &bytes);
+    let to_open = fs.bytes();
+    let song = Track { path: "/song.ogg".into(), title: String::new(), detail: String::new(), millis: None };
+    let (mut player, mut out) = (Player::new(), Fake::default());
+    let start_ms = LENGTH as u64 * 3 / 4 * 1000 / 22_050;
+    player.apply(Command::Play { tracks: Arc::new([song]), first: 0, seed: 1, start_ms }, &fs, &mut out);
+    let read = fs.bytes() - 2 * to_open;
+    assert!(read < 5 * MIB, "{read} read");
+    player.step(&fs, &mut out);
+    assert_eq!(player.view(&out).status, Status::Playing);
 }
 
 #[test]

@@ -374,9 +374,9 @@ impl Decoder for Flac {
         Ok(given)
     }
 
-    fn seek(&mut self, frame: u64) -> io::Result<u64> {
+    fn seek_within(&mut self, frame: u64, left: &mut u64) -> io::Result<u64> {
         let Some(state) = self.state.as_mut() else { return Ok(0) };
-        state.seek_to(frame, &mut self.samples)
+        state.seek_to(frame, &mut self.samples, left)
     }
 
     fn close(&mut self) {

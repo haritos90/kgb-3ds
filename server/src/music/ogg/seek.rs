@@ -7,7 +7,6 @@ use lewton::audio::PreviousWindowRight;
 use super::OggState;
 use super::page::{Held, ScanSpan, find_page};
 use crate::music::damaged;
-use crate::music::decode::SEEK_BYTES_MAX;
 
 const SEEK_BISECT_MAX: usize = 20;
 /// Frames decoded unheard on the way to a place.
@@ -42,10 +41,11 @@ impl OggState {
         (self.pcm, self.pcm_pos) = (stood.pcm, stood.pcm_pos);
     }
 
-    pub(super) fn seek_to(&mut self, frame: u64) -> io::Result<u64> {
+    pub(super) fn seek_to(&mut self, frame: u64, left: &mut u64) -> io::Result<u64> {
         let stood = self.hold();
-        self.demux.cursor.allow(SEEK_BYTES_MAX);
+        self.demux.cursor.allow(*left);
         let sought = self.find_frame(frame);
+        *left = self.demux.cursor.allowed();
         if sought.is_err() {
             self.take_back(stood);
         }

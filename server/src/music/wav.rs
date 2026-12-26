@@ -217,7 +217,7 @@ impl Decoder for Wav {
         Ok(frames)
     }
 
-    fn seek(&mut self, frame: u64) -> io::Result<u64> {
+    fn seek_within(&mut self, frame: u64, _: &mut u64) -> io::Result<u64> {
         let Some(layout) = self.layout else { return Ok(0) };
         let frame = frame.min(layout.frames());
         self.at = layout.data_at + frame * layout.frame_bytes();

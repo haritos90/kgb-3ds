@@ -450,7 +450,7 @@ impl Decoder for Mp3 {
     }
 
     /// Seeks via Xing or VBRI TOC, else linear bytes.
-    fn seek(&mut self, frame: u64) -> io::Result<u64> {
+    fn seek_within(&mut self, frame: u64, _: &mut u64) -> io::Result<u64> {
         let Some(layout) = self.layout else { return Ok(0) };
         let playable = layout.format.frames.unwrap_or(0);
         let target = frame.min(playable);
