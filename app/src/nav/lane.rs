@@ -43,45 +43,65 @@ pub fn mark_finished() {
 }
 
 struct Slot<T> {
-    is_busy: bool,
-    done: Option<T>,
+    /// From a job's start until its result waits.
+    is_busy: AtomicBool,
+    /// Whether `done` holds one: a look takes no lock.
+    has_done: AtomicBool,
+    done: Mutex<Option<T>>,
 }
 
-/// Frees the lane even when a job panics.
-struct Busy<T>(Arc<Mutex<Slot<T>>>);
-
-impl<T> Drop for Busy<T> {
-    fn drop(&mut self) {
-        self.0.locked().is_busy = false;
+impl<T> Slot<T> {
+    fn leave(&self, result: T) {
+        let mut done = self.done.locked();
+        *done = Some(result);
+        self.has_done.store(true, Ordering::Release);
     }
 }
 
-pub struct Lane<T>(Arc<Mutex<Slot<T>>>);
+/// Frees the lane even when a job panics.
+struct Busy<'a>(&'a AtomicBool);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+pub struct Lane<T>(Arc<Slot<T>>);
 
 impl<T> Default for Lane<T> {
     fn default() -> Lane<T> {
-        Lane(Arc::new(Mutex::new(Slot { is_busy: false, done: None })))
+        Lane(Arc::new(Slot {
+            is_busy: AtomicBool::new(false),
+            has_done: AtomicBool::new(false),
+            done: Mutex::new(None),
+        }))
     }
 }
 
 impl<T: Send + 'static> Lane<T> {
     /// No job runs and no result waits.
     pub fn is_free(&self) -> bool {
-        let slot = self.0.locked();
-        !slot.is_busy && slot.done.is_none()
+        // In this order: a job leaves its result, then ends.
+        !self.is_running() && !self.has_result()
     }
 
     /// A job runs; what the last one left may wait.
     pub fn is_running(&self) -> bool {
-        self.0.locked().is_busy
+        self.0.is_busy.load(Ordering::Acquire)
     }
 
     pub fn has_result(&self) -> bool {
-        self.0.locked().done.is_some()
+        self.0.has_done.load(Ordering::Acquire)
     }
 
     pub fn take(&self) -> Option<T> {
-        self.0.locked().done.take()
+        if !self.has_result() {
+            return None;
+        }
+        let mut done = self.0.done.locked();
+        self.0.has_done.store(false, Ordering::Release);
+        done.take()
     }
 
     /// Runs `job` on a thread; false when none was free.
@@ -91,22 +111,26 @@ impl<T: Send + 'static> Lane<T> {
 
     /// As `start`, on the thread `worker`.
     pub fn start_as(&self, app: &App, worker: Worker, job: impl FnOnce() -> T + Send + 'static) -> bool {
-        self.0.locked().is_busy = true;
         let (slot, signals) = (self.0.clone(), app.signals);
-        let run = Box::new(move || {
-            let busy = Busy(slot.clone());
-            let done = job();
-            slot.locked().done = Some(done);
+        let run = move || {
+            let busy = Busy(&slot.is_busy);
+            slot.leave(job());
             drop(busy);
             signals.mark_finished();
-        });
-        let started = app.plat.spawn(worker, run).is_ok();
-        if !started {
-            self.0.locked().is_busy = false;
-            app.signals.refused.store(true, Ordering::Relaxed);
-        }
-        started
+        };
+        launch(app, worker, &self.0.is_busy, Box::new(run))
     }
+}
+
+/// Runs a lane's job; one copy for every result.
+fn launch(app: &App, worker: Worker, is_busy: &AtomicBool, run: Box<dyn FnOnce() + Send>) -> bool {
+    is_busy.store(true, Ordering::Relaxed);
+    let is_started = app.plat.spawn(worker, run).is_ok();
+    if !is_started {
+        is_busy.store(false, Ordering::Relaxed);
+        app.signals.refused.store(true, Ordering::Relaxed);
+    }
+    is_started
 }
 
 #[cfg(test)]
@@ -120,6 +144,22 @@ mod tests {
     fn a_new_app_hears_what_the_console_marks() {
         let app = App::new(Arc::new(Fake::new()), card("lane-console"));
         assert!(std::ptr::eq(app.signals, &raw const SIGNALS));
+    }
+
+    #[test]
+    fn a_result_waits_until_it_is_taken() {
+        let bench = Bench::new("lane-result", None);
+        let lane = Lane::default();
+        let told = |lane: &Lane<u8>| (lane.is_running(), lane.has_result(), lane.is_free());
+        assert_eq!(told(&lane), (false, false, true));
+        assert!(lane.start(&bench.app, || 1));
+        assert_eq!(told(&lane), (false, true, false));
+        // A result not taken gives way to the next.
+        assert!(lane.start(&bench.app, || 2));
+        assert_eq!((lane.take(), lane.take()), (Some(2), None));
+        bench.fake.is_full.store(true, Ordering::Relaxed);
+        assert!(!lane.start(&bench.app, || 3));
+        assert_eq!(told(&lane), (false, false, true));
     }
 
     #[test]
