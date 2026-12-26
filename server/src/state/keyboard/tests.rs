@@ -30,7 +30,9 @@ fn begin_under_it(is_kept: bool, what: &str, begin: impl FnOnce(&Arc<State>) -> 
         scope.spawn(move || tells.send(begin(state)).unwrap());
         if is_kept {
             assert!(is_silent(&told) && state.transfer_count() == 0, "{what} began under it");
-            assert!(state.open_keyboard().is_none());
+            // Counted meanwhile, so no keyboard opens before it runs.
+            let count = |door: &Door| door.starting + door.others;
+            wait_until(|| count(&state.keyboard.door.locked()) == 1, what);
             open = None;
         }
         let active = told.recv_timeout(PATIENCE).expect(what);
