@@ -57,7 +57,7 @@ pub struct Here {
     titles: HashSet<u64>,
     /// The homebrew and noted among them, and the `.3dsx` files.
     rows: Vec<Row>,
-    /// Read once for every store.
+    /// Read once for every store, before any later run.
     times: Times,
 }
 
@@ -266,7 +266,10 @@ pub fn owned(
 ) -> Vec<Owned> {
     let (apps, rows, origin) = (&catalogue.releases.releases, &console.here.rows, store.origin());
     let names = apps.iter().map(|app| app.name.as_str()).collect();
-    let titles = Titles { rows, signed: console.signed, times: &console.here.times };
+    // An app just updated has a newer title.
+    let runs = console.notes.installed.iter().filter(|run| run.origin == origin);
+    let times = console.here.times.renewed(console.fs, rows, runs);
+    let titles = Titles { rows, signed: console.signed, times: &times };
     let claimed = claimed(console.signed, apps);
     let evidence = Evidence { console, origin: origin.clone(), apps, names, claimed, titles };
     let placed = Placed::read_added(console.fs, apps, job);

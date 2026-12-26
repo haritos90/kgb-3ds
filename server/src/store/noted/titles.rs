@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::homebrew::Release;
 use crate::platform::Fs;
-use crate::store::note::{Mark, Noted, Stamp};
+use crate::store::note::{Installed, Mark, Noted, Stamp};
 use crate::titles::installed::Dates;
 use crate::titles::rows::Row;
 use crate::titles::{Family, claimed};
@@ -19,6 +19,18 @@ impl Times {
         let dates = Dates::new(fs);
         let ids: HashSet<u64> = noted.all().flat_map(|run| run.placed.titles()).collect();
         Times(ids.into_iter().filter_map(|id| Some((id, dates.of_id(id)?))).collect())
+    }
+
+    /// The same, looking again where `runs` tell of another copy.
+    pub fn renewed<'a>(&self, fs: &dyn Fs, rows: &[Row], runs: impl Iterator<Item = &'a Installed>) -> Times {
+        let (mut times, dates) = (self.clone(), Dates::new(fs));
+        for (run, id) in runs.flat_map(|run| run.placed.titles().map(move |id| (run, id))) {
+            let is_another = |(title, mark): (&Family, Mark)| !mark.is_of(self.of(title));
+            if family(rows, id).zip(run.mark(id)).is_some_and(is_another) {
+                times.0.extend(dates.of_id(id).map(|on| (id, on)));
+            }
+        }
+        times
     }
 
     /// When the folder of the title `id` says so.

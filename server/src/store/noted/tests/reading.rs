@@ -4,6 +4,7 @@ use super::*;
 use crate::catalog::Class;
 use crate::firm::{FirmFile, Luma};
 use crate::homebrew::known;
+use crate::store::note::Stamp;
 use crate::time::DAY_SECONDS;
 
 pub(super) const NEWEST: (&str, &str) = ("v5.3.0", "2026-05-01");
@@ -371,8 +372,17 @@ fn every_added_store_goes_by_one_reading_of_the_titles_times() {
         // The kept list lags behind the folder.
         card.here(&[Title { installed: Some(LATE), ..paddle(number(1, 0)) }], &[])
     };
-    let (later, first) = (here(LATE + 2 * DAY_SECONDS), here(LATE));
-    assert!(later != first && first == here(LATE));
     let stands = |here: &Here| card.added_by(here, &[listed(None)], &[]).app(0).unwrap().standing;
-    assert_eq!([stands(&later), stands(&first)], [Shown::Update, Shown::Installed]);
+    let first = here(LATE);
+    assert!(first.eq(&here(LATE)));
+    let later = here(LATE + 2 * DAY_SECONDS);
+    assert!(later.ne(&first));
+    // The title of the first is another by now.
+    assert_eq!([stands(&first), stands(&later)], [Shown::Installed, Shown::Update]);
+    // KGB then installed it anew: that copy is looked up.
+    let mut placed = Placed::default();
+    let (number, installed) = (Some(number(1, 0)), Some(LATE + 2 * DAY_SECONDS));
+    placed.land_title(PADDLE, Stamp { number, installed, is_late: false });
+    card.keep(note::Installed { placed, ..run(&origin, NEWEST) });
+    assert_eq!([stands(&first), stands(&later)], [Shown::Installed; 2]);
 }
