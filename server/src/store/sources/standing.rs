@@ -15,7 +15,7 @@ use crate::store::script::Plan;
 use crate::store::unistore::Catalogue;
 use crate::store::words::drawn;
 use crate::title_id;
-use crate::titles::found::{Installed, Placed, Proof, found_added};
+use crate::titles::found::{Installed, Look, Placed, Proof, found_added};
 use crate::titles::rows::{Row, RowId, Section};
 use crate::titles::title_type::installed_version;
 use crate::version::Version;
@@ -259,9 +259,10 @@ pub fn owned(
         };
         evidence.is_free(row, proof) && (is_placed || evidence.is_noted(row, proof))
     };
+    let look = Look { placed: &placed, rows, releases: apps };
     let found = found_added(&placed, rows, apps, &may_prove);
     let has_title = |id| console.here.titles.contains(&id);
-    let Corrected { found, told } = corrected(console.fs, (console.notes, &origin), found, rows, &has_title, apps);
+    let Corrected { found, told } = corrected(console.fs, (console.notes, &origin), found, &look, &has_title);
     let each = found.into_iter().map(|found| {
         let told = told.iter().find(|app| app.release == found.release);
         Owned { found, is_noted: told.is_some(), is_ahead: told.is_some_and(|app| app.is_ahead) }

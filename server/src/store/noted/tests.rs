@@ -30,6 +30,7 @@ use crate::titles::ready::Readiness;
 use crate::titles::rows::{outdated, rows};
 use crate::titles::table::KeptTable;
 
+mod copies;
 mod reading;
 
 /// 2026-11-20, after the releases here, and 2016-01-01.

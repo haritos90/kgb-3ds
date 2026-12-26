@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::found::{self, Installed, Placed, Shared};
+use super::found::{self, Installed, Look, Placed, Shared};
 use super::launcher::Launcher;
 use super::ready::Programs;
 use super::rows::Row;
@@ -52,6 +52,11 @@ impl KeptTable {
         let launcher = Launcher::read(fs, known.launcher.as_ref());
         let placed = Placed::read(fs, &releases.releases, &shared, launcher.as_ref(), job);
         KeptTable { read_at: now, placed, releases, shared, launcher, programs: Programs::read(fs), stamp }
+    }
+
+    /// The table's apps beside `rows` and its files.
+    pub fn look<'a>(&'a self, rows: &'a [Row]) -> Look<'a> {
+        Look { placed: &self.placed, rows, releases: &self.releases.releases }
     }
 
     /// The table's apps on the console, from `rows` and files.

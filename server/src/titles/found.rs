@@ -8,8 +8,9 @@ use super::ready::Readiness;
 use super::rows::{self, News, Row, Section};
 use super::{Family, title_type};
 use crate::card::dirs;
+use crate::firm::{self, Firm};
 use crate::homebrew::standing::{self, Standing};
-use crate::homebrew::{Release, words};
+use crate::homebrew::{Release, known, words};
 use crate::paths;
 use crate::platform::Fs;
 use crate::state::Transfer;
@@ -158,6 +159,36 @@ impl Shown {
             readiness: family.readiness,
         }
     }
+
+    fn firm(firm: &Firm, release: &Release) -> Shown {
+        let version = firm.version().map(|version| version.to_string());
+        Shown {
+            proof: firm.file().map_or(Proof::Running, |file| Proof::Scanned(file.path.clone())),
+            rank: if version.is_some() { Rank::Read } else { Rank::Dated },
+            standing: firm::standing(Some(release), firm),
+            is_told: version.is_some(),
+            version,
+            source: Source::File,
+            is_shared: false,
+            readiness: None,
+        }
+    }
+
+    /// What `row` tells if `proof` names that copy.
+    fn copy(row: &Row, proof: &Proof, release: &Release) -> Option<Shown> {
+        match (row, proof) {
+            (Row::Title { family, .. }, Proof::Title(id)) => (family.id == *id).then(|| Shown::title(family, release)),
+            (Row::File { file, .. }, Proof::Scanned(path) | Proof::Path(path)) => {
+                paths::is_same(&file.path, path).then(|| scanned(file, release))
+            }
+            (Row::Firm { firm, .. }, Proof::Scanned(path) | Proof::Path(path)) => {
+                // The Luma3DS that runs came from this file.
+                let own = firm.file().map_or(known::BOOT_FIRM, |file| &file.path);
+                paths::is_same(own, path).then(|| Shown::firm(firm, release))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// An app of the table found on the console.
@@ -266,6 +297,27 @@ enum Table {
     Other,
 }
 
+/// What the scans showed, beside a store's apps.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    pub placed: &'a Placed,
+    pub rows: &'a [Row],
+    pub releases: &'a [Release],
+}
+
+impl Look<'_> {
+    /// The app at `at` as `proof`'s copy alone shows it.
+    pub(crate) fn alone(&self, at: usize, proof: &Proof) -> Option<Installed> {
+        let release = &self.releases[at];
+        let is_it = |own: &&Placement| {
+            own.release == at && matches!(proof, Proof::Path(path) if paths::is_same(&own.path, path))
+        };
+        let placed = self.placed.0.iter().filter(is_it).map(|own| Shown::placed(own, release));
+        let shown = self.rows.iter().filter_map(|row| Shown::copy(row, proof, release)).chain(placed);
+        installed(at, release, shown.collect())
+    }
+}
+
 /// The apps of `releases` that `rows` or the card show.
 pub fn found(placed: &Placed, rows: &[Row], releases: &[Release], shared: &Shared) -> Vec<Installed> {
     let rows: Vec<(&Row, bool)> = rows.iter().map(|row| (row, shared.has(row))).collect();
@@ -325,19 +377,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
             let is_listed = is_its(news) || homebrew::lists_file(release, file.file_name());
             is_listed.then(|| scanned(file, release))
         }
-        Row::Firm { firm, news } if is_its(news) => {
-            let version = firm.version().map(|version| version.to_string());
-            Some(Shown {
-                proof: firm.file().map_or(Proof::Running, |file| Proof::Scanned(file.path.clone())),
-                rank: if version.is_some() { Rank::Read } else { Rank::Dated },
-                standing: news.standing,
-                is_told: version.is_some(),
-                version,
-                source: Source::File,
-                is_shared: false,
-                readiness: None,
-            })
-        }
+        Row::Firm { firm, news } if is_its(news) => Some(Shown::firm(firm, release)),
         Row::Firm { .. } | Row::Section { .. } | Row::Rom { .. } => None,
     }
 }
@@ -364,11 +404,6 @@ pub(crate) fn without_title<'a>(release: &Release, mut proofs: impl Iterator<Ite
     // Other apps with a title also come as a file.
     let has_title = release.ids.iter().any(|id| Kind::of(*id) == Kind::DsiWare);
     (has_title && !proofs.any(shows_program)).then_some(Readiness::NoTitle)
-}
-
-/// The app of `release` as its title alone shows it.
-pub(crate) fn of_title(at: usize, release: &Release, family: &Family) -> Option<Installed> {
-    installed(at, release, vec![Shown::title(family, release)])
 }
 
 /// The release at `release`, when any proof shows it.

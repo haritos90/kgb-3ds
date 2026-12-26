@@ -4,28 +4,28 @@ use super::*;
 use crate::firm::{FirmFile, Luma};
 use crate::time::DAY_SECONDS;
 
-const NEWEST: (&str, &str) = ("v5.3.0", "2026-05-01");
-const OLDER: (&str, &str) = ("v5.2.0", "2026-04-01");
+pub(super) const NEWEST: (&str, &str) = ("v5.3.0", "2026-05-01");
+pub(super) const OLDER: (&str, &str) = ("v5.2.0", "2026-04-01");
 const NEWER: (&str, &str) = ("v5.4.0", "2026-06-01");
 
 /// How an app stands, its version, and what tells them.
-type Told = (Shown, Option<String>, Source);
+pub(super) type Told = (Shown, Option<String>, Source);
 
-fn told(standing: Shown, version: &str, source: Source) -> Told {
+pub(super) fn told(standing: Shown, version: &str, source: Source) -> Told {
     (standing, Some(version).filter(|version| !version.is_empty()).map(Into::into), source)
 }
 
-const fn number(major: u16, minor: u16) -> u16 {
+pub(super) const fn number(major: u16, minor: u16) -> u16 {
     major << 10 | minor << 4
 }
 
 /// Paddle's newest release; the table may tell its package's number.
-fn listed(packed: Option<u16>) -> Release {
+pub(super) fn listed(packed: Option<u16>) -> Release {
     Release { ids: vec![0xF_A001], packed, ..app("Paddle", NEWEST.0, NEWEST.1) }
 }
 
 /// A run of Paddle at `LATE` that installed its title.
-fn run(origin: &Origin, (version, released): (&str, &str)) -> note::Installed {
+pub(super) fn run(origin: &Origin, (version, released): (&str, &str)) -> note::Installed {
     let mut placed = Placed::default();
     placed.add_title(PADDLE);
     note::Installed {
@@ -42,7 +42,7 @@ fn run(origin: &Origin, (version, released): (&str, &str)) -> note::Installed {
 
 impl Card {
     /// What is told of the only one of `releases`.
-    fn told(&self, origin: &Origin, release: &Release, titles: &[Title]) -> Told {
+    pub(super) fn told(&self, origin: &Origin, release: &Release, titles: &[Title]) -> Told {
         let apps = self.apps_of(origin, std::slice::from_ref(release), titles);
         let app = apps.app(0).unwrap();
         let found = app.found.unwrap();

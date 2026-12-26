@@ -9,7 +9,7 @@ use crate::platform::Fs;
 use crate::time::DAY_SECONDS;
 use crate::titles::Family;
 pub use crate::titles::found::shows_program;
-use crate::titles::found::{self as found_apps, Installed, Proof, Source};
+use crate::titles::found::{self as found_apps, Installed, Look, Proof, Source};
 use crate::titles::rows::Row;
 use crate::version::Version;
 
@@ -115,21 +115,17 @@ impl Run {
         !(read.is_told || is_agreed)
     }
 
-    /// The app of `release` as the note alone tells it.
-    fn recorded(&self, at: usize, proofs: Vec<Proof>, title: Option<&Family>, release: &Release) -> Installed {
-        let readiness = match proofs.first() {
-            Some(Proof::Title(_)) => title.and_then(|title| title.readiness),
-            _ => found_apps::without_title(release, proofs.iter()),
-        };
+    /// The app at `release` as the note alone tells it.
+    fn recorded(&self, release: usize) -> Installed {
         Installed {
-            release: at,
-            proofs,
+            release,
+            proofs: Vec::new(),
             standing: self.standing(),
             version: Some(self.version.clone()).filter(|version| !version.is_empty()),
             source: Source::Record,
             is_shared: false,
             is_told: false,
-            readiness,
+            readiness: None,
         }
     }
 }
@@ -153,20 +149,18 @@ pub(super) fn corrected(
     fs: &dyn Fs,
     (noted, origin): (&Noted, &Origin),
     found: Vec<Installed>,
-    rows: &[Row],
+    look: &Look<'_>,
     has_title: &dyn Fn(u64) -> bool,
-    releases: &[Release],
 ) -> Corrected {
-    correct(&NotedApp::all(fs, noted, origin, releases), found, rows, has_title, releases)
+    correct(&NotedApp::all(fs, noted, origin, look.releases), found, look, has_title)
 }
 
 #[optimize(size)]
 fn correct(
     apps: &[NotedApp],
     mut found: Vec<Installed>,
-    rows: &[Row],
+    look: &Look<'_>,
     has_title: &dyn Fn(u64) -> bool,
-    releases: &[Release],
 ) -> Corrected {
     let mut told = Vec::new();
     for app in apps {
@@ -176,25 +170,22 @@ fn correct(
         if !run.has_program && place.is_ok_and(|at| found[at].proofs.iter().any(shows_program)) {
             continue;
         }
-        let title = if let Proof::Title(id) = proof { family(rows, id) } else { None };
-        let (at, read) = match place {
-            Ok(at) => (at, Some(found.remove(at))),
-            // The table may not name the title its script installs.
-            Err(at) => (at, title.and_then(|title| found_apps::of_title(release, &releases[release], title))),
-        };
+        let every = place.ok().map(|at| found.remove(at));
+        let (proofs, readiness) = every.as_ref().map_or_default(|app| (app.proofs.clone(), app.readiness));
+        let title = if let Proof::Title(id) = proof { family(look.rows, id) } else { None };
+        // Its own copy speaks, whatever others stand beside it.
         let is_own = title.is_none_or(|title| run.installed(title.installed));
+        // The table may not name the title its script installs.
+        let read = every.filter(|_| !is_own).or_else(|| look.alone(release, &proof));
         let tells = is_own && read.as_ref().is_none_or(|read| run.tells_beyond(read));
         let is_alike = read.as_ref().and_then(|read| read.version.as_ref()).is_some_and(|version| run.is_of(version));
         told.push(Told { release, is_ahead: run.offered == Offered::Older && (tells || is_alike) });
-        let shown = match read {
-            // Only the note tells which app a shared file is.
-            Some(read) if !tells => Installed { proofs: joined(read.proofs, proof, false), is_shared: false, ..read },
-            read => {
-                let proofs = joined(read.map_or_default(|read| read.proofs), proof, true);
-                run.recorded(release, proofs, title, &releases[release])
-            }
-        };
-        found.insert(at, shown);
+        let shown = read.filter(|_| !tells).unwrap_or_else(|| run.recorded(release));
+        let proofs = joined(proofs, proof, is_own);
+        let readiness = readiness.or_else(|| title.and_then(|title| title.readiness));
+        let readiness = readiness.or_else(|| found_apps::without_title(&look.releases[release], proofs.iter()));
+        // Only the note tells which app a shared file is.
+        found.insert(place.unwrap_or_else(|at| at), Installed { proofs, is_shared: false, readiness, ..shown });
     }
     Corrected { found, told }
 }
@@ -225,16 +216,11 @@ impl NotedApps {
 
     /// `found` with what notes alone tell, and those ahead.
     #[optimize(size)]
-    pub fn corrected(
-        &self,
-        mut found: Vec<Installed>,
-        rows: &[Row],
-        releases: &[Release],
-    ) -> (Vec<Installed>, Vec<usize>) {
+    pub fn corrected(&self, mut found: Vec<Installed>, look: &Look<'_>) -> (Vec<Installed>, Vec<usize>) {
         found.iter_mut().for_each(|app| app.proofs.retain(|proof| !self.is_of_another(proof)));
         found.retain(|app| !app.proofs.is_empty());
-        let has_title = |id| family(rows, id).is_some();
-        let Corrected { found, told } = correct(&self.apps, found, rows, &has_title, releases);
+        let has_title = |id| family(look.rows, id).is_some();
+        let Corrected { found, told } = correct(&self.apps, found, look, &has_title);
         (found, told.iter().filter(|app| app.is_ahead).map(|app| app.release).collect())
     }
 }

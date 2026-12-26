@@ -12,7 +12,7 @@ use crate::store::noted::NotedApps;
 use crate::store::tests::card::place;
 use crate::store::tests::{answer, look, order, question};
 use crate::store::unistore::tests::{download, honest};
-use crate::titles::found::Proof;
+use crate::titles::found::{self, Proof};
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families as families;
 use crate::titles::rows::{Row, rows};
@@ -384,7 +384,8 @@ fn an_app_one_step_back_is_outdated_whatever_the_scan_tells() {
         let standing = || {
             let notes = rig.store.noted().unwrap().installed;
             let own = seen(&shop, app.clone(), &[], &notes, &[]).pop().map(|own| (own.standing, own.version));
-            let (mut table, _) = NotedApps::read(rig.fs.as_ref(), &app).corrected(Vec::new(), &[], &app);
+            let look = found::Look { placed: &found::Placed::default(), rows: &[], releases: &app };
+            let (mut table, _) = NotedApps::read(rig.fs.as_ref(), &app).corrected(Vec::new(), &look);
             own.or_else(|| table.pop().map(|own| (own.standing, own.version)))
         };
         for text in ["one", "newer"] {
