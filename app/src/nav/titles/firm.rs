@@ -11,7 +11,7 @@ use super::card::{self, Offer};
 use super::panel::{NONE, fact};
 use super::patching;
 use super::properties::{flagged, group, moment};
-use super::release::{self, Recorded, dated, tone};
+use super::release::{self, dated, tone};
 use crate::language;
 use crate::nav::Frame;
 
@@ -66,18 +66,19 @@ pub(super) fn groups(frame: &Frame, firm: &Firm, running: Option<bool>) -> Vec<F
 
 impl State {
     /// A FIRM's card: Via is Luma3DS for its payloads.
-    pub(super) fn firm_card(&self, frame: &Frame, firm: &Firm, news: &News, record: Option<Recorded>) -> TitleDetail {
+    pub(super) fn firm_card(&self, frame: &Frame, firm: &Firm, news: &News, record: Option<&str>) -> TitleDetail {
         let release = self.release(news);
         let file = firm.file();
         let version = firm.version().map_or_default(|version| version.to_string());
-        let latest = if version.is_empty() { card::dash() } else { card::newer(news.standing, release) };
+        let is_unknown = version.is_empty() && record.is_none();
+        let latest = if is_unknown { card::dash() } else { card::newer(news.standing, release) };
         let offer = Offer::new(CardType::Homebrew)
             .said(Attribute::Type, Some(Label::TitleTypeHomebrew))
             .with(Attribute::Form, card::plain(file.map_or_default(|_| card::file_form(Label::FormFirm))))
             .said(Attribute::Via, file.filter(|file| file.is_payload()).map(|_| Label::ViaLuma))
             .with(Attribute::Version, card::plain(version))
             .with(Attribute::Latest, latest)
-            .recorded(record, release);
+            .recorded(record);
         offer.detail(release::display(release, firm.name()).to_string(), frame.settings.date)
     }
 }

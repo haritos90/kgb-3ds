@@ -73,16 +73,18 @@ impl State {
         sources::apply(&mut found, &self.cached.sourced);
         self.cached.table.programs.apply(&mut found);
         let releases = &self.cached.table.releases.releases;
-        let every = rows::rows(found, files, &self.cached.firms, &self.cached.games.roms, releases, self.view.order);
-        let outdated = (key.homebrew > 0).then(|| rows::outdated(&every));
-        // A title that was not read may have an update.
-        self.outdated = outdated.filter(|count| *count > 0 || !is_nand_unread);
+        let mut every =
+            rows::rows(found, files, &self.cached.firms, &self.cached.games.roms, releases, self.view.order);
         // An unread title's app is not told as gone.
         if is_nand_unread {
             self.follow_unlisted(app);
         } else {
             self.follow_apps(&every, key);
         }
+        self.judge(&mut every);
+        let outdated = (key.homebrew > 0).then(|| rows::outdated(&every));
+        // A title that was not read may have an update.
+        self.outdated = outdated.filter(|count| *count > 0 || !is_nand_unread);
         if self.built.is_some_and(|built| built.turn != key.turn) {
             self.forget();
         }

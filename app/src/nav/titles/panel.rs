@@ -22,7 +22,6 @@ use ui::model::{
 use ui::screens::{self, TITLE_LIST_ROWS};
 
 use super::icons::Source;
-use super::release::Recorded;
 use super::{Page, State, firm, release, rom};
 use crate::language;
 use crate::nav::Frame;
@@ -230,7 +229,7 @@ fn game_row(family: &Family, look: &Look) -> TitleRow {
 /// A list line in `columns`; days follow `date`.
 fn line(
     (row, release, doing): (&Row, Option<&Release>, Option<Line>),
-    record: Option<Recorded>,
+    record: Option<&str>,
     look: &Look,
     columns: Columns,
     (date, now): (DateFormat, u64),

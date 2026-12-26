@@ -1,11 +1,13 @@
 //! A version that KGB's record alone tells, on every screen.
 
+use server::firm::Luma;
 use server::homebrew::Release;
 use server::homebrew::standing::Standing as Age;
 use server::store::homebrew::App as StoreApp;
 use server::time::DateFormat;
 use server::titles::found::{Installed as Found, Proof, Source as Told};
 use server::titles::ready::Readiness;
+use server::version::Version;
 use ui::Label;
 use ui::model::{Attribute, CellValue, TitleDetail, TitleLine, TitleRow};
 
@@ -17,8 +19,13 @@ const MARK: &str = "KGB's record";
 
 /// Anvil's title at `version`, where KGB put 2.4.0.
 fn anvil_at(test: &str, version: &str) -> Bench {
+    anvil_noted(test, ("v2.4.0", "2098-01-01"), version)
+}
+
+/// Anvil's title at `version`, where KGB put the release `noted`.
+fn anvil_noted(test: &str, (noted, released): (&str, &str), version: &str) -> Bench {
     let sd = crate::tests::card(test);
-    write_note(sd.as_ref(), &format!("run\t\tAnvil Backup\tAnvil.cia\tv2.4.0\t2098-01-01\t5\n=\t{ANVIL:016X}\n"));
+    write_note(sd.as_ref(), &format!("run\t\tAnvil Backup\tAnvil.cia\t{noted}\t{released}\t5\n=\t{ANVIL:016X}\n"));
     let mut bench = placed_over(sd, &[anvil()], &[("anvil.cia", b"none")], &unchecked());
     let title = Installed { version: if version.is_empty() { 0 } else { numbered(version) }, ..app(ANVIL, "1.0") };
     relist(&bench, &[title]);
@@ -81,6 +88,38 @@ fn a_version_that_only_the_note_knows_is_shown_as_kgbs_record() {
     assert_eq!(cell(&card, Attribute::Latest), &text("2.4.1", Tone::Good));
     assert_eq!(card.tags, [format!("Version · {MARK}")]);
     assert_eq!((value(&facts, "Version"), value(&facts, MARK)), (Some("—"), Some("2.4.0")));
+}
+
+#[test]
+fn titles_count_no_update_where_the_record_tells_the_newest() {
+    let newest = ("v2.4.1", "2099-01-01");
+    let mut bench = anvil_noted("store-recorded-number", newest, "1.0.0");
+    let facts = ["2.4.1", "Installed"].map(|text| Some(format!("{text} · {MARK}")));
+    assert_eq!(in_store(&mut bench), ("2.4.1".into(), true, facts));
+    let (row, card, _) = in_titles(&mut bench);
+    assert_eq!((row.detail.as_str(), row.is_recorded, row.tone), ("1.0.0", false, Tone::Plain));
+    assert_eq!(cell(&card, Attribute::Latest), &text("—", Tone::Muted));
+    assert_eq!(bench.nav.titles.outdated_homebrew(), Some(0));
+}
+
+#[test]
+fn a_newer_luma_that_kgb_placed_counts_as_no_update_before_its_start() {
+    let sd = crate::tests::card("store-luma-waits");
+    sd.write_all("/boot.firm", b"placed").unwrap();
+    write_note(sd.as_ref(), "run\t\tLuma3DS\tboot.firm\tv2.4.1\t2099-01-01\t5\n+\t/boot.firm\n");
+    let made = Made { name: "Luma3DS", version: "v2.4.1", ids: "", files: "/boot.firm", details: String::new() };
+    let mut bench = placed_over(sd, &[made], &[], &unchecked());
+    let mut run = |minor| {
+        let version = Version { major: 2, minor, micro: 0 };
+        let luma = Luma { name: "Luma3DS".into(), version, ..Luma::default() };
+        bench.fake.loader.lock().unwrap().luma = Some(luma);
+        bench.nav.titles.reload_homebrew();
+        settle(&mut bench);
+        let (row, ..) = in_titles(&mut bench);
+        ((row.detail, row.tone), bench.nav.titles.outdated_homebrew())
+    };
+    assert_eq!(run(3), (("2.3.0".into(), Tone::Plain), Some(0)));
+    assert_eq!(run(5), (("2.5.0".into(), Tone::Plain), Some(0)));
 }
 
 #[test]

@@ -18,7 +18,6 @@ use ui::model::{Attribute, CardType, CellValue, Letter, Line, Part, TableCell, T
 use ui::screens;
 
 use super::panel::{self, Look, NONE, PENDING};
-use super::release::Recorded;
 use super::{State, facts, release};
 use crate::language;
 use crate::nav::Frame;
@@ -77,12 +76,11 @@ impl Offer {
     }
 
     /// The version of `record`, where nothing read tells one.
-    pub(super) fn recorded(mut self, record: Option<Recorded>, release: Option<&Release>) -> Offer {
+    pub(super) fn recorded(mut self, record: Option<&str>) -> Offer {
         let Some(record) = record.filter(|_| self.value(Attribute::Version) == dash()) else { return self };
-        self.values.retain(|(offered, _)| !matches!(offered, Attribute::Version | Attribute::Latest));
+        self.values.retain(|(offered, _)| *offered != Attribute::Version);
         self.is_recorded = true;
-        self.with(Attribute::Version, plain(release::in_full(record.version)))
-            .with(Attribute::Latest, newer(record.standing, release))
+        self.with(Attribute::Version, plain(release::in_full(record)))
     }
 
     /// The words of `label`, when there is one.
@@ -429,13 +427,7 @@ fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) ->
 
 impl State {
     /// A title's card, its play from the console's record.
-    pub(super) fn family_card(
-        &self,
-        frame: &Frame,
-        family: &Family,
-        news: &News,
-        record: Option<Recorded>,
-    ) -> TitleDetail {
+    pub(super) fn family_card(&self, frame: &Frame, family: &Family, news: &News, record: Option<&str>) -> TitleDetail {
         let (date, look) = (frame.settings.date, self.current_look());
         let game = family.base.as_ref().map(|game| game.id);
         let [time, launches, last] = self.played.values(game, date);
@@ -443,7 +435,7 @@ impl State {
         let last = if is_ahead { CellValue::Text(last, Tone::Warn) } else { plain(last) };
         let release = self.release(news);
         let offer = title_offer(family, look, news, release, self.cached.gba_mode)
-            .recorded(record, release)
+            .recorded(record)
             .with(Attribute::PlayTime, plain(time.clone()))
             .with(Attribute::ScreenTime, plain(time))
             .with(Attribute::Launches, plain(launches))

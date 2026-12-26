@@ -5,7 +5,7 @@ use server::homebrew::standing::{self, Standing};
 use server::paths;
 use server::time::DateFormat;
 use server::titles::Family;
-use server::titles::found::{Proof, Source};
+use server::titles::found::{Installed, Proof, Source};
 use server::titles::homebrew::HomebrewFile;
 use server::titles::rows::{News, Other, Row};
 use server::titles::title_type;
@@ -33,18 +33,11 @@ fn installed(family: &Family, release: Option<&Release>) -> String {
     title_type::told_version(family, release).map_or_else(|| NONE.to_string(), |version| version.to_string())
 }
 
-/// An app's version and standing that KGB's record alone tells.
-#[derive(Clone, Copy)]
-pub(super) struct Recorded<'a> {
-    pub version: &'a str,
-    pub standing: Standing,
-}
-
-/// An installed homebrew app: APP and its version.
+/// An installed app: APP and its version, or KGB's `record`.
 pub(super) fn app_row(
     (family, news): (&Family, &News),
     release: Option<&Release>,
-    record: Option<Recorded>,
+    record: Option<&str>,
     look: &Look,
 ) -> TitleRow {
     let record = record.filter(|_| title_type::told_version(family, release).is_none());
@@ -52,9 +45,9 @@ pub(super) fn app_row(
         icon: look.icon.clone(),
         name: family.name.clone(),
         badge: Some(Badge::Form(language::string(Label::FormApp))),
-        detail: record.map_or_else(|| installed(family, release), |record| in_full(record.version)),
+        detail: record.map_or_else(|| installed(family, release), in_full),
         is_recorded: record.is_some(),
-        tone: tone(record.map_or(news.standing, |record| record.standing)),
+        tone: tone(news.standing),
         size: language::size(family.size()),
         doing: None,
     }
@@ -121,15 +114,34 @@ fn is_of(row: &Row, proof: &Proof) -> bool {
     }
 }
 
+/// Whether `found` speaks of `row`, not of another copy.
+fn speaks_of(row: &Row, found: &Installed) -> bool {
+    let runs = matches!(row, Row::Firm { firm, .. } if firm.file().is_none());
+    (runs && found.proofs.contains(&Proof::Running)) || found.proofs.first().is_some_and(|proof| is_of(row, proof))
+}
+
 impl State {
-    /// What only KGB's record tells of `row`.
-    pub(super) fn recorded(&self, row: &Row) -> Option<Recorded<'_>> {
+    /// The Store's app that speaks of `row`.
+    fn store_app(&self, row: &Row) -> Option<&Installed> {
         let (Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. }) = row else { return None };
         let apps = self.apps.as_ref().filter(|apps| apps.is_of(&self.cached.table.releases))?;
-        let found = apps.app(news.release?.try_into().ok()?)?.found?;
-        let is_told = found.source == Source::Record && found.proofs.first().is_some_and(|proof| is_of(row, proof));
-        let version = found.version.as_deref().filter(|_| is_told)?;
-        Some(Recorded { version, standing: found.standing })
+        apps.app(news.release?.try_into().ok()?)?.found.filter(|found| speaks_of(row, found))
+    }
+
+    /// The version that only KGB's record tells of `row`.
+    pub(super) fn recorded(&self, row: &Row) -> Option<&str> {
+        self.store_app(row).filter(|found| found.source == Source::Record)?.version.as_deref()
+    }
+
+    /// Gives `rows` the standing that KGB's record judges.
+    pub(super) fn judge(&self, rows: &mut [Row]) {
+        for row in rows {
+            let found = self.store_app(row).filter(|found| found.judge == Source::Record);
+            let Some(standing) = found.map(|found| found.standing) else { continue };
+            if let Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. } = row {
+                news.standing = standing;
+            }
+        }
     }
 
     pub(super) fn release(&self, news: &News) -> Option<&Release> {
@@ -165,7 +177,7 @@ impl State {
         frame: &Frame,
         file: &HomebrewFile,
         news: &News,
-        record: Option<Recorded>,
+        record: Option<&str>,
     ) -> TitleDetail {
         let release = self.release(news);
         let name = display(release, file.name()).to_string();
@@ -175,7 +187,7 @@ impl State {
             .said(Attribute::Via, Some(Label::ViaHbLauncher))
             .with(Attribute::Publisher, card::plain(file.publisher.clone()))
             .with(Attribute::Latest, card::newer(news.standing, release))
-            .recorded(record, release);
+            .recorded(record);
         TitleDetail {
             description: panel::describe(&name, &file.description),
             ..offer.detail(name, frame.settings.date)
