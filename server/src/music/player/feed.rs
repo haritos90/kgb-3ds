@@ -4,10 +4,9 @@ use std::io;
 
 use super::super::queue::Queue;
 use super::super::ring::{BLOCK_FRAMES, Piece};
-use super::super::{Format, Frame, millis_to_frames};
+use super::super::{Format, Frame, is_song_at_fault, millis_to_frames};
 use super::walk::{Entry, OPENS_PER_TURN};
 use super::{Event, FADE_IN_MILLIS, Feed, Heard, Output, Player, RESUME_END_MARGIN_MILLIS, Status, Step};
-use crate::failure::Failure;
 use crate::platform::Fs;
 
 /// Opens of a refused seek: that song, then the next.
@@ -95,7 +94,7 @@ impl Player {
         if self.open_track == Some(heard.track) {
             match self.decoders.of(heard.format.codec).seek(frame) {
                 Ok(at) => return self.stand_at(heard, place, at, out),
-                Err(cause) if Failure::carried(&cause) == Some(Failure::SongDamaged) => {
+                Err(cause) if is_song_at_fault(&cause) => {
                     return self.tell_unsought(heard.track, cause);
                 }
                 Err(_) => {}

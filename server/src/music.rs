@@ -115,6 +115,11 @@ pub fn unsupported() -> io::Error {
     Failure::SongUnsupported.io(io::ErrorKind::Unsupported)
 }
 
+/// Whether the song is at fault, not the card.
+pub(crate) fn is_song_at_fault(cause: &io::Error) -> bool {
+    matches!(Failure::carried(cause), Some(Failure::SongDamaged | Failure::SongUnsupported))
+}
+
 /// Reads from `at` until full or at the end.
 pub fn read_some_at(file: &mut dyn FileRead, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
     let wanted = usize::try_from(file.size().saturating_sub(at)).unwrap_or(usize::MAX).min(buffer.len());

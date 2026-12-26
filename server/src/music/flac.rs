@@ -11,7 +11,7 @@ use seek::{FRAME_HEADER_MAX, parse_frame_header};
 use super::decode::{BLOCK_BYTES_MAX, CURSOR_BUF_BYTES, Decoder, FileCursor, RATES};
 use super::tags::{self, Tags};
 use super::vorbis;
-use super::{Codec, Format, Frame, damaged, read_some_at, unsupported};
+use super::{Codec, Format, Frame, damaged, is_song_at_fault, read_some_at, unsupported};
 use crate::bytes::{u16_be, u32_be, u64_be};
 use crate::card::read_exact_at;
 use crate::platform::FileRead;
@@ -216,7 +216,7 @@ fn scale_sample(sample: i32, bits: u8) -> i16 {
     }
 }
 
-/// After a sound head, only damage or the card fails.
+/// Damage, or the card's own error.
 fn map_flac_error(error: FlacError) -> io::Error {
     match error {
         FlacError::IoError(err) if err.kind() != io::ErrorKind::UnexpectedEof => err,
@@ -278,7 +278,9 @@ impl FlacState {
             }
             Err(error) => {
                 self.clear_block();
-                Err(map_flac_error(error))
+                let cause = map_flac_error(error);
+                let is_unknown = hinted.is_some() && is_song_at_fault(&cause) && self.is_whole_frame(at)?;
+                Err(if is_unknown { unsupported() } else { cause })
             }
         }
     }

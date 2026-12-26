@@ -2,6 +2,7 @@ mod bounds;
 mod refused;
 mod seek;
 mod tags;
+mod unknown;
 
 use super::seek::crc8;
 use super::*;

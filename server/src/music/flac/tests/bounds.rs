@@ -47,20 +47,23 @@ pub(super) fn half_damaged(damage: Damage, with_seektable: bool) -> Vec<u8> {
     bytes
 }
 
+/// Where each whole block starts, and where its head ends.
+pub(super) fn heads(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let starts = bytes.windows(4).enumerate().filter(|(_, four)| *four == [0xFF, 0xF8, 0xC9, 0x08]);
+    let heads = starts.filter_map(|(at, _)| {
+        let sum = at + 4 + bytes[at + 4].leading_ones().max(1) as usize;
+        (bytes.get(sum) == Some(&crc8(&bytes[at..sum]))).then_some((at, sum + 1))
+    });
+    heads.collect()
+}
+
 /// Gives each frame a Rice parameter of all ones.
 fn escape_frames(bytes: &mut [u8]) {
-    let starts = bytes.windows(4).enumerate().filter(|(_, four)| *four == [0xFF, 0xF8, 0xC9, 0x08]);
-    let starts: Vec<usize> = starts.map(|(at, _)| at).collect();
-    let mut spoilt = 0;
-    for at in starts {
-        let number = bytes[at + 4].leading_ones().max(1) as usize;
-        let sum = at + 4 + number;
-        if bytes.get(sum) == Some(&crc8(&bytes[at..sum])) {
-            bytes[sum + 1..sum + 4].copy_from_slice(&[0x10, 0x03, 0xC0]);
-            spoilt += 1;
-        }
+    let heads = heads(bytes);
+    assert!(heads.len() > 100, "{} frames", heads.len());
+    for (_, end) in heads {
+        bytes[end..end + 3].copy_from_slice(&[0x10, 0x03, 0xC0]);
     }
-    assert!(spoilt > 100, "{spoilt} frames");
 }
 
 /// Each damage, with and without a seek table.

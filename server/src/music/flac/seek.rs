@@ -2,10 +2,12 @@
 
 use std::io;
 
+use claxon::input::ReadBytes;
+
 use super::{FlacState, Layout};
 use crate::bytes::u16_be;
-use crate::music::damaged;
 use crate::music::decode::{BLOCK_BYTES_MAX, FileCursor};
+use crate::music::{damaged, is_song_at_fault};
 
 /// Maximum byte span decoded linearly rather than bisecting.
 const LINEAR_SEEK_BYTES: u64 = 32 * 1024;
@@ -14,6 +16,8 @@ const SYNC_SCAN_MAX: u64 = 64 * 1024;
 const SYNC_CHUNK_BYTES: usize = 4 * 1024;
 pub(super) const FRAME_HEADER_MAX: usize = 16;
 const SEEK_RESYNC_MAX: usize = 8;
+/// A frame's bytes beside its samples, at most.
+const FRAME_EXTRA_BYTES: usize = 64;
 
 pub(super) fn crc8(bytes: &[u8]) -> u8 {
     let mut crc = 0u8;
@@ -24,6 +28,12 @@ pub(super) fn crc8(bytes: &[u8]) -> u8 {
         }
     }
     crc
+}
+
+/// The checksum that ends a frame, one byte further.
+fn crc16(crc: u16, byte: u8) -> u16 {
+    let step = |crc: u16, _| if crc & 0x8000 != 0 { (crc << 1) ^ 0x8005 } else { crc << 1 };
+    (0..8).fold(crc ^ (u16::from(byte) << 8), step)
 }
 
 fn read_utf8_number(bytes: &[u8], at: &mut usize, max_bytes: usize) -> Option<u64> {
@@ -237,6 +247,24 @@ fn bisect_frames(
 const SKIP_FRAMES_MAX: u64 = 1 << 24;
 
 impl FlacState {
+    /// Whether an unbroken frame starts at `at`, by its checksum.
+    pub(super) fn is_whole_frame(&mut self, at: u64) -> io::Result<bool> {
+        let sample_bytes = usize::from(self.layout.bits / 8 + 1) * usize::from(self.layout.format.channels);
+        let longest = usize::from(self.layout.max_block_size) * sample_bytes + FRAME_EXTRA_BYTES;
+        self.cursor.seek_to(at);
+        let mut crc = 0;
+        for _ in 0..longest {
+            let Some(byte) = self.cursor.read_u8_or_eof()? else { break };
+            crc = crc16(crc, byte);
+            let is_end =
+                crc == 0 && (self.cursor.position() == self.cursor.size() || self.peek_frame_start()?.is_some());
+            if is_end {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn locate_target(&mut self, target: u64) -> io::Result<u64> {
         let size = self.cursor.size();
         let mut lo_byte = self.layout.first_frame;
@@ -262,11 +290,12 @@ impl FlacState {
     fn decode_first_after_seek(&mut self, start_byte: u64, samples: &mut Vec<i32>) -> io::Result<Option<u64>> {
         let mut pos = start_byte;
         let mut scratch = Vec::new();
+        let mut cause = damaged();
         for _ in 0..SEEK_RESYNC_MAX {
             self.cursor.seek_to(pos);
             match self.decode_next(samples) {
                 Ok(found) => return Ok(found),
-                Err(err) if err.kind() == io::ErrorKind::InvalidData => {}
+                Err(err) if is_song_at_fault(&err) => cause = err,
                 Err(err) => return Err(err),
             }
             let from = pos.saturating_add(1);
@@ -275,7 +304,7 @@ impl FlacState {
             let Some((next_off, _, _)) = next else { break };
             pos = next_off;
         }
-        Err(damaged())
+        Err(cause)
     }
 
     pub(super) fn seek_to(&mut self, frame: u64, samples: &mut Vec<i32>, left: &mut u64) -> io::Result<u64> {
@@ -317,7 +346,7 @@ impl FlacState {
                 return Ok(self.current_frame);
             }
             Ok(found) => found.filter(|start| *start <= target || start_byte <= self.layout.first_frame),
-            Err(err) if err.kind() == io::ErrorKind::InvalidData => None,
+            Err(err) if is_song_at_fault(&err) => None,
             Err(err) => return Err(err),
         };
         let mut block_start = if let Some(start) = first {
