@@ -84,7 +84,7 @@ class Walk:
         self.stored = defaultdict(set)  # a base and an offset -> the values put there
         self.passed = defaultdict(list)  # a function called, or None -> all registers each time
         self.lost = set()  # values used where they are not followed
-        self.uses_pc = False  # for a jump or a read that is not followed
+        self.uses_pc = False  # whether `pc` is used in a way not followed
         self.places = {}  # a word read from the stack -> where it stood
         self.stack = self.value("stack", 0)
         self._split()
@@ -168,7 +168,7 @@ class Walk:
         for addr, op, args in block:
             if SETS_FLAGS_RE.match(op):
                 self.flags = addr
-            # What a way out changes, the way on does not see.
+            # A conditional return changes nothing for the code after it.
             if op.startswith("bx") and args == "lr" or "pc}" in args:
                 continue
             target = TARGET_RE.match(args) if op.startswith("b") else None
@@ -192,7 +192,7 @@ class Walk:
             if op == "movs" or second == "#0":
                 self.tested.add(state.get(REGS.get(second if op == "movs" else first)))
         found = changed(op, args)
-        # All but a result alone is used.
+        # A register that only takes the result is not used.
         used = args if op.startswith(ONLY_READS) else args.partition(",")[2]
         regs = {REGS[name] for name in re.findall(r"\w+", used) if name in REGS}
         self.lost |= {state[reg] for reg in regs}

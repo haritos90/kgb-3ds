@@ -188,7 +188,7 @@ def misnamed_drops(funcs, names):
     return [name for name, fn in named if any(kinds != {call_sites.DROP} for _, kinds, _ in call_sites.sites(fn, funcs))]
 
 
-# Given nothing through which the platform could be reached.
+# Code of ours that is handed nothing of the platform.
 WITHOUT_PLATFORM = ("server::net::panic_text",)
 
 

@@ -147,7 +147,7 @@ def _held(funcs, names, maker, drops):
             return None
     if (fn.direct_calls | fn.tail_branches) & drops - walk.passed.keys():
         return None
-    # Only a panic leads to code no jump leads to; it keeps these registers.
+    # A block that no jump leads to runs after a panic, with r4 to r11 kept.
     kept = {("entry", start, reg) for start in walk.blocks if start != maker for reg in range(4, 12)}
     found, done = walk.sources(found), set()
     states = [regs for calls in walk.passed.values() for regs in calls]
