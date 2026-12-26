@@ -2,11 +2,10 @@
 
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
-use super::handoff::Handoff;
-use super::{BUFFER_SIZE, Budget, Buffer, Helper, Running, Share, Sink, Source, stop_if_cancelled, stopped};
+use super::queue::{Next, Receiver, Sender, queue};
+use super::{BUFFER_SIZE, Budget, Buffer, Handoff, Helper, Running, Share, Sink, Source, stop_if_cancelled, stopped};
 use crate::platform::{Pacing, Threads, Worker};
 use crate::state::{State, Transfer};
 
@@ -181,7 +180,7 @@ fn is_small(transfer: &Transfer) -> bool {
 }
 
 /// The writer's queue and its returned end.
-type Writing = (SyncSender<Queued>, Handoff<(io::Result<()>, Sink)>);
+type Writing = (Sender<Queued>, Handoff<(io::Result<()>, Sink)>);
 
 /// Starts the thread that writes the sink in `start`.
 fn spawn_writer(
@@ -189,7 +188,7 @@ fn spawn_writer(
     transfer: &Arc<Transfer>,
     start: &Handoff<(Sink, Stage)>,
 ) -> Option<Writing> {
-    let (send, receive) = mpsc::sync_channel::<Queued>(system.io().queue as usize);
+    let (send, receive) = queue::<Queued>(system.io().queue as usize);
     let end = Handoff::new();
     let (transfer, start, ended) = (transfer.clone(), start.clone(), end.clone());
     let writer = move || {
@@ -205,13 +204,13 @@ fn spawn_writer(
 /// The writer thread: writes queued blocks until the queue closes.
 fn write_blocks(transfer: &Transfer, sink: &mut Sink, blocks: &Receiver<Queued>, mut stage: Stage) -> io::Result<()> {
     loop {
-        match blocks.recv_timeout(CANCEL_POLL) {
-            Ok(block) => {
+        match blocks.next_within(CANCEL_POLL) {
+            Next::Block(block) => {
                 stop_if_cancelled(transfer)?;
                 stage.push(transfer, sink, &block.buffer[..block.length])?;
             }
-            Err(RecvTimeoutError::Timeout) => stop_if_cancelled(transfer)?,
-            Err(RecvTimeoutError::Disconnected) => break,
+            Next::Late => stop_if_cancelled(transfer)?,
+            Next::Ended => break,
         }
     }
     stop_if_cancelled(transfer)?;
@@ -241,7 +240,7 @@ fn read_blocks(
     traffic: Option<&State>,
     transfer: &Transfer,
     reader: &mut dyn Source,
-    blocks: &SyncSender<Queued>,
+    blocks: &Sender<Queued>,
     budget: &Arc<Budget>,
 ) -> io::Result<u64> {
     let mut total = 0;
@@ -255,7 +254,9 @@ fn read_blocks(
         }
         // What arrived before an error still reaches the sink.
         if fill.length > 0 {
-            blocks.send(Queued { buffer, length: fill.length, _room: room }).map_err(|_| stopped(Helper::Writer))?;
+            if !blocks.send(Queued { buffer, length: fill.length, _room: room }) {
+                return Err(stopped(Helper::Writer));
+            }
             total += fill.length as u64;
         }
         if fill.ended? {

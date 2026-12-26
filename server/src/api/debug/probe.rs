@@ -1,7 +1,6 @@
 //! The card's speed alone, and the console's own download.
 
 use std::io::{self, Read};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use super::{size, test};
@@ -15,7 +14,7 @@ use crate::net::anchors;
 use crate::origin;
 use crate::period::INTERNET_TEST_TIME;
 use crate::platform::{Fs, Internet, Worker};
-use crate::pump::{self, Reader};
+use crate::pump::{self, Handoff, Reader};
 use crate::state::Note;
 use crate::state::{JobEnd, Kind, Transfer};
 use crate::undo::{self, Room};
@@ -194,14 +193,16 @@ pub(crate) fn internet(
     let is_checked = request.query(CHECK_QUERY).is_some_and(|value| value == CHECK_ON);
     let active = runtime.state.begin_from(connection.peer, test(Kind::Download), 0, 0);
     let (system, transfer, address) = (runtime.system.clone(), active.transfer.clone(), url.clone());
-    let (send, receive) = mpsc::sync_channel(1);
+    let measured = Handoff::new();
+    let (ended, closing) = (measured.clone(), measured.closing());
     // Its own thread: TLS needs a service-sized stack.
     let job = move || {
+        let _closing = closing;
         let forget = || anchors::roots().forget_all();
-        let _ = send.send(measure(system.as_ref(), &address, is_checked, forget, &transfer));
+        ended.put(measure(system.as_ref(), &address, is_checked, forget, &transfer));
     };
     runtime.system.spawn(Worker::SpeedTest, Box::new(job))?;
-    let measured = receive.recv().map_err(|_| Failure::Failed)?;
+    let measured = measured.wait().ok_or(Failure::Failed)?;
     let (fetched, handshakes) = measured.map_err(|error| FetchError::of_io(&error).fault())?;
     active.end(JobEnd::Done);
     let rate = per_second(fetched.bytes, fetched.whole.saturating_sub(fetched.first));

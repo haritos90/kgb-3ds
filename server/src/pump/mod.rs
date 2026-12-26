@@ -10,11 +10,13 @@ use crate::state::Transfer;
 mod budget;
 mod download;
 mod handoff;
+mod queue;
 mod upload;
 
 pub use crate::card::{BUFFER_SIZE, Buffer};
 pub use budget::{Budget, LEAST_BLOCKS, Share};
 pub use download::{digest, download};
+pub(crate) use handoff::Handoff;
 pub use upload::{upload, upload_prefixed};
 
 /// A block passed between a transfer's threads.

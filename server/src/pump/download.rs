@@ -2,11 +2,10 @@
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::Duration;
 
-use super::handoff::Handoff;
-use super::{BUFFER_SIZE, Block, Buffer, Helper, Reader, Running, stop_if_cancelled, stopped};
+use super::queue::{Receiver, Sender, queue};
+use super::{BUFFER_SIZE, Block, Buffer, Handoff, Helper, Reader, Running, stop_if_cancelled, stopped};
 use crate::platform::{Threads, Worker};
 use crate::state::{State, Transfer};
 
@@ -95,7 +94,7 @@ struct Loader {
 
 /// Starts the thread that reads `start`'s file ahead.
 fn spawn_loader(system: &dyn Threads, transfer: &Arc<Transfer>, start: &Handoff<Reader>) -> Option<Loader> {
-    let (send, blocks) = mpsc::sync_channel::<Block>(READ_AHEAD - 1);
+    let (send, blocks) = queue::<Block>(READ_AHEAD - 1);
     let ended = Handoff::new();
     let (transfer, start, closing) = (transfer.clone(), start.clone(), ended.closing());
     let loader = move || {
@@ -113,7 +112,7 @@ fn send_blocks(
     loaded: &Receiver<Block>,
     pass: &mut dyn FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    for block in loaded {
+    while let Some(block) = loaded.next() {
         stop_if_cancelled(transfer)?;
         let n = block.length?;
         if n == 0 {
@@ -125,12 +124,12 @@ fn send_blocks(
 }
 
 /// The reading thread: loads blocks until file or queue ends.
-fn load_blocks(transfer: &Transfer, reader: &mut Reader, loaded: &SyncSender<Block>) {
+fn load_blocks(transfer: &Transfer, reader: &mut Reader, loaded: &Sender<Block>) {
     loop {
         let mut buffer = Buffer::default();
         let length = stop_if_cancelled(transfer).and_then(|()| reader.read(&mut buffer));
         let end = !matches!(length, Ok(n) if n > 0);
-        if loaded.send(Block { buffer, length }).is_err() || end {
+        if !loaded.send(Block { buffer, length }) || end {
             break;
         }
     }

@@ -14,7 +14,7 @@ struct Shared<T> {
     ready: Condvar,
 }
 
-pub(super) struct Handoff<T>(Arc<Shared<T>>);
+pub(crate) struct Handoff<T>(Arc<Shared<T>>);
 
 impl<T> Clone for Handoff<T> {
     fn clone(&self) -> Self {
@@ -52,7 +52,7 @@ impl<T> Handoff<T> {
     }
 }
 
-pub(super) struct Closing<T>(Handoff<T>);
+pub(crate) struct Closing<T>(Handoff<T>);
 
 impl<T> Drop for Closing<T> {
     fn drop(&mut self) {
