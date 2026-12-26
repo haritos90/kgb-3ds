@@ -10,6 +10,7 @@ use crate::time::{DAY_SECONDS, now};
 
 pub(super) const TMD: &str = "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000/title/00040000/00099900/\
                    content/00000000.tmd";
+pub(super) const HOUR: u64 = 60 * 60;
 /// Every package of the app says 1.0.0.
 pub(super) const STILL: u16 = number(1, 0);
 
@@ -28,7 +29,8 @@ impl Bench {
         let rig = rig(&format!("exact-{test}"));
         let fs = Storages::new(Arc::new(HostFs::new(&rig.root).unwrap()));
         let card = Card { twl: rig.root.clone(), root: rig.root.clone(), fs, files: Vec::new(), firms: Vec::new() };
-        let bench = Bench { rig, card, origin: origin.clone(), at: now() };
+        // However long it takes, the run began before.
+        let bench = Bench { rig, card, origin: origin.clone(), at: now() + HOUR };
         bench.rig.serve("/a.cia", &package(STILL));
         if is_dated {
             bench.date(bench.at);

@@ -1,6 +1,6 @@
 //! Earlier notes, made exact by what is read once.
 
-use super::exact::{Bench, STILL, TMD, read, recorded};
+use super::exact::{Bench, HOUR, STILL, TMD, read, recorded};
 use super::reading::{NEWER, NEWEST, Told, number, run, told};
 use super::*;
 use crate::platform::Titles as _;
@@ -66,6 +66,22 @@ fn a_copy_of_another_day_is_never_taken_for_the_runs_own() {
             bench.replace(STILL, at);
             assert!(!bench.complete());
             assert_eq!((bench.completed(), bench.told()), (line(""), read("1.0.0")));
+        }
+    }
+}
+
+#[test]
+fn a_title_older_than_the_run_is_never_completed() {
+    for origin in origins() {
+        for (is_dated, cells) in [(true, String::new()), (false, format!("\t{STILL}/"))] {
+            let bench = Bench::new("completed-before", &origin, is_dated);
+            if is_dated {
+                bench.blank();
+            }
+            // It may be the release before, installed that day.
+            bench.replace(STILL, bench.at - 2 * HOUR);
+            assert!(!bench.complete(), "{cells}");
+            assert_eq!((bench.completed(), bench.told()), (line(&cells), recorded()));
         }
     }
 }

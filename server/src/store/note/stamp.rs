@@ -72,7 +72,7 @@ impl Mark {
 
     /// Whether a copy installed `on` may be that one.
     pub(super) fn is_near(self, on: u64) -> bool {
-        self.is_of(Stamp { installed: Some(on), ..self.stamp })
+        is_after(on, self.when) && self.is_of(Stamp { installed: Some(on), ..self.stamp })
     }
 
     /// Whether that copy may be of an earlier release.
