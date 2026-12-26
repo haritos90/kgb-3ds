@@ -3,6 +3,8 @@
 use super::reading::{NEWEST, OLDER, Told, listed, number, run, told};
 use super::*;
 use crate::firm::{FirmFile, Luma};
+use crate::homebrew::known;
+use crate::store::note::Stamp;
 use crate::time::DAY_SECONDS;
 
 const LINKED: u64 = PADDLE + 0x100;
@@ -66,24 +68,126 @@ fn a_title_of_an_earlier_release_leaves_the_word_to_the_newest_ones_file() {
 }
 
 #[test]
-fn a_copy_as_it_was_left_speaks_before_a_title_replaced_since() {
+fn a_title_updated_by_other_means_is_read_beside_a_file_as_left() {
     let path = "/3ds/Paddle.3dsx";
     for origin in origins() {
-        let card = Card::new("copies-replaced", &[(path, LATE)]);
-        card.keep(run(&origin, OLDER));
-        card.keep(note::Installed { script: "b".into(), placed: card.placed(path), ..run(&origin, NEWEST) });
-        let of = |on: u64| {
-            let title = Title { installed: Some(on), ..paddle(number(5, 2)) };
-            card.told(&origin, &listed(Some(number(5, 3))), &[title])
+        // A list may not name its script's title.
+        let unnamed = Release { ids: Vec::new(), ..listed(None) };
+        let of = |release: &Release, later: u64| {
+            let card = Card::new("copies-updated", &[(path, LATE)]);
+            let mut placed = card.placed(path);
+            placed.land_title(PADDLE, Stamp { number: Some(number(5, 2)), installed: Some(LATE), is_late: false });
+            card.keep(note::Installed { placed, ..run(&origin, OLDER) });
+            let title = Title { installed: Some(LATE + later), ..paddle(number(5, 3)) };
+            card.told(&origin, release, &[title])
         };
-        assert_eq!(of(LATE), told(Shown::Update, "5.2.0", Source::Title), "the older of two that were left");
-        let newest = told(Shown::Installed, NEWEST.0, Source::Record);
-        assert_eq!(of(LATE + 2 * DAY_SECONDS), newest, "{origin:?}");
-        std::fs::remove_file(card.root.join(&path[1..])).unwrap();
-        let card = Card { files: Vec::new(), ..card };
-        let title = Title { installed: Some(LATE + 2 * DAY_SECONDS), ..paddle(number(5, 2)) };
-        let alone = card.told(&origin, &listed(Some(number(5, 3))), &[title]);
-        assert_eq!(alone, told(Shown::Update, "5.2.0", Source::Title));
+        for (release, later) in [(&listed(Some(number(5, 3))), 60), (&unnamed, 60), (&unnamed, 2 * DAY_SECONDS)] {
+            assert_eq!(of(release, later), told(Shown::Installed, "5.3.0", Source::Title), "{origin:?} {later}");
+        }
+    }
+}
+
+#[test]
+fn twilight_updated_by_another_tool_tells_its_version_beside_an_old_file() {
+    let (settings, old) = (known::TWILIGHT_VERSION.0, "/_nds/TWiLightMenu/old.nds");
+    let release =
+        Release { ids: vec![TWILIGHT_TITLE], files: Vec::new(), ..app("TWiLight Menu++", NEWEST.0, NEWEST.1) };
+    // The console tells the title's time while NAND is open.
+    for (number, on) in [(0, Some(LATE + 2 * DAY_SECONDS)), (1, None), (0, None)] {
+        let card = Card::new("copies-twilight", &[(old, LATE)]);
+        let mut placed = card.placed(old);
+        placed.add_file(settings, false, crate::undo::Seen { size: 1, mtime: Some(LATE) });
+        placed.land_title(TWILIGHT_TITLE, Stamp { number: Some(0), ..Stamp::default() });
+        card.keep(note::Installed { app: release.name.clone(), placed, ..run(&Origin::Table, OLDER) });
+        std::fs::write(card.root.join(&settings[1..]), b"\0v5.3.0\0").unwrap();
+        let title = Title { id: TWILIGHT_TITLE, media: Some(Media::Nand), installed: on, ..paddle(number) };
+        let says = card.told(&Origin::Table, &release, &[title]);
+        assert_eq!(says, told(Shown::Installed, "5.3.0", Source::File), "{number} {on:?}");
+    }
+}
+
+#[test]
+fn of_two_scripts_the_older_release_speaks_unless_a_title_came_later() {
+    const DAY: i64 = DAY_SECONDS as i64;
+    let (path, own) = ("/3ds/Paddle.3dsx", 60);
+    let title = |standing| told(standing, "5.2.0", Source::Title);
+    let file = |noted: (&str, &str)| {
+        told(if noted == NEWEST { Shown::Installed } else { Shown::Update }, noted.0, Source::Record)
+    };
+    // The title's run and time, the file's and its start.
+    let cases = [
+        (OLDER, own, NEWEST, 10 * DAY, title(Shown::Update)),
+        (OLDER, own, NEWEST, -10 * DAY, title(Shown::Update)),
+        (NEWEST, own, OLDER, 10 * DAY, file(OLDER)),
+        (NEWEST, own, OLDER, -10 * DAY, file(OLDER)),
+        // Replaced between the two runs, then after both.
+        (OLDER, 5 * DAY, NEWEST, 10 * DAY, file(NEWEST)),
+        (NEWEST, 5 * DAY, OLDER, 10 * DAY, file(OLDER)),
+        (OLDER, 12 * DAY, NEWEST, 10 * DAY, title(Shown::Update)),
+        (NEWEST, 12 * DAY, OLDER, 10 * DAY, title(Shown::Update)),
+        (OLDER, 5 * DAY, NEWEST, -10 * DAY, title(Shown::Update)),
+        (NEWEST, 5 * DAY, OLDER, -10 * DAY, title(Shown::Update)),
+        // Older than its own run, whenever the file came.
+        (OLDER, -5 * DAY, NEWEST, 10 * DAY, file(NEWEST)),
+        (OLDER, -5 * DAY, NEWEST, -10 * DAY, file(NEWEST)),
+        (NEWEST, -5 * DAY, OLDER, -10 * DAY, file(OLDER)),
+    ];
+    let after = |seconds: i64| LATE.checked_add_signed(seconds).unwrap();
+    for origin in origins() {
+        for (titled, on, filed, start, says) in &cases {
+            let card = Card::new("copies-scripts", &[(path, after(*start))]);
+            let mut placed = Placed::default();
+            placed
+                .land_title(PADDLE, Stamp { number: Some(number(5, 2)), installed: Some(after(own)), is_late: false });
+            card.keep(note::Installed { placed, ..run(&origin, *titled) });
+            let (script, placed) = ("b".into(), card.placed(path));
+            card.keep(note::Installed { script, placed, when: after(*start), ..run(&origin, *filed) });
+            let now = Title { installed: Some(after(*on)), ..paddle(number(5, 2)) };
+            let seen = card.told(&origin, &listed(Some(number(5, 3))), &[now]);
+            assert_eq!(seen, *says, "{origin:?} {titled:?} {on} {filed:?} {start}");
+        }
+    }
+}
+
+#[test]
+fn a_title_that_stayed_never_speaks_beside_the_releases_own() {
+    let path = "/3ds/Paddle.3dsx";
+    let left = Stamp { number: None, installed: Some(0), is_late: false };
+    let own = Stamp { number: Some(number(5, 3)), installed: Some(LATE + 60), is_late: false };
+    let release = Release { ids: vec![0xF_A001, 0xF_A002], ..listed(None) };
+    let (newest, record) =
+        (told(Shown::Installed, "5.3.0", Source::Title), told(Shown::Installed, NEWEST.0, Source::Record));
+    let stayed = told(Shown::Update, "5.1.0", Source::Title);
+    // Its own title: as left, replaced, put back older, gone.
+    let cases = [
+        (Some(LATE + 60), true, &newest),
+        (Some(LATE + 60), false, &newest),
+        // As without a note: any title that is outdated counts.
+        (Some(LATE + 2 * DAY_SECONDS), true, &stayed),
+        (Some(LATE + 2 * DAY_SECONDS), false, &stayed),
+        (Some(LATE - 60), true, &record),
+        (None, true, &record),
+        (None, false, &stayed),
+    ];
+    let later = Some(LATE + 2 * DAY_SECONDS);
+    // A list that names neither: the later one is read.
+    let unnamed = Release { ids: Vec::new(), ..release.clone() };
+    let cases = cases.map(|(on, has_file, says)| (&release, on, has_file, says));
+    let cases = cases.into_iter().chain([(&unnamed, later, true, &newest), (&unnamed, later, false, &newest)]);
+    for (origin, (release, on, has_file, says)) in cases.flat_map(|case| origins().map(|origin| (origin, case))) {
+        let card = Card::new("copies-stayed", &[(path, LATE)]);
+        let mut placed = card.placed(path);
+        placed.land_title(PADDLE, left);
+        placed.land_title(LINKED, own);
+        card.keep(note::Installed { placed, ..run(&origin, NEWEST) });
+        let card = if has_file { card } else { Card { files: Vec::new(), ..card } };
+        if !has_file {
+            std::fs::remove_file(card.root.join(&path[1..])).unwrap();
+        }
+        let first = Title { installed: Some(LATE - DAY_SECONDS), ..paddle(number(5, 1)) };
+        let linked = on.map(|on| Title { id: LINKED, installed: Some(on), ..paddle(number(5, 3)) });
+        let titles: Vec<Title> = std::iter::once(first).chain(linked).collect();
+        assert_eq!(card.told(&origin, release, &titles), *says, "{origin:?} {on:?} {has_file}");
     }
 }
 

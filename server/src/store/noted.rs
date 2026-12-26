@@ -18,12 +18,23 @@ use crate::version::Version;
 struct Run {
     version: String,
     offered: Offered,
+    /// Seconds since 1970, as it began.
+    when: u64,
     titles: Vec<(u64, Mark)>,
     /// A file that shows it is on the card.
     path: Option<String>,
     has_program: bool,
     /// The file naming its version is as placed.
     has_build: bool,
+}
+
+/// A run's title that is there, and how it reads.
+struct There<'a> {
+    run: &'a Run,
+    id: u64,
+    mark: Mark,
+    /// None while no row shows it.
+    now: Option<Stamp>,
 }
 
 /// What a note tells in place of a reading.
@@ -60,6 +71,7 @@ impl NotedApp {
             let own = Run {
                 version: run.version.clone(),
                 offered: run.offered(&release.version, &release.released),
+                when: run.when,
                 titles: run.placed.titles().filter_map(|id| Some((id, run.mark(id)?))).collect(),
                 path: proof.map(|(file, _)| file.path.clone()),
                 has_program: run.placed.has_program(),
@@ -78,20 +90,46 @@ impl NotedApp {
         apps.collect()
     }
 
-    /// Its oldest run there, what shows it, whether as left.
+    /// The copy that speaks: its run, and whether as left.
+    #[optimize(size)]
     fn here(
         &self,
         has_title: &dyn Fn(Mark, u64) -> bool,
-        is_as_left: &dyn Fn(Mark, u64) -> bool,
+        now: &dyn Fn(u64) -> Option<Stamp>,
     ) -> Option<(&Run, Proof, bool)> {
-        let title = |run: &Run, is_it: &dyn Fn(Mark, u64) -> bool| {
-            let mut titles = run.titles.iter().filter(|(title, mark)| has_title(*mark, *title));
-            titles.find(|(title, mark)| is_it(*mark, *title)).map(|(title, _)| Proof::Title(*title))
+        let there = |run| {
+            move |(id, mark): &(u64, Mark)| {
+                has_title(*mark, *id).then(|| There { run, id: *id, mark: *mark, now: now(*id) })
+            }
         };
-        let own = |run: &Run| title(run, is_as_left).or_else(|| run.path.clone().map(Proof::Path));
-        // A title changed since silences no copy that was not.
-        let as_left = self.runs.iter().find_map(|run| Some((run, own(run)?, true)));
-        as_left.or_else(|| self.runs.iter().find_map(|run| Some((run, title(run, &|_, _| true)?, false))))
+        let titles: Vec<There> = self.runs.iter().flat_map(|run| run.titles.iter().filter_map(there(run))).collect();
+        let as_left = self.runs.iter().find_map(|run| {
+            let title =
+                titles.iter().find(|title| std::ptr::eq(title.run, run) && title.is_as_left() && !title.is_doubtful());
+            // What replaced a title since is newer than the file.
+            let is_silent = || titles.iter().any(|title| title.was_replaced(run.when));
+            let file = || run.path.clone().filter(|_| !is_silent()).map(Proof::Path);
+            title.map(|title| Proof::Title(title.id)).or_else(file).map(|proof| (run, proof, true))
+        });
+        as_left.or_else(|| {
+            let title = titles.iter().find(|title| title.was_replaced(title.run.when)).or(titles.first())?;
+            Some((title.run, Proof::Title(title.id), title.is_as_left()))
+        })
+    }
+}
+
+impl There<'_> {
+    fn is_as_left(&self) -> bool {
+        self.now.is_none_or(|now| self.mark.is_of(now))
+    }
+
+    fn is_doubtful(&self) -> bool {
+        self.now.is_some_and(|now| self.mark.is_doubtful(now))
+    }
+
+    /// Whether another copy came after its run and `when`.
+    fn was_replaced(&self, when: u64) -> bool {
+        self.now.is_some_and(|now| self.mark.was_replaced(now, when.max(self.run.when)))
     }
 }
 
@@ -194,8 +232,8 @@ fn correct(
     let mut told = Vec::new();
     for app in apps {
         let release = app.release;
-        let is_as_left = |mark: Mark, id| titles::family(look.rows, id).is_none_or(|title| mark.is_of(times.of(title)));
-        let here = app.here(&|mark, id| has_title(release, mark, id), &is_as_left);
+        let now = |id| titles::family(look.rows, id).map(|title| times.of(title));
+        let here = app.here(&|mark, id| has_title(release, mark, id), &now);
         // Its own copy speaks, whatever others stand beside it.
         let Some((run, proof, is_own)) = here else { continue };
         let place = found.binary_search_by_key(&release, |app| app.release);
@@ -207,7 +245,7 @@ fn correct(
         let (proofs, readiness) = every.as_ref().map_or_default(|app| (app.proofs.clone(), app.readiness));
         let title = if let Proof::Title(id) = proof { titles::family(look.rows, id) } else { None };
         // The table may not name the title its script installs.
-        let read = every.filter(|_| !is_own).or_else(|| look.alone(release, &proof));
+        let read = every.filter(|app| !is_own && app.proofs.contains(&proof)).or_else(|| look.alone(release, &proof));
         let both = Beyond { version: is_own, standing: is_own };
         let tells = read.as_ref().filter(|_| is_own).map_or(both, |read| run.beyond(read, &proof));
         let is_alike = read.as_ref().and_then(|read| read.version.as_ref()).is_some_and(|version| run.is_of(version));

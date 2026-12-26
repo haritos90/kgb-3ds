@@ -60,7 +60,7 @@ impl Kind {
 }
 
 /// The seconds between two times that FAT keeps.
-const TIME_STEP: u64 = 2;
+pub const TIME_STEP: u64 = 2;
 
 /// A file's size and time, to know it again.
 #[derive(Clone, Copy, Debug, Eq)]

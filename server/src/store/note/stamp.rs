@@ -5,7 +5,7 @@ use crate::platform::{Fs, Titles};
 use crate::time::DAY_SECONDS;
 use crate::title_id;
 use crate::titles::installed::Dates;
-use crate::undo::is_one_time;
+use crate::undo::{TIME_STEP, is_one_time};
 
 /// Ends the cell of what was read late.
 const LATE: &str = "/late";
@@ -55,6 +55,11 @@ impl Stamp {
     }
 }
 
+/// Whether a title installed `on` came after `when`.
+fn is_after(on: u64, when: u64) -> bool {
+    on + TIME_STEP >= when
+}
+
 impl Mark {
     /// Whether no other copy passes for that one.
     pub fn is_exact(self) -> bool {
@@ -68,6 +73,17 @@ impl Mark {
     /// Whether a copy installed `on` may be that one.
     pub(super) fn is_near(self, on: u64) -> bool {
         self.is_of(Stamp { installed: Some(on), ..self.stamp })
+    }
+
+    /// Whether that copy may be of an earlier release.
+    pub fn is_doubtful(self, now: Stamp) -> bool {
+        self.stamp.installed.is_none() && now.installed.is_some_and(|on| !is_after(on, self.when))
+    }
+
+    /// Whether what reads as `now` replaced it after `when`.
+    pub fn was_replaced(self, now: Stamp, when: u64) -> bool {
+        let is_another = self.stamp.number.is_some() && self.stamp.number != now.number;
+        !self.is_of(now) && now.installed.map_or(is_another, |on| is_after(on, when))
     }
 
     /// Whether the title that reads as `now` is that copy.
