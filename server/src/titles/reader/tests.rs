@@ -280,6 +280,18 @@ fn nothing_of_system_memory_is_opened_for_home_menu_with_debug_off() {
 }
 
 #[test]
+fn reading_has_not_ended_while_home_menus_list_is_read() {
+    let (console, state) = (console(), State::new(Settings { is_debug: true, ..Settings::default() }));
+    console.install(build(APP, Media::Nand, 0));
+    let (listing, told) = (Arc::new(Listing::new(1)), Arc::new(Mutex::new(None)));
+    let (inner, seen) = (listing.clone(), told.clone());
+    *console.during_nand.locked() = Some(Box::new(move || *seen.locked() = Some((inner.reading(), inner.waiting()))));
+    assert!(listing.claim());
+    scan(&listing, console.as_ref(), &state, None, true);
+    assert_eq!((*told.locked(), listing.reading()), (Some((1, 0)), 0));
+}
+
+#[test]
 fn home_menus_list_is_read_in_the_readers_place_and_not_after_a_cancel() {
     let (console, state) = (console(), State::new(Settings { is_debug: true, ..Settings::default() }));
     console.install(build(APP, Media::Nand, 0));

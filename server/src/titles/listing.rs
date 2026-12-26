@@ -303,10 +303,14 @@ impl Listing {
         self.held.try_locked().is_some_and(|held| self.wants_reader(&held))
     }
 
-    /// Titles still to be read; none while paused.
+    /// Titles still to be read; not none until reading ends.
     pub fn reading(&self) -> usize {
         let held = self.held.locked();
-        if held.reader == Reader::Paused { 0 } else { held.waiting() }
+        match held.reader {
+            Reader::Paused => 0,
+            Reader::Reading => held.waiting().max(1),
+            Reader::Idle => held.waiting(),
+        }
     }
 
     /// Takes the reader's place when work waits.
