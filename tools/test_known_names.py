@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_binary
 import check_stacks
 import known_names
+import stack_rules
 from call_sites import PAYLOAD_MAKER
 from test_call_sites import BOX_DROP, function
 from test_tables import image
@@ -37,9 +38,11 @@ class Settles(unittest.TestCase):
 
     def test_the_name_that_a_rule_asks_for_wins(self):
         for name, twin in (
-            ("_Unwind_Resume", "___Unwind_Resume"), ("_Unwind_Backtrace", "___Unwind_Backtrace"), ("exit", "zz"), ("bsearch", "__bsearch"), ("svcCreateThread", "zz"),
+            ("_Unwind_Resume", "___Unwind_Resume"), ("_Unwind_Backtrace", "___Unwind_Backtrace"), ("_Unwind_x", "___Unwind_x"), ("exit", "exit_zz"), ("bsearch", "__bsearch"), ("svcCreateThread", "zz"),
             # Rules that are a function, or a part of the name.
-            ("server::api::files::list", "zz"), ("x::core::panicking::y", "x::z"), ("<x as server::platform::fs::Fs>::open", "zz"), (PAYLOAD_MAKER, "zz"),
+            ("server::api::files::list", "server::api::files::zz"), ("x::core::panicking::y", "x::z"), ("a_Unwind_b", "zz"), ("<x as server::platform::fs::Fs>::open", "zz"),
+            (PAYLOAD_MAKER, "alloc::io::error::zz"), ("server::router::answer", "server::router::zz"),
+            ("server::music::player::x", "server::music::zz"), (f"<x{stack_rules.HOOK_SHIM}", "<x as zz>"),
         ):
             self.assertEqual(self.settled(name, twin), {(name, 0)}, name)
 
