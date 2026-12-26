@@ -368,6 +368,16 @@ class Walk:
         """How the walk came by each of `values`: a word, a load, an entry."""
         return {self.parts[origin] for value in values for origin in self.origins(value)}
 
+    def constants(self, values):
+        """The words of the code that `values` can be, a constant added or not."""
+        found, seen, todo = set(), set(), {*values}
+        while todo:
+            told = self.sources(todo) - seen
+            seen |= told
+            found |= {of for what, of, *_ in told if what == "word"}
+            todo = {of for what, of, *_ in told if what == "sum"}
+        return found
+
 
 def classify(code, words, funcs):
     """`(address, kinds, functions named)` for each call through a pointer in `code`."""

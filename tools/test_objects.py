@@ -15,7 +15,9 @@ import check_stacks
 import elf_read
 import objects
 from test_call_sites import function
-from test_tables import CODE, FUNCS, GLUE, METHOD, REAL, TABLE, WORK, image
+from test_tables import CODE, GLUE, METHOD, REAL, TABLE, WORK, image
+
+FUNCS = elf_read.parse_disasm("".join(function("bx lr", start=at) for at in (GLUE, WORK, METHOD)))
 
 
 class Functions(unittest.TestCase):
@@ -52,6 +54,43 @@ class Functions(unittest.TestCase):
         sections = {name: elf_read.Section(name, 1, at, 0, 8) for name, at in ((".rodata", TABLE), (".data", TABLE + 8))}
         found = objects.Objects(mock.Mock(pointers={TABLE + 4: GLUE, TABLE + 12: WORK}, starts={TABLE}, sections=sections), FUNCS)
         self.assertEqual([found.functions(TABLE + at) for at in (0, 4, 8, 12, 16)], [{GLUE}, {GLUE}, {WORK}, {WORK}, set()])
+
+
+class Put(unittest.TestCase):
+    """What the program's code puts into its data."""
+
+    STATIC, NEXT, CONSTANT = TABLE, TABLE + 8, TABLE + 0x100
+
+    def led_to(self, *lines, at=STATIC, name=".data", numbers=()):
+        """What the static at `at` leads to where `lines` run with it in `r0`, a function in `r1` and a constant object in `r2`."""
+        words = (self.STATIC, METHOD, self.CONSTANT)
+        load = [f"ldr r{reg}, [pc, #{4 * len(lines) + 8}]" for reg in range(3)]
+        funcs = elf_read.parse_disasm(function(*load, *lines, "bx lr", *(f".word 0x{word:08x}" for word in words), start=CODE)) | FUNCS
+        funcs[CODE].numbers = {CODE + 4 * (len(load) + len(lines) + 1 + i) for i in numbers}
+        sections = {name: elf_read.Section(name, 1, self.STATIC, 0, 16), ".rodata.x": elf_read.Section(".rodata.x", 1, self.CONSTANT, 0, 8)}
+        elf = mock.Mock(pointers={self.CONSTANT + 4: WORK}, starts={self.STATIC, self.NEXT, self.CONSTANT}, sections=sections)
+        return objects.Objects(elf, funcs).functions(at)
+
+    def test_a_static_leads_to_what_code_puts_there(self):
+        for lines, found in (
+            (["str r1, [r0]"], {METHOD}), (["str r1, [r0, #4]"], {METHOD}), (["str r2, [r0]"], {WORK}), (["stm r0, {r1, r2}"], {METHOD, WORK}),
+            (["cmp r3, #0", "movne r1, r2", "str r1, [r0]"], {METHOD, WORK}), (["add r2, r2, #4", "add r0, r0, #4", "str r2, [r0]"], {WORK}),
+            (["cmp r3, #0", "movne r1, r2", "add r1, r1, #4", "str r1, [r0]"], {METHOD, WORK}),
+            ([], set()), (["str r1, [r3]"], set()), (["str r1, [sp]"], set()), (["str r3, [r0]"], set()), (["ldr r1, [r0]"], set()),
+        ):
+            self.assertEqual(self.led_to(*lines), found, lines)
+
+    def test_only_the_object_that_is_written_leads_there(self):
+        self.assertEqual(self.led_to("str r1, [r0]", at=self.NEXT), set())
+        self.assertEqual(self.led_to("str r1, [r0]", at=self.STATIC + 4), {METHOD})
+
+    def test_a_constant_is_never_written(self):
+        for name, is_static in ((".bss", True), (".rodata", False), (".data.rel.ro", False)):
+            self.assertEqual(self.led_to("str r1, [r0]", name=name), {METHOD} if is_static else set(), name)
+
+    def test_a_number_is_put_nowhere(self):
+        for numbers in ([0], [1]):
+            self.assertEqual(self.led_to("str r1, [r0]", numbers=numbers), set())
 
 
 class Untold(unittest.TestCase):

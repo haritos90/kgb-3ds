@@ -1,11 +1,16 @@
 """Tells what a program's data holds."""
 
 import bisect
+import functools
+from collections import defaultdict
 
+import call_sites
 import drops
 
 # The code, and what only names a place in each thread's own data.
 NO_DATA = (".text", ".tbss")
+# Only here can the program change its data.
+CHANGING = (".data", ".bss")
 
 
 class Objects:
@@ -14,7 +19,8 @@ class Objects:
     def __init__(self, elf, funcs):
         self.pointers, self.funcs, self.found = elf.pointers, funcs, {}
         self.places = sorted(elf.pointers)
-        self.spans = [(each.addr, each.addr + each.size) for name, each in elf.sections.items() if each.addr and name not in NO_DATA]
+        spans = {name: (each.addr, each.addr + each.size) for name, each in elf.sections.items() if each.addr and name not in NO_DATA}
+        self.spans, self.changing = [*spans.values()], [span for name, span in spans.items() if name in CHANGING]
         self.edges = sorted(elf.starts.union(*self.spans))
 
     def bounds(self, addr):
@@ -23,6 +29,20 @@ class Objects:
             return None
         i = bisect.bisect(self.edges, addr)
         return self.edges[i - 1], self.edges[i]
+
+    @functools.cached_property
+    def put(self):
+        """The addresses that the program's code puts into each object."""
+        found = defaultdict(set)
+        for fn in self.funcs.values():
+            held = fn.held()
+            statics = {word: self.bounds(word) for word in held if any(start <= word < end for start, end in self.changing)}
+            if statics and any(op.startswith("st") for _, op, _ in fn.code):
+                walk = call_sites.Walk(fn.code, fn.words)
+                for (base, _), values in walk.stored.items():
+                    for word in walk.constants([base]) & statics.keys():
+                        found[statics[word]] |= walk.constants(values) & held
+        return found
 
     def functions(self, addr):
         """Every function that the object around `addr` leads to, through other objects too."""
@@ -34,7 +54,7 @@ class Objects:
                     continue
                 seen.add(bounds)
                 start, end = (bisect.bisect_left(self.places, at) for at in bounds)
-                addrs = {self.pointers[at] for at in self.places[start:end]}
+                addrs = {self.pointers[at] for at in self.places[start:end]} | self.put.get(bounds, set())
                 found |= addrs & self.funcs.keys()
                 todo += map(self.bounds, addrs - self.funcs.keys())
             self.found[first] = found
