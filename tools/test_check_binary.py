@@ -306,6 +306,15 @@ class ServiceSvcAndRamChecks(unittest.TestCase):
         self.assertIn("forbidden symbol linked into ELF: httpcInit", joined)
         self.assertIn("forbidden symbol linked into ELF: socExit", joined)
 
+    def test_catches_each_part_of_libctrus_condition_variable(self):
+        funcs = elf_read.parse_disasm(self._base_disasm())
+        elf = elf_read.Elf32(build_synthetic_elf(rodata=self._make_rodata()))
+        for name in ("CondVar_Wait", "CondVar_WaitTimeout", "CondVar_WakeUp"):
+            names, all_syms = self._base_symbols()
+            all_syms[name] = [(0x1000B0, "T")]
+            errors = check_binary.check_elf_and_rsf(elf, funcs, names, all_syms, base_rsf())
+            self.assertEqual(errors, [f"forbidden symbol linked into ELF: {name}"])
+
     def test_catches_cia_exheader_service_svc_and_stacksize_drift(self):
         elf = elf_read.Elf32(build_synthetic_elf(rodata=self._make_rodata()))
         funcs = elf_read.parse_disasm(self._base_disasm())

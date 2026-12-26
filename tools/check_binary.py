@@ -43,6 +43,10 @@ FORBIDDEN_SYMBOLS = {
     "romfsInit",
     # Removes the device that threads with an open socket still use.
     "socExit",
+    # These lose wakes; `pthread_cond_*` has a variable of its own.
+    "CondVar_Wait",
+    "CondVar_WaitTimeout",
+    "CondVar_WakeUp",
 }
 
 # The app's own functions at the end of the process, weak or missing in libctru.
