@@ -13,6 +13,15 @@ struct Door {
     requests: u32,
     /// Writing work not listed yet; it waits while open.
     starting: u32,
+    /// Other work the keyboard stays shut for.
+    others: u32,
+}
+
+impl Door {
+    /// The count of writing work, or of the other work.
+    fn count(&mut self, writes: bool) -> &mut u32 {
+        if writes { &mut self.starting } else { &mut self.others }
+    }
 }
 
 /// The console sleeps under the keyboard, whatever is written.
@@ -43,12 +52,16 @@ impl Drop for WritingRequest<'_> {
     }
 }
 
-/// Work about to write; it drops this once listed.
-pub(super) struct Starting<'a>(&'a Keyboard);
+/// Keeps the keyboard shut until it drops.
+pub(super) struct Shut<'a> {
+    keyboard: &'a Keyboard,
+    /// Whether it counts as writing, for HOME and sleep.
+    writes: bool,
+}
 
-impl Drop for Starting<'_> {
+impl Drop for Shut<'_> {
     fn drop(&mut self) {
-        self.0.door.locked().starting -= 1;
+        *self.keyboard.door.locked().count(self.writes) -= 1;
     }
 }
 
@@ -57,8 +70,9 @@ impl State {
     pub fn open_keyboard(self: &Arc<Self>) -> Option<OpenKeyboard> {
         let mut door = self.keyboard.door.locked();
         // In one step: a start counts until it is listed.
-        let writes = || self.transfers.locked().iter().any(|row| row.writes());
-        if door.is_open || door.requests > 0 || door.starting > 0 || writes() {
+        let is_busy = |row: &Arc<Transfer>| row.writes() || row.job().kind == Kind::Uninstall && !row.is_queued();
+        let runs = || self.transfers.locked().iter().any(is_busy);
+        if door.is_open || door.requests + door.starting + door.others > 0 || runs() {
             return None;
         }
         door.is_open = true;
@@ -76,8 +90,8 @@ impl State {
         Ok(WritingRequest(&self.keyboard))
     }
 
-    /// Holds a writing or fetching `transfer` until the keyboard closes.
-    pub(super) fn starting(&self, transfer: &mut Transfer) -> Option<Starting<'_>> {
+    /// Holds a `transfer` the keyboard could cut until it closes.
+    pub(super) fn starting(&self, transfer: &mut Transfer) -> Option<Shut<'_>> {
         let (kind, writes) = (transfer.job().kind, transfer.writes());
         // One that waits its turn does nothing yet.
         if transfer.is_queued() || kind == Kind::Queued {
@@ -85,19 +99,26 @@ impl State {
         }
         // Fetched by the console itself, a file or a list.
         let is_fetch = matches!(kind, Kind::Download | Kind::Check) && transfer.peer().is_none();
-        if !writes && !is_fetch {
+        if !writes && !is_fetch && kind != Kind::Uninstall {
             return None;
         }
-        let mut door = self.keyboard.door.locked();
-        door.starting += u32::from(writes);
-        if door.is_open {
-            while door.is_open {
-                door = self.keyboard.closed.wait_locked(door);
-            }
+        let (shut, has_waited) = self.shut(writes);
+        if has_waited {
             transfer.start_now();
         }
+        Some(shut)
+    }
+
+    /// Keeps the keyboard shut; whether it had to close first.
+    fn shut(&self, writes: bool) -> (Shut<'_>, bool) {
+        let mut door = self.keyboard.door.locked();
+        *door.count(writes) += 1;
+        let has_waited = door.is_open;
+        while door.is_open {
+            door = self.keyboard.closed.wait_locked(door);
+        }
         drop(door);
-        writes.then(|| Starting(&self.keyboard))
+        (Shut { keyboard: &self.keyboard, writes }, has_waited)
     }
 
     /// Whether work is about to be listed as writing.

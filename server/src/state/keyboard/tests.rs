@@ -25,6 +25,7 @@ fn begin_under_it(is_kept: bool, what: &str, begin: impl FnOnce(&Arc<State>) -> 
         scope.spawn(move || tells.send(begin(state)).unwrap());
         if is_kept {
             assert!(is_silent(&told) && state.transfer_count() == 0, "{what} began under it");
+            assert!(state.open_keyboard().is_none());
             open = None;
         }
         let active = told.recv_timeout(PATIENCE).expect(what);
@@ -37,7 +38,7 @@ fn begin_under_it(is_kept: bool, what: &str, begin: impl FnOnce(&Arc<State>) -> 
 fn what_writes_or_fetches_begins_once_the_keyboard_closed() {
     for kind in Kind::ALL {
         let row = state().begin(job(kind), 0, Reach::Anywhere);
-        let is_other = matches!(kind, Kind::Download | Kind::Check);
+        let is_other = matches!(kind, Kind::Download | Kind::Check | Kind::Uninstall);
         let is_kept = row.transfer.writes() && kind != Kind::Queued || is_other;
         begin_under_it(is_kept, &format!("{kind:?}"), |state| state.begin(job(kind), 0, Reach::Anywhere));
     }
@@ -47,9 +48,39 @@ fn what_writes_or_fetches_begins_once_the_keyboard_closed() {
     begin_under_it(true, "a guarded job", delete);
     // These wait already, and what they become waits here.
     begin_under_it(false, "a queued install", |state| state.begin_queued("game.cia", 1));
-    for kind in [Kind::Move, Kind::Check, Kind::Download] {
+    for kind in [Kind::Move, Kind::Check, Kind::Download, Kind::Uninstall] {
         begin_under_it(false, &format!("a queued {kind:?}"), |state| state.queue(job(kind), Reach::Console));
     }
+}
+
+/// Whether HOME, sleep, closing or leaving wait for work.
+fn is_waited_for(state: &State) -> bool {
+    state.is_writing() || state.is_writing_past_queue() || state.is_writing_or_queued()
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn an_uninstall_and_the_keyboard_keep_apart_and_home_waits_for_neither() {
+    let state = &state();
+    let running = state.begin(job(Kind::Uninstall), 0, Reach::Anywhere);
+    assert!(state.open_keyboard().is_none(), "it opened over an uninstall");
+    assert!(!is_waited_for(state));
+    drop(running);
+    let waiting = state.queue(job(Kind::Uninstall), Reach::Anywhere);
+    let open = state.open_keyboard().expect("one that waits its turn removes nothing");
+    drop(waiting);
+    let (tells, told) = channel();
+    thread::scope(|scope| {
+        let open = open;
+        scope.spawn(move || tells.send(state.begin(job(Kind::Uninstall), 0, Reach::Anywhere)).unwrap());
+        assert!(is_silent(&told), "it began under the keyboard");
+        assert!(!is_waited_for(state), "held back, it waits for the keyboard alone");
+        drop(open);
+        let running = told.recv_timeout(PATIENCE).unwrap();
+        assert!(state.open_keyboard().is_none() && !is_waited_for(state));
+        drop(running);
+    });
+    assert!(state.open_keyboard().is_some());
 }
 
 #[test]

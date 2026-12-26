@@ -168,7 +168,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route::api("extract", POST, files::extract).writing(),
     Route::new(&[Method::Put], Pattern::Prefix("install/"), Run::Handler(install::http::put)).writing(),
     Route::new(PART, Pattern::Prefix("install/"), Run::Handler(install::http::part)),
-    Route::new(&[Method::Delete], Pattern::Prefix("titles/"), Run::Handler(titles::remove)),
+    Route::new(&[Method::Delete], Pattern::Prefix("titles/"), Run::Handler(titles::remove)).writing(),
     Route::api("session", POST, auth::sign_in_script).with(Access::SignIn),
     Route::api("session/end", POST, auth::sign_out).with(Access::Open),
     Route::files(&[Method::Options], Guard::Nothing, Run::Options),
@@ -270,15 +270,24 @@ mod tests {
             routes.iter().map(name).collect()
         };
         let files = ["PUT", "DELETE", "MKCOL", "MOVE", "COPY", "LOCK"];
-        let api =
-            ["debug/null", "debug/card", "backup", "undo/restore", "undo/forget", "install", "extract", "install/"];
+        let api = [
+            "debug/null",
+            "debug/card",
+            "backup",
+            "undo/restore",
+            "undo/forget",
+            "install",
+            "extract",
+            "install/",
+            "titles/",
+        ];
         assert_eq!(named(&writing), [api.as_slice(), &files].concat());
         // Small notes, orders, and what ends or reads.
         let small =
             ["titles", "play_later", "play_later", "debug/tune", "debug/internet", "cancel", "launch", "reboot"];
         let rest =
             ["poweroff", "web_theme", "screens", "remote/frame", "remote/input", "when_done", "part", "install/"];
-        let last = ["titles/", "session", "session/end", "PROPPATCH", "UNLOCK"];
+        let last = ["session", "session/end", "PROPPATCH", "UNLOCK"];
         assert_eq!(named(&others), [small.as_slice(), &rest, &last].concat());
         assert!(ROUTES.iter().filter(|route| route.writes).all(|route| route.access == Access::Pin));
     }

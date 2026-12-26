@@ -2,7 +2,9 @@
 
 use std::fs;
 
-use crate::fixture::{Ask, Fixture, ask, ranged, received, wait_until};
+use server::state::OpenKeyboard;
+
+use crate::fixture::{Ask, Fixture, ask, cia, ranged, received, wait_until};
 
 const TO_MOVED: &[(&str, &str)] = &[("Destination", "/moved.txt")];
 const TO_COPIED: &[(&str, &str)] = &[("Destination", "/copied.txt")];
@@ -16,7 +18,7 @@ const CHANGES: [(Ask<'static>, u16); 7] = [
     (ask("DELETE", "/moved.txt", &[], b""), 204),
     (ask("LOCK", "/lock.txt", &[], b""), 201),
 ];
-const ORDERS: [Ask<'static>; 8] = [
+const ORDERS: [Ask<'static>; 9] = [
     ask("PUT", "/:api/install/a.cia", &[], b"cia"),
     ask("POST", "/:api/install?path=/a.cia", &[], b""),
     ask("POST", "/:api/install", &[], b"http://192.168.1.21/a.cia"),
@@ -25,7 +27,10 @@ const ORDERS: [Ask<'static>; 8] = [
     ask("POST", "/:api/undo/restore?id=1", &[], b""),
     ask("POST", "/:api/undo/forget?id=1", &[], b""),
     ask("PUT", "/:api/install/a.3dsx", &[], b"3dsx"),
+    ask("DELETE", TITLE, &[], b""),
 ];
+const TITLE: &str = "/:api/titles/0004000000055D00?media=sd";
+const TITLE_ID: u64 = 0x0004_0000_0005_5D00;
 
 fn names(fixture: &Fixture) -> Vec<String> {
     let entries = fs::read_dir(&fixture.root).unwrap();
@@ -34,12 +39,18 @@ fn names(fixture: &Fixture) -> Vec<String> {
     names
 }
 
+fn opened(fixture: &Fixture) -> OpenKeyboard {
+    fixture.state.open_keyboard().unwrap()
+}
+
 #[test]
 fn nothing_is_written_under_the_system_keyboard_and_the_answer_says_why() {
     let fixture = Fixture::new();
     fs::write(fixture.root.join("old.txt"), "old").unwrap();
+    assert_eq!(fixture.call("PUT", "/:api/install/game.cia", &[], &cia(TITLE_ID, 1000)).status, 201);
+    let ended = fixture.state.finished().len();
     let before = names(&fixture);
-    let open = fixture.state.open_keyboard().expect("nothing writes");
+    let open = opened(&fixture);
     for request in CHANGES.iter().map(|(request, _)| request).chain(&ORDERS) {
         let (path, reply) = (request.path, fixture.call(request.method, request.path, request.headers, request.body));
         assert_eq!(reply.status, 503, "{path}: {}", reply.text());
@@ -50,13 +61,14 @@ fn nothing_is_written_under_the_system_keyboard_and_the_answer_says_why() {
         }
     }
     assert_eq!(names(&fixture), before);
-    assert!(fixture.state.transfers().is_empty() && fixture.state.finished().is_empty());
+    assert!(fixture.state.transfers().is_empty() && fixture.state.finished().len() == ended);
     assert_eq!(fixture.call("GET", "/old.txt", &[], b"").text(), "old", "reading goes on");
     drop(open);
     for (request, status) in CHANGES {
         let reply = fixture.call(request.method, request.path, request.headers, request.body);
         assert_eq!(reply.status, status, "{} {}: {}", request.method, request.path, reply.text());
     }
+    assert_eq!(fixture.call("DELETE", TITLE, &[], b"").status, 204, "the title was still there");
 }
 
 #[test]
@@ -68,14 +80,14 @@ fn the_system_keyboard_stays_shut_while_an_upload_comes_in() {
     assert!(fixture.state.open_keyboard().is_none());
     client.send(b"cd");
     assert_eq!(client.response(false).status, 201);
-    assert!(fixture.state.open_keyboard().is_some());
+    drop(opened(&fixture));
 }
 
 #[test]
 fn a_paused_upload_refused_under_the_keyboard_goes_on_after_it() {
     let (fixture, all) = (Fixture::new(), b"abcdef");
     assert_eq!(ranged(&fixture, "/paused.txt", all, 0, 3).status, 202);
-    let open = fixture.state.open_keyboard().expect("a paused upload writes nothing");
+    let open = opened(&fixture);
     assert_eq!(ranged(&fixture, "/paused.txt", all, 3, 6).status, 503);
     assert_eq!(received(&fixture, "/paused.txt"), 3, "what came is kept");
     drop(open);
