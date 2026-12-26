@@ -70,6 +70,12 @@ impl Glyph {
         ((pen + 8) / 16 + i32::from(self.left), baseline - i32::from(self.top))
     }
 
+    /// Its advance and pen shift; digits beside letters stay narrow.
+    fn placed(&self, is_beside_letter: bool) -> (i32, i32) {
+        let (advance, inset) = (i32::from(self.advance), i32::from(self.inset));
+        if is_beside_letter { (advance - 2 * inset, 0) } else { (advance, inset) }
+    }
+
     /// Room its ink takes past the pen, in 1/16 pixel.
     fn reach(&self, inset: i32) -> i32 {
         // `corner` moves the pen right half a pixel at most.
@@ -81,6 +87,8 @@ impl Glyph {
 #[derive(Clone, Copy)]
 pub struct Span {
     pub advance: i32,
+    /// Its advance as a row's first.
+    pub first: i32,
     /// Its room as a row's last, ink included.
     pub last: i32,
 }
@@ -88,7 +96,7 @@ pub struct Span {
 impl Span {
     /// The same wherever it stands, its ink inside.
     pub fn even(advance: i32) -> Span {
-        Span { advance, last: advance }
+        Span { advance, first: advance, last: advance }
     }
 }
 
@@ -151,6 +159,20 @@ pub struct Face {
 
 include!(concat!(env!("OUT_DIR"), "/faces.rs"));
 
+/// Each character, and whether letters stand before and after.
+fn beside_letters(text: &str) -> impl Iterator<Item = (char, (bool, bool))> + '_ {
+    let mut chars = text.chars().peekable();
+    let mut is_letter = chars.peek().is_some_and(|character| character.is_alphabetic());
+    let mut before = false;
+    std::iter::from_fn(move || {
+        let character = chars.next()?;
+        let after = chars.peek().is_some_and(|character| character.is_alphabetic());
+        let beside = (before, after);
+        (before, is_letter) = (is_letter, after);
+        Some((character, beside))
+    })
+}
+
 /// The faces by the names the label table gives them.
 pub const BIG: &Face = &SEMIBOLD_24;
 pub const TITLE: &Face = &SEMIBOLD_16;
@@ -196,28 +218,27 @@ impl Face {
         self.glyphs.binary_search_by_key(&ch, |glyph| glyph.ch).ok().map(|i| &self.glyphs[i])
     }
 
-    /// Each character of `text`; a digit beside letters stays narrow.
+    /// Each character of `text` with its place.
     pub fn advances<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Placed<'a>> + 'a {
-        let is_letter = |character: Option<char>| character.is_some_and(char::is_alphabetic);
-        let (mut previous, mut chars) = (None, text.chars().peekable());
-        std::iter::from_fn(move || {
-            let character = chars.next()?;
+        beside_letters(text).map(|(character, (before, after))| {
             let (glyph, pixels) = self.look(character);
-            let (advance, inset) = (i32::from(glyph.advance), i32::from(glyph.inset));
-            let beside_letter = is_letter(previous) || is_letter(chars.peek().copied());
-            previous = Some(character);
-            Some(if inset > 0 && beside_letter {
-                Placed { glyph, advance: advance - 2 * inset, inset: 0, pixels }
-            } else {
-                Placed { glyph, advance, inset, pixels }
-            })
+            let (advance, inset) = glyph.placed(before || after);
+            Placed { glyph, advance, inset, pixels }
         })
     }
 
     /// Each character of `text` as a wrap measures it.
     pub fn spans<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Span> + 'a {
-        self.advances(text)
-            .map(|Placed { glyph, advance, inset, .. }| Span { advance, last: advance.max(glyph.reach(inset)) })
+        beside_letters(text).map(|(character, (before, after))| {
+            let glyph = self.glyph(character);
+            // A row's edge takes the letter beyond it away.
+            let (advance, inset) = glyph.placed(before);
+            Span {
+                advance: glyph.placed(before || after).0,
+                first: glyph.placed(after).0,
+                last: advance.max(glyph.reach(inset)),
+            }
+        })
     }
 
     /// Where the glyphs of `text` reach; none when nothing shows.
@@ -275,9 +296,19 @@ impl Face {
                 head += 1;
             }
         }
-        let mut out: String = chars[..head].iter().collect();
-        out.push('…');
-        out.extend(&chars[chars.len() - tail..]);
+        let shown = |head: usize, tail: usize| -> String {
+            chars[..head].iter().chain(&['…']).chain(&chars[chars.len() - tail..]).collect()
+        };
+        let mut out = shown(head, tail);
+        // A digit cut from its letters widens.
+        while head > 0 && !self.holds(&out, max) {
+            if tail < head {
+                head -= 1;
+            } else {
+                tail -= 1;
+            }
+            out = shown(head, tail);
+        }
         note_shortened(text, &out);
         out
     }

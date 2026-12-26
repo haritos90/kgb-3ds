@@ -92,9 +92,9 @@ pub(crate) fn wrap_spans(
     let (mut start, mut used) = (0, 0);
     // The row's last space, and the width up to it.
     let mut space: Option<(usize, i32)> = None;
-    // The character before, and the width before it.
+    // The character before, and its width alone.
     let mut previous: Option<(usize, i32)> = None;
-    for ((i, character), Span { advance, last }) in spans {
+    for ((i, character), Span { advance, first, last }) in spans {
         if used + last > room && character == ' ' {
             row(start, i);
             (start, used, space) = (i + 1, 0, None);
@@ -105,17 +105,18 @@ pub(crate) fn wrap_spans(
             let carried = previous.filter(|(at, _)| *at > start && stays_with_previous(character));
             let (end, next, kept) = match (space, carried) {
                 (Some((at, width)), _) => (at, at + 1, used - width),
-                (None, Some((at, width))) => (at, at, used - width),
+                (None, Some((at, alone))) => (at, at, alone),
                 (None, None) => (i, i, 0),
             };
             row(start, end);
             (start, used, space) = (next, kept, None);
         }
+        let taken = if i == start { first } else { advance };
         if character == ' ' {
-            space = Some((i, used + advance));
+            space = Some((i, used + taken));
         }
-        previous = Some((i, used));
-        used += advance;
+        previous = Some((i, first));
+        used += taken;
     }
     row(start, length);
 }

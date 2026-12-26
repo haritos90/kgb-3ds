@@ -90,3 +90,17 @@ fn rows_ending_in_the_furthest_reaching_glyphs_draw_whole() {
         }
     }
 }
+
+/// Digits among letters, as a checksum has them.
+const SOLID: &str = "A11B17C711D1A11B17C711D1A11B17C711D1A11B17C711D1";
+
+#[test]
+fn rows_cut_between_a_digit_and_a_letter_draw_whole() {
+    for style in faces() {
+        for (room, from) in (80..140).step_by(7).flat_map(|room| (0..12).map(move |from| (room, from))) {
+            for (name, wrap) in WRAPS {
+                all_draw_whole(name, &wrap(style, &SOLID[from..], room), (style, room));
+            }
+        }
+    }
+}
