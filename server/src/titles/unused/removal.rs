@@ -262,6 +262,8 @@ pub fn share(system: &dyn Titles, card: &dyn Fs, state: &State, tickets: &[Unuse
 
 /// Removes `tickets` in one job, if the space keeps them.
 pub fn remove(system: &dyn Titles, card: &dyn Fs, state: &Arc<State>, tickets: &[Unused]) -> io::Result<Removed> {
+    // Waits before the Undo lock, which the page's list needs.
+    let _shut = state.keep_keyboard_shut();
     if state.is_changing_titles() {
         return Err(refused(state, Failure::TransfersRunning.io(io::ErrorKind::ResourceBusy)));
     }

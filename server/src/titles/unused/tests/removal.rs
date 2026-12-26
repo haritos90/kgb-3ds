@@ -1,7 +1,11 @@
+use std::sync::mpsc::channel;
+use std::thread;
+
 use super::*;
 use crate::config::UndoSpace;
 use crate::failure::Failure;
 use crate::state::{Job, Kind, Reach, Subject};
+use crate::tests::waiting::{PATIENCE, is_silent};
 use crate::undo::{self, Kind as UndoKind};
 
 fn ticket_entries(fs: &HostFs, state: &State) -> usize {
@@ -277,4 +281,26 @@ fn past_the_copies_room_whole_titles_go_and_the_rest_wait() {
     let refused = remove(&console, &fs, &state, waiting).unwrap_err();
     assert_eq!(Failure::of_io(&refused), Failure::TicketCopiesFull);
     assert_eq!(console.ids(), [6, 7]);
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn the_undo_list_is_read_while_a_removal_waits_for_the_keyboard() {
+    let console = Console::with(&[], &[(BOUGHT, 6, OWN)]);
+    let (fs, state) = card("under-keyboard", &Settings::default());
+    let (fs, state) = (&fs, &state);
+    let ((tells, told), (lists, listed)) = (channel(), channel());
+    thread::scope(|scope| {
+        let open = state.open_keyboard();
+        assert!(open.is_some(), "nothing writes");
+        let console = &console;
+        scope.spawn(move || tells.send(remove(console, fs, state, &[tied(BOUGHT, 6, OWN)])).unwrap());
+        assert!(is_silent(&told), "it removed under the keyboard");
+        scope.spawn(move || lists.send(undo::entries(fs, state)).unwrap());
+        let entries = listed.recv_timeout(PATIENCE).expect("the list waits for the keyboard").unwrap();
+        assert!(entries.is_empty() && console.ids() == [6], "nothing is planned yet");
+        drop(open);
+        assert_eq!(told.recv_timeout(PATIENCE).unwrap().unwrap().removed, 1);
+    });
+    assert_eq!(undo::entries(fs, state).unwrap().len(), 1);
 }
