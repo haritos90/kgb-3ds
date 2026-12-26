@@ -107,9 +107,10 @@ fn apart(names: [&str; 2], rooms: [(Text, i32); 2]) -> [String; 2] {
     if first == second || (is_end_told(0) && is_end_told(1)) {
         return shown;
     }
-    let is_start_told =
-        |at: usize| is_whole(at) || shared(names[at].chars(), shown[at].chars()) >= start + CHANGE_LETTERS;
-    let same = first.chars().take(start).map(char::len_utf8).sum();
+    let same: usize = first.chars().take(start).map(char::len_utf8).sum();
+    let shows_change = |at: usize| shared(names[at].chars(), shown[at].chars()) >= start + CHANGE_LETTERS;
+    // A name that starts the other differs at its end.
+    let is_start_told = |at: usize| is_whole(at) || names[at].len() == same || shows_change(at);
     [0, 1].map(|at| if is_start_told(at) { shown[at].clone() } else { cut_before(names[at], same, rooms[at]) })
 }
 

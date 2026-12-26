@@ -189,6 +189,14 @@ fn two_names_on_one_row_show_where_they_differ() {
 }
 
 #[test]
+fn a_name_that_the_other_goes_on_from_keeps_its_own_ending() {
+    let longer = format!("{SAVE} (kept beside the old one).sav");
+    let line = naming_files(Label::NandRename, &[SAVE, &longer], NameRoom::Keys, LANG);
+    let (from, to) = line.split_once(" to ").unwrap();
+    assert!(from.starts_with("Rename Har") && from.ends_with(").sav") && to.contains(" ("), "{line}");
+}
+
+#[test]
 fn a_new_name_is_whole_on_two_rows_or_shows_where_it_differs() {
     let say = |name: &str| LANG.fill(Label::PromptRenameNewName, &[name]);
     for (names, parts) in pairs() {
