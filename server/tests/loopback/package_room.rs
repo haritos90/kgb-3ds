@@ -218,6 +218,10 @@ fn an_upload_after_a_cancelled_one_costs_no_entry_beside_a_package() {
         // The package and one upload fit in 28 MB.
         let first = begun(&fixture, "/first.bin", 10 * MB, MB);
         let mut client = installing(&fixture, &package, MB);
+        // Made by the writer, which may come after the bytes.
+        let content = fixture.root.join("Nintendo 3DS/00000000.app");
+        let is_whole = || fs::metadata(&content).is_ok_and(|file| file.len() == ONE[0] as u64);
+        wait_until(|| making == Making::Grows || is_whole());
         drop(first);
         wait_until(|| fixture.state.transfers().len() == 1);
         let second = fixture.call("PUT", "/second.bin", &[], &vec![2; 10 * MB]).status;
