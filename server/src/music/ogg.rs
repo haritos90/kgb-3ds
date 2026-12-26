@@ -74,14 +74,17 @@ fn compute_kbps(ident: &IdentInfo, file_size: u64, frames: Option<u64>) -> u32 {
     }
 }
 
+/// The comment packet at `at`, past its head.
+fn open_comments(file: &mut dyn FileRead, serial: u32, at: u64, is_checked: bool) -> io::Result<OggPacketStream<'_>> {
+    let mut comments = OggPacketStream::new(file, serial, at, is_checked);
+    let mut head = [0u8; 7];
+    if comments.read_exact(&mut head)? && &head == b"\x03vorbis" { Ok(comments) } else { Err(damaged()) }
+}
+
 pub fn probe(file: &mut dyn FileRead) -> io::Result<(Format, Tags)> {
     let (serial, ident_pkt, next_at) = read_bos_ident(file)?;
     let ident = parse_ident_packet(&ident_pkt)?;
-    let mut comments = OggPacketStream::new(file, serial, next_at, true);
-    let mut head = [0u8; 7];
-    if !comments.read_exact(&mut head)? || head[0] != 0x03 || &head[1..7] != b"vorbis" {
-        return Err(damaged());
-    }
+    let mut comments = open_comments(file, serial, next_at, true)?;
     let tags = vorbis::parse_comments(&mut comments)?;
     comments.finish()?;
     let frames = find_last_absgp(file, serial)?.filter(|total| *total > 0);
@@ -183,24 +186,26 @@ impl OggState {
 /// Allocates and initializes OGG/Vorbis state off the caller's stack.
 #[inline(never)]
 fn open_state(mut file: Box<dyn FileRead>, buf_pool: &mut Vec<u8>) -> io::Result<Box<OggState>> {
-    let (serial, ident_pkt, _) = read_bos_ident(file.as_mut())?;
+    let (serial, ident_pkt, next_at) = read_bos_ident(file.as_mut())?;
     let ident_info = parse_ident_packet(&ident_pkt)?;
     let frames = find_last_absgp(file.as_mut(), serial)?.filter(|total| *total > 0);
     let kbps = compute_kbps(&ident_info, file.size(), frames);
     let format = Format { codec: Codec::Ogg, rate: ident_info.rate, channels: ident_info.channels, kbps, frames };
 
+    let ident = read_header_ident(&ident_pkt).map_err(|_| damaged())?;
+
+    // Comments may be large: only their page heads are read.
+    let (ends_at, is_tail) = open_comments(file.as_mut(), serial, next_at, false)?.last_page()?;
     let mut cursor = FileCursor::with_buffer(file, std::mem::take(buf_pool));
-    cursor.allow(COMMENT_TOTAL_MAX as u64 + BLOCK_BYTES_MAX);
+    cursor.allow(BLOCK_BYTES_MAX);
     let mut demux = OggDemux::new(cursor, serial);
-    let pkt1 = demux.next_packet()?.ok_or_else(damaged)?;
-    let ident = read_header_ident(&pkt1.data).map_err(|_| damaged())?;
-    let pkt2 = demux.next_packet_capped(7, COMMENT_TOTAL_MAX)?.ok_or_else(damaged)?;
-    if pkt2.data.len() < 7 || pkt2.data[0] != 0x03 || &pkt2.data[1..7] != b"vorbis" {
-        return Err(damaged());
+    demux.reset_at(ends_at, true);
+    if !is_tail {
+        demux.next_packet()?;
     }
-    let pkt3 = demux.next_packet()?.ok_or_else(damaged)?;
-    validate_setup_packet(&pkt3.data, ident.audio_channels)?;
-    let setup = read_header_setup(&pkt3.data, ident.audio_channels, (ident.blocksize_0, ident.blocksize_1))
+    let packet = demux.next_packet()?.ok_or_else(damaged)?;
+    validate_setup_packet(&packet.data, ident.audio_channels)?;
+    let setup = read_header_setup(&packet.data, ident.audio_channels, (ident.blocksize_0, ident.blocksize_1))
         .map_err(|_| damaged())?;
     let first_audio = demux.cursor.position();
     demux.clear_pending();

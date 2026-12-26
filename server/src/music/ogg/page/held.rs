@@ -9,7 +9,6 @@ pub(in crate::music::ogg) struct Held {
     at: u64,
     packets: VecDeque<OggPacket>,
     partial: Vec<u8>,
-    partial_total: usize,
     after_seek: bool,
     ended: bool,
     mode: SyncMode,
@@ -22,7 +21,6 @@ impl OggDemux {
             at: self.cursor.position(),
             packets: take(&mut self.packets),
             partial: take(&mut self.partial),
-            partial_total: take(&mut self.partial_total),
             after_seek: self.after_seek,
             ended: self.ended,
             mode: replace(&mut self.mode, SyncMode::Resync { bad_pages: 0, skip_bytes: 0, resynced: false }),
@@ -31,7 +29,7 @@ impl OggDemux {
 
     pub(in crate::music::ogg) fn take_back(&mut self, held: Held) {
         self.cursor.seek_to(held.at);
-        (self.packets, self.partial, self.partial_total) = (held.packets, held.partial, held.partial_total);
+        (self.packets, self.partial) = (held.packets, held.partial);
         (self.after_seek, self.ended, self.mode) = (held.after_seek, held.ended, held.mode);
     }
 }

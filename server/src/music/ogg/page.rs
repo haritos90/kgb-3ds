@@ -288,7 +288,6 @@ pub(super) struct OggDemux {
     sync_scratch: Vec<u8>,
     packets: VecDeque<OggPacket>,
     partial: Vec<u8>,
-    partial_total: usize,
     after_seek: bool,
     ended: bool,
     mode: SyncMode,
@@ -303,7 +302,6 @@ impl OggDemux {
             sync_scratch: Vec::new(),
             packets: VecDeque::new(),
             partial: Vec::new(),
-            partial_total: 0,
             after_seek: false,
             ended: false,
             mode: SyncMode::Strict,
@@ -326,7 +324,6 @@ impl OggDemux {
     pub(super) fn clear_pending(&mut self) {
         self.packets.clear();
         self.partial.clear();
-        self.partial_total = 0;
     }
 
     pub(super) fn reset_at(&mut self, offset: u64, after_seek: bool) {
@@ -349,7 +346,6 @@ impl OggDemux {
     fn begin_resync(&mut self) -> io::Result<()> {
         self.count_bad_page()?;
         self.partial.clear();
-        self.partial_total = 0;
         self.after_seek = true;
         if let SyncMode::Resync { resynced, .. } = &mut self.mode {
             *resynced = true;
@@ -393,12 +389,6 @@ impl OggDemux {
     }
 
     pub(super) fn next_packet(&mut self) -> io::Result<Option<OggPacket>> {
-        self.next_packet_capped(PACKET_BYTES_MAX, PACKET_BYTES_MAX)
-    }
-
-    pub(super) fn next_packet_capped(&mut self, keep_max: usize, total_max: usize) -> io::Result<Option<OggPacket>> {
-        let mut keep = keep_max;
-        let mut limit = total_max;
         loop {
             if let Some(packet) = self.packets.pop_front() {
                 return Ok(Some(packet));
@@ -423,24 +413,23 @@ impl OggDemux {
             if page.serial != self.serial {
                 continue;
             }
-            if !page.continued && self.partial_total > 0 {
+            if !page.continued && !self.partial.is_empty() {
                 if self.after_seek {
                     self.partial.clear();
-                    self.partial_total = 0;
                 } else {
                     self.begin_resync()?;
                 }
-            } else if page.continued && self.partial_total == 0 && !self.after_seek {
+            } else if page.continued && self.partial.is_empty() && !self.after_seek {
                 self.begin_resync()?;
             }
-            self.extract_page_packets(&page, &mut keep, &mut limit)?;
+            self.extract_page_packets(&page)?;
             if page.eos {
                 self.ended = true;
             }
         }
     }
 
-    fn extract_page_packets(&mut self, page: &PageMeta, keep_max: &mut usize, total_max: &mut usize) -> io::Result<()> {
+    fn extract_page_packets(&mut self, page: &PageMeta) -> io::Result<()> {
         let lacing = page.lacing();
         let complete_total = lacing.iter().filter(|&&seg| seg < 255).count();
         let mut body_at = 0usize;
@@ -461,20 +450,15 @@ impl OggDemux {
                 }
                 continue;
             }
-            self.partial_total =
-                self.partial_total.checked_add(seg_len).filter(|&len| len <= *total_max).ok_or_else(damaged)?;
-            if self.partial.len() < *keep_max {
-                let take = seg_len.min(*keep_max - self.partial.len());
-                self.partial.extend_from_slice(&slice[..take]);
+            if self.partial.len() + seg_len > PACKET_BYTES_MAX {
+                return Err(damaged());
             }
+            self.partial.extend_from_slice(slice);
             if seg < 255 {
                 completed += 1;
                 let last_in_page = completed == complete_total;
                 let last_in_stream = page.eos && last_in_page;
                 let data = std::mem::take(&mut self.partial);
-                self.partial_total = 0;
-                *keep_max = PACKET_BYTES_MAX;
-                *total_max = PACKET_BYTES_MAX;
                 self.packets.push_back(OggPacket {
                     data,
                     absgp: page.absgp,

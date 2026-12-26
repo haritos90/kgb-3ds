@@ -15,6 +15,8 @@ pub(in crate::music) struct OggPacketStream<'a> {
     file: &'a mut dyn FileRead,
     serial: u32,
     next_page_at: u64,
+    /// Where the last page starts; whether the packet began before.
+    page: (u64, bool),
     verify_crc: bool,
     pages_left: usize,
     total_bytes: usize,
@@ -35,6 +37,7 @@ impl<'a> OggPacketStream<'a> {
             file,
             serial,
             next_page_at: start_at,
+            page: (start_at, false),
             verify_crc,
             pages_left: COMMENT_PAGES_MAX,
             total_bytes: 0,
@@ -69,6 +72,7 @@ impl<'a> OggPacketStream<'a> {
             {
                 return Err(damaged());
             }
+            let page_at = self.next_page_at;
             let page_serial = u32_le(&head, 14).ok_or_else(damaged)?;
             let seg_count = usize::from(head[26]);
             let mut lacing = [0u8; 255];
@@ -89,6 +93,11 @@ impl<'a> OggPacketStream<'a> {
             if page_serial != self.serial {
                 continue;
             }
+            let is_tail = self.total_bytes > 0;
+            if is_tail != (head[5] & 0x01 != 0) {
+                return Err(damaged());
+            }
+            self.page = (page_at, is_tail);
             let mut pkt_bytes = 0usize;
             for &seg in &lacing[..seg_count] {
                 let seg_len = usize::from(seg);
@@ -144,6 +153,12 @@ impl<'a> OggPacketStream<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The page this packet ends on; whether it began before.
+    pub(in crate::music) fn last_page(&mut self) -> io::Result<(u64, bool)> {
+        self.finish()?;
+        Ok(self.page)
     }
 }
 

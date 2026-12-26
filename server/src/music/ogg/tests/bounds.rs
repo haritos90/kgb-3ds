@@ -1,8 +1,9 @@
 use super::super::page::OGG_MAGIC;
 use super::super::*;
-use super::edge::{extract_audio_packets, make_ident_packet};
+use super::edge::{extract_audio_packets, make_ident_packet, write_raw_page};
 use super::resync::{drain_checked, page_spans};
 use super::{build_setup_packet, encode_ogg_sine, write_ogg_page};
+use crate::bytes::u64_le;
 use crate::failure::Failure;
 use crate::music::tests::{Counting, put};
 use crate::platform::Fs;
@@ -85,4 +86,38 @@ fn good_packets_that_give_no_sound_end_too() {
     let fs = Counting::on("ogg-no-sound");
     let played = drain_checked(&mut opened(&fs, &bytes));
     assert_eq!(played.as_ref().err().and_then(Failure::carried), Some(Failure::SongDamaged));
+}
+
+/// Header packets on as few pages as hold them.
+fn write_packets(out: &mut Vec<u8>, serial: u32, packets: &[Vec<u8>]) {
+    let lacing = packets
+        .iter()
+        .flat_map(|packet| std::iter::repeat_n(255, packet.len() / 255).chain([(packet.len() % 255) as u8]));
+    let (lacing, body) = (lacing.collect::<Vec<u8>>(), packets.concat());
+    let (mut at, mut is_inside) = (0, false);
+    for (seq, page) in (1..).zip(lacing.chunks(255)) {
+        let size: usize = page.iter().map(|&part| usize::from(part)).sum();
+        write_raw_page(out, u8::from(is_inside), 0, serial, seq, page, &body[at..at + size]);
+        at += size;
+        is_inside = page.last() == Some(&255);
+    }
+}
+
+#[test]
+fn a_song_with_a_large_comment_opens_without_reading_it() {
+    let (rate, serial) = (22_050, 0x1234_5678);
+    let base = encode_ogg_sine(rate, 1, &[440.0], LENGTH, 64_000, &[]);
+    let audio = page_spans(&base).into_iter().find(|&(from, _)| u64_le(&base[from..], 6).unwrap() > 0).unwrap().0;
+    let plain = b"\x03vorbis\x03\0\0\0kgb\0\0\0\0\x01".to_vec();
+    let large = [plain.clone(), vec![0x5A; 8 * MIB]].concat();
+    for (name, comment) in [("plain", plain), ("large", large)] {
+        let mut bytes = Vec::new();
+        write_ogg_page(&mut bytes, 0x02, 0, serial, 0, &[make_ident_packet(rate, 1, 64_000)]);
+        write_packets(&mut bytes, serial, &[comment, build_setup_packet(128)]);
+        bytes.extend(&base[audio..]);
+        let fs = Counting::on(&format!("ogg-comment-{name}"));
+        let mut decoder = opened(&fs, &bytes);
+        assert!(fs.bytes() < MIB, "{name}: {} read", fs.bytes());
+        assert_eq!(drain_checked(&mut decoder).unwrap().len(), LENGTH, "{name}");
+    }
 }
