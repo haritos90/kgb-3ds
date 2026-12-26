@@ -6,7 +6,7 @@ use ui::edit::{BUTTONS, ButtonDoes};
 use ui::model::{Key, KeyAction, Keyboard, LineField, SEARCH_CHARS, Tab};
 
 use super::control::Control;
-use super::{Flow, Keys, Nav, TextInput, link};
+use super::{Flow, Keys, Nav, TextInput, files, link, music, store, titles};
 use crate::app::App;
 use crate::language;
 
@@ -18,6 +18,43 @@ pub(super) trait Searches {
     fn search_for(&mut self, text: &str);
     /// Forgets what was noted, or puts it back.
     fn end_search(&mut self, is_kept: bool);
+}
+
+/// The open tab's list; `dyn` costs every thread counted stack.
+enum Searched<'a> {
+    Titles(&'a mut titles::State),
+    Files(&'a mut files::State),
+    Music(&'a mut music::State),
+    Store(&'a mut store::State),
+}
+
+impl Searches for Searched<'_> {
+    fn begin_search(&mut self) -> String {
+        match self {
+            Searched::Titles(list) => list.begin_search(),
+            Searched::Files(list) => list.begin_search(),
+            Searched::Music(list) => list.begin_search(),
+            Searched::Store(list) => list.begin_search(),
+        }
+    }
+
+    fn search_for(&mut self, text: &str) {
+        match self {
+            Searched::Titles(list) => list.search_for(text),
+            Searched::Files(list) => list.search_for(text),
+            Searched::Music(list) => list.search_for(text),
+            Searched::Store(list) => list.search_for(text),
+        }
+    }
+
+    fn end_search(&mut self, is_kept: bool) {
+        match self {
+            Searched::Titles(list) => list.end_search(is_kept),
+            Searched::Files(list) => list.end_search(is_kept),
+            Searched::Music(list) => list.end_search(is_kept),
+            Searched::Store(list) => list.end_search(is_kept),
+        }
+    }
 }
 
 /// The keys while open, and what their line is for.
@@ -101,19 +138,19 @@ impl Nav {
     }
 
     /// The open tab's list, where a search narrows it.
-    fn searched(&mut self) -> Option<&mut dyn Searches> {
+    fn searched(&mut self) -> Option<Searched<'_>> {
         match self.tab {
-            Tab::Titles => Some(&mut *self.titles),
-            Tab::Files => Some(&mut *self.files),
-            Tab::Music => Some(&mut *self.music),
-            Tab::Store => Some(&mut *self.store),
+            Tab::Titles => Some(Searched::Titles(&mut self.titles)),
+            Tab::Files => Some(Searched::Files(&mut self.files)),
+            Tab::Music => Some(Searched::Music(&mut self.music)),
+            Tab::Store => Some(Searched::Store(&mut self.store)),
             Tab::Home | Tab::System => None,
         }
     }
 
     /// Opens the keys on the open tab's search so far.
     pub(super) fn open_search(&mut self) {
-        let Some(text) = self.searched().map(Searches::begin_search) else { return };
+        let Some(text) = self.searched().map(|mut list| list.begin_search()) else { return };
         self.open_keys(LineField::new(&text, language::text(Label::KeyboardSearch), SEARCH_CHARS), true);
     }
 
@@ -159,7 +196,7 @@ impl Nav {
     /// Narrows the list by a search as it stands.
     fn follow_line(&mut self) {
         let Some(typing) = self.typing.take_if(|typing| typing.is_search) else { return };
-        if let Some((list, line)) = self.searched().zip(typing.board.line.as_ref()) {
+        if let Some((mut list, line)) = self.searched().zip(typing.board.line.as_ref()) {
             list.search_for(&line.text);
         }
         self.typing = Some(typing);
@@ -169,7 +206,7 @@ impl Nav {
     fn end_line(&mut self, app: &App, is_done: bool) {
         let Some(typing) = self.typing.take() else { return };
         if typing.is_search {
-            if let Some(list) = self.searched() {
+            if let Some(mut list) = self.searched() {
                 list.end_search(is_done);
             }
             return;
