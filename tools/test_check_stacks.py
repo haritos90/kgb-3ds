@@ -344,10 +344,13 @@ class AnalysisChecks(unittest.TestCase):
 001000d0 <rogue_thread>:
   1000d0: eb000010 bl 100118 <pthread_create>
   1000d4: eb000010 bl 100160 <svcCreateThread>
+  1000d8: eb000010 bl 1001a0 <std_spawn>
 00100118 <pthread_create>:
   100118: e12fff1e bx lr
 00100160 <svcCreateThread>:
   100160: ef000008 svc 0x00000008
+001001a0 <std_spawn>:
+  1001a0: e12fff1e bx lr
 """
         funcs = elf_read.parse_disasm(disasm)
         names = {
@@ -357,6 +360,7 @@ class AnalysisChecks(unittest.TestCase):
             0x1000D0: "app::bad::rogue",
             0x100118: "pthread_create",
             0x100160: "svcCreateThread",
+            0x1001A0: "std::thread::spawn<app::bad::h, ()>",
         }
         all_syms = {
             "std::thread::spawn<app::bad::f, ()>": [(0x100200, "t")],
@@ -370,6 +374,7 @@ class AnalysisChecks(unittest.TestCase):
         self.assertIn("dynamic SP allocation in app::bad::alloca_user", joined)
         self.assertIn("disallowed pthread_create caller: app::bad::rogue", joined)
         self.assertIn("disallowed svcCreateThread caller: app::bad::rogue", joined)
+        self.assertIn("disallowed std::thread::spawn caller: app::bad::rogue -> std::thread::spawn<app::bad::h, ()>", joined)
         self.assertIn("disallowed std::thread spawn symbol linked: std::thread::spawn<app::bad::f, ()>", joined)
         self.assertIn("spawn_unchecked<app::bad::g", joined)
 

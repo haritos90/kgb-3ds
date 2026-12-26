@@ -144,6 +144,12 @@ class Chains(unittest.TestCase):
             needed = stack_rules.TRAMPOLINE_OVERHEAD + 16 + self.AROUND + coders * 1200
             self.assertRegex(self.checked(coders)[0], rf"\bConnection +{needed} /")
 
+    def test_the_check_reports_a_reader_without_a_place(self):
+        reader = "<sevenz_rust2::codec::lz4::Lz4Decoder<x> as alloc::io::read::Read>::read"
+        for name, is_told in ((reader, True), (BOUNDED, False)):
+            errors = self.checked(4, {0x200000: name})[1]
+            self.assertEqual("read_chains.py does not place" in errors, is_told, name)
+
 
 class Names(unittest.TestCase):
     def test_every_reader_of_the_7z_crate_has_its_place(self):
