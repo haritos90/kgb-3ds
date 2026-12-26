@@ -15,15 +15,19 @@ LENDERS = ("core::result::unwrap_failed::<", "core::panicking::assert_failed::<"
 class After:
     """The code that runs on a thread once it panics."""
 
-    def __init__(self, funcs, names, frames, calls, direct, elf, tables, reached, worst_stack, data, followed):
+    def __init__(self, funcs, names, frames, calls, direct, elf, tables, reached, worst_stack, data, followed, apart):
         self.funcs, self.names, self.frames, self.calls, self.direct, self.elf = funcs, names, frames, calls, direct, elf
         self.tables, self.reached, self.worst_stack = tables, reached, worst_stack
-        # Where the pointers of `followed` lead stands in `calls`.
-        self.objects, self.followed = data, followed
+        # Where the pointers of `followed` lead stands in `calls`; only they read the objects `apart`.
+        self.objects, self.followed, self.apart = data, followed, apart
         self.known_calls, self.messages, self.alone = {}, {}, {}
         self.by_name = {names[addr]: addr for addr in funcs}
         self.hub, self.hook, self.is_screen = (self.by_name.get(name) for name in (stack_rules.PANIC_HUB, stack_rules.HOOK, stack_rules.IS_SCREEN))
         self.hooks = {table: names[method] for table, (_, method) in tables.items() if names.get(method, "").endswith(stack_rules.HOOK_SHIM)}
+
+    @functools.cached_property
+    def keeps_hook(self):
+        return {place for place, words in self.objects.put.items() if words & self.hooks.keys()}
 
     def errors(self):
         """What the rules name and the file does not hold, or holds besides."""
@@ -35,7 +39,8 @@ class After:
     def held(self, addrs):
         """Every function whose address the code at `addrs` holds, or finds in the data."""
         words = {word for addr in addrs for word in self.funcs[addr].held()}
-        return set().union(*({word} if word in self.funcs else self.objects.functions(word) for word in words))
+        # Where std keeps the hook only std reads, and that call is followed.
+        return set().union(*({word} if word in self.funcs else self.objects.functions(word) for word in words if self.objects.bounds(word) not in self.apart | self.keeps_hook))
 
     def is_formatter(self, addr):
         return stack_rules.FORMATTER_RE.search(self.names[addr]) is not None

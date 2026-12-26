@@ -15,6 +15,7 @@ import check_stacks
 import elf_read
 import objects
 from test_call_sites import function
+from test_libraries import program
 from test_tables import CODE, GLUE, METHOD, REAL, TABLE, WORK, image
 
 FUNCS = elf_read.parse_disasm("".join(function("bx lr", start=at) for at in (GLUE, WORK, METHOD)))
@@ -75,7 +76,7 @@ class Put(unittest.TestCase):
         for lines, found in (
             (["str r1, [r0]"], {METHOD}), (["str r1, [r0, #4]"], {METHOD}), (["str r2, [r0]"], {WORK}), (["stm r0, {r1, r2}"], {METHOD, WORK}),
             (["cmp r3, #0", "movne r1, r2", "str r1, [r0]"], {METHOD, WORK}), (["add r2, r2, #4", "add r0, r0, #4", "str r2, [r0]"], {WORK}),
-            (["cmp r3, #0", "movne r1, r2", "add r1, r1, #4", "str r1, [r0]"], {METHOD, WORK}),
+            (["cmp r3, #0", "movne r1, r2", "add r1, r1, #4", "str r1, [r0]"], {WORK}),
             (["add r2, r2, #4", "cmp r3, #0", "movne r1, r2", "str r1, [r0]"], {METHOD, WORK}),
             ([], set()), (["str r1, [r3]"], set()), (["str r1, [sp]"], set()), (["str r3, [r0]"], set()), (["ldr r1, [r0]"], set()),
         ):
@@ -84,6 +85,44 @@ class Put(unittest.TestCase):
     def test_only_the_object_that_is_written_leads_there(self):
         self.assertEqual(self.led_to("str r1, [r0]", at=self.NEXT), set())
         self.assertEqual(self.led_to("str r1, [r0]", at=self.STATIC + 4), {METHOD})
+
+    def test_each_store_counts_for_the_object_where_it_lands(self):
+        for lines, here, there in (
+            (["str r1, [r0, #8]"], set(), {METHOD}), (["str r1, [r0]", "str r2, [r0, #8]"], {METHOD}, {WORK}), (["str r1, [r0], #8", "str r2, [r0]"], {METHOD}, {WORK}),
+            (["stm r0!, {r1, r3}", "str r2, [r0]"], {METHOD}, {WORK}), (["stmib r0, {r1, r2}"], {METHOD}, {WORK}), (["add r0, r0, #8", "stmdb r0, {r1, r2}"], {METHOD, WORK}, set()),
+            (["add r0, r0, #8", "stmda r0!, {r1, r2}", "str r1, [r0]"], {METHOD}, {WORK}), (["strex r3, r1, [r0]"], {METHOD}, set()), (["strexd r3, r1, r2, [r0]"], {METHOD, WORK}, set()),
+            (["strne r1, [r0]"], {METHOD}, set()), (["str r1, [r0, r3]"], {METHOD}, set()), (["str r1, [r3, r0, lsl #2]"], {METHOD}, set()), (["strb r1, [r0]"], set(), set()),
+        ):
+            self.assertEqual([self.led_to(*lines, at=at) for at in (self.STATIC, self.NEXT)], [here, there], lines)
+
+    def put(self, code, **data):
+        """The functions that each static of `data` leads to in a program of `code`, by name."""
+        found, at = program({"on": ("bx lr",), "other": ("bx lr",)} | code, data)
+        return [{key for key in ("on", "other") if at[key] in found.data.functions(at[name])} for name in data]
+
+    def test_every_static_that_a_function_writes_counts(self):
+        both = ("ldr r0, =a", "ldr r1, =on", "str r1, [r0]", "ldr r2, =b", "ldr r3, =other", "str r3, [r2]")
+        self.assertEqual(self.put({"f": both}, a=(), b=()), [{"on"}, {"other"}])
+
+    def test_what_comes_from_another_object_leads_where_that_does(self):
+        for lines in (("ldr r1, [r1]",), ("ldr r1, [r1, #4]",), ("add r1, r1, #4",), ("ldr r1, [r1]", "ldr r1, [r1, #8]")):
+            self.assertEqual(self.put({"f": ("ldr r0, =a", "ldr r1, =b", *lines, "str r1, [r0]")}, a=(), b=("on",)), [{"on"}, {"on"}], lines)
+
+    def test_what_a_called_function_puts_there_counts(self):
+        gives = ("ldr r0, =a", "ldr r1, =b", "bl f")
+        for code, is_put in (
+            ({"memcpy": gives[:0]}, False), ({"f": ("str r1, [r0, #4]",)}, True), ({"f": ("str r0, [r1]",)}, False), ({"f": ("ldr r1, [r1]", "str r1, [r0]")}, True),
+            ({"f": ("str r2, [r0]",)}, False), ({"f": ("b g",), "g": ("str r1, [r0]",)}, True), ({"f": ("mov r2, r0", "mov r0, r1", "mov r1, r2", "bl g"), "g": ("str r1, [r0]",)}, False),
+            ({"f": ("blx r3",)}, True), ({"f": ("mov r1, #0", "blx r3")}, False),
+            # Each calls the other, and only one puts it there.
+            ({"f": ("push {r4, r5, r6, lr}", "mov r4, r0", "mov r5, r1", "bl g", "str r5, [r4]"), "g": ("b f",)}, True), ({"f": ("b g",), "g": ("b f",)}, False),
+        ):
+            code = {"f": ("bx lr",)} | code
+            self.assertEqual(self.put({"app": gives, **code}, a=(), b=("on",)), [{"on"} if is_put else set(), {"on"}], code)
+        for name, is_copy in (("memcpy", True), ("memmove", True), ("__aeabi_memcpy4", True), ("memcmp", False)):
+            for order, found in ((("a", "b"), [{"on"}, {"on"}]), (("b", "a"), [set(), {"on"}])):
+                code = {name: ("bx lr",), "app": (f"ldr r0, ={order[0]}", f"ldr r1, ={order[1]}", f"bl {name}")}
+                self.assertEqual(self.put(code, a=(), b=("on",)), found if is_copy else [set(), {"on"}], (name, order))
 
     def test_a_constant_is_never_written(self):
         for name, is_static in ((".bss", True), (".rodata", False), (".data.rel.ro", False)):

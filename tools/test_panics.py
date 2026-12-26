@@ -32,12 +32,14 @@ NAMES = {
 }
 AT = {key: 0x200000 + 0x100 * i for i, key in enumerate(NAMES)}
 PAYLOAD, ANY, HOOK_TABLES, OTHER_TABLE, PLAIN, DEBUG = 0x500000, 0x500020, (0x500040, 0x500060, 0x500080), 0x5000A0, 0x5000C0, 0x5000E0
+# The program can change what stands here.
+STATIC = 0x600000
 TABLES = {PAYLOAD: ("get", "take"), ANY: ("type_id",), OTHER_TABLE: ("other",), DEBUG: ("debug",)} | {
     table: (f"shim{i}", f"shim{i}", key) for i, (table, key) in enumerate(zip(HOOK_TABLES, ("hook", "ctru", "default"), strict=True))
 }
 
 
-DATA = {".rodata": elf_read.Section(".rodata", 1, PAYLOAD, 0, 0x1000)}
+DATA = {".rodata": elf_read.Section(".rodata", 1, PAYLOAD, 0, 0x1000), ".data": elf_read.Section(".data", 1, STATIC, 0, 0x100)}
 
 
 def to(key):
@@ -88,7 +90,7 @@ class AfterPanic(unittest.TestCase):
         with mock.patch("panics.check", side_effect=panics.check) as check:
             errors, report = check_stacks.analyze(
                 funcs, names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
-                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts={PLAIN, *starts}, sections=DATA, symbols=[*symbols]),
+                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts={PLAIN, STATIC, *starts}, sections=DATA, symbols=[*symbols]),
                 coders=1,
             )
         # The deepest of each kind stands last.
@@ -228,12 +230,13 @@ class AfterPanic(unittest.TestCase):
 
     def test_a_function_that_a_library_keeps_counts_wherever_the_library_calls_it(self):
         names = {"files": "aptExit", "display": "aptHook", "cleanup": "app::plat::power::on_apt", "light": "exit"}
-        exits = ("ldr r3, [pc, #4]", "ldr r3, [r3]", "blx r3", f".word 0x{PLAIN:08x}")
+        exits = ("ldr r3, [pc, #4]", "ldr r3, [r3]", "blx r3", f".word 0x{STATIC:08x}")
         base = {
             "main": (*BODIES["main"], "ldr r1, [pc, #0]", f"bl {to('display')}", f".word 0x{AT['cleanup']:08x}"),
             "files": exits, "cleanup": ("sub sp, sp, #200",), "light": ("sub sp, sp, #8", f"bl {to('files')}"),
+            "display": ("ldr r3, [pc, #4]", "str r1, [r3]", "bx lr", f".word 0x{STATIC:08x}"),
         }
-        symbols = [(PLAIN, 4, elf_read.STT_OBJECT, "aptFirstHook")]
+        symbols = [(STATIC, 4, elf_read.STT_OBJECT, "aptFirstHook")]
         calls = f"bl {to('files')}"
         own, hook, std, screen = 2048 + 16, ENTRY + 16 + 608 + 32, ENTRY + STD, ENTRY + SCREEN
         for changed, figures in (
@@ -253,7 +256,7 @@ class AfterPanic(unittest.TestCase):
         errors, found = self.verdict(names=names | {"cleanup": NAMES["cleanup"], "debug": names["cleanup"]}, symbols=symbols, **(base | cold))
         self.assertEqual((errors, found), ([], (hook + 200, std + 200, screen)))
         errors, _ = self.verdict(names=names, symbols=symbols, **(base | {"standing": (*BODIES["standing"], f"bl {to('display')}")}))
-        self.assertEqual(errors, [f"what aptExit calls through a pointer is not known: {STANDING} gives aptHook one that is not followed"])
+        self.assertEqual(errors, [f"what aptExit calls through a pointer is not known: {STANDING} keeps one that is not followed"])
 
     def test_a_librarys_own_thread_is_held_to_the_stack_that_the_library_gives_it(self):
         names = {"files": "aptInit", "display": "threadCreate", "cleanup": "aptEventHandler", "open": stack_rules.THREAD_BASE[0]}
@@ -342,6 +345,17 @@ class AfterPanic(unittest.TestCase):
         for plain, is_deep in (((7, 0, "other"), True), (("type_id", 7, 7, "other"), True), ((0, 4, 4, 7, "other"), True), ((7, OTHER_TABLE), True), ((7, 0), False)):
             _, (*_, screen) = self.verdict(light=light, plain=plain, other=("sub sp, sp, #40000",))
             self.assertEqual(screen >= 40000, is_deep, plain)
+
+    def test_what_only_the_file_calls_and_std_read_is_kept_from_the_rest(self):
+        base = {"light": ("sub sp, sp, #1000", f".word 0x{STATIC:08x}", "ldr r3, [r0, #8]", "blx r3"), "other": ("sub sp, sp, #40000",)}
+        for name, is_deep in (("kept", True), ("devoptab_list", False), ("soc_devoptab", False)):
+            symbols = [(STATIC, 32, elf_read.STT_OBJECT, name), *([(PLAIN, 4, elf_read.STT_OBJECT, "devoptab_list")] if name == "soc_devoptab" else [])]
+            _, (*_, screen) = self.verdict(tables={STATIC: ("other",)}, symbols=symbols, **base)
+            self.assertEqual(screen >= 40000, is_deep, name)
+        for table, is_deep in ((OTHER_TABLE, True), (HOOK_TABLES[1], False)):
+            sets = ("ldr r3, [pc, #8]", "ldr r1, [pc, #8]", "str r1, [r3]", "bx lr", f".word 0x{STATIC:08x}", f".word 0x{table:08x}")
+            _, (_, std, _) = self.verdict(eh=base["light"], other=base["other"], cleanup=sets, shim1=base["other"])
+            self.assertEqual(std >= 40000, is_deep, table)
 
     def test_cold_code_on_the_way_to_a_panic_holds_formatters_too(self):
         names = {"other": "core::panicking::assert_failed::<x>", "cleanup": "core::panicking::assert_failed_inner"}

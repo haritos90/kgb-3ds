@@ -1,26 +1,21 @@
 """Follows the calls that C code makes through pointers."""
 
+import functools
 import re
 
 import call_sites
 import elf_read
 import stack_rules
 
-# Where a library keeps a function for later: what hands it over, and in which register.
-KEPT = {
-    "aptFirstHook": ("aptHook", 1),
-    "aptMessageFunc": ("aptSetMessageCallback", 0),
-    "dspFirstHook": ("dspHook", 1),
-    "gspEventCb": ("gspSetEventCallback", 1),
-    "ndspMaster": ("ndspSetCallback", 0),
-}
+# These lead to no function as long as nobody can call what fills them.
+FILLED_BY = {"gspEventCb": "gspSetEventCallback", "ndspMaster": "ndspSetCallback"}
 # These call what a function was handed, in the same way.
 GIVEN = {
     "__gnu_Unwind_Backtrace": ("_Unwind_Backtrace", 0),
     "_fwalk_sglue": ("_fwalk_sglue", 1),
     "_raise_r": ("_signal_r", 2),
     "do_insert": ("rbtree_init", 1),
-    "gspEventThreadMain": KEPT["gspEventCb"],
+    "gspEventThreadMain": ("gspSetEventCallback", 1),
     "rbtree_find": ("rbtree_init", 1),
     "rbtree_remove": ("rbtree_remove", 2),
     "unwind_phase2_forced": ("_Unwind_ForcedUnwind", 1),
@@ -45,8 +40,8 @@ MAKES_OTHERS = {
 }
 # They start or leave the program, or start a thread, which is a root.
 APART = ("startup", "main", "__libctru_exit", "_thread_begin", "pthread_create")
-# As a thread ends, pthread-3ds calls what the statics of std's keys name, and that calls what std listed.
-ENDS_THREAD, MAKES_KEY = stack_rules.THREAD_BASE[2], "<std::sys::thread_local::key::racy::LazyKey>::lazy_init"
+# As a thread ends, pthread-3ds calls what std gave it with a key, and that calls what std listed.
+ENDS_THREAD, MAKES_KEY = stack_rules.THREAD_BASE[2], "pthread_key_create"
 RUNS_LIST, LISTS = "std::sys::thread_local::guard::key::enable::run", "std::sys::thread_local::destructors::list::register"
 STARTS_THREAD, NUMBER_RE = "threadCreate", re.compile(r"mov \w+, #(\w+)$")
 
@@ -65,11 +60,6 @@ def number(line):
     return int(found.group(1), 0) if found else None
 
 
-def is_told(walk, what, of, *_):
-    """Whether a value is an address that the code holds, or nothing."""
-    return what == "word" or what == "made" and number(walk.lines[of]) == 0
-
-
 class Libraries:
     """What each C function calls through its pointers, in `calls`; those not followed, in `errors`.
 
@@ -81,14 +71,17 @@ class Libraries:
         self.by_name = {names[addr]: addr for addr in funcs}
         self.statics = {name: (addr, size) for addr, size, kind, name in elf.symbols if kind == elf_read.STT_OBJECT}
         self.calls, self.more, self.threads, self.errors = {}, {}, {}, []
+        self.tables = {addr for name, (addr, _) in self.statics.items() if DEVICE_RE.search(name)}
         for addr, fn in funcs.items():
             try:
                 if names[addr] == ENDS_THREAD:
-                    self.more[addr] = self.held_by_callers(MAKES_KEY, in_data=True)
+                    self.more[addr] = self.handed(MAKES_KEY, 1)
                 elif names[addr] == RUNS_LIST:
                     self.more[addr] = self.handed(LISTS, 1)
                 elif fn.has_pointer_call and is_c(names[addr], fn.raw_name) and names[addr] not in APART:
                     self.calls[addr] = self.called(addr)
+                elif fn.has_pointer_call and addr in data.walks:
+                    self.check_statics(addr, data.walks[addr])
                 if names[addr] not in APART and self.by_name.get(STARTS_THREAD) in fn.direct_calls | fn.tail_branches:
                     self.threads.update(self.started(addr))
             except Unknown as why:
@@ -109,41 +102,34 @@ class Libraries:
             return self.of_devices(walk, targets)
         return found.union(*map(self.at, self.places(walk, targets)))
 
-    def places(self, walk, values):
-        """Each word of the code through which `values` were read, with the last step from it."""
-        found, seen, todo = set(), set(), {(part, 0) for part in walk.sources(values)}
-        while todo:
-            seen |= todo
-            if any(what not in ("word", "load", "sum") for (what, *_), _ in todo):
-                raise Unknown("it does not come from the program's data")
-            found |= {(of, step) for (what, of, *_), step in todo if what == "word"}
-            todo = {(part, step) for (what, of, *at), _ in todo if what != "word" for step in at for part in walk.sources([of])} - seen
-        return found
+    def places(self, walk, targets):
+        """Each function that `targets` are, or place of the data through which they were read."""
+        roots = walk.roots(targets)
+        if any(what != "word" for what, *_ in roots):
+            raise Unknown("it does not come from the program's data")
+        return {of + step for _, of, step, _ in roots}
 
     def at(self, place):
-        """The functions that the static around a word holds, or the one a step from it."""
-        word, step = place
-        if word in self.funcs:
-            return {word}
-        name = next((name for name, (addr, size) in self.statics.items() if addr <= word < addr + size), None)
-        if name in KEPT:
-            return self.handed(*KEPT[name])
-        self.check_stores(word, word + step)
-        # A list can be read from its end.
-        if not (found := self.data.functions(word) | self.data.functions(word + step)):
-            raise Unknown(f"nothing puts a function into {name or hex(word)}")
+        """The functions that the object around `place` leads to, or the one that is there."""
+        if place in self.funcs:
+            return {place}
+        if who := self.data.lost.get(place, set()) | self.data.lost.get(self.data.bounds(place), set()):
+            raise Unknown(f"{self.names[min(who)]} keeps one that is not followed")
+        found = self.data.functions(place)
+        name = next((name for name, (addr, size) in self.statics.items() if addr <= place < addr + size), hex(place))
+        if not found and (name not in FILLED_BY or FILLED_BY[name] in self.by_name):
+            raise Unknown(f"nothing puts a function into {name}")
         return found
 
-    def check_stores(self, word, place):
-        """Raises `Unknown` if the code puts anything into `place`, near `word`, that is not followed."""
-        around = self.data.bounds(word)
-        for addr, fn in self.funcs.items():
-            if not any(self.data.bounds(each) == around for each in fn.held()):
+    def check_statics(self, addr, walk):
+        """Raises `Unknown` if a static that the program changes leads the code at `addr` to no function, or to a device's."""
+        for what, of, step, is_loaded in walk.roots(target for _, target, _ in walk.calls):
+            if what != "word" or not is_loaded or of not in self.funcs[addr].held():
                 continue
-            walk = call_sites.Walk(fn.code, fn.words)
-            for (base, offset), values in walk.stored.items():
-                if place - offset in walk.constants([base]) and not all(is_told(walk, *part) for part in walk.sources(values)):
-                    raise Unknown(f"{self.names[addr]} keeps one that is not followed")
+            if self.data.changing_at(of + step) and not self.data.functions(of + step):
+                raise Unknown(f"nothing puts a function into {of + step:#x}")
+            if self.data.bounds(of + step) in self.devices:
+                raise Unknown("it calls a device without the file calls")
 
     def callers(self, name):
         """The code that calls the function `name`, which nobody may call through a pointer."""
@@ -157,11 +143,10 @@ class Libraries:
         found = set()
         for addr in self.callers(name):
             walk = call_sites.Walk(self.funcs[addr].code, self.funcs[addr].words)
-            given = walk.sources(regs[reg] for _, regs in walk.passed[self.by_name[name]])
-            words = {of for what, of, *_ in given if what == "word"}
-            if not given or not all(is_told(walk, *part) for part in given) or words - self.funcs.keys():
+            given = walk.roots(regs[reg] for _, regs in walk.passed[self.by_name[name]])
+            if not given or not all(what == "word" and (is_loaded or of in self.funcs) or walk.is_nothing(what, of) for what, of, _, is_loaded in given):
                 raise Unknown(f"{self.names[addr]} gives {name} one that is not followed")
-            found |= words
+            found = found.union(*(self.at(of + step) for what, of, step, _ in given if what == "word"))
         return found
 
     def started(self, addr):
@@ -175,11 +160,9 @@ class Libraries:
             found.update({of: min(stacks) for _, of, *_ in runs})
         return found
 
-    def held_by_callers(self, name, in_data=False):
-        """The functions whose addresses the callers of `name` hold, or their data."""
-        held = {addr: self.funcs[addr].held() for addr in self.callers(name)}
-        for addr, words in held.items():
-            held[addr] = set().union(*map(self.data.functions, words - self.funcs.keys())) if in_data else words & self.funcs.keys()
+    def held_by_callers(self, name):
+        """The functions whose addresses the callers of `name` hold."""
+        held = {addr: self.funcs[addr].held() & self.funcs.keys() for addr in self.callers(name)}
         if empty := [addr for addr, found in held.items() if not found]:
             raise Unknown(f"{self.names[empty[0]]} gives {name} one that is not followed")
         return set().union(*held.values())
@@ -194,13 +177,19 @@ class Libraries:
         """The functions that `targets` can be, each a field of a device's table."""
         if others := [name for addr in self.callers(ADDS_DEVICE) if MAKES_DEVICE.get(name := self.names[addr]) not in self.statics]:
             raise Unknown(f"{others[0]} adds a device that is not known")
-        tables = {addr for name, (addr, _) in self.statics.items() if DEVICE_RE.search(name)}
         start, size = self.statics[DEVICES]
-        if {to for at, to in self.elf.pointers.items() if start <= at < start + size} - tables:
+        if {to for at, to in self.elf.pointers.items() if start <= at < start + size} - self.tables:
             raise Unknown(f"{DEVICES} starts with a device that is not known")
         fields = set()
         for what, _, *at in walk.sources(targets):
             # The walker loses a field that is loaded under a condition.
             fields.update(at if what == "load" else set().union(*walk.reads.values()))
-        found = {self.elf.pointers.get(table + field) for table in tables for field in fields}
-        return found.union(*(self.data.put.get(self.data.bounds(table), ()) for table in tables)) & self.funcs.keys()
+        found = {self.elf.pointers.get(table + field) for table in self.tables for field in fields}
+        return found.union(*(self.data.put.get(self.data.bounds(table), ()) for table in self.tables)) & self.funcs.keys()
+
+    @functools.cached_property
+    def devices(self):
+        """The objects that hold devices, whose functions only the file calls run."""
+        if DEVICES not in self.statics:
+            return set()
+        return {self.data.bounds(at) for at in (*self.tables, self.statics[DEVICES][0])} | {place for place, words in self.data.put.items() if words & self.tables}

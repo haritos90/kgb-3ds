@@ -361,7 +361,7 @@ def analyze(
             errors.append(f"disallowed std::thread spawn symbol linked: {sym}")
 
     if elf is not None:
-        after = panics.After(funcs, addr_to_name, frames, calls, direct, elf, tables or {}, reached, worst_stack, data, followed.keys())
+        after = panics.After(funcs, addr_to_name, frames, calls, direct, elf, tables or {}, reached, worst_stack, data, followed.keys(), library.devices)
         wrong, line = panics.check(after, {label: budgets[key] for _, label, key, _ in thread_roots}, max_ratio)
         errors += wrong + own_threads(library, dropped, after.before, max_ratio, report)
         report += [deepest_drop(dropped, tables or {}, elf), line]
