@@ -80,6 +80,11 @@ class Follows(unittest.TestCase):
         base, data = HOOKS | {"on": ("bx lr",), "too": ("ldr r1, =on", "bl hook")}, {"first": ()}
         for lines in (("mov r1, #4", "bl hook"), ("cmp r0, #0", "mov r1, r5", "ldrne r1, =on", "bl hook"), ("ldr r1, [sp]", "bl hook")):
             self.assertEqual(self.refuse(base | {"app": lines}, data), "what f calls through a pointer is not known: app keeps one that is not followed", lines)
+        # That another argument is 0 says nothing of the function.
+        keeps = {"f": CALLS_STATIC, "keeps": ("ldr r3, =kept", "str r1, [r3]", "str r2, [r3, #4]"), "on": ("bx lr",)}
+        self.assertIn("app keeps one", self.refuse(keeps | {"app": ("ldr r1, [sp]", "mov r2, #0", "bl keeps")}, {"kept": ("on",)}))
+        for lines in (("ldr r1, =on", "ldr r2, [sp]"), ("ldr r1, =on", "mov r2, #0"), ("mov r1, #0", "mov r2, #0"), ("mov r1, #0",)):
+            self.assertEqual(self.follow(keeps | {"app": (*lines, "bl keeps")}, {"kept": ("on",)}), {"on"}, lines)
         # One that is handed in memory is not looked for.
         code = {"f": CALLS_STATIC, "keeps": ("ldr r1, [r1]", "ldr r0, =kept", "str r1, [r0]"), "app": ("ldr r1, =table", "bl keeps")}
         self.assertIn("app keeps one that is not followed", self.refuse(code, {"kept": ("f",), "table": ("f",)}))

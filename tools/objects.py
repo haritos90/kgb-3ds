@@ -141,11 +141,12 @@ class Objects:
                         todo.append(addr)
 
     def is_told(self, walk, given):
-        """Whether a function, or nothing, is seen among what a keeper is handed, or is yet to be handed on."""
+        """Whether a function is seen among what a keeper is handed, or that there is none, or none yet."""
         known, later = {"function", "nothing"}, {"handed", "word"}
         kinds = [{"function" if what == "word" and of in self.funcs else "nothing" if walk.is_nothing(what, of) else what for what, of, *_ in roots} for roots in given]
-        is_seen, is_later = any(each & known for each in kinds), "handed" in set().union(*kinds) and set().union(*kinds) <= known | later
-        return (is_seen or is_later) and not any(each & known and each - known - later for each in kinds)
+        every = set().union(*kinds)
+        is_seen = "function" in every or every & {"nothing", "handed"} and every <= known | later
+        return bool(is_seen) and not any(each & known and each - known - later for each in kinds)
 
     def functions(self, addr):
         """Every function that the object around `addr` leads to, through other objects too."""
