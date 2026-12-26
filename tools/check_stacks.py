@@ -14,6 +14,7 @@ import call_sites
 import cia_read
 import drops
 import elf_read
+import panics
 import stack_rules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -138,9 +139,9 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
     return frames, calls, direct_only, unresolved_routes
 
 
-def build_stack_dp(frames, calls, addr_to_name):
+def build_stack_dp(frames, calls, addr_to_name, is_left_out=stack_rules.is_cold):
     """Contracts SCCs into a condensation DAG and computes O(V+E) stack depth DP."""
-    warm_nodes = sorted(a for a in frames if not stack_rules.is_cold(addr_to_name[a]))
+    warm_nodes = sorted(a for a in frames if not is_left_out(addr_to_name[a]))
     warm_set = set(warm_nodes)
     warm_edges = {a: sorted(b for b in calls.get(a, ()) if b in warm_set) for a in warm_nodes}
     comps = tarjan_sccs(warm_nodes, warm_edges, cyclic_only=False)
@@ -162,12 +163,12 @@ def build_stack_dp(frames, calls, addr_to_name):
     return comps, comp_of, comp_depths, best_next
 
 
-def worst_stack(root, frames, calls, addr_to_name, stack_dp=None):
-    """Returns `(bytes, path)` for the worst-case non-cold call chain from `root`."""
+def worst_stack(root, frames, calls, addr_to_name, stack_dp=None, is_left_out=stack_rules.is_cold):
+    """Returns `(bytes, path)` for the worst-case call chain from `root`, without code left out."""
     if root not in frames:
         return 0, []
     comps, comp_of, comp_depths, best_next = (
-        stack_dp if stack_dp is not None else build_stack_dp(frames, calls, addr_to_name)
+        stack_dp if stack_dp is not None else build_stack_dp(frames, calls, addr_to_name, is_left_out)
     )
     if root not in comp_of:
         return frames[root], [(addr_to_name[root], frames[root])]
@@ -196,8 +197,11 @@ def analyze(
     max_ratio=stack_rules.DEFAULT_MAX_RATIO,
     overhead=stack_rules.TRAMPOLINE_OVERHEAD,
     tables=None,
+    elf=None,
 ):
-    """Runs all stack-safety checks and returns `(errors, report_lines)`."""
+    """Runs all stack-safety checks and returns `(errors, report_lines)`.
+
+    With `elf` the last line tells what a panic needs."""
     errors = []
     report = []
     frames, calls, direct_only, unresolved_routes = build_callgraph(
@@ -294,6 +298,12 @@ def analyze(
         ):
             errors.append(f"disallowed std::thread spawn symbol linked: {sym}")
 
+    if elf is not None:
+        after = panics.After(funcs, addr_to_name, frames, calls, direct_only, elf, tables or {}, worst_stack)
+        wrong, line = panics.check(after, {label: budgets[key] for _, label, key, _ in thread_roots}, max_ratio)
+        errors += wrong
+        report.append(line)
+
     if sevenz_path is not None:
         errors.extend(stack_rules.check_sevenz_single_thread(sevenz_path))
 
@@ -348,7 +358,9 @@ def main(argv=None):
         max_ratio=args.max_ratio,
         overhead=args.overhead,
         tables=tables,
+        elf=elf,
     )
+    *threads, after_panic = report
     if not funcs:
         errors.append("no functions parsed from ELF disassembly")
     elif sum(len(fn.direct_calls) for fn in funcs.values()) == 0:
@@ -359,14 +371,16 @@ def main(argv=None):
         errors.append("app::main symbol missing from ELF (stripped binary?)")
     if elf_stacksize is None:
         errors.append("__stacksize__ symbol missing from ELF")
-    if not report:
+    if not threads:
         errors.append("zero thread roots checked in ELF")
     errors.extend(stack_rules.unmatched_rules(addr_to_name.values()))
     errors.extend(drops.check_work(args.root))
 
     if args.verbose:
-        for line in report:
+        for line in threads:
             print(line)
+    if after_panic:
+        print(after_panic)
     for name in stack_rules.misnamed_drops(funcs, addr_to_name):
         print(f"check_stacks: note: not the drop its name says: {name}")
     for name in drops.unproved(funcs, addr_to_name, tables):
@@ -387,7 +401,7 @@ def main(argv=None):
         for err in errors:
             print(f"check_stacks: FAIL: {err}", file=sys.stderr)
         return 1
-    print(f"check_stacks: OK ({len(report)} thread roots checked)")
+    print(f"check_stacks: OK ({len(threads)} thread roots checked)")
     return 0
 
 

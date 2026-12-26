@@ -11,11 +11,37 @@ DEFAULT_MAX_FRAME = 16384
 # An undecided call keeps every edge: more only blur.
 MOST_UNDECIDED = 0.12
 
+# After a panic: where std calls the hook, the hook, and what it keeps.
+PANIC_HUB = "std::panicking::panic_with_hook"
+HOOK = "app::plat::power::hook_panics::{closure#0}"
+# Ours is set last, and calls the others on the screen's thread alone.
+HOOKS = (HOOK, "ctru::applets::error::set_panic_hook::{closure#0}", "std::panicking::default_hook")
+HOOK_SHIM = " as core::ops::function::FnOnce<(&std::panic::PanicHookInfo,)>>::call_once::{shim:vtable#0}"
+KEEP = "app::crash::keep::<app::plat::bare::rest, app::plat::bare::add_panic>"
+IS_SCREEN = "app::crash::is_screen"
+# The unwinder's pointers go to these alone; the file's tables name them.
+UNWINDER = ("_Unwind_", "__gnu_Unwind_", "unwind_phase2")
+PERSONALITIES = ("rust_eh_personality", "__aeabi_unwind_cpp_pr0", "__aeabi_unwind_cpp_pr1", "__aeabi_unwind_cpp_pr2")
+# Each ends the app, without a hook.
+ENDS = ("alloc::alloc::handle_alloc_error", "std::process::abort")
+# So does a second panic: after the first, nothing of these counts.
+LAST = (
+    *ENDS,
+    "core::panicking::",
+    "core::slice::index::slice_index_fail",
+    "alloc::raw_vec::handle_error",
+    "std::panicking::begin_panic",
+    "std::rt::begin_panic",
+    "__rustc::rust_begin_unwind",
+    PANIC_HUB,
+    "_Unwind_Resume",
+)
+
 # Known large frames that run only on 128 KiB or 256 KiB stacks.
 FRAME_CEILINGS = {
     "ui::picture::new_jpeg": 32768,
     # The panic hook runs on top of any thread's stack.
-    "app::crash::keep::<app::plat::bare::rest, app::plat::bare::add_panic>": 1024,
+    KEEP: 1024,
 }
 
 # Dynamic SP allocation (`sub sp, sp, rX`) allowlist.
