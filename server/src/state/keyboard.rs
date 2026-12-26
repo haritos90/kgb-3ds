@@ -53,7 +53,7 @@ impl Drop for WritingRequest<'_> {
 }
 
 /// Keeps the keyboard shut until it drops.
-pub(super) struct Shut<'a> {
+pub(crate) struct Shut<'a> {
     keyboard: &'a Keyboard,
     /// Whether it counts as writing, for HOME and sleep.
     writes: bool,
@@ -107,6 +107,11 @@ impl State {
             transfer.start_now();
         }
         Some(shut)
+    }
+
+    /// Once it closed, keeps the keyboard shut for other work.
+    pub(crate) fn keep_keyboard_shut(&self) -> Shut<'_> {
+        self.shut(false).0
     }
 
     /// Keeps the keyboard shut; whether it had to close first.

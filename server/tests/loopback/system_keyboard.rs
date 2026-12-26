@@ -1,10 +1,13 @@
 //! What the network may write under the system keyboard.
 
-use std::fs;
+use std::sync::mpsc::channel;
+use std::{fs, thread};
 
 use server::state::OpenKeyboard;
+use server::undo;
 
 use crate::fixture::{Ask, Fixture, ask, cia, ranged, received, wait_until};
+use crate::waiting::{PATIENCE, is_silent};
 
 const TO_MOVED: &[(&str, &str)] = &[("Destination", "/moved.txt")];
 const TO_COPIED: &[(&str, &str)] = &[("Destination", "/copied.txt")];
@@ -69,6 +72,27 @@ fn nothing_is_written_under_the_system_keyboard_and_the_answer_says_why() {
         assert_eq!(reply.status, status, "{} {}: {}", request.method, request.path, reply.text());
     }
     assert_eq!(fixture.call("DELETE", TITLE, &[], b"").status, 204, "the title was still there");
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn the_undo_list_is_read_while_clearing_waits_for_the_keyboard() {
+    let fixture = &Fixture::new();
+    fs::write(fixture.root.join("old.txt"), "old").unwrap();
+    assert_eq!(fixture.call("DELETE", "/old.txt", &[], b"").status, 204);
+    let kept = || undo::entries(fixture.storages.as_ref(), &fixture.state).unwrap().len();
+    assert_eq!(kept(), 1);
+    let (tells, told) = channel();
+    thread::scope(|scope| {
+        let open = opened(fixture);
+        scope.spawn(move || tells.send(undo::sweep(fixture.storages.as_ref(), &fixture.state, 0)).unwrap());
+        assert!(is_silent(&told), "it cleared under the keyboard");
+        let listed = fixture.call("GET", "/:api/undo", &[], b"");
+        assert!(listed.status == 200 && listed.text().contains("/old.txt"), "{}", listed.text());
+        drop(open);
+        told.recv_timeout(PATIENCE).unwrap().unwrap();
+    });
+    assert_eq!(kept(), 0);
 }
 
 #[test]

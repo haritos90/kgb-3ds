@@ -47,6 +47,8 @@ fn picked_job(
     pick: Pick,
     peer: Option<IpAddr>,
 ) -> (bool, io::Result<Restored>) {
+    // Waits before the lock, which the page's list needs.
+    let _shut = state.keep_keyboard_shut();
     let mut started: Option<(Active, Subject)> = None;
     let done = restore_with(fs, state, titles, pick, &mut |entry| {
         let subject = entry.subject();
@@ -92,6 +94,7 @@ pub fn restore_in_job(fs: &dyn Fs, state: &Arc<State>, folder: &str) -> io::Resu
 #[inline(never)]
 #[optimize(size)]
 pub fn forget_job(fs: &dyn Fs, state: &Arc<State>, id: u32, peer: Option<IpAddr>, warned: Warned) -> io::Result<Entry> {
+    let _shut = state.keep_keyboard_shut();
     let mut active = None;
     let forgotten = forget_with(fs, state, id, warned, &mut |entry| {
         active = Some(begin(state, peer, Job::new(Kind::Delete, entry.subject())));

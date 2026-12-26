@@ -357,6 +357,8 @@ fn put_back_cut(fs: &dyn Fs, state: &State, entry: &mut Entry) {
 #[inline(never)]
 #[optimize(size)]
 pub fn sweep(fs: &dyn Fs, state: &Arc<State>, limit: u64) -> io::Result<()> {
+    // Waits before the lock, which the page's list needs.
+    let _shut = state.keep_keyboard_shut();
     let held = state.undo_lock();
     let (mut book, strays) = survey(fs)?;
     book.held_from = *held;
