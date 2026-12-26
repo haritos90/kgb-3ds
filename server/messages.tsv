@@ -253,4 +253,5 @@ clock_change_failed	error	log_clock_change_failed	call:name cause	key
 clock_read_failed	error	log_clock_read_failed	cause	key
 sound_firmware_made	success	log_sound_firmware_made	path	key
 play_failed	error	log_play_failed	path cause	key
+play_failed_more	error	log_play_failed_more	songs:plural	key
 play_starved	warning	log_play_starved	path	key

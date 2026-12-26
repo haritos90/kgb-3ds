@@ -6,7 +6,7 @@ use super::*;
 use crate::failure::Failure;
 use crate::music::queue::Track;
 use crate::music::tests::{Fake, card, put, wav};
-use crate::tests::waiting::PATIENCE;
+use crate::tests::waiting::{PATIENCE, wait_until};
 
 #[test]
 fn a_turn_applies_commands_and_shows_the_result() {
@@ -66,6 +66,28 @@ fn a_thread_settles_each_command_and_closes_its_output() {
     assert!(link.wait_done(PATIENCE));
     thread.join().unwrap();
     assert!(link.refusal().is_none());
+}
+
+#[test]
+fn the_thread_looks_for_the_next_song_without_a_wait() {
+    const MISSING: usize = 40;
+    let fs = Arc::new(card("link-search"));
+    let path = |song: usize| format!("/music/{song}.wav");
+    put(&fs, &path(MISSING), &wav(&vec![7; 8000], 8000, 1, &[]));
+    let song = |at| Track { path: path(at), title: String::new(), detail: String::new(), millis: None };
+    let tracks: Arc<[Track]> = (0..=MISSING).map(song).collect();
+    let link = Arc::new(Link::default());
+    let (sound, songs) = (link.clone(), fs.clone());
+    #[expect(clippy::disallowed_methods, reason = "host test runs player loop on helper thread")]
+    let thread = std::thread::spawn(move || sound.run(songs.as_ref(), Box::new(Fake::default())));
+    // Held by the lid, nothing else wakes the thread.
+    link.send(Command::Lid { is_closed: true, has_headphones: false });
+    link.send(Command::Play { tracks, first: 0, seed: 1, start_ms: 0 });
+    wait_until(|| link.view().now == Some(MISSING), "the song that opens was never reached");
+    assert_eq!(link.view().status, Status::Paused(super::super::player::Hold::Lid));
+    link.quit();
+    assert!(link.wait_done(PATIENCE));
+    thread.join().unwrap();
 }
 
 #[test]

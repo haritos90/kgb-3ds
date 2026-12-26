@@ -2,6 +2,7 @@
 
 mod feed;
 mod types;
+mod walk;
 
 use super::decode::Decoders;
 use super::queue::{Queue, Repeat};
@@ -14,6 +15,7 @@ pub use types::{
     Command, Event, FADE_IN_MILLIS, Hold, Output, PREVIOUS_WITHIN_MILLIS, RESUME_END_MARGIN_MILLIS, Start, Status,
     UPCOMING, View,
 };
+use walk::{Barren, Entry, OPENS_PER_TURN, Walk};
 
 /// Direction walked when skipping unreadable tracks.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,6 +73,11 @@ pub struct Player {
     pub(super) ring: Ring,
     pub(super) decoders: Decoders,
     pub(super) feed: Option<Feed>,
+    /// The search for the next song, while none is open.
+    walk: Option<Walk>,
+    /// Songs this turn may still open.
+    opens_left: usize,
+    barren: Barren,
     /// Track index currently open in `decoders`.
     pub(super) open_track: Option<usize>,
     pub(super) heard: Option<Heard>,
@@ -107,6 +114,9 @@ impl Player {
             ring: Ring::default(),
             decoders: Decoders::new(),
             feed: None,
+            walk: None,
+            opens_left: OPENS_PER_TURN,
+            barren: Barren::default(),
             open_track: None,
             heard: None,
             status: Status::Stopped,
@@ -185,6 +195,7 @@ impl Player {
     }
 
     pub fn apply(&mut self, command: Command, fs: &dyn Fs, out: &mut dyn Output) {
+        self.opens_left = OPENS_PER_TURN;
         self.drain_played(out);
         match command {
             Command::Play { tracks, first, seed, start_ms } => self.apply_play(tracks, first, seed, start_ms, fs, out),
@@ -242,9 +253,9 @@ impl Player {
         queue.set_shuffle(self.prefs.shuffle);
         self.queue = Some(queue);
         out.set_volume(self.volume_level());
-        self.start_play(first, start_ms, fs, out);
+        self.begin(Entry::Millis(start_ms), Step::Forward, fs, out);
         let status = if self.must_hold() { Status::Paused(Hold::Lid) } else { Status::Playing };
-        if self.feed.is_some() {
+        if self.feed.is_some() || self.is_searching() {
             self.set_status(status, out);
         }
     }
@@ -320,7 +331,8 @@ impl Player {
     pub(super) fn stop(&mut self) {
         self.ring.clear();
         self.is_primed = false;
-        self.feed = None;
+        self.tell_failures();
+        (self.feed, self.walk) = (None, None);
         self.open_track = None;
         self.decoders.close_all();
         self.queue = None;
@@ -364,7 +376,8 @@ impl Player {
             };
         };
         let heard = self.heard_now(out);
-        let now = heard.map(|heard| heard.track);
+        let searched = self.walk.and_then(|_| queue.now());
+        let now = heard.map(|heard| heard.track).or(searched);
         let place =
             heard.and_then(|heard| queue.slot_of(heard.track)).map_or(queue.place(), |slot| (slot, queue.place().1));
         let length = heard

@@ -47,6 +47,20 @@ pub const REFUSED: &[Row] = &[
     ("15:02:36", Label::LogRequestFailed, &["PUT", "/photos/tide-pools.jpg", KEYBOARD_OPEN], Tone::Bad),
 ];
 
+/// Songs that did not play, the last only counted.
+const SONGS: &[Row] = &[
+    ("14:31:02", Label::LogPlayFailed, &["/music/Notes/07.ogg", "song format not supported"], Tone::Bad),
+    ("14:31:02", Label::LogPlayFailed, &["/music/Notes/08.ogg", "damaged song"], Tone::Bad),
+    ("14:31:04", Label::LogPlayFailedMore, &["92"], Tone::Bad),
+];
+
+/// The log after songs that do not play.
+pub fn songs_top() -> TopScreen {
+    let mut rows = lines(SONGS);
+    rows[SONGS.len() - 1].count = Some(92);
+    scrolled_top(rows, 0, SONGS.len(), 0)
+}
+
 pub fn lines(rows: &[Row]) -> Vec<LogLine> {
     let line = |&(time, label, values, tone): &Row| LogLine {
         time: time.into(),

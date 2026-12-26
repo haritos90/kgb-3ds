@@ -1,10 +1,9 @@
 //! Decoding, buffering, seeking and queue reordering for `Player`.
 
-use std::io;
-
-use super::super::queue::{Queue, Repeat};
+use super::super::queue::Queue;
 use super::super::ring::{BLOCK_FRAMES, Piece};
-use super::super::{Format, Frame, Kind, millis_to_frames, unsupported};
+use super::super::{Format, Frame, millis_to_frames};
+use super::walk::{Entry, OPENS_PER_TURN};
 use super::{Event, FADE_IN_MILLIS, Feed, Heard, Output, Player, RESUME_END_MARGIN_MILLIS, Status, Step};
 use crate::platform::Fs;
 
@@ -14,90 +13,7 @@ impl Player {
         if let Some(queue) = self.queue.as_mut() {
             queue.go(place);
         }
-        self.start(0, direction, fs, out);
-    }
-
-    /// Clears the output and decodes the queue's song from `frame`.
-    pub(super) fn start(&mut self, frame: u64, direction: Step, fs: &dyn Fs, out: &mut dyn Output) {
-        self.start_seeking(direction, fs, out, |_| frame);
-    }
-
-    /// Clears output and starts `first` at `start_ms` when opened.
-    pub(super) fn start_play(&mut self, first: usize, start_ms: u64, fs: &dyn Fs, out: &mut dyn Output) {
-        self.start_seeking(Step::Forward, fs, out, |feed| {
-            if feed.track == first { clamped_start_frame(feed.format, start_ms) } else { 0 }
-        });
-    }
-
-    fn start_seeking(
-        &mut self,
-        direction: Step,
-        fs: &dyn Fs,
-        out: &mut dyn Output,
-        target_of: impl FnOnce(Feed) -> u64,
-    ) {
-        self.drop_sound(out);
-        if let Some(queue) = self.queue.as_mut() {
-            queue.clear_staged();
-        }
-        let Some((round, place)) = self.queue.as_ref().map(|queue| (queue.round(), queue.place().0)) else { return };
-        self.feed = self.open_from(round, place, direction, fs);
-        let Some(feed) = self.feed.as_mut() else { return self.stop() };
-        let frame = target_of(*feed);
-        if frame > 0 {
-            let codec = feed.format.codec;
-            feed.next =
-                self.decoders.of(codec).seek(frame).unwrap_or_else(|_| self.decoders.of(codec).seek(0).unwrap_or(0));
-        }
-        let feed = *feed;
-        if let Some(queue) = self.queue.as_mut() {
-            queue.go(feed.place);
-        }
-        self.heard = Some(Heard {
-            track: feed.track,
-            song_seq: feed.song_seq,
-            round: feed.round,
-            frame: feed.next,
-            format: feed.format,
-        });
-        self.needs_fade = true;
-    }
-
-    /// Opens the song at `place`, walking `direction` past failures.
-    pub(super) fn open_from(&mut self, round: u64, mut place: usize, direction: Step, fs: &dyn Fs) -> Option<Feed> {
-        let queue = self.queue.as_ref()?;
-        let tracks = queue.tracks().clone();
-        let wraps = queue.repeat() != Repeat::Off;
-        let order: Vec<usize> = queue.order_for(round)?.to_vec();
-        let count = order.len();
-        for _ in 0..count {
-            let track_index = *order.get(place)?;
-            let track = &tracks[track_index];
-            match self.open(&track.path, fs) {
-                Ok(format) => {
-                    self.open_track = Some(track_index);
-                    let song_seq = self.alloc_seq();
-                    return Some(Feed { track: track_index, song_seq, round, place, format, next: 0 });
-                }
-                Err(cause) => self.events.push(Event::Failed { path: track.path.clone(), cause }),
-            }
-            place = match direction {
-                Step::Forward if place + 1 < count => place + 1,
-                Step::Forward if wraps => 0,
-                Step::Backward if place > 0 => place - 1,
-                Step::Backward if wraps => count.saturating_sub(1),
-                _ => return None,
-            };
-        }
-        None
-    }
-
-    fn open(&mut self, path: &str, fs: &dyn Fs) -> io::Result<Format> {
-        self.decoders.close_all();
-        self.open_track = None;
-        let Kind::Plays(codec) = Kind::of(path) else { return Err(unsupported()) };
-        let file = fs.open(path)?;
-        self.decoders.of(codec).open(file)
+        self.begin(Entry::Frame(0), direction, fs, out);
     }
 
     /// Changes queue order and flushes mismatched pre-buffered tracks.
@@ -108,7 +24,8 @@ impl Player {
             queue.go_track(heard.track);
         }
         change(queue);
-        let Some(heard) = heard else { return };
+        let Some(heard) = heard else { return self.search_anew() };
+        self.walk = None;
         let Some(new_place) = queue.go_track(heard.track) else { return };
         let current_round = queue.round();
         let next_slot = queue.after(new_place);
@@ -116,7 +33,7 @@ impl Player {
         let (future, mismatch) = self.future_buffered(heard.song_seq, current_round);
         if let Some((_, next_track)) = future {
             if mismatch || expected_next != Some(next_track) || self.feed.is_none() {
-                self.start(heard.frame, Step::Forward, fs, out);
+                self.begin(Entry::Frame(heard.frame), Step::Forward, fs, out);
             } else if let (Some(feed), Some(slot)) = (self.feed.as_mut(), next_slot)
                 && feed.song_seq != heard.song_seq
             {
@@ -129,7 +46,8 @@ impl Player {
             feed.place = new_place;
             feed.round = current_round;
         } else if expected_next.is_some() {
-            self.feed = self.next_feed_from(current_round, new_place, heard.track, fs);
+            self.barren.songs = 1;
+            self.follow((current_round, new_place, heard.track), fs);
         }
     }
 
@@ -169,6 +87,7 @@ impl Player {
         if let Some(queue) = self.queue.as_mut() {
             queue.clear_staged();
         }
+        self.walk = None;
         if self.open_track == Some(heard.track) {
             self.drop_sound(out);
             let codec = heard.format.codec;
@@ -187,7 +106,7 @@ impl Player {
                 return;
             }
         }
-        self.start(frame, Step::Forward, fs, out);
+        self.begin(Entry::Frame(frame), Step::Forward, fs, out);
     }
 
     /// Moves within the song; past its end advances or clamps.
@@ -211,29 +130,26 @@ impl Player {
 
     /// Hands played blocks back and fills the free ones.
     pub fn step(&mut self, fs: &dyn Fs, out: &mut dyn Output) {
+        self.opens_left = OPENS_PER_TURN;
         self.drain_played(out);
-        if self.status != Status::Playing {
-            return;
-        }
-        if let Some(feed) = self.feed.filter(|_| self.is_primed && self.ring.is_empty()) {
+        let is_playing = self.status == Status::Playing;
+        if let Some(feed) = self.feed.filter(|_| is_playing && self.is_primed && self.ring.is_empty()) {
             self.ring.starved();
             self.events.push(Event::Starved { path: self.track_path(feed.track) });
         }
+        self.walk_on(fs);
+        if self.status != Status::Playing {
+            return;
+        }
         self.fill(fs, out);
         self.sync_playing();
-        if self.feed.is_none() && self.ring.is_empty() {
+        if self.feed.is_none() && !self.is_searching() && self.ring.is_empty() {
             self.stop();
         }
     }
 
     fn fill(&mut self, fs: &dyn Fs, out: &mut dyn Output) {
-        // Songs that end at once, so the loop ends.
-        let mut empty = 0;
         while let (Some(block), Some(feed)) = (self.ring.free(), self.feed) {
-            if empty > self.queue.as_ref().map_or(0, |queue| queue.place().1) {
-                self.feed = None;
-                return;
-            }
             if self.rate != Some(feed.format.rate) {
                 if !self.ring.is_empty() {
                     // The output drains before the rate changes.
@@ -246,11 +162,12 @@ impl Player {
             let read = self.decoders.of(feed.format.codec).read(&mut out.block(block)[..BLOCK_FRAMES]);
             match read {
                 Ok(0) => {
-                    empty += 1;
-                    self.feed = self.next_feed_from(feed.round, feed.place, feed.track, fs);
+                    self.barren.songs += 1;
+                    self.follow((feed.round, feed.place, feed.track), fs);
                 }
                 Ok(frames) => {
-                    empty = 0;
+                    self.tell_failures();
+                    self.barren.songs = 0;
                     if self.needs_fade {
                         fade_in(&mut out.block(block)[..frames], feed.format.rate);
                     }
@@ -273,10 +190,8 @@ impl Player {
                     self.feed = Some(Feed { next: feed.next + frames as u64, ..feed });
                 }
                 Err(cause) => {
-                    empty += 1;
-                    let path = self.track_path(feed.track);
-                    self.events.push(Event::Failed { path, cause });
-                    self.feed = self.next_feed_from(feed.round, feed.place, feed.track, fs);
+                    self.count_failure(self.track_path(feed.track), cause);
+                    self.follow((feed.round, feed.place, feed.track), fs);
                 }
             }
         }
@@ -293,12 +208,6 @@ impl Player {
             self.is_primed = false;
         }
     }
-
-    /// The song that follows `place` by itself, opened.
-    fn next_feed_from(&mut self, round: u64, place: usize, last_track: usize, fs: &dyn Fs) -> Option<Feed> {
-        let (next_round, next_place) = self.queue.as_mut()?.advance_staged(round, place, last_track)?;
-        self.open_from(next_round, next_place, Step::Forward, fs)
-    }
 }
 
 /// Playable frame near the track's end without hitting EOF.
@@ -308,7 +217,7 @@ pub(super) fn tail_frame(frames: u64, rate: u32) -> u64 {
 }
 
 /// Clamps `start_ms` within `format`'s real length minus end margin.
-fn clamped_start_frame(format: Format, start_ms: u64) -> u64 {
+pub(super) fn clamped_start_frame(format: Format, start_ms: u64) -> u64 {
     if start_ms == 0 {
         return 0;
     }

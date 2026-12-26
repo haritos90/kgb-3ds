@@ -239,6 +239,7 @@ impl Music {
         for event in link.take_events() {
             app.state.log(match event {
                 Event::Failed { path, cause } => Note::play_failed(&path, &cause),
+                Event::FailedMore { songs } => Note::play_failed_more(songs as u64),
                 Event::Starved { path } => Note::play_starved(&path),
             });
         }

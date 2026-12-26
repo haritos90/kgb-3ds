@@ -95,6 +95,10 @@ pub enum Event {
         path: String,
         cause: io::Error,
     },
+    /// More songs in a row that failed, past those named.
+    FailedMore {
+        songs: usize,
+    },
     /// The output ran dry before the song's end.
     Starved {
         path: String,

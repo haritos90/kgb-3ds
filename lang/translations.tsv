@@ -2199,6 +2199,7 @@ setting_music_folder	BODY	110	15	{tab_music} folder
 setting_music_folder_note	SMALL	1068	180	Songs play from this folder and the folders in it.
 log_sound_firmware_made	SMALL	316	53	SAVE {path}: sound firmware
 log_play_failed	SMALL	316	53	PLAY {path}: {cause}
+log_play_failed_more	SMALL	316	53	PLAY {songs} more song: not playable|PLAY {songs} more songs: not playable
 log_play_starved	SMALL	316	53	PLAY {path}: the sound ran short
 error_song_damaged	SMALL	316	53	damaged song
 error_song_unsupported	SMALL	316	53	song format not supported

@@ -170,6 +170,9 @@ impl Link {
 
     /// Sleeps until a command, or a step while sound plays.
     pub fn rest(&self, player: &Player) {
+        if player.is_searching() {
+            return;
+        }
         let inner = self.inner.locked();
         let is_idle = |inner: &mut Inner| inner.commands.is_empty() && !inner.is_quitting;
         if player.status() == Status::Playing {

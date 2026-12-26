@@ -9,6 +9,7 @@ use crate::music::tests::{Fake, card, put, wav};
 
 mod extra;
 mod remap;
+mod search;
 mod staged;
 
 const RATE: u32 = 8000;
@@ -148,7 +149,7 @@ fn a_broken_song_in_the_middle_is_logged_and_the_queue_goes_on() {
         .into_iter()
         .filter_map(|event| match event {
             Event::Failed { path, cause } => Some((path, Failure::carried(&cause))),
-            Event::Starved { .. } => None,
+            Event::FailedMore { .. } | Event::Starved { .. } => None,
         })
         .collect();
     assert_eq!(
