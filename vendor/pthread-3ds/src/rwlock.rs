@@ -80,12 +80,14 @@ pub unsafe extern "C" fn pthread_rwlock_tryrdlock(
     init_rwlock(lock);
     let lock = lock as *mut rwlock_clear;
 
+    // Differs from the published 5d9e47a, which waits here for a writer.
     if mutex::pthread_mutex_trylock(&mut (*lock).mutex) != 0 {
-        return -1;
+        return libc::EBUSY;
     }
 
-    while (*lock).writer_active {
-        condvar::pthread_cond_wait((&raw mut (*lock).cvar).cast(), &mut (*lock).mutex);
+    if (*lock).writer_active {
+        mutex::pthread_mutex_unlock(&mut (*lock).mutex);
+        return libc::EBUSY;
     }
 
     (*lock).num_readers += 1;
@@ -120,12 +122,14 @@ pub unsafe extern "C" fn pthread_rwlock_trywrlock(
     init_rwlock(lock);
     let lock = lock as *mut rwlock_clear;
 
+    // Differs from the published 5d9e47a, which waits here for all others.
     if mutex::pthread_mutex_trylock(&mut (*lock).mutex) != 0 {
-        return -1;
+        return libc::EBUSY;
     }
 
-    while (*lock).writer_active || (*lock).num_readers > 0 {
-        condvar::pthread_cond_wait((&raw mut (*lock).cvar).cast(), &mut (*lock).mutex);
+    if (*lock).writer_active || (*lock).num_readers > 0 {
+        mutex::pthread_mutex_unlock(&mut (*lock).mutex);
+        return libc::EBUSY;
     }
 
     (*lock).writer_active = true;
