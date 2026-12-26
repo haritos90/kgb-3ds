@@ -92,6 +92,17 @@ class TraitCallers(unittest.TestCase):
         missed = [f"{module}::{name}" for module, name in callers if not may_call(f"{module}::{name}") and not may_call(f"<{module}::Installer>::{name}")]
         self.assertEqual(missed, [])
 
+    # Pulls lines of the log.
+    NO_SOURCE = "app::nav::system::log_reader::open"
+
+    def test_a_reader_that_holds_its_source_in_a_field_is_in_its_list(self):
+        may_call = dict(stack_rules.TRAIT_DISPATCH)[" as server::pump::Source>"]
+        # `self.pull` is the type's own; the events of a JSON text take no buffer.
+        ask = r"(?<!\bself)\.pull\((?!\))|\.read_now\("
+        callers = [f"{module}::{name}" for module, body in shipped_functions() for name in callers_in(body, ask)]
+        self.assertGreaterEqual(len(callers), 7)
+        self.assertEqual([name for name in callers if not may_call(name)], [self.NO_SOURCE])
+
     def test_a_body_may_read_from_any_connection(self):
         is_callee, is_caller = next(rule[1:] for rule in stack_rules.dispatch_rules() if rule[0] == "bytes of a connection")
         duplex = "server::net::tls12::hop::Duplex"
