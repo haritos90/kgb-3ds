@@ -9,12 +9,12 @@ use server::toast::Toast;
 use server::undo::{self, Item};
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
-use ui::screens;
+use ui::screens::{self, NameRoom};
 
 use super::manager::Clipboard;
 use super::prompts::{base, tick};
 use super::weighing::Weighing;
-use super::{Ask, State, kinds};
+use super::{Ask, State};
 use crate::app::App;
 use crate::language;
 use crate::remote::Source;
@@ -150,10 +150,14 @@ impl Clash {
     /// B cancels, X skips, Y replaces or keeps both.
     pub fn prompt(&self) -> Prompt {
         let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
-        let name = screens::listed_files(&names, language::locale());
         if self.is_home() {
-            return self.copy_here(&name);
+            return self.copy_here(&names);
         }
+        let both = language::text(Label::PromptKeepBoth);
+        let [name, beside] = match (names.as_slice(), &self.beside) {
+            ([name], Some(beside)) => screens::told_apart([name, beside], [NameRoom::Heading, NameRoom::Tick(both)]),
+            _ => [screens::listed_files(&names, language::locale()), String::new()],
+        };
         let title = match names.len() {
             1 => language::string(Label::PromptNameTaken),
             many => language::counted(Label::PromptNamesTaken, many),
@@ -170,7 +174,6 @@ impl Clash {
             () if self.can_replace() => Some(Label::ButtonReplace),
             () => None,
         };
-        let beside = self.beside.clone().unwrap_or_default();
         Prompt {
             choices: vec![tick(Label::PromptKeepBoth, beside, self.keeps_both)],
             alternative: Some(Command::new(Key::X, language::string(Label::ButtonSkipExisting))),
@@ -181,14 +184,16 @@ impl Clash {
     }
 
     /// A copy into its own folder can only keep both.
-    fn copy_here(&self, name: &str) -> Prompt {
-        let line = match &self.beside {
-            Some(beside) => kinds::naming(Label::PromptCopyNamed, beside),
-            None => language::string(Label::PromptCopiesNumbered),
+    fn copy_here(&self, names: &[&str]) -> Prompt {
+        let [name, line] = match (names, &self.beside) {
+            ([name], Some(beside)) => screens::renaming([name, beside], NameRoom::Heading, |name| {
+                language::fill(Label::PromptCopyNamed, &[name])
+            }),
+            _ => [screens::listed_files(names, language::locale()), language::string(Label::PromptCopiesNumbered)],
         };
         Prompt {
             confirm: Some(Command::new(Key::Y, language::string(Label::ButtonPaste))),
-            ..base(language::text(Label::PromptCopyHere), name, vec![Line::new(line, Tone::Muted)])
+            ..base(language::text(Label::PromptCopyHere), &name, vec![Line::new(line, Tone::Muted)])
         }
     }
 }

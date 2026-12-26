@@ -75,6 +75,11 @@ pub(super) fn wrap_rows(style: Text, text: &str, room: i32, most: usize) -> Vec<
     rows
 }
 
+/// Whether `most` of a question's rows hold `text`.
+pub(super) fn is_whole(text: &str, most: usize) -> bool {
+    wrap_rows(Text::Body, text, ROOM, most).last().is_some_and(|last| text.ends_with(last.as_str()))
+}
+
 /// Where an address's first row ends: after a `/`.
 fn address_break(text: &str) -> usize {
     let ends = text.char_indices().map(|(at, letter)| at + letter.len_utf8());

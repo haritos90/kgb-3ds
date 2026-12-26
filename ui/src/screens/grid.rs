@@ -27,7 +27,7 @@ const CELL_PAD: i32 = 8;
 const WIDE_CELL_MOST: i32 = 22;
 const TALL_CELL_MOST: i32 = 36;
 /// The widest a one-column cell's value is drawn.
-const VALUE_ROOM: i32 = 140;
+pub(super) const VALUE_ROOM: i32 = 140;
 /// The arrow's box, and the room it takes.
 const ARROW_SIDE: i32 = MARK_SIDE;
 const ARROW_LEFT: i32 = 8;

@@ -164,15 +164,19 @@ pub(super) fn done(app: &App, moves: Vec<(String, String)>) {
 
 /// The rename question: why, where to, and what goes along.
 fn renaming(launch: &Launch, rename: &Rename) -> Prompt {
-    let (_, to) = rename.game();
+    let (from, to) = rename.game();
     let is_moved = rename.folder.is_some();
     let why = if is_moved { Label::PromptRenameFolderLetters } else { Label::PromptRenameLetters };
-    // A move shows the whole new path, its name too.
-    let goes = if is_moved {
-        language::fill(Label::PromptRenameMovesTo, &[to])
-    } else {
-        language::fill(Label::PromptRenameNewName, &[paths::name(to)])
+    // A move shows the new path, its name too.
+    let say = |name: &str| {
+        if is_moved {
+            language::fill(Label::PromptRenameMovesTo, &[&paths::join(paths::parent(to), name)])
+        } else {
+            language::fill(Label::PromptRenameNewName, &[name])
+        }
     };
+    let files = [from, to].map(paths::name);
+    let [old, goes] = screens::renaming(files, NameRoom::beside(launch.icon.is_some()), say);
     let mut lines = vec![Line::new(language::string(why), Tone::Muted), Line::new(goes, Tone::Plain)];
     if !rename.kinds.is_empty() {
         let kinds: Vec<String> = rename.kinds.iter().map(|kind| language::string(kind_label(*kind))).collect();
@@ -188,7 +192,7 @@ fn renaming(launch: &Launch, rename: &Rename) -> Prompt {
         title_warning: None,
         subtitle: String::new(),
         title: language::string(title),
-        name: launch.heading(),
+        name: if launch.name == files[0] { old } else { launch.name.clone() },
         lines,
         cancel: Command::new(Key::B, language::string(Label::ButtonKeep)),
         facts: Vec::new(),

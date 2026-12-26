@@ -251,14 +251,31 @@ fn a_long_name_and_the_one_beside_it_show_how_they_end() {
     bench.app.sd.write_all(&format!("/box/{name}"), b"old").unwrap();
     choose(&mut bench, name, Action::Copy);
     choose(&mut bench, name, Action::Paste);
-    let texts = drawn(&mut bench, "Harbor");
-    assert!(texts.last().is_some_and(|text| text.ends_with(" (2).sav")), "{texts:?}");
+    let texts = drawn(&mut bench, " (2)");
+    assert!(texts.len() == 1 && texts[0].ends_with(" (2).sav"), "{texts:?}");
     bench.press(Key::B);
     go_to(&mut bench, "/box");
     choose(&mut bench, name, Action::Paste);
     let texts = drawn(&mut bench, "Harbor");
     let [.., taken, beside] = texts.as_slice() else { panic!("{texts:?}") };
     assert!(taken.ends_with("12).sav") && beside.ends_with(" (2).sav"), "{texts:?}");
+}
+
+#[test]
+fn a_copy_numbered_amid_its_long_name_still_shows_the_number() {
+    // What follows the last dot counts as an ending.
+    let name = "Harbor Lights and the Keeper of the Northern Road v1.4 with every map and sketch of the coast";
+    let mut bench = files("clash-number-amid", &[name]);
+    bench.app.sd.mkdirs("/box").unwrap();
+    bench.app.sd.write_all(&format!("/box/{name}"), b"old").unwrap();
+    choose(&mut bench, name, Action::Copy);
+    choose(&mut bench, name, Action::Paste);
+    let here = drawn(&mut bench, "(2)");
+    bench.press(Key::B);
+    go_to(&mut bench, "/box");
+    choose(&mut bench, name, Action::Paste);
+    let beside = drawn(&mut bench, "(2)");
+    assert_eq!((here.len(), beside.len()), (1, 1), "{here:?} {beside:?}");
 }
 
 #[test]

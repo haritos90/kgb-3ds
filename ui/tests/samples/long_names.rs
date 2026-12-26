@@ -27,6 +27,11 @@ fn naming(label: Label, names: &[&str]) -> String {
     screens::naming_files(label, names, NameRoom::Heading, language())
 }
 
+/// A file's old name, then `label` with its new one.
+fn renaming(names: [&str; 2], room: NameRoom, label: Label) -> [String; 2] {
+    screens::renaming(names, room, |name| fill(label, &[name]))
+}
+
 fn line(label: Label, tone: Tone) -> Line {
     Line::new(text(label), tone)
 }
@@ -53,7 +58,6 @@ fn tick(label: Label, value: &str, is_on: bool) -> Choice {
 fn over_files() -> Vec<(&'static str, Prompt)> {
     let (keep, cancel, back) = (Label::ButtonKeep, Label::ButtonCancel, Label::NandGoBack);
     let undone = |label, tone| Line::new(language().locale().counted(label, 1), tone);
-    let icons = Line::new(roms::icons_break(1), Tone::Warn);
     let install = Prompt {
         choices: vec![tick(Label::PromptDeleteAfterInstall, "", false)],
         alternative: Some(Command::new(Key::Select, text(Label::ButtonSelect))),
@@ -64,12 +68,14 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
             (Label::ButtonInstall, cancel),
         )
     };
+    let both = text(Label::PromptKeepBoth);
+    let [kept, beside] = screens::told_apart([FILE, BESIDE], [NameRoom::Heading, NameRoom::Tick(&both)]);
     let clash = Prompt {
-        choices: vec![tick(Label::PromptKeepBoth, BESIDE, false)],
+        choices: vec![tick(Label::PromptKeepBoth, &beside, false)],
         alternative: Some(Command::new(Key::X, text(Label::ButtonSkipExisting))),
-        ..ask(Label::PromptNameTaken, &heading(FILE), Vec::new(), (Label::ButtonReplace, cancel))
+        ..ask(Label::PromptNameTaken, &kept, Vec::new(), (Label::ButtonReplace, cancel))
     };
-    let copied = vec![Line::new(naming(Label::PromptCopyNamed, &[BESIDE]), Tone::Muted)];
+    let [copied, copy] = renaming([FILE, BESIDE], NameRoom::Heading, Label::PromptCopyNamed);
     let unreadable = question(Label::PromptCannotRead, &heading(NOTE), Label::ButtonBack);
     let save = Prompt {
         alternative: Some(Command::new(Key::Start, text(Label::ButtonDiscard))),
@@ -84,7 +90,12 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
     let replaced = vec![since, line(Label::PromptOtherInUndo, Tone::Muted)];
     let nand = vec![line(Label::NandWarning, Tone::Bad), line(Label::PromptNandNoUndo, Tone::Warn)];
     let go_on = (Label::NandContinue, back);
-    let renamed = naming(Label::NandRename, &[GAME, &GAME.replace("12)", "13)")]);
+    let longest = GAME.replace("(Europe)", &"(Every Map and Sketch of the Coast) ".repeat(5));
+    let renamed = |from: &str, old: &str, new: &str| {
+        let [old, new] = renaming([from, &from.replace(old, new)], NameRoom::Heading, Label::PromptRenameNewName);
+        let icons = Line::new(roms::icons_break(1), Tone::Warn);
+        danger(Label::PromptIconsTitle, &old, vec![Line::alone(new, Tone::Plain), icons], go_on)
+    };
     vec![
         (
             "browse-ask-name-delete",
@@ -108,7 +119,7 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
         ("browse-ask-name-taken", clash),
         (
             "browse-ask-name-same-folder",
-            ask(Label::PromptCopyHere, &heading(FILE), copied, (Label::ButtonPaste, cancel)),
+            ask(Label::PromptCopyHere, &copied, vec![Line::new(copy, Tone::Muted)], (Label::ButtonPaste, cancel)),
         ),
         ("browse-ask-name-unreadable", unreadable),
         ("browse-ask-name-save", save),
@@ -131,7 +142,10 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
                 go_on,
             ),
         ),
-        ("browse-ask-name-rename", danger(Label::PromptIconsTitle, &renamed, vec![icons], go_on)),
+        ("browse-ask-name-rename", renamed(GAME, "12)", "13)")),
+        ("browse-ask-name-rename-ending", renamed(GAME, ".nds", ".dsi")),
+        ("browse-ask-name-rename-amid", renamed(GAME, "Keeper", "Keepers and Every Wanderer")),
+        ("browse-ask-name-rename-longest", renamed(&longest, "Northern", "Southern")),
     ]
 }
 
@@ -156,9 +170,9 @@ fn extract() -> Prompt {
     }
 }
 
-/// The keys before a file in NAND is overwritten.
-fn keys() -> BottomScreen {
-    let change = screens::naming_files(Label::NandSaveEdit, &[NOTE], NameRoom::Keys, language());
+/// The keys before a file in NAND changes.
+fn keys(label: Label, names: &[&str]) -> BottomScreen {
+    let change = screens::naming_files(label, names, NameRoom::Keys, language());
     let keys = vec![Key::Up, Key::A, Key::Right, Key::X, Key::Down, Key::Y];
     let reason = text(Label::ProtectionConsoleUnique);
     files(Bottom::Unlock(KeySequence { change, reason, tone: Tone::Bad, keys, done: 2, is_wrong: false }))
@@ -192,13 +206,14 @@ fn over_titles() -> Vec<(&'static str, BottomScreen)> {
         icon: Some(art(48, 2)),
         ..ask(Label::PromptLaunchTitle, &beside, starts.into(), (Label::ButtonLaunch, Label::ButtonKeep))
     };
-    let new_name = Line::new(fill(Label::PromptRenameNewName, &[GAME]), Tone::Plain);
+    let unreadable = GAME.replace("Northern", "Northe\u{0159}n");
+    let [old, new] = renaming([&unreadable, GAME], NameRoom::BesideIcon, Label::PromptRenameNewName);
     let rename = Prompt {
         icon: Some(art(48, 2)),
         ..ask(
             Label::PromptRenameTitle,
-            &beside,
-            vec![line(Label::PromptRenameLetters, Tone::Muted), new_name],
+            &old,
+            vec![line(Label::PromptRenameLetters, Tone::Muted), Line::new(new, Tone::Plain)],
             (Label::ButtonRename, Label::ButtonKeep),
         )
     };
@@ -228,7 +243,8 @@ fn over_titles() -> Vec<(&'static str, BottomScreen)> {
 /// Sheets headed by a file's name, over nothing.
 fn sheets() -> Vec<(&'static str, BottomScreen)> {
     let note = |name| screens::file_name(name, NameRoom::Note);
-    let mut convert = convert::page("/roms/3ds", "Harbor Lights.cia", "1.0 GB", 0);
+    let cia = screens::file_name(&IMAGE.replace(".3ds", ".cia"), NameRoom::Row);
+    let mut convert = convert::page("/roms/3ds", &cia, "1.0 GB", 0);
     if let Bottom::Grid(page) = &mut convert.body {
         page.note = note(IMAGE);
     }
@@ -257,7 +273,9 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         over_files().into_iter().map(|(name, prompt)| (name, asking(package_panel(), prompt))).collect();
     all.push(("browse-ask-name-long", asking(package_panel(), long_delete())));
     all.push(("browse-ask-name-extract", asking(archive_panel(), extract())));
-    all.push(("browse-ask-name-keys", keys()));
+    all.push(("browse-ask-name-keys", keys(Label::NandSaveEdit, &[NOTE])));
+    all.push(("browse-ask-name-keys-rename", keys(Label::NandRename, &[NOTE, &NOTE.replace("7)", "8)")])));
+    all.push(("browse-ask-name-keys-amid", keys(Label::NandRename, &[NOTE, &NOTE.replace("Road", "Coast")])));
     all.extend(over_home());
     all.extend(over_titles());
     all.extend(sheets());

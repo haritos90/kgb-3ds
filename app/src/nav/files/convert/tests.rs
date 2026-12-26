@@ -208,12 +208,15 @@ fn only_the_console_vouches_for_an_image_it_installs() {
 }
 
 #[test]
-fn the_page_names_a_long_image_by_how_it_ends() {
+fn the_page_names_a_long_image_and_its_cia_by_how_they_end() {
     let mut bench = convert_page("convert-long-name");
     let files = &mut bench.nav.files;
     let mut entry = files.entries[0].clone();
     entry.name = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).3ds".into();
-    files.converting.as_mut().unwrap().image = Item::new(&files.dir, &entry);
+    let converting = files.converting.as_mut().unwrap();
+    converting.name = entry.name.replace(".3ds", ".cia");
+    converting.image = Item::new(&files.dir, &entry);
     let named = drawn(&mut bench, "Harbor");
-    assert!(named[0].ends_with("12).3ds"), "{named:?}");
+    let [image, cia] = named.as_slice() else { panic!("{named:?}") };
+    assert!(image.ends_with("12).3ds") && cia.ends_with("12).cia"), "{named:?}");
 }

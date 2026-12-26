@@ -1,7 +1,9 @@
 //! Files questions before a forwarder's game moves or goes.
 
 use ui::lang::Label;
-use ui::model::{Acts, Bottom, BottomScreen, Command, FileInfo, FileKind, FilePanel, Key, PanelEmpty, Prompt, Tone};
+use ui::model::{
+    Acts, Bottom, BottomScreen, Command, FileInfo, FileKind, FilePanel, Key, Line, PanelEmpty, Prompt, Tone,
+};
 
 use super::browse_bottom::{asking, prompt};
 use super::roms::icons_break;
@@ -62,7 +64,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let unread = [(&*counted(Label::PromptModsUndo, 1), Tone::Muted), (&*text(Label::PromptIconsUnread), Tone::Muted)];
     let some = [(&*text(Label::PromptFolderOne), Tone::Bad), (&*counted(Label::PromptSomeForever, 1), Tone::Warn)];
     let one = text(Label::PromptDeleteTitle);
-    let rename = warning(&fill(Label::NandRename, &["nds", "ds"]), 2);
+    let mut rename = warning("nds", 2);
+    rename.lines.insert(0, Line::alone(fill(Label::PromptRenameNewName, &["ds"]), Tone::Plain));
     vec![
         ("browse-ask-delete-icon", asking(game(), delete(&one, GAME, &kept))),
         ("browse-ask-delete-icon-unread", asking(game(), delete(&one, GAME, &unread))),

@@ -52,7 +52,7 @@ impl Converting {
     fn cell(&self, choice: Choice) -> Cell {
         let (label, value) = match choice {
             Choice::Folder => (Label::ConvertFolder, self.folder.clone()),
-            Choice::Name => (Label::ConvertName, self.name.clone()),
+            Choice::Name => (Label::ConvertName, screens::file_name(&self.name, NameRoom::Row)),
             Choice::Convert => (Label::ConvertStart, language::size(self.bytes)),
             // Games install to the SD card.
             Choice::Install => (Label::ConvertInstall, storages::name(Storage::Sd).to_string()),

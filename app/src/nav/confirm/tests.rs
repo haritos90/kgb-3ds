@@ -90,3 +90,40 @@ fn a_question_about_a_file_shows_how_its_long_name_ends() {
     let [name, folder] = named.as_slice() else { panic!("{named:?}") };
     assert!(name.ends_with(ENDING) && folder.ends_with("(Rev 12)"), "{named:?}");
 }
+
+/// Names as long as `NAME`, with the parts that differ.
+pub(in crate::nav) fn renames() -> Vec<([String; 2], [&'static str; 2])> {
+    let parts = [["12", "13"], [ENDING, ".bak"], ["Keeper", "Baker"], ["En", "It"], ["Lights", "Nights"]];
+    parts.into_iter().map(|[old, new]| ([NAME.into(), NAME.replace(old, new)], [old, new])).collect()
+}
+
+/// Whether a question shows how each part starts.
+pub(in crate::nav) fn is_told(bench: &mut Bench, parts: [&str; 2]) -> bool {
+    let texts = drawn(bench, "").join(" ");
+    parts.iter().all(|part| texts.contains(&part[..2]))
+}
+
+#[test]
+fn a_question_about_a_rename_shows_what_it_changes() {
+    let mut bench = Bench::new("asks-renames", Some(&answered()));
+    let mut hidden = Vec::new();
+    for (names, parts) in renames() {
+        let change = || {
+            let [from, to] = names.each_ref().map(|name| format!("/saves/{name}"));
+            Change::Rename { from, to }
+        };
+        let Gate::Shut(unlock) = Gate::of(&bench.app, change()) else { panic!("the change needs no keys") };
+        let asks = [
+            ("icons", Ask::BreakIcons { change: change(), icons: 1 }),
+            ("title data", Ask::ChangeTitleData(change())),
+            ("keys", Ask::Unlock(unlock)),
+        ];
+        for (which, ask) in asks {
+            bench.nav.open(ask);
+            if !is_told(&mut bench, parts) {
+                hidden.push((which, parts, drawn(&mut bench, START)));
+            }
+        }
+    }
+    assert!(hidden.is_empty(), "{hidden:#?}");
+}

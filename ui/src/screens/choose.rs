@@ -35,6 +35,8 @@ pub(super) const ROW_GAP: i32 = HAIR_GAP;
 const THUMB_WIDTH: i32 = 3;
 const ROW_PAD: i32 = 8;
 const VALUE_WIDTH: i32 = 90;
+/// The narrowest a tick row is drawn.
+pub(super) const TICK_ROW: i32 = sheet::WIDTH - 2 * sheet::CHOICES_TIGHT.pad;
 
 /// Whether the prompt asks for this layout, or needs it.
 pub(super) fn is_wanted(prompt: &Prompt) -> bool {
@@ -311,6 +313,11 @@ fn dot(canvas: &mut Canvas, (x, y): (i32, i32), is_on: bool, (ink, inside): (u32
     }
 }
 
+/// What a choice's row of `width` leaves after its `label`.
+pub(super) fn value_room(width: i32, label: &str) -> i32 {
+    (width - 4 * ROW_PAD - MARK_SIDE - Text::Body.width(label)).max(VALUE_WIDTH)
+}
+
 /// A choice's mark, value and label; greyed when closed.
 fn choice(canvas: &mut Canvas, rect: Rect, (ch, mark): (&Choice, Mark)) {
     let colors = canvas.palette;
@@ -325,9 +332,8 @@ fn choice(canvas: &mut Canvas, rect: Rect, (ch, mark): (&Choice, Mark)) {
     let ink = colors.tone(ch.tone);
     let mut right = rect.right() - ROW_PAD;
     if !ch.value.is_empty() {
-        let spare = rect.w - 4 * ROW_PAD - MARK_SIDE - Text::Body.width(&ch.label);
         // A file's name keeps its ending.
-        let value = clip(Text::Compact, &ch.value, spare.max(VALUE_WIDTH), Cut::Middle);
+        let value = clip(Text::Compact, &ch.value, value_room(rect.w, &ch.label), Cut::Middle);
         let base = middle_baseline(Text::Compact, rect.y, rect.h);
         right = canvas.text_right(Text::Compact.inked(ink), right, base, &value) - ROW_PAD;
     }

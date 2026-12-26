@@ -9,7 +9,10 @@ use ui::canvas::record;
 use ui::font::{BODY, BOLD};
 use ui::lang::NumberFormat;
 use ui::model::{Line, Tone};
-use ui::screens::{NAMES_ROOM, NameRoom, file_name, leaving, listed, listed_files, listed_first, naming, naming_files};
+use ui::screens::{
+    NAMES_ROOM, NameRoom, file_name, leaving, listed, listed_files, listed_first, naming, naming_files, renaming,
+    told_apart,
+};
 use ui::{Label, Language, Locale};
 
 const LANG: Language = Language::DEFAULT;
@@ -152,4 +155,59 @@ fn a_line_shortens_its_longest_file_name_first() {
     assert!(long.contains(".sav to ") && long.ends_with(" to b.nds"), "{long}");
     assert!(both.contains(".sav to ") && both.ends_with(").sav"), "{both}");
     assert!([long, both].iter().all(|line| BODY.width(line) <= NAMES_ROOM));
+}
+
+/// A long name, then the same with `old` changed.
+fn changed(old: &str, new: &str) -> [String; 2] {
+    [SAVE.into(), SAVE.replacen(old, new, 1)]
+}
+
+/// Long names, and how the parts that differ start.
+fn pairs() -> Vec<([String; 2], [&'static str; 2])> {
+    let long = format!("{} {SAVE}", &SAVE.repeat(2)[..150]);
+    vec![
+        (changed("12", "13"), ["12", "13"]),
+        (changed(".sav", ".bak"), [".sav", ".bak"]),
+        (changed("Keeper", "Baker"), ["Ke", "Ba"]),
+        (changed("Road", "Road (2)"), ["Eu", "2)"]),
+        (changed("Harbor", "Lantern"), ["Har", "Lan"]),
+        ([long.clone(), long.replacen("Northern Road ", "Southern Road ", 1)], ["No", "So"]),
+        (changed("(Eu", "(Ja").map(|name| name.replace(' ', "_")), ["Eu", "Ja"]),
+    ]
+}
+
+#[test]
+fn two_names_on_one_row_show_where_they_differ() {
+    for (names, parts) in pairs() {
+        let line = naming_files(Label::NandRename, &names.each_ref().map(String::as_str), NameRoom::Keys, LANG);
+        let (from, to) = line.split_once(" to ").unwrap();
+        assert!(from.contains(parts[0]) && to.contains(parts[1]), "{line}");
+    }
+    let revised = changed("12", "13");
+    let line = naming_files(Label::NandRename, &revised.each_ref().map(String::as_str), NameRoom::Keys, LANG);
+    assert!(line.contains("Har") && line.contains("…12).sav to Har") && line.ends_with("…13).sav"), "{line}");
+}
+
+#[test]
+fn a_new_name_is_whole_on_two_rows_or_shows_where_it_differs() {
+    let say = |name: &str| LANG.fill(Label::PromptRenameNewName, &[name]);
+    for (names, parts) in pairs() {
+        for room in [NameRoom::Heading, NameRoom::BesideIcon] {
+            let [old, new] = renaming(names.each_ref().map(String::as_str), room, say);
+            assert!(old.contains(parts[0]) && new.contains(parts[1]), "{old}\n{new}");
+            assert!(BODY.width(&old) <= NAMES_ROOM && BODY.width(&new) <= 2 * NAMES_ROOM, "{old}\n{new}");
+        }
+    }
+    let revised = changed("12", "13");
+    let short = revised.each_ref().map(|name| &name[15..]);
+    assert_eq!(renaming(short, NameRoom::Heading, say)[1], say(short[1]));
+}
+
+#[test]
+fn names_alike_or_short_are_cut_as_one_alone_is() {
+    let rooms = || [NameRoom::Heading, NameRoom::Tick("Keep both")];
+    let alone = |names: [&str; 2]| [0, 1].map(|at| file_name(names[at], rooms()[at]));
+    for names in [[SAVE, SAVE], ["a.sav", "a (2).sav"], ["Harbor", SAVE]] {
+        assert_eq!(told_apart(names, rooms()), alone(names));
+    }
 }

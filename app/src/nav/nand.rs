@@ -53,8 +53,20 @@ pub fn edit(name: &str) -> Prompt {
 
 /// Before a change inside the SD card's title data.
 pub fn title_data(change: &Change) -> Prompt {
-    let line = Line::new(language::string(Label::TitleDataWarning), Tone::Warn);
-    warning(Label::TitleDataTitle, asked(change, NameRoom::Heading), line, (Key::Y, Label::NandContinue))
+    changing(Label::TitleDataTitle, change, Line::new(language::string(Label::TitleDataWarning), Tone::Warn))
+}
+
+/// The question whether to go on with `change`, and `why`.
+fn changing(title: Label, change: &Change, why: Line) -> Prompt {
+    let go_on = (Key::Y, Label::NandContinue);
+    let Change::Rename { from, to } = change else {
+        return warning(title, asked(change, NameRoom::Heading), why, go_on);
+    };
+    let say = |name: &str| language::fill(Label::PromptRenameNewName, &[name]);
+    let [old, new] = screens::renaming([paths::name(from), paths::name(to)], NameRoom::Heading, say);
+    let mut prompt = warning(title, old, Line::alone(new, Tone::Plain), go_on);
+    prompt.lines.push(why);
+    prompt
 }
 
 /// Says that `count` HOME Menu icons will stop working.
@@ -84,12 +96,7 @@ pub fn icons_line(count: Option<usize>) -> Option<Line> {
 
 /// Before a move or rename that takes `count` forwarders' games.
 pub fn icons(change: &Change, count: usize) -> Prompt {
-    warning(
-        Label::PromptIconsTitle,
-        asked(change, NameRoom::Heading),
-        icons_warning(count),
-        (Key::Y, Label::NandContinue),
-    )
+    changing(Label::PromptIconsTitle, change, icons_warning(count))
 }
 
 /// What the change will do, such as "Delete movable.sed".

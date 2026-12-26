@@ -88,6 +88,7 @@ pub use leaving::{leaving, staying};
 pub use log_rows::{LogBounds, LogEntry, LogRows};
 pub use names::{
     NAMES_ROOM, NameRoom, file_name, listed, listed_all, listed_files, listed_first, naming, naming_all, naming_files,
+    renaming, told_apart,
 };
 pub use note::draw_note;
 #[cfg(test)]

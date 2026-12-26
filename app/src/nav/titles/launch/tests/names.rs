@@ -2,13 +2,14 @@
 
 use std::sync::Arc;
 
+use server::ds::twilight::rename::Rename;
 use server::loader::LAUNCHER_TITLE;
 use server::lock::LockExt;
 use ui::model::{Key, Tab, Touch};
 
 use super::{HOMEBREW_CHIP, installed, launch, menu, pick, program};
 use crate::nav::Ask;
-use crate::nav::confirm::tests::drawn;
+use crate::nav::confirm::tests::{drawn, is_told, renames};
 use crate::nav::tests::on;
 use crate::nav::titles::launch::{Launch, Start};
 use crate::tests::Bench;
@@ -63,6 +64,27 @@ fn a_game_files_name_ends_in_sight_beside_an_icon_and_a_title_ends_as_before() {
     let file = "Harbor Lights - The Keeper of the Northern Road (Europe).nds";
     assert!(asked(file, file).ends_with("(Europe).nds"));
     assert!(asked("Harbor Lights: The Keeper of the Northern Road", file).ends_with('…'));
+}
+
+#[test]
+fn a_rename_to_launch_shows_what_it_changes() {
+    let mut bench = on("launch-long-rename", Tab::Titles);
+    let mut hidden = Vec::new();
+    for (names, parts) in renames() {
+        // A name without spaces has no place to break.
+        for [name, new] in [names.clone(), names.map(|name| name.replace(' ', "_"))] {
+            for folder in [None, Some("/roms/nds".to_string())] {
+                let moves = vec![(format!("/roms/{name}"), format!("/roms/nds/{new}"))];
+                let start = Start::Rename { rename: Rename { moves, folder, kinds: Vec::new() } };
+                let icon = Some(Arc::from(vec![0; 48 * 48]));
+                bench.nav.open(Ask::Launch(Launch { name: name.clone(), start, icon, jobs: 0 }));
+                if !is_told(&mut bench, parts) {
+                    hidden.push((parts, drawn(&mut bench, "ar")));
+                }
+            }
+        }
+    }
+    assert!(hidden.is_empty(), "{hidden:#?}");
 }
 
 #[test]
