@@ -5,7 +5,7 @@ use std::sync::Arc;
 use server::music::resume::{self, ResumeSource};
 use server::state::{Active, Job, JobEnd, Kind, Reach, Subject};
 use ui::Label;
-use ui::model::{Bottom, Key, Touch};
+use ui::model::{Bottom, Key, Top, Touch};
 
 use super::super::Page;
 use super::super::options::ListPage;
@@ -74,6 +74,19 @@ impl Early {
     fn assert_untouched(&self) {
         assert_eq!(self.lists(), LISTS.map(|(name, songs)| (name.to_string(), songs)));
     }
+}
+
+#[test]
+fn playlists_made_before_the_load_show_that_they_wait() {
+    let mut early = Early::new("music-early-unsaved");
+    let summary = |early: &mut Early| {
+        let Top::Files(list) = early.bench.screens().0.body else { panic!("no list") };
+        list.summary
+    };
+    assert_eq!(summary(&mut early), "Not saved");
+    early.load();
+    assert_eq!(summary(&mut early), "4 playlists");
+    early.bench.app.music.quit();
 }
 
 #[test]

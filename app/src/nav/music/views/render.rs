@@ -109,7 +109,14 @@ impl State {
         }
     }
 
-    fn view_summary(&self) -> String {
+    fn view_summary(&self) -> (String, Tone) {
+        if matches!(self.location, Location::Playlists) && self.has_unsaved_lists() {
+            return (language::string(Label::MusicPlaylistsUnsaved), Tone::Warn);
+        }
+        (self.counted_summary(), Tone::Muted)
+    }
+
+    fn counted_summary(&self) -> String {
         let is_capped = self.library.as_deref().is_some_and(|index| index.is_capped);
         let base = match &self.location {
             Location::Artists => capped_count(Label::CountArtists, self.view_rows.len(), is_capped),
@@ -198,10 +205,11 @@ impl State {
             self.view_rows.get(at).map_or_else(blank, |row| self.view_entry(row, playing.as_deref()))
         });
         let storage = frame.status.sd.map(|space| Storage { free: space.free, total: space.total });
+        let (summary, summary_tone) = self.view_summary();
         FileList {
             crumbs: self.view_crumbs(),
-            summary: self.view_summary(),
-            summary_tone: Tone::Muted,
+            summary,
+            summary_tone,
             is_busy: self.is_library_busy(),
             storage,
             focus: self.list_focus(),

@@ -281,10 +281,12 @@ fn albums_view() -> (TopScreen, BottomScreen) {
     view_sample(MusicView::Albums, crumbs, summary, &rows, info, Label::ControlOpen)
 }
 
-/// Two lists, or those a later version's file leaves.
-fn playlists_view(is_newer: bool) -> (TopScreen, BottomScreen) {
+/// Two lists and their count, or `word` in its place.
+fn playlists_view(word: Option<Label>) -> (TopScreen, BottomScreen) {
+    let is_newer = word == Some(Label::MusicPlaylistsNewer);
     let counted = super::language().counted_with(Label::CountPlaylists, 2, &["2"]);
-    let (starred, summary) = if is_newer { (0, text(Label::MusicPlaylistsNewer)) } else { (4, counted) };
+    let starred = if is_newer { 0 } else { 4 };
+    let is_unsaved = word == Some(Label::MusicPlaylistsUnsaved);
     let fav = text(Label::MusicFavorites);
     let new_list = text(Label::ActionNewPlaylist);
     let mut entries = vec![
@@ -299,8 +301,8 @@ fn playlists_view(is_newer: bool) -> (TopScreen, BottomScreen) {
     let files = FileList {
         search: String::new(),
         crumbs: vec![text(Label::ChipPlaylists)],
-        summary,
-        summary_tone: Tone::Muted,
+        summary: word.map_or(counted, text),
+        summary_tone: if is_unsaved { Tone::Warn } else { Tone::Muted },
         is_busy: false,
         storage: Some(Storage { free: SD.0, total: SD.1 }),
         focus: Focus::None,
@@ -470,8 +472,9 @@ pub fn samples() -> Vec<(&'static str, (TopScreen, BottomScreen))> {
         ("music-artists", artists_view()),
         ("music-artists-scanning", artists_scanning()),
         ("music-albums", albums_view()),
-        ("music-playlists", playlists_view(false)),
-        ("music-playlists-newer", playlists_view(true)),
+        ("music-playlists", playlists_view(None)),
+        ("music-playlists-newer", playlists_view(Some(Label::MusicPlaylistsNewer))),
+        ("music-playlists-unsaved", playlists_view(Some(Label::MusicPlaylistsUnsaved))),
         ("music-playing", playing_page(false, true, 100)),
         ("music-playing-lid-off", playing_page(false, false, 100)),
         ("music-paused", playing_page(true, true, 0)),

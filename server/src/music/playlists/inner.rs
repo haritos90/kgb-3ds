@@ -49,6 +49,13 @@ pub(super) enum PendingOp {
     },
 }
 
+impl PendingOp {
+    /// Whether a person made it, not a moved file.
+    pub(super) fn is_edit(&self) -> bool {
+        !matches!(self, PendingOp::RemapPrefix { .. })
+    }
+}
+
 pub(super) struct Inner {
     /// Built-in Favorites stays pinned at index 0.
     pub playlists: Vec<Playlist>,
@@ -120,8 +127,7 @@ impl Inner {
 
     /// Keeps a later version's file; early edits go.
     pub(super) fn give_way(&mut self, early: &[PendingOp]) {
-        let is_edit = |op: &PendingOp| !matches!(op, PendingOp::RemapPrefix { .. });
-        let refused = early.iter().any(is_edit).then_some(Refused::Edit(PlaylistError::Newer));
+        let refused = early.iter().any(PendingOp::is_edit).then_some(Refused::Edit(PlaylistError::Newer));
         let revision = self.revision + 1;
         *self = Inner { is_loaded: true, is_newer: true, revision, refused, ..Inner::default() };
     }

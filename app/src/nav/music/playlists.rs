@@ -91,7 +91,8 @@ impl State {
                 self.playlist_io.loading.start(app, move || playlists.load(fs.as_ref(), &state));
             }
         }
-        if can_io && self.playlists.needs_flush() && self.playlist_io.saving.is_free() {
+        let can_save = is_scanned && self.can_save(app);
+        if can_save && self.playlists.needs_flush() && self.playlist_io.saving.is_free() {
             let due = self.playlist_io.last_save_try.is_none_or(|at| now.saturating_duration_since(at) >= RETRY_PAUSE);
             if due {
                 self.playlist_io.last_save_try = Some(now);
@@ -109,6 +110,16 @@ impl State {
                 self.playlist_io.cancel_check();
             }
         }
+    }
+
+    /// A save goes between another job's blocks; a load waits.
+    fn can_save(&self, app: &App) -> bool {
+        !app.state.is_closing() && (self.playlists.is_loaded() || !app.state.is_writing())
+    }
+
+    /// Whether edits wait that no save has taken yet.
+    pub fn has_unsaved_lists(&self) -> bool {
+        self.playlists.is_unsaved(!self.playlist_io.saving.is_free())
     }
 
     fn playlist_check_target(&self) -> Option<String> {
@@ -301,11 +312,10 @@ impl State {
         self.take_playlist_prune(app);
     }
 
-    /// Triggers an immediate off-thread save when card is idle.
+    /// Triggers an immediate off-thread save.
     pub(super) fn flush_playlists_soon(&mut self, app: &App) {
         self.playlist_io.last_save_try = None;
-        if app.state.is_closing()
-            || app.state.is_writing()
+        if !self.can_save(app)
             || !self.playlist_io.loading.is_free()
             || !self.playlists.needs_flush()
             || !self.playlist_io.saving.is_free()

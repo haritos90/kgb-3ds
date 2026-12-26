@@ -18,10 +18,11 @@ const BOX_ART: Label = Label::RenamePartBoxArt;
 const ICON: Label = Label::RenamePartIcon;
 
 /// Asked before TWiLight Menu++ is told the game, `jobs` running.
-fn launch(jobs: usize) -> BottomScreen {
+fn launch(jobs: usize, is_unsaved: bool) -> BottomScreen {
     let lines = [Label::PromptLaunchDs, Label::PromptLaunchDsAutorun].map(|label| Line::new(text(label), Tone::Muted));
+    let unsaved = is_unsaved.then(|| Line::alone(text(Label::PromptPlaylistsUnsaved), Tone::Warn));
     let prompt = Prompt {
-        lines: lines.into_iter().chain(cancelled(jobs)).collect(),
+        lines: lines.into_iter().chain(cancelled(jobs)).chain(unsaved).collect(),
         icon: Some(art(48, 2)),
         confirm: Some(Command::new(Key::Y, text(Label::ButtonLaunch))),
         is_dangerous: jobs > 0,
@@ -83,8 +84,9 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
-        ("titles-panel-ds-launch", launch(0)),
-        ("titles-panel-ds-launch-busy", launch(2)),
+        ("titles-panel-ds-launch", launch(0, false)),
+        ("titles-panel-ds-launch-busy", launch(2, false)),
+        ("titles-panel-ds-launch-unsaved", launch(0, true)),
         ("titles-panel-ds-no-twilight", refused(Label::ErrorTwilightMissing, Label::FixInstallTwilight)),
         ("titles-panel-ds-no-files", refused(Label::ErrorTwilightFilesMissing, Label::FixReinstallTwilight)),
         ("titles-panel-ds-no-bootstrap", refused(Label::ErrorBootstrapMissing, Label::FixReinstallTwilight)),

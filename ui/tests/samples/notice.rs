@@ -234,9 +234,13 @@ pub fn long_prompts() -> Vec<(&'static str, BottomScreen)> {
             Some((Key::Y, "Yes")),
         )
     };
+    let mut unsaved = holding(["Exit", "Exiting", "exit"]);
+    unsaved.lines.pop();
+    unsaved.lines.push(Line::alone(text(Label::PromptPlaylistsUnsaved), Tone::Warn));
     let held = vec![
         ("browse-ask-delete-long", asking(package_panel(), delete_long)),
         ("browse-quit-running", asking(package_panel(), holding(["Exit", "Exiting", "exit"]))),
+        ("browse-quit-unsaved", asking(package_panel(), unsaved)),
         ("browse-power-off-running", asking(package_panel(), holding(["Power off", "Powering off", "power off"]))),
         ("browse-restart-running", asking(package_panel(), holding(["Restart", "Restarting", "restart"]))),
     ];

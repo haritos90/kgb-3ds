@@ -4,9 +4,9 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ui::Language;
-use ui::model::{Choice, Key, Prompt, Tab};
+use ui::model::{Choice, Key, Line, Prompt, Tab, Tone};
 use ui::screens::Press;
+use ui::{Label, Language};
 
 use super::confirm::Ask;
 use super::files::prompts::Unweighed;
@@ -23,6 +23,7 @@ pub(super) struct Makings {
     stamp: u32,
     cursor: usize,
     is_writing: bool,
+    has_unsaved_lists: bool,
     language: Language,
 }
 
@@ -152,14 +153,28 @@ impl Nav {
             self.shown_prompt = None;
             return None;
         };
-        let makings =
-            Makings { stamp: self.ask_stamp, cursor: self.ask_row, is_writing, language: language::current() };
+        let has_unsaved_lists = ask.is_closing() && self.music.has_unsaved_lists();
+        let makings = Makings {
+            stamp: self.ask_stamp,
+            cursor: self.ask_row,
+            is_writing,
+            has_unsaved_lists,
+            language: language::current(),
+        };
         if let Some((kept, prompt)) = &self.shown_prompt
             && *kept == makings
         {
             return Some(prompt.clone());
         }
-        let prompt = Arc::new(Prompt { cursor: self.ask_row, ..ask.prompt(is_writing)? });
+        let mut prompt = Prompt { cursor: self.ask_row, ..ask.prompt(is_writing)? };
+        if has_unsaved_lists {
+            // Its rows are full: the count of jobs gives way.
+            if matches!(ask, Ask::Hold { .. }) {
+                prompt.lines.pop();
+            }
+            prompt.lines.push(Line::alone(language::string(Label::PromptPlaylistsUnsaved), Tone::Warn));
+        }
+        let prompt = Arc::new(prompt);
         self.shown_prompt = Some((makings, prompt.clone()));
         Some(prompt)
     }

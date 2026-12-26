@@ -1,6 +1,7 @@
 //! Edits made before the saved playlists were read.
 
 use super::*;
+use crate::files::tripwire::{Act, Op, Snag};
 
 /// A card with `saved` in Favorites.
 fn starred(name: &str, saved: &[&str]) -> HostFs {
@@ -11,6 +12,23 @@ fn starred(name: &str, saved: &[&str]) -> HostFs {
     }
     store.flush(&fs, &state()).unwrap();
     fs
+}
+
+#[test]
+fn edits_wait_unsaved_until_a_save_takes_them() {
+    let at = |op: Op<'_>| matches!(op, Op::Create(_)).then_some(Act::Fail);
+    let fs = starred("playlists-unsaved", &["/music/a.mp3"]);
+    let refused = Snag { inner: fs, state: state(), at: Box::new(at) };
+    let store = Playlists::default();
+    let waits = |store: &Playlists| [store.is_unsaved(false), store.is_unsaved(true)];
+    store.remap_prefix("/other", "/moved");
+    assert_eq!(waits(&store), [false; 2], "a moved folder is no edit");
+    store.toggle_favorite("/music/b.mp3").unwrap();
+    assert_eq!(waits(&store), [true, false]);
+    assert!(store.flush(&refused, &refused.state).is_err());
+    assert_eq!(waits(&store), [true; 2], "a save under way may fail as the last did");
+    store.flush(&refused.inner, &refused.state).unwrap();
+    assert_eq!(waits(&store), [false; 2]);
 }
 
 fn favorites(store: &Playlists) -> Vec<String> {

@@ -3,13 +3,16 @@ use std::sync::Arc;
 use server::card::dirs;
 use server::lock::LockExt;
 use server::music::playlists::Playlists;
-use server::state::{FinishedJob, Job, Kind, Line, Subject};
+use server::platform::Power;
+use server::state::{FinishedJob, Job, JobEnd, Kind, Leave, Line, Reach, Subject};
 use server::storage::PLAYLISTS_FILE;
 use server::toast::Toast;
 use ui::Language;
-use ui::model::{Top, Touch};
+use ui::model::{Tone, Top, Touch};
 
 use super::music;
+use crate::nav::confirm::Ask;
+use crate::nav::titles::Launch;
 use crate::tests::{Bench, ReadOnly, SlowFs};
 use crate::whole::FsExt;
 
@@ -131,20 +134,75 @@ fn playlists_a_full_card_cannot_take_say_so_once_and_at_closing() {
     bench.app.music.quit();
 }
 
+/// The words at the right of the Playlists screen's strip.
+fn summary(bench: &mut Bench) -> (String, Tone) {
+    let Top::Files(list) = bench.screens().0.body else { panic!("no list") };
+    (list.summary, list.summary_tone)
+}
+
+#[test]
+fn playlists_edited_during_an_upload_are_saved_before_its_end() {
+    let mut bench = music("music-playlists-upload", &["a.wav"]);
+    bench.screens_at_rest();
+    let upload = Job::new(Kind::Upload, Subject::Path("/other/x.bin".into()));
+    let writing = bench.app.state.begin(upload, 1, Reach::Anywhere);
+    bench.nav.music.toggle_favorite_now(&bench.app, "/music/a.wav");
+    bench.screens_at_rest();
+    let saved = Playlists::default();
+    saved.load(bench.app.sd.as_ref(), &bench.app.state);
+    assert!(saved.is_favorite("/music/a.wav") && !bench.nav.music.playlists.is_dirty());
+    writing.end(JobEnd::Done);
+    bench.app.music.quit();
+}
+
+#[test]
+fn playlists_not_saved_say_so_on_their_screen_and_as_the_app_closes() {
+    let mut bench = music("music-playlists-unsaved", &["a.wav"]);
+    bench.screens_at_rest();
+    bench.tap(Touch::Filter(3));
+    let card = SlowFs::new(bench.app.sd.clone());
+    bench.app.sd = card.clone();
+    let warned = |bench: &mut Bench, ask: Ask| {
+        bench.nav.open(ask);
+        let prompt = bench.screens().1.prompt.expect("a question");
+        assert!(prompt.lines.len() <= 3, "more than the card has rows for");
+        prompt.lines.iter().any(|line| line.text == "Playlists are not saved." && line.tone == Tone::Warn)
+    };
+    let leaving = || {
+        let held = Ask::Hold { leave: Leave::Exit, jobs: Vec::new(), active: 1 };
+        let launch = Ask::Launch(Launch::for_hint_test());
+        [held, launch, Ask::Power(Power::Off), Ask::Power(Power::Reboot), Ask::GamePatchingDone { is_on: true }]
+    };
+    for is_refused in [false, true, false] {
+        *card.refused.locked() = if is_refused { vec!["create"] } else { Vec::new() };
+        if is_refused {
+            bench.nav.music.toggle_favorite_now(&bench.app, "/music/a.wav");
+        } else {
+            bench.nav.music.flush_playlists_soon(&bench.app);
+        }
+        bench.screens_at_rest();
+        let shown = if is_refused { ("Not saved", Tone::Warn) } else { ("1 playlist", Tone::Muted) };
+        assert_eq!(summary(&mut bench), (shown.0.to_string(), shown.1));
+        for ask in leaving() {
+            assert_eq!(warned(&mut bench, ask), is_refused);
+        }
+        assert!(!warned(&mut bench, Ask::SignOutAll), "a question that closes nothing");
+        // An open question loses the line with the save.
+        bench.nav.open(Ask::Power(Power::Off));
+    }
+    bench.app.music.quit();
+}
+
 #[test]
 fn playlists_of_a_later_version_say_so_on_their_screen() {
     let mut bench = music("music-playlists-later-screen", &["a.wav"]);
-    let summary = |bench: &mut Bench| {
-        let Top::Files(list) = bench.screens().0.body else { panic!("no list") };
-        list.summary
-    };
     bench.tap(Touch::Filter(3));
-    assert_eq!(summary(&mut bench), "1 playlist");
+    assert_eq!(summary(&mut bench), ("1 playlist".into(), Tone::Muted));
     bench.app.sd.mkdirs(dirs::APP).unwrap();
     bench.app.sd.write_all(PLAYLISTS_FILE, b"playlists\t2\nlist\tfavorites\n").unwrap();
     (bench.nav.music.playlists, bench.nav.music.playlist_io) = Default::default();
     bench.screens();
     bench.screens_at_rest();
-    assert_eq!(summary(&mut bench), "From a newer KGB");
+    assert_eq!(summary(&mut bench), ("From a newer KGB".into(), Tone::Muted));
     bench.app.music.quit();
 }

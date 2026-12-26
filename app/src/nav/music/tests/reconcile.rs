@@ -140,7 +140,7 @@ fn console_move_with_clashes_remaps_favorites_and_playlists() {
 }
 
 #[test]
-fn restoring_missing_track_at_playlists_root_clears_stale_status_and_respects_writes() {
+fn restoring_missing_track_at_playlists_root_clears_stale_status_and_saves_beside_writes() {
     let mut bench = music("music-stale-checked-restore", &["a.wav", "b.wav"]);
     let list_id = bench.nav.music.playlists.create("Solo", &[]).unwrap();
     bench.nav.music.playlists.add_track(&list_id, "/music/a.wav").unwrap();
@@ -174,20 +174,18 @@ fn restoring_missing_track_at_playlists_root_clears_stale_status_and_respects_wr
     assert!(play_all.is_enabled, "Play all re-enables after restore");
     bench.press(Key::B);
 
-    // Pruning while writing updates memory and defers disk flush.
+    // Pruning is saved while a long upload goes on.
     bench.nav.music.playlists.flush(bench.app.sd.as_ref(), &bench.app.state).unwrap();
     bench.app.sd.remove_file("/music/a.wav").unwrap();
     bench.nav.music.playlist_io.invalidate_checked();
     let writer = bench.app.state.begin(Job::new(Kind::Upload, Subject::Path("/other.bin".into())), 10, Reach::Anywhere);
     bench.nav.music.remove_missing_from_playlist(&bench.app, &list_id);
     assert!(bench.nav.music.playlists.playlist(&list_id).unwrap().tracks.is_empty());
-    assert!(bench.nav.music.playlists.needs_flush(), "flush defers while upload writes");
+    bench.screens_at_rest();
     let on_disk = Playlists::default();
     on_disk.load(bench.app.sd.as_ref(), &bench.app.state);
-    assert_eq!(on_disk.playlist(&list_id).unwrap().tracks, ["/music/a.wav"], "disk untouched during write");
+    assert!(on_disk.playlist(&list_id).unwrap().tracks.is_empty(), "the save waited for the upload");
     drop(writer);
-    bench.screens();
-    assert!(!bench.nav.music.playlists.needs_flush(), "flush runs once writing ends");
 }
 
 #[test]

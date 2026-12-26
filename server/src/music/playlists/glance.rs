@@ -3,7 +3,7 @@
 #[cfg(not(target_os = "horizon"))]
 use std::sync::atomic::Ordering;
 
-use super::inner::{EARLY_ID, Inner};
+use super::inner::{EARLY_ID, Inner, PendingOp};
 use super::{FAVORITES_ID, Playlist, Playlists, fold_key};
 use crate::lock::LockExt;
 use crate::paths;
@@ -45,6 +45,13 @@ impl Playlists {
     /// Whether a later version's file is kept, unread.
     pub fn is_newer(&self) -> bool {
         self.inner.locked().is_newer
+    }
+
+    /// Whether edits wait; `is_saving` may take them at once.
+    pub fn is_unsaved(&self, is_saving: bool) -> bool {
+        let inner = self.inner.locked();
+        let waits = inner.is_dirty || inner.pending.iter().any(PendingOp::is_edit);
+        waits && (!is_saving || !inner.unsaved.is_empty())
     }
 
     pub fn brief(&self, id: &str) -> Option<Brief> {

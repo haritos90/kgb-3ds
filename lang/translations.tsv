@@ -2324,11 +2324,13 @@ head_playlists	TITLE	140	15	Playlists
 keyboard_playlist_name	BOLD	170	23	Playlist name
 prompt_delete_playlist	TITLE	260	29	Delete playlist?
 prompt_playlist_files_stay	BODY	260	37	Songs on the SD card stay.
+prompt_playlists_unsaved	BODY	260	37	Playlists are not saved.
 fact_songs	SMALL	60	10	Songs
 fact_albums	SMALL	60	10	Albums
 fact_playlists	SMALL	60	10	Playlists
 music_scanning	SMALL	100	16	Reading…
 music_playlists_newer	SMALL	100	16	From a newer KGB
+music_playlists_unsaved	SMALL	100	16	Not saved
 music_scanning_songs	SMALL	150	25	Reading · {}
 music_scan_progress	SMALL	120	20	{done}/{total} ({percent}%)
 music_scan_progress_songs	SMALL	150	25	{done}/{total} song ({percent}%)|{done}/{total} songs ({percent}%)
