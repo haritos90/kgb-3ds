@@ -7,7 +7,7 @@ use crate::games::tests::fixture::MARKED;
 use crate::homebrew::tests::app;
 use crate::period::NEWS_KEPT;
 use crate::time::DAY_SECONDS;
-use crate::titles::found::Proof;
+use crate::titles::found::{Proof, Source};
 
 /// Name, day, author, categories and stars of each app.
 type Row = (&'static str, &'static str, &'static str, &'static str, Option<u32>);
@@ -41,8 +41,9 @@ fn installed(release: usize, standing: Age) -> Installed {
         proofs: vec![Proof::Title(release as u64)],
         standing,
         version: Some("1.0.0".into()),
+        source: Source::File,
         is_shared: false,
-        is_listed: false,
+        is_told: false,
         readiness: None,
     }
 }

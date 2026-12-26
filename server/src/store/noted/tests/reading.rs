@@ -1,0 +1,209 @@
+//! What is read of an app beside its note.
+
+use super::*;
+use crate::firm::{FirmFile, Luma};
+use crate::time::DAY_SECONDS;
+
+const NEWEST: (&str, &str) = ("v5.3.0", "2026-05-01");
+const OLDER: (&str, &str) = ("v5.2.0", "2026-04-01");
+const NEWER: (&str, &str) = ("v5.4.0", "2026-06-01");
+
+/// How an app stands, its version, and what tells them.
+type Told = (Shown, Option<String>, Source);
+
+fn told(standing: Shown, version: &str, source: Source) -> Told {
+    (standing, Some(version).filter(|version| !version.is_empty()).map(Into::into), source)
+}
+
+const fn number(major: u16, minor: u16) -> u16 {
+    major << 10 | minor << 4
+}
+
+/// Paddle's newest release; the table may tell its package's number.
+fn listed(packed: Option<u16>) -> Release {
+    Release { ids: vec![0xF_A001], packed, ..app("Paddle", NEWEST.0, NEWEST.1) }
+}
+
+/// A run of Paddle at `LATE` that installed its title.
+fn run(origin: &Origin, (version, released): (&str, &str)) -> note::Installed {
+    let mut placed = Placed::default();
+    placed.add_title(PADDLE);
+    note::Installed {
+        origin: origin.clone(),
+        app: "Paddle".into(),
+        script: "a".into(),
+        version: version.into(),
+        released: released.into(),
+        when: LATE,
+        placed,
+        ..note::Installed::default()
+    }
+}
+
+impl Card {
+    /// What is told of the only one of `releases`.
+    fn told(&self, origin: &Origin, release: &Release, titles: &[Title]) -> Told {
+        let apps = self.apps_of(origin, std::slice::from_ref(release), titles);
+        let app = apps.app(0).unwrap();
+        let found = app.found.unwrap();
+        (app.standing, found.version.clone(), found.source)
+    }
+}
+
+/// Paddle on its own card.
+struct Paddle<'a> {
+    card: &'a str,
+    origin: &'a Origin,
+    release: &'a Release,
+}
+
+impl Paddle<'_> {
+    /// Told after a run of `noted`, its title installed `later`.
+    fn after(&self, noted: (&str, &str), version: u16, later: u64) -> Told {
+        let card = Card::new(self.card, &[]);
+        card.keep(run(self.origin, noted));
+        card.told(self.origin, self.release, &[Title { installed: Some(LATE + later), ..paddle(version) }])
+    }
+}
+
+#[test]
+fn a_number_that_tells_the_version_wins_over_any_note() {
+    let release = listed(Some(number(5, 3)));
+    let paddle = Paddle { card: "reading-number", origin: &Origin::Table, release: &release };
+    let of = |noted, version| paddle.after(noted, version, 60);
+    for noted in [OLDER, NEWEST, NEWER] {
+        assert_eq!(of(noted, number(5, 2)), told(Shown::Update, "5.2.0", Source::Title), "{noted:?}");
+        assert_eq!(of(noted, number(5, 3)), told(Shown::Installed, "5.3.0", Source::Title), "{noted:?}");
+    }
+    assert_eq!(of(NEWEST, number(5, 4)), told(Shown::Installed, "5.4.0", Source::Title));
+    assert_eq!(of(NEWER, number(5, 4)), told(Shown::Ahead, "5.4.0", Source::Title));
+}
+
+#[test]
+fn without_a_packages_number_a_title_tells_what_agrees_or_is_the_newest() {
+    for origin in origins() {
+        let paddle = Paddle { card: "reading-name", origin: &origin, release: &listed(None) };
+        let of = |noted, version| paddle.after(noted, version, 60);
+        assert_eq!(of(OLDER, number(5, 2)), told(Shown::Update, "5.2.0", Source::Title));
+        for noted in [OLDER, NEWEST, NEWER] {
+            assert_eq!(of(noted, number(5, 3)), told(Shown::Installed, "5.3.0", Source::Title), "{noted:?}");
+        }
+        assert_eq!(of(OLDER, number(5, 4)), told(Shown::Installed, "5.4.0", Source::Title));
+    }
+}
+
+#[test]
+fn a_number_no_release_raises_asks_for_no_update_forever() {
+    for origin in origins() {
+        let paddle = Paddle { card: "reading-unmoved", origin: &origin, release: &listed(None) };
+        let of = |noted, later| paddle.after(noted, number(1, 0), later);
+        assert_eq!(of(NEWEST, 60), told(Shown::Installed, "v5.3.0", Source::Record));
+        assert_eq!(of(OLDER, 60), told(Shown::Update, "v5.2.0", Source::Record));
+        assert_eq!(of(NEWEST, 2 * DAY_SECONDS), told(Shown::Update, "1.0.0", Source::Title), "replaced since");
+    }
+}
+
+#[test]
+fn where_no_number_tells_the_note_does_until_the_title_is_replaced() {
+    let (shared, zero) = (listed(Some(number(1, 0))), listed(None));
+    for (release, version, unnoted) in [(&shared, number(1, 0), Shown::Installed), (&zero, 0, Shown::Installed)] {
+        let paddle = Paddle { card: "reading-untold", origin: &Origin::Table, release };
+        let of = |noted, later| paddle.after(noted, version, later);
+        assert_eq!(of(OLDER, 60), told(Shown::Update, "v5.2.0", Source::Record));
+        assert_eq!(of(NEWEST, 60), told(Shown::Installed, "v5.3.0", Source::Record));
+        assert_eq!(of(NEWER, 60), told(Shown::Ahead, "v5.4.0", Source::Record));
+        assert_eq!(of(OLDER, 2 * DAY_SECONDS), told(unnoted, "", Source::Title), "replaced since");
+    }
+}
+
+#[test]
+fn a_title_the_table_does_not_name_is_told_by_itself_once_replaced() {
+    for origin in origins() {
+        let release = app("Paddle", NEWEST.0, NEWEST.1);
+        let paddle = Paddle { card: "reading-unnamed", origin: &origin, release: &release };
+        let of = |later| paddle.after(OLDER, number(5, 3), later);
+        assert_eq!(of(60), told(Shown::Installed, "5.3.0", Source::Title));
+        assert_eq!(of(2 * DAY_SECONDS), told(Shown::Installed, "5.3.0", Source::Title));
+    }
+}
+
+#[test]
+fn a_changed_file_ends_what_the_note_says_of_it() {
+    let path = "/3ds/Relay.3dsx";
+    let release = app("Relay", NEWEST.0, NEWEST.1);
+    let mut card = Card::new("reading-file", &[(path, LATE)]);
+    card.note(Origin::Table, "Relay", OLDER.0, OLDER.1, card.placed(path));
+    assert_eq!(card.told(&Origin::Table, &release, &[]), told(Shown::Update, "v5.2.0", Source::Record));
+    let changed = std::fs::File::create(card.root.join(&path[1..])).unwrap();
+    changed.set_modified(UNIX_EPOCH + Duration::from_secs(LATE + 60)).unwrap();
+    card.files[0].written = Some(LATE + 60);
+    assert_eq!(card.told(&Origin::Table, &release, &[]), told(Shown::Installed, "", Source::File));
+}
+
+#[test]
+fn a_firm_that_carries_its_version_tells_it() {
+    let path = "/luma/payloads/GodMode9.firm";
+    let release = app("GodMode9", NEWEST.0, NEWEST.1);
+    let build = |version: &str| {
+        let file =
+            FirmFile { path: path.into(), title: "GodMode9".into(), version: version.into(), ..FirmFile::default() };
+        Card { firms: vec![Firm::File(file)], ..Card::new("reading-firm", &[(path, LATE)]) }
+    };
+    for (version, noted, standing) in [("v5.2.0", NEWEST, Shown::Update), ("v5.3.0", OLDER, Shown::Installed)] {
+        let card = build(version);
+        card.note(Origin::Table, "GodMode9", noted.0, noted.1, card.placed(path));
+        assert_eq!(card.told(&Origin::Table, &release, &[]), told(standing, &version[1..], Source::File));
+    }
+}
+
+#[test]
+fn a_firm_that_two_rows_name_is_the_noted_app_and_tells_its_version() {
+    let path = "/luma/payloads/GodMode9.firm";
+    let named = |name| Release { files: vec!["%FIRM%/GodMode9.firm".into()], ..app(name, NEWEST.0, NEWEST.1) };
+    let releases = [named("GodMode9"), named("GodMode9 Fork")];
+    let file =
+        FirmFile { path: path.into(), title: "GodMode9".into(), version: "v5.2.0".into(), ..FirmFile::default() };
+    let card = Card { firms: vec![Firm::File(file)], ..Card::new("reading-shared", &[(path, LATE)]) };
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Absent, 0); 2]);
+    card.note(Origin::Table, "GodMode9", NEWEST.0, NEWEST.1, card.placed(path));
+    assert_eq!(card.standings(&releases, &[]).0, [(Shown::Update, 1), (Shown::Absent, 0)]);
+}
+
+#[test]
+fn a_placed_luma_stands_by_its_note_until_it_runs() {
+    let path = "/boot.firm";
+    let release = Release { files: vec![path.into()], ..app("Luma3DS", NEWEST.0, NEWEST.1) };
+    let running = |minor: u32| {
+        let luma = Luma { name: "Luma3DS".into(), version: Version { major: 5, minor, micro: 0 }, ..Luma::default() };
+        let card = Card { firms: vec![Firm::Luma(luma)], ..Card::new("reading-luma", &[(path, LATE)]) };
+        card.note(Origin::Table, "Luma3DS", NEWEST.0, NEWEST.1, card.placed(path));
+        card.told(&Origin::Table, &release, &[])
+    };
+    assert_eq!(running(2), told(Shown::Installed, "v5.3.0", Source::Record));
+    assert_eq!(running(3), told(Shown::Installed, "5.3.0", Source::File));
+    assert_eq!(running(4), told(Shown::Installed, "5.4.0", Source::File));
+}
+
+#[test]
+fn a_launcher_is_told_by_its_listed_hash_alone() {
+    let card = Card::new("reading-launcher", &[("/boot.3dsx", LATE)]);
+    std::fs::write(card.root.join("boot.3dsx"), program_by("", "Homebrew Menu v5.1.0", 0)).unwrap();
+    card.note(Origin::Table, "3ds-hbmenu", OLDER.0, OLDER.1, card.placed("/boot.3dsx"));
+    let hash = hex(&digest_of(&card.fs, "/boot.3dsx").unwrap());
+    let of = |launcher: &str| {
+        let files = vec!["/boot.3dsx".into()];
+        let row = Release { files, launcher: launcher.into(), ..app("3ds-hbmenu", NEWEST.0, NEWEST.1) };
+        card.told(&Origin::Table, &row, &[])
+    };
+    assert_eq!(of(&hash[..32]), told(Shown::Installed, "v5.1.0", Source::File));
+    assert_eq!(of(&"0".repeat(32)), told(Shown::Update, "v5.2.0", Source::Record));
+}
+
+#[test]
+fn a_title_installed_anew_is_another_look_at_what_is_here() {
+    let here = |on: u64| {
+        let titles = known_families(vec![Title { installed: Some(on), ..paddle(number(5, 3)) }]);
+        Here::of(&rows(titles, Vec::new(), &[], &[], &[], Order::default()))
+    };
+    assert!(here(LATE) == here(LATE) && here(LATE) != here(LATE + DAY_SECONDS));
+}

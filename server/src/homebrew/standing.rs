@@ -119,6 +119,24 @@ pub fn is_numbered(release: &Release) -> bool {
     own.is_none_or(|own| beside(&release.version, own) == Beside::Same)
 }
 
+/// Whether `installed` is the version `text` names.
+pub fn is_named(text: &str, installed: Version) -> bool {
+    beside(text, installed) == Beside::Same
+}
+
+/// Whether the title's number tells how it stands, no day.
+pub fn is_told(release: &Release, title: u64, installed: u16) -> bool {
+    if title_id::is_dsiware(title) {
+        return false;
+    }
+    match (release.packed, Version::of_app(installed)) {
+        (Some(packed), _) => installed != packed || is_numbered(release),
+        // Many authors never raise it: a lower one proves nothing.
+        (None, Some(own)) => matches!(beside(&release.version, own), Beside::Same | Beside::Older),
+        (None, None) => false,
+    }
+}
+
 /// An installed app: by number where comparable, else by date.
 pub fn app_standing(release: Option<&Release>, title: u64, installed: u16, installed_on: Option<u64>) -> Standing {
     let Some(release) = release.filter(|_| !title_id::is_dsiware(title)) else { return Standing::Unknown };

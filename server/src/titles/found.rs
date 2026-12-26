@@ -6,7 +6,7 @@ use super::homebrew::{self, HomebrewFile};
 use super::launcher::{self, Launcher};
 use super::ready::Readiness;
 use super::rows::{self, News, Row, Section};
-use super::title_type;
+use super::{Family, title_type};
 use crate::card::dirs;
 use crate::homebrew::standing::{self, Standing};
 use crate::homebrew::{Release, words};
@@ -83,6 +83,28 @@ enum Rank {
     Dated,
 }
 
+/// What tells an app's version and how it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Its installed title.
+    Title,
+    /// Its file, or the program that runs.
+    File,
+    /// The Store's note alone.
+    Record,
+}
+
+impl Source {
+    /// Its key in the API.
+    pub fn key(self) -> &'static str {
+        match self {
+            Source::Title => "title",
+            Source::File => "file",
+            Source::Record => "record",
+        }
+    }
+}
+
 /// A proof, its rank and what it says.
 struct Shown {
     proof: Proof,
@@ -90,9 +112,10 @@ struct Shown {
     standing: Standing,
     /// The version it tells, when it tells one.
     version: Option<String>,
+    source: Source,
     /// Another row names the same file.
     is_shared: bool,
-    is_listed: bool,
+    is_told: bool,
     readiness: Option<Readiness>,
 }
 
@@ -102,7 +125,7 @@ impl Shown {
         let dated = Shown::dated(Proof::Path(placement.path.clone()), release, placement.written);
         let shown = match placement.told.clone() {
             Some(launcher::Told { standing, version, is_listed }) => {
-                Shown { rank: Rank::Read, standing, version, is_listed, ..dated }
+                Shown { rank: Rank::Read, standing, version, is_told: is_listed, ..dated }
             }
             None => dated,
         };
@@ -115,9 +138,24 @@ impl Shown {
             rank: Rank::Dated,
             standing: standing::file_standing(Some(release), written),
             version: None,
+            source: Source::File,
             is_shared: false,
-            is_listed: false,
+            is_told: false,
             readiness: None,
+        }
+    }
+
+    fn title(family: &Family, release: &Release) -> Shown {
+        let is_from_file = family.file_version.is_some();
+        Shown {
+            proof: Proof::Title(family.id),
+            rank: Rank::Title,
+            standing: rows::family_standing(Some(release), family),
+            version: title_type::told_version(family, Some(release)).map(|version| version.to_string()),
+            source: if is_from_file { Source::File } else { Source::Title },
+            is_shared: false,
+            is_told: is_from_file || standing::is_told(release, family.id, rows::installed(family)),
+            readiness: family.readiness,
         }
     }
 }
@@ -132,10 +170,11 @@ pub struct Installed {
     pub standing: Standing,
     /// The installed version; a dated file tells none.
     pub version: Option<String>,
+    pub source: Source,
     /// Other rows name all its proofs: they prove no app.
     pub is_shared: bool,
-    /// Its launcher's hash is the listed one's.
-    pub is_listed: bool,
+    /// Its number or hash tells how it stands, no day.
+    pub is_told: bool,
     /// Whether it can start; none unless a DS-type app.
     pub readiness: Option<Readiness>,
 }
@@ -280,15 +319,7 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
             let is_listed = || row.section() == Section::Homebrew && standing::lists_title(release, family.id);
             // In its own table its row names the one app.
             let is_shown = if own.is_some() { is_its(news) } else { is_listed() };
-            is_shown.then(|| Shown {
-                proof: Proof::Title(family.id),
-                rank: Rank::Title,
-                standing: rows::family_standing(Some(release), family),
-                version: title_type::told_version(family, Some(release)).map(|version| version.to_string()),
-                is_shared: false,
-                is_listed: false,
-                readiness: family.readiness,
-            })
+            is_shown.then(|| Shown::title(family, release))
         }
         Row::File { file, news } => {
             let is_listed = is_its(news) || homebrew::lists_file(release, file.file_name());
@@ -300,9 +331,10 @@ fn from_row(row: &Row, own: Option<usize>, release: &Release) -> Option<Shown> {
                 proof: firm.file().map_or(Proof::Running, |file| Proof::Scanned(file.path.clone())),
                 rank: if version.is_some() { Rank::Read } else { Rank::Dated },
                 standing: news.standing,
+                is_told: version.is_some(),
                 version,
+                source: Source::File,
                 is_shared: false,
-                is_listed: false,
                 readiness: None,
             })
         }
@@ -334,6 +366,11 @@ pub(crate) fn without_title<'a>(release: &Release, mut proofs: impl Iterator<Ite
     (has_title && !proofs.any(shows_program)).then_some(Readiness::NoTitle)
 }
 
+/// The app of `release` as its title alone shows it.
+pub(crate) fn of_title(at: usize, release: &Release, family: &Family) -> Option<Installed> {
+    installed(at, release, vec![Shown::title(family, release)])
+}
+
 /// The release at `release`, when any proof shows it.
 fn installed(at: usize, release: &Release, mut proofs: Vec<Shown>) -> Option<Installed> {
     let is_shared = proofs.iter().all(|shown| shown.is_shared);
@@ -341,12 +378,13 @@ fn installed(at: usize, release: &Release, mut proofs: Vec<Shown>) -> Option<Ins
     let best = proofs.iter().map(|shown| shown.rank).min()?;
     let deciding = || proofs.iter().filter(|shown| shown.rank == best);
     let standing = deciding().map(|shown| shown.standing).fold(Standing::Unknown, worse);
-    let version = deciding().find_map(|shown| shown.version.clone());
-    let is_listed = proofs.iter().any(|shown| shown.is_listed);
+    let telling = deciding().find(|shown| shown.version.is_some()).or_else(|| deciding().next())?;
+    let (version, source) = (telling.version.clone(), telling.source);
+    let is_told = deciding().filter(|shown| shown.standing == standing).all(|shown| shown.is_told);
     let told = proofs.iter().find_map(|shown| shown.readiness);
     let proofs: Vec<Proof> = proofs.into_iter().map(|shown| shown.proof).collect();
     let readiness = told.or_else(|| without_title(release, proofs.iter()));
-    Some(Installed { release: at, proofs, standing, version, is_shared, is_listed, readiness })
+    Some(Installed { release: at, proofs, standing, version, source, is_shared, is_told, readiness })
 }
 
 /// Whether the Titles scan reads the file at `path` itself.

@@ -6,6 +6,7 @@ use super::*;
 use crate::bytes::hex;
 use crate::card::{aside_path, dirs};
 use crate::config::{Order, Settings};
+use crate::firm::Firm;
 use crate::homebrew::Releases;
 use crate::homebrew::known::TWILIGHT_TITLE;
 use crate::homebrew::tests::{app, published};
@@ -21,12 +22,15 @@ use crate::store::sources::identity::StoreId;
 use crate::store::sources::standing::{Console, Here, owned};
 use crate::store::unistore::tests::{honest, kept};
 use crate::store::{Filter, Standing as Shown};
+use crate::titles::found::Source;
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::homebrew::tests::program_by;
 use crate::titles::known_families;
 use crate::titles::ready::Readiness;
 use crate::titles::rows::{outdated, rows};
 use crate::titles::table::KeptTable;
+
+mod reading;
 
 /// 2026-11-20, after the releases here, and 2016-01-01.
 const LATE: u64 = 1_795_132_800;
@@ -39,6 +43,7 @@ struct Card {
     root: PathBuf,
     fs: HostFs,
     files: Vec<HomebrewFile>,
+    firms: Vec<Firm>,
 }
 
 impl Card {
@@ -58,7 +63,7 @@ impl Card {
             written: Some(*written),
             ..HomebrewFile::default()
         };
-        Card { fs: HostFs::new(&root).unwrap(), files: files.iter().map(of).collect(), root }
+        Card { fs: HostFs::new(&root).unwrap(), files: files.iter().map(of).collect(), firms: Vec::new(), root }
     }
 
     /// The file at `path`, as a run placed it.
@@ -75,11 +80,13 @@ impl Card {
 
     /// The same by the app's script `script`.
     fn note_script(&self, script: &str, origin: Origin, app: &str, version: &str, released: &str, placed: Placed) {
-        let state = State::new(Settings::default());
         let (app, script) = (app.into(), script.into());
         let (version, released) = (version.into(), released.into());
-        let run = note::Installed { origin, app, script, version, released, placed, ..note::Installed::default() };
-        Notes::default().add(&self.fs, &state, run).unwrap();
+        self.keep(note::Installed { origin, app, script, version, released, placed, ..note::Installed::default() });
+    }
+
+    fn keep(&self, run: note::Installed) {
+        Notes::default().add(&self.fs, &State::new(Settings::default()), run).unwrap();
     }
 
     /// The table's apps, and the Titles rows that are outdated.
@@ -90,7 +97,7 @@ impl Card {
         let table = KeptTable::read(&self.fs, &KeptTable::default(), 100, &job.transfer);
         let mut families = known_families(titles.to_vec());
         table.programs.apply(&mut families);
-        let rows = rows(families, self.files.clone(), &[], &[], releases, Order::default());
+        let rows = rows(families, self.files.clone(), &self.firms, &[], releases, Order::default());
         let noted = NotedApps::read(&self.fs, &table.releases.releases);
         (Apps::noted(&table, &noted, &rows), outdated(&rows))
     }
@@ -102,10 +109,10 @@ impl Card {
         ((0..).map_while(of).collect(), outdated)
     }
 
-    /// How `releases` stand in the store of `origin`.
-    fn shown(&self, origin: &Origin, releases: &[Release], titles: &[Title]) -> Vec<(Shown, usize)> {
+    /// The apps of `releases` in the store of `origin`.
+    fn apps_of(&self, origin: &Origin, releases: &[Release], titles: &[Title]) -> Apps {
         if origin.is_signed() {
-            return self.standings(releases, titles).0;
+            return self.apps(releases, titles).0;
         }
         let id = StoreId::of(LINK);
         let apps = kept(&self.fs, &paths::join(dirs::STORES, &format!("{id}.unistore")), releases.to_vec(), honest);
@@ -116,7 +123,12 @@ impl Card {
         let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
         let fs = Arc::new(HostFs::new(&self.root).unwrap());
         let sources = Sources::new(Arc::new(HostSystem::default()), fs, state.clone());
-        let apps = Apps::added(&apps.releases, owned(&sources, id, &apps, &console, &job.transfer));
+        Apps::added(&apps.releases, owned(&sources, id, &apps, &console, &job.transfer))
+    }
+
+    /// How `releases` stand in the store of `origin`.
+    fn shown(&self, origin: &Origin, releases: &[Release], titles: &[Title]) -> Vec<(Shown, usize)> {
+        let apps = self.apps_of(origin, releases, titles);
         let of = |place| apps.app(place).map(|app| (app.standing, app.found.map_or(0, |found| found.proofs.len())));
         (0..).map_while(of).collect()
     }
@@ -302,8 +314,9 @@ fn an_app_ahead_of_its_table_is_installed_and_no_update() {
         proofs: Vec::new(),
         standing: Standing::Current,
         version: None,
+        source: Source::File,
         is_shared: false,
-        is_listed: false,
+        is_told: false,
         readiness: None,
     };
     let apps = Apps::new(&Arc::new(releases), 0, vec![found]).with_ahead(&[0]);

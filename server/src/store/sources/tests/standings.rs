@@ -360,7 +360,7 @@ fn a_claimed_app_is_installed_by_its_own_note_alone() {
     let found = seen(&shop, apps(), &rows, &note, &signed);
     assert_eq!(
         found,
-        [Seen { row: 0, standing: Standing::Current, version: Some("v1.0".into()), is_noted: true, is_ahead: false }]
+        [Seen { row: 0, standing: Standing::Current, version: Some("1.0.0".into()), is_noted: true, is_ahead: false }]
     );
 }
 

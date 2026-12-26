@@ -22,6 +22,7 @@ pub(crate) fn published(releases: &[Release]) -> String {
     let rows = releases.iter().map(|release| {
         let ids: Vec<String> = release.ids.iter().map(|id| format!("{id:X}")).collect();
         let stars = release.stars.map_or_default(|stars| stars.to_string());
+        let packed = release.packed.map_or_default(|number| number.to_string());
         let saves = match release.saves {
             Saves::Unjudged => "",
             Saves::Card => "card",
@@ -43,10 +44,11 @@ pub(crate) fn published(releases: &[Release]) -> String {
             &release.app,
             saves,
             &release.launcher,
+            &packed,
         ];
         cells.join("\t") + "\n"
     });
-    format!("{HEADER}\tlauncher\n{}", rows.collect::<String>())
+    format!("{HEADER}\tlauncher\tpacked\n{}", rows.collect::<String>())
 }
 
 /// A made-up app, `name` its file's name too.

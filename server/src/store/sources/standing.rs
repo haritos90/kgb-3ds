@@ -60,12 +60,12 @@ pub struct Here {
 
 /// What of `row` tells an app's standing.
 fn told(row: &Row) -> (Option<RowId>, Option<Version>, Option<u64>) {
-    let (version, written) = match row {
-        Row::Title { family, .. } => (installed_version(family), None),
+    let (version, on) = match row {
+        Row::Title { family, .. } => (installed_version(family), family.installed),
         Row::File { file, .. } => (None, file.written),
         _ => (None, None),
     };
-    (row.id(), version, written)
+    (row.id(), version, on)
 }
 
 impl PartialEq for Here {
