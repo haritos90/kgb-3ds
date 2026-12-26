@@ -226,7 +226,7 @@ function appCard(a) {
     `${a.installed ? kv(T.release_installed, esc(toldBy(a.installed_from, storeVersion(a.installed)))) : ""}${kv(T.release_released, orDash(storeDay(a.released)))}` +
     `${kv(T.fact_author, orDash(a.author))}${kv(T.fact_licence, orDash(a.licence))}` +
     `${kv(T.fact_stars, a.stars == null ? orDash("") : count(a.stars))}${kv(T.fact_categories, orDash(a.categories.map(capital).join(", ")))}` +
-    `${a.title ? kv(T.fact_title_id, codeText(a.title)) : a.file ? kv(T.fact_file, codeText(a.file)) : ""}</dl>${about}`
+    `${a.told_by === "title" ? kv(T.fact_title_id, codeText(a.title)) : a.told_by === "file" ? kv(T.fact_file, codeText(a.file)) : ""}</dl>${about}`
   );
 }
 function gameCard(g) {

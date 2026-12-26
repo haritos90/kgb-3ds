@@ -183,7 +183,8 @@ fn a_scanned_file_is_found_in_its_own_folder() {
 #[test]
 fn several_files_are_each_a_proof_and_an_old_one_counts() {
     let fs = card("several", &[("/relay.nds", EARLY), ("/3ds/Relay.3dsx", LATE)]);
-    let proofs = vec![Proof::Scanned("/3ds/Relay.3dsx".into()), Proof::Path("/relay.nds".into())];
+    // The one that decides comes first.
+    let proofs = vec![Proof::Path("/relay.nds".into()), Proof::Scanned("/3ds/Relay.3dsx".into())];
     let files = vec![homebrew("/3ds/Relay.3dsx", LATE)];
     assert_found(&fs, Vec::new(), files, &[], &[("Relay", proofs, Standing::Outdated, None)]);
 }

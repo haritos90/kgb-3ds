@@ -194,6 +194,12 @@ fn outdated_file() -> StoreDetail {
     StoreDetail { installed: own("5.0.1"), standing: Standing::Update, ..file_card() }
 }
 
+/// A payload, which tells its version itself.
+fn payload_card() -> StoreDetail {
+    let found = Some(Found::File(own("/luma/payloads/ember.firm")));
+    StoreDetail { installed: own("5.0.1"), standing: Standing::Update, found, ..file_card() }
+}
+
 /// Found only as a file, which tells no version.
 fn file_card() -> StoreDetail {
     let found = Some(Found::File(own("/3ds/ember/ember-player.3dsx")));
@@ -329,6 +335,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-panel-version-recorded", all(StoreDetail { is_recorded: true, ..update_card() }, 124)),
         ("store-panel-standing-recorded", all(StoreDetail { is_standing_recorded: true, ..newest_card() }, 124)),
         ("store-panel-file", all(file_card(), 122)),
+        ("store-panel-payload", all(payload_card(), 122)),
         ("store-panel-file-recorded", all(recorded(outdated_file()), 122)),
         ("store-panel-doing", all(StoreDetail { doing: Some(doing(Label::JobDownloading, 45)), ..update_card() }, 124)),
         ("store-panel-asking", all(StoreDetail { doing: Some(asks()), ..update_card() }, 124)),

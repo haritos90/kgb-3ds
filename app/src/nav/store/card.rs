@@ -59,19 +59,13 @@ pub fn row(app: App, sort: SortKey, date: DateFormat) -> StoreRow {
     }
 }
 
-/// Where an app is installed: its title, else its file.
+/// Where the copy is that tells of an app.
 fn place(installed: &Installed) -> Option<Found> {
-    let title = installed.proofs.iter().find_map(|proof| match proof {
+    match installed.place()? {
         Proof::Title(id) => Some(Found::Title(title_id::hex(*id).to_string())),
-        Proof::Running | Proof::Scanned(_) | Proof::Path(_) => None,
-    });
-    let file = || {
-        installed.proofs.iter().find_map(|proof| match proof {
-            Proof::Scanned(path) | Proof::Path(path) => Some(Found::File(path.clone())),
-            Proof::Title(_) | Proof::Running => None,
-        })
-    };
-    title.or_else(file)
+        Proof::Scanned(path) | Proof::Path(path) => Some(Found::File(path.clone())),
+        Proof::Running => None,
+    }
 }
 
 pub fn detail(app: App, date: DateFormat) -> StoreDetail {

@@ -18,7 +18,7 @@ use crate::store::words::licence;
 use crate::store::{self, Counts, Filter, Section, Sort, SortKey};
 use crate::time::{self, DateFormat};
 use crate::title_id;
-use crate::titles::found::Proof;
+use crate::titles::found::{Installed, Proof};
 use crate::titles::ready::Readiness;
 
 /// The most rows one answer holds.
@@ -171,7 +171,9 @@ pub(crate) fn games(runtime: &Runtime, request: &Request, _: &mut Connection, _:
 #[optimize(size)]
 fn app(app: &App, obj: Object) -> Object {
     let App { release, standing, found, .. } = *app;
-    let proofs = || found.iter().flat_map(|found| &found.proofs);
+    // The copy that tells comes before any other.
+    let place = found.and_then(Installed::place);
+    let proofs = || place.into_iter().chain(found.iter().flat_map(|found| &found.proofs));
     let title = proofs().find_map(|proof| match proof {
         Proof::Title(id) => Some(title_id::hex(*id).to_string()),
         Proof::Running | Proof::Scanned(_) | Proof::Path(_) => None,
@@ -180,6 +182,7 @@ fn app(app: &App, obj: Object) -> Object {
         Proof::Scanned(path) | Proof::Path(path) => Some(path.as_str()),
         Proof::Running | Proof::Title(_) => None,
     });
+    let told_by = place.map(|proof| if proof.title().is_some() { "title" } else { "file" });
     obj.string("key", &release.app)
         .string("name", &release.name)
         .string("author", &release.author)
@@ -195,6 +198,7 @@ fn app(app: &App, obj: Object) -> Object {
         .optional_string("state", found.and_then(|found| found.readiness).map(Readiness::key))
         .optional_string("title", title.as_deref())
         .optional_string("file", file)
+        .optional_string("told_by", told_by)
         .string("description", &release.description)
 }
 

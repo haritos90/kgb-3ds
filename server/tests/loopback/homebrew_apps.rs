@@ -124,10 +124,38 @@ fn before_the_console_tells_its_apps_the_answer_is_loading() {
 fn a_row_carries_what_the_page_shows() {
     let fixture = console();
     let answer = asked(&fixture, "filter=installed");
-    let ferry = r#"{"key":"0000000000000000000000000000000c","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","installed_from":"title","standing_from":"title","released":"2026-08-03","stars":211,"licence":"MIT","categories":["utility","save-tool"],"standing":"update","state":null,"title":"000400000F7A0100","file":null,"description":"Ferry Backup, made up."}"#;
-    let harbor = r#"{"key":"0000000000000000000000000000000d","name":"Harbor \"Sync\"","author":"Ivo Penn","version":"v2.4.1","installed":"v2.4.0","installed_from":"record","standing_from":"record","released":null,"stars":null,"licence":"MIT","categories":["utility"],"standing":"installed","state":"title_missing","title":null,"file":"/HarborSync.nds","description":"Harbor \"Sync\", made up."}"#;
+    let ferry = r#"{"key":"0000000000000000000000000000000c","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","installed_from":"title","standing_from":"title","released":"2026-08-03","stars":211,"licence":"MIT","categories":["utility","save-tool"],"standing":"update","state":null,"title":"000400000F7A0100","file":null,"told_by":"title","description":"Ferry Backup, made up."}"#;
+    let harbor = r#"{"key":"0000000000000000000000000000000d","name":"Harbor \"Sync\"","author":"Ivo Penn","version":"v2.4.1","installed":"v2.4.0","installed_from":"record","standing_from":"record","released":null,"stars":null,"licence":"MIT","categories":["utility"],"standing":"installed","state":"title_missing","title":null,"file":"/HarborSync.nds","told_by":"file","description":"Harbor \"Sync\", made up."}"#;
     let head = r#"{"state":"current","table":true,"total":120,"matched":2,"counts":{"all":120,"installed":2,"updates":1,"new":1,"essentials":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":2}],"first":0,"apps":"#;
     assert_eq!(answer, format!("{head}[{ferry},{harbor}]}}"));
+}
+
+#[test]
+fn an_app_here_as_a_title_and_a_file_names_the_copy_that_tells() {
+    let fixture = Fixture::new();
+    let (title, file) = (Proof::Title(FERRY), Proof::Path("/luma/payloads/ferry.firm".into()));
+    let both = r#""title":"000400000F7A0100","file":"/luma/payloads/ferry.firm","#;
+    for (proofs, told) in [
+        (vec![title.clone(), file.clone()], format!(r#"{both}"told_by":"title""#)),
+        (vec![file, title], format!(r#"{both}"told_by":"file""#)),
+        (vec![Proof::Running], r#""title":null,"file":null,"told_by":null"#.into()),
+    ] {
+        let here = Installed {
+            release: 0,
+            proofs,
+            standing: Standing::Current,
+            version: None,
+            source: Source::File,
+            judge: Source::File,
+            is_shared: false,
+            is_told: false,
+            readiness: None,
+        };
+        let releases = vec![release("Ferry Backup", "Dara Quill", "", &[], None)];
+        let apps = Apps::new(&Arc::new(Releases { releases, skipped: 0 }), 1, vec![here]);
+        fixture.state.shelf().publish(Share { apps: Some(Arc::new(apps)), ..Share::default() });
+        assert!(asked(&fixture, "").contains(&told), "{told}");
+    }
 }
 
 #[test]

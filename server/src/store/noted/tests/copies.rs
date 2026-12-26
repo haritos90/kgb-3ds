@@ -233,6 +233,33 @@ fn a_title_that_stayed_never_speaks_beside_the_releases_own() {
 }
 
 #[test]
+fn the_copy_that_tells_comes_before_the_others() {
+    let path = "/3ds/Paddle.3dsx";
+    let (named, unnamed) = (listed(None), Release { ids: Vec::new(), ..listed(None) });
+    let (title, file) = (Proof::Title(PADDLE), Proof::Scanned(path.into()));
+    // As left, replaced, or from before the run.
+    let cases = [
+        (&named, LATE + 5, &title),
+        (&named, LATE + 60, &title),
+        (&unnamed, LATE + 60, &title),
+        (&named, EARLY, &file),
+        (&unnamed, EARLY, &file),
+    ];
+    for (origin, (release, on, first)) in cases.iter().flat_map(|case| origins().map(|origin| (origin, case))) {
+        let card = Card::new("copies-first", &[(path, LATE)]);
+        let came = if *on == EARLY { Came::Stayed } else { Came::Landed };
+        let installed = Some(if *on == EARLY { EARLY } else { LATE + 5 });
+        let mut placed = card.placed(path);
+        placed.land_title(PADDLE, Stamp { number: Some(number(5, 2)), installed, came });
+        card.keep(note::Installed { placed, ..run(&origin, OLDER) });
+        let title = Title { installed: Some(*on), ..paddle(number(5, 2)) };
+        let apps = card.apps_of(&origin, std::slice::from_ref(*release), &[title]);
+        let place = apps.app(0).unwrap().found.unwrap().place().cloned();
+        assert_eq!(place.as_ref(), Some(*first), "{origin:?} {on}");
+    }
+}
+
+#[test]
 fn the_noted_one_of_two_listed_titles_tells_for_the_app() {
     for origin in origins() {
         let release = Release { ids: vec![0xF_A001, 0xF_A002], ..listed(Some(number(5, 3))) };

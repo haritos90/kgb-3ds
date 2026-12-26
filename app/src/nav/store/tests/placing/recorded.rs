@@ -11,7 +11,7 @@ use server::titles::found::{Installed as Found, Proof, Source as Told};
 use server::titles::ready::Readiness;
 use server::version::Version;
 use ui::Label;
-use ui::model::{Attribute, CellValue, TitleDetail, TitleLine, TitleRow};
+use ui::model::{Attribute, CellValue, Found as Place, TitleDetail, TitleLine, TitleRow};
 
 use super::*;
 use crate::nav::fact_page::group;
@@ -215,6 +215,35 @@ fn a_version_and_a_standing_are_each_marked_by_what_tells_them() {
     assert_eq!(marks(Told::Record, Told::Record, None).2, ["Installed", "Status"]);
     let without_files = marks(Told::Record, Told::Record, Some(Readiness::NoFiles));
     assert_eq!(without_files, (true, false, vec!["Installed".into()]), "missing files are read");
+}
+
+#[test]
+fn the_card_names_the_copy_that_tells() {
+    let release = Release { version: "v2.4.1".into(), ..Release::default() };
+    let named = |proofs: Vec<Proof>| {
+        let found = Found {
+            release: 0,
+            proofs,
+            standing: Age::Current,
+            version: None,
+            source: Told::File,
+            judge: Told::File,
+            is_shared: false,
+            is_told: false,
+            readiness: None,
+        };
+        let standing = server::store::Standing::Installed;
+        let app = StoreApp { place: 0, release: &release, standing, found: Some(&found) };
+        detail(app, DateFormat::default()).found
+    };
+    let (title, file) = (Proof::Title(ANVIL), |path: &str| Proof::Path(path.into()));
+    let (payload, boot) = (file("/luma/payloads/a.firm"), file("/boot.firm"));
+    let shown = |path: &str| Some(Place::File(path.into()));
+    assert_eq!(named(vec![title.clone(), payload.clone()]), Some(Place::Title(format!("{ANVIL:016X}"))));
+    assert_eq!(named(vec![payload.clone(), title]), shown("/luma/payloads/a.firm"));
+    // The Luma3DS that runs came from its own file.
+    assert_eq!(named(vec![Proof::Running, payload.clone(), boot]), shown("/boot.firm"));
+    assert_eq!([vec![Proof::Running, payload], vec![Proof::Running]].map(named), [None, None]);
 }
 
 #[test]

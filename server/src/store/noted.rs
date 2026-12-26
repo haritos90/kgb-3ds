@@ -287,7 +287,9 @@ fn correct(
         let undone = (says == Says::Back).then(|| run.undone());
         let run = undone.as_ref().unwrap_or(run);
         // The table may not name the title its script installs.
-        let read = every.filter(|app| !is_own && app.proofs.contains(&proof)).or_else(|| look.alone(release, &proof));
+        let every = every.filter(|app| !is_own && app.proofs.contains(&proof));
+        let is_alone = every.is_none();
+        let read = every.or_else(|| look.alone(release, &proof));
         let both = Beyond { version: is_own, standing: is_own };
         let tells = read.as_ref().filter(|_| is_own).map_or(both, |read| run.beyond(read, &proof));
         let is_alike = read.as_ref().and_then(|read| read.version.as_ref()).is_some_and(|version| run.is_of(version));
@@ -303,7 +305,7 @@ fn correct(
         if tells.standing {
             (shown.standing, shown.judge) = (record.standing, record.judge);
         }
-        let proofs = joined(proofs, proof, is_own);
+        let proofs = joined(proofs, proof, is_alone);
         let readiness = readiness.or_else(|| title.and_then(|title| title.readiness));
         let readiness = readiness.or_else(|| found_apps::without_title(&look.releases[release], proofs.iter()));
         // Only the note tells which app a shared file is.

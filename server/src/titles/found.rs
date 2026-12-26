@@ -207,6 +207,7 @@ impl Shown {
 pub struct Installed {
     /// Its place in the table.
     pub release: usize,
+    /// The copy that tells comes first.
     pub proofs: Vec<Proof>,
     /// From the best proofs; any outdated one counts.
     pub standing: Standing,
@@ -222,6 +223,18 @@ pub struct Installed {
     pub is_told: bool,
     /// Whether it can start; none unless a DS-type app.
     pub readiness: Option<Readiness>,
+}
+
+impl Installed {
+    /// The copy that tells, as a place to name.
+    pub fn place(&self) -> Option<&Proof> {
+        // The Luma3DS that runs came from this file.
+        let is_boot = |proof: &&Proof| matches!(proof, Proof::Path(path) if paths::is_same(path, known::BOOT_FIRM));
+        match self.proofs.first()? {
+            Proof::Running => self.proofs.iter().find(is_boot),
+            proof => Some(proof),
+        }
+    }
 }
 
 /// A path a row names, found on the card.
@@ -425,16 +438,20 @@ fn installed(at: usize, release: &Release, mut proofs: Vec<Shown>) -> Option<Ins
     let is_shared = proofs.iter().all(|shown| shown.is_shared);
     proofs.retain(|shown| shown.is_shared == is_shared);
     let best = proofs.iter().map(|shown| shown.rank).min()?;
-    let deciding = || proofs.iter().filter(|shown| shown.rank == best);
-    let standing = deciding().map(|shown| shown.standing).fold(Standing::Unknown, worse);
-    let judging = || deciding().filter(|shown| shown.standing == standing);
-    let telling = judging().find(|shown| shown.version.is_some()).or_else(|| judging().next())?;
-    let (version, source) = (telling.version.clone(), telling.source);
-    let (is_told, judge) = (judging().all(|shown| shown.is_told), judging().next()?.source);
+    let deciding = proofs.iter().filter(|shown| shown.rank == best);
+    let standing = deciding.map(|shown| shown.standing).fold(Standing::Unknown, worse);
+    let is_judging = |shown: &Shown| shown.rank == best && shown.standing == standing;
+    let is_told = proofs.iter().filter(|shown| is_judging(shown)).all(|shown| shown.is_told);
+    let tells = |shown: &Shown| is_judging(shown) && shown.version.is_some();
+    let telling = proofs.iter().position(tells).or_else(|| proofs.iter().position(is_judging))?;
+    // The copy that tells leads the others.
+    proofs[..=telling].rotate_right(1);
+    let Shown { version, source, .. } = proofs.first()?;
+    let (version, source) = (version.clone(), *source);
     let told = proofs.iter().find_map(|shown| shown.readiness);
     let proofs: Vec<Proof> = proofs.into_iter().map(|shown| shown.proof).collect();
     let readiness = told.or_else(|| without_title(release, proofs.iter()));
-    Some(Installed { release: at, proofs, standing, version, source, judge, is_shared, is_told, readiness })
+    Some(Installed { release: at, proofs, standing, version, source, judge: source, is_shared, is_told, readiness })
 }
 
 /// Whether the Titles scan reads the file at `path` itself.

@@ -349,6 +349,12 @@ class Card(unittest.TestCase):
         [broken] = run(("appCard", {**app, "installed_from": "record", "standing_from": "record", "state": "files_missing"}))
         self.assertEqual((version in broken, standing in broken), (True, False))
 
+    def test_the_copy_that_tells_is_named(self):
+        app = {"key": "1", "version": "v2.4.1", "categories": [], "standing": "update", "title": "0004000000123400", "file": "/a.firm"}
+        cards = run(*(("appCard", {**app, "told_by": copy}) for copy in ("title", "file", None)))
+        named = [("fact_title_id=" in card, "fact_file=" in card) for card in cards]
+        self.assertEqual(named, [(True, False), (False, True), (False, False)])
+
     def test_a_plain_version_loses_its_letter(self):
         self.assertEqual(
             run(("storeVersion", "v2.4.1"), ("storeVersion", "5.0"), ("storeVersion", "vita-1"), ("storeVersion", None)), ["2.4.1", "5.0", "vita-1", ""]

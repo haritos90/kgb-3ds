@@ -378,7 +378,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 `store/homebrew` answers:
 
 ```
-{"state":"current","table":true,"total":421,"matched":1,"counts":{"all":1,"installed":1,"updates":1,"new":0,"essentials":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":1}],"first":0,"apps":[{"key":"0123456789abcdef0123456789abcdef","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","installed_from":"title","standing_from":"title","released":"2026-08-03","stars":211,"licence":"GPL-3.0","categories":["utility","save-tool"],"standing":"update","state":null,"title":"000400000F7A0100","file":null,"description":"Backs up save data."}]}
+{"state":"current","table":true,"total":421,"matched":1,"counts":{"all":1,"installed":1,"updates":1,"new":0,"essentials":0},"categories":[{"name":"save-tool","apps":1},{"name":"utility","apps":1}],"first":0,"apps":[{"key":"0123456789abcdef0123456789abcdef","name":"Ferry Backup","author":"Dara Quill","version":"v2.4.1","installed":"2.3.0","installed_from":"title","standing_from":"title","released":"2026-08-03","stars":211,"licence":"GPL-3.0","categories":["utility","save-tool"],"standing":"update","state":null,"title":"000400000F7A0100","file":null,"told_by":"title","description":"Backs up save data."}]}
 ```
 
 | Field | Holds |
@@ -396,6 +396,7 @@ Under Play later a row has two more fields: `added`, when it came on the list, a
 | `standing` | `update` when a newer version is out, `installed`, `new` for an app that joined the store in the last 30 days, or `absent`. |
 | `state` | For an app that comes as a DS-type title, as read from the console: `ready`; `title_missing` when its files are on the card and its title is not installed; `files_missing` when its title is installed and the program it starts is not on the card; `unknown` when the card could not be read for that program. `null` for every other app, and for an installed one whose files KGB does not know. |
 | `title`, `file` | The installed title's ID and the file on the card that show the app is here, or `null`. |
+| `told_by` | Which of `title` and `file` is the copy that `installed` and `standing` are about, for an app that is here as both: `title` or `file`. `null` when the app is not installed, and when only the program that runs tells of it. |
 
 An installed title counts for an app of the table that has its title ID, unless the table states the name of the app's package and the title's name is unlike it and the app's. When several apps are left, it counts for one of them: the app that has its name; else, of the apps whose newest version is not below the installed one, the app that its name resembles, or the first in the table.
 
