@@ -28,10 +28,12 @@ fn sleep_is_held_off_until_sound_opened_and_until_it_closed() {
     let clears = sound.clear_gate.calls();
     sound.clear_gate.close();
     let closing = GateGuard(sound.clear_gate.clone());
+    // It closes later than this, so no time runs out.
+    let asked = Instant::now();
     music.send(&bench.app, Command::Stop);
     wait_gate_calls(&sound.clear_gate, clears + 1);
     music.follow(&bench.app, false, false);
-    assert!(music.keeps_awake(Instant::now()) && !music.view().is_live(), "stopped, but not closed");
+    assert!(music.keeps_awake(asked) && !music.view().is_live(), "stopped, but not closed");
     drop(closing);
     settled(&bench, false, false);
     assert!(!music.keeps_awake(Instant::now()));
@@ -60,9 +62,11 @@ fn a_sound_thread_that_hangs_since_home_holds_off_no_sleep() {
     let clears = sound.clear_gate.calls();
     sound.clear_gate.close();
     let closing = GateGuard(sound.clear_gate.clone());
+    // It closes later than this, so no time runs out.
+    let asked = Instant::now();
     music.send(&bench.app, Command::Stop);
     wait_gate_calls(&sound.clear_gate, clears + 1);
-    assert!(music.keeps_awake(Instant::now()));
+    assert!(music.keeps_awake(asked));
     drop(closing);
     music.quit();
 }
@@ -76,20 +80,21 @@ fn while_closing_hangs(name: &str, end: impl FnOnce(&Bench)) {
     let clears = sound.clear_gate.calls();
     sound.clear_gate.close();
     let closing = GateGuard(sound.clear_gate.clone());
+    let asked = Instant::now();
     end(&bench);
     wait_gate_calls(&sound.clear_gate, clears + 1);
     music.follow(&bench.app, false, false);
     assert_eq!(music.view(), View::default(), "{name}: the list is over, and nothing sounds");
-    let begun = Instant::now();
-    assert!(music.keeps_awake(begun), "{name}: it may close in a moment");
-    assert!(!music.keeps_awake(begun + CHANGE_WAIT), "{name}: nobody knows whether it ever closes");
+    assert!(music.keeps_awake(asked), "{name}: it may close in a moment");
+    let late = Instant::now() + CHANGE_WAIT;
+    assert!(!music.keeps_awake(late), "{name}: nobody knows whether it ever closes");
     // A song asked for meanwhile waits behind it.
     music.send(&bench.app, Command::Play { tracks: tracks(), first: 0, seed: 1, start_ms: 0 });
-    assert!(!music.keeps_awake(begun + CHANGE_WAIT), "{name}");
+    assert!(!music.keeps_awake(late), "{name}");
     sound.plays_on.store(false, Ordering::Release);
     drop(closing);
     assert_eq!(settled(&bench, false, false).status, Status::Playing);
-    assert!(music.keeps_awake(begun + CHANGE_WAIT), "{name}: it answers again");
+    assert!(music.keeps_awake(late), "{name}: it answers again");
     music.quit();
 }
 
