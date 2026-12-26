@@ -1,6 +1,6 @@
 //! The folder on its way, read off the screen thread.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -99,6 +99,13 @@ impl State {
         self.count_looks_again(|_| true);
     }
 
+    /// Forgets rows `is_forgotten` picks and lists the folder again.
+    pub(super) fn forget_rows(&mut self, is_forgotten: impl Fn(&str) -> bool) {
+        self.cancel_details();
+        self.is_stale = true;
+        self.forget_details(is_forgotten);
+    }
+
     fn count_rows_again(&mut self) {
         self.cancel_details();
         self.details.look_again();
@@ -168,8 +175,16 @@ impl State {
             self.looks.forget_at(path);
             self.asked.take_if(|item| item.is_at(path));
         }
+        let holds_open = |path: &str| paths::is_same(path, &self.dir) || paths::is_inside(path, &self.dir);
+        if both().any(holds_open) {
+            return self.forget_rows(|_| true);
+        }
+        let folded = |name: &str| -> String { paths::folded(name).collect() };
         let is_here = |path: &&str| paths::is_same(&self.dir, paths::parent(path));
-        self.details.forget_names(both().filter(is_here).map(paths::name));
+        let names: HashSet<String> = both().filter(is_here).map(|path| folded(paths::name(path))).collect();
+        if !names.is_empty() {
+            self.forget_rows(|name| names.contains(&folded(name)));
+        }
     }
 
     /// Surgically invalidates single-file changes; bulk ops mark affected folders.
@@ -184,9 +199,7 @@ impl State {
                     self.recent.forget_file(path);
                     let parent = paths::parent(path);
                     if paths::is_same(&self.dir, parent) {
-                        self.cancel_details();
-                        self.details.forget_name(paths::name(path));
-                        self.is_stale = true;
+                        self.forget_rows(|name| paths::is_same(name, paths::name(path)));
                     } else if paths::is_same(&self.dir, paths::parent(parent)) {
                         self.cancel_details();
                         self.details.forget_folder_items(paths::name(parent));

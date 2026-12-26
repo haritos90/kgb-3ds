@@ -305,11 +305,10 @@ impl State {
     }
 
     /// Lists again and forgets what was learnt.
-    fn refresh(&mut self) {
-        self.cancel_details();
+    pub fn refresh(&mut self) {
         self.reload();
         self.looks.forget();
-        self.details.clear();
+        self.forget_rows(|_| true);
         self.asked = None;
     }
 

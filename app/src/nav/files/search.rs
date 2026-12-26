@@ -87,6 +87,14 @@ impl State {
         self.details.fill(&mut self.search.all);
     }
 
+    /// Takes known sizes and dates off the entries picked.
+    pub(super) fn forget_details(&mut self, is_forgotten: impl Fn(&str) -> bool) {
+        self.details.forget(&is_forgotten);
+        // `merge` takes a time still there for the card's.
+        let entries = self.entries.iter_mut().chain(&mut self.search.all);
+        entries.filter(|entry| is_forgotten(&entry.name)).for_each(|entry| entry.mtime = None);
+    }
+
     /// Orders the folder, narrowed or whole, by the layout.
     pub(super) fn order_all(&mut self) {
         self.layout.order.apply(&mut self.entries);

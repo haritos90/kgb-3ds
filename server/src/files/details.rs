@@ -1,6 +1,6 @@
 //! Times and item counts of listed entries, asked in batches.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -78,23 +78,15 @@ impl Layout {
 }
 
 impl Details {
-    /// Forgets every detail, for a refresh.
-    pub fn clear(&mut self) {
-        *self = Details::default();
+    /// Forgets the entries `is_forgotten` picks by name.
+    pub fn forget(&mut self, is_forgotten: impl Fn(&str) -> bool) {
+        self.known.retain(|name, _| !is_forgotten(name));
+        self.is_settled = false;
     }
 
     /// Forgets cached details for one changed entry name.
     pub fn forget_name(&mut self, name: &str) {
-        self.known.retain(|key, _| !paths::is_same(key, name));
-        self.is_settled = false;
-    }
-
-    /// Forgets entries whose `names` may stand for other items now.
-    pub fn forget_names<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
-        let folded = |name: &str| -> String { paths::folded(name).collect() };
-        let names: HashSet<String> = names.map(folded).collect();
-        self.known.retain(|name, _| !names.contains(&folded(name)));
-        self.is_settled = false;
+        self.forget(|known| paths::is_same(known, name));
     }
 
     /// Drops cached entry for a subfolder whose item count changed.

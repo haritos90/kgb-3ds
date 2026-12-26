@@ -53,7 +53,7 @@ impl Nav {
         if changes.overflowed {
             app.dirs.mark_dirty_tree("/");
             self.music.on_browse_overflow(app);
-            self.files.reload();
+            self.files.refresh();
         }
     }
 
