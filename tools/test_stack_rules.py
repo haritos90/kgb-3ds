@@ -206,13 +206,13 @@ class NewThreads(unittest.TestCase):
     START, BODY = "<app::plat::Plat as server::platform::threads::Threads>::spawn", stack_rules.THREAD_BASE[5]
     ENTRY = "app::plat::thread::entry"
 
-    def verdict(self, work=16, begun=16, entry=16, body=16, after=16, spawn=16, late="server::net::x"):
+    def verdict(self, work=16, begun=16, entry=16, body=16, after=16, spawn=16, job=0, late="server::net::x"):
         """The errors for two threads: Standing runs `work`, Lane starts it."""
         bodies = (
             ("<app::nav::link::install::{closure#0} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}", begun, "ldr r3, [r1, #16]", "blx r3"),
             (self.START, spawn), (self.BODY, body, "bl 100400 <late>"), (self.ENTRY, entry), (late, after, "ldr r3, [r1, #12]", "blx r3"),
             (f"<<app::platform::standing::Standing>::pass<x>::{ClosureRules.CLOSURE}", work),
-            ("<app::plat::Plat as server::platform::titles::Titles>::tickets", 12000), ("app::main", 16),
+            ("<app::plat::Plat as server::platform::titles::Titles>::tickets", 12000), ("app::main", 16), (stack_rules.RUN_JOB, job),
         )
         places = {0x100000 + 0x100 * i: body for i, body in enumerate(bodies)}
         code = "".join(function(f"sub sp, sp, #{size}", *lines, start=at) for at, (_, size, *lines) in places.items())
@@ -234,8 +234,9 @@ class NewThreads(unittest.TestCase):
         self.assertEqual(self.verdict(late="server::net::panic_text"), [])
 
     def test_the_start_of_a_thread_fits_in_what_is_counted_for_it(self):
-        self.assertEqual(self.verdict(entry=1016, body=1032, late="alloc::x"), [])
-        errors = self.verdict(entry=1024, body=1032, late="alloc::x")
+        # The call of a job stands there twice.
+        self.assertEqual(self.verdict(entry=1016, body=1016, job=8, late="alloc::x"), [])
+        errors = self.verdict(entry=1024, body=1016, job=8, late="alloc::x")
         self.assertEqual(errors, ["a new thread's stack holds 2056 B under its work, more than the 2048 B counted for it"])
 
     def test_code_said_to_hold_no_platform_is_given_none(self):
