@@ -35,6 +35,12 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         text: super::fill(Label::ToastNothingToInstall, &[]),
         tone: Tone::Plain,
     };
+    let listed = |label: Label, value: &str| Noted {
+        top: super::tops().into_iter().find(|(name, _)| *name == "music-playlists").unwrap().1,
+        bottom: super::bottoms().into_iter().find(|(name, _)| *name == "music-playlists").unwrap().1,
+        text: super::fill(label, &[value]),
+        tone: Tone::Bad,
+    };
     let long = "Moonlit Keep - Symphony of the Dusk (USA) [T-En by Gemini v1.1].cia";
     vec![
         ("browse-refused-folder-missing", said(Label::ToastFolderMissing, "/roms/gba/translations", Tone::Bad)),
@@ -49,6 +55,8 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         ("browse-refused-open", said(Label::ToastNotOpened, "no thread free", Tone::Bad)),
         ("browse-refused-listing", said(Label::ToastFolderNotRead, "operation failed", Tone::Bad)),
         ("browse-refused-playlists", said(Label::ToastPlaylistsNotSaved, "file too large", Tone::Bad)),
+        ("music-refused-playlist", listed(Label::ToastNotCreated, "playlists made by a later version")),
+        ("music-refused-favorite", listed(Label::ToastNotChanged, "playlists made by a later version")),
         ("browse-refused-undo-nothing", said(Label::ToastNothingToUndo, "", Tone::Plain)),
         ("browse-refused-undo", said(Label::ToastNotUndone, "no longer in the undo space", Tone::Bad)),
         ("settings-refused-pins", settings),

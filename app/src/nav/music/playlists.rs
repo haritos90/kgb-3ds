@@ -66,6 +66,7 @@ fn toast_playlist_error(app: &App, toast: Toast, error: PlaylistError) {
         PlaylistError::EmptyName | PlaylistError::InvalidPath => app.refusals.toast(Toast::NameNotAllowed, &[]),
         PlaylistError::NotFound => app.refusals.because(toast, Failure::NotFound),
         PlaylistError::Protected => app.refusals.because(toast, Failure::AccessDenied),
+        PlaylistError::Newer => app.refusals.because(toast, Failure::PlaylistsNewer),
     }
 }
 
@@ -77,7 +78,12 @@ impl State {
         self.take_playlist_prune(app);
         self.take_playlist_check();
         if let Some(error) = self.playlists.take_refused() {
-            toast_playlist_error(app, Toast::PlaylistsNotSaved, error);
+            let toast = match error {
+                PlaylistError::TooLarge => Toast::PlaylistsNotSaved,
+                PlaylistError::DuplicateName | PlaylistError::TooManyPlaylists => Toast::NotCreated,
+                _ => Toast::NotChanged,
+            };
+            toast_playlist_error(app, toast, error);
         }
         if self.playlists.revision() != self.view_revision && self.music_view == MusicView::Playlists {
             self.resort_library_keeping_cursor();

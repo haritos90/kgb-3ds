@@ -113,21 +113,50 @@ fn a_file_damaged_as_its_save_stopped_gives_way_to_the_older_one() {
     assert_eq!(held(&fs, BAD_FILE), Some(vec![0; 64]));
 }
 
+/// Playlists as a later version of the app keeps them.
+const LATER: &[u8] = b"playlists\t2\nlist\tfavorites\tall\nsong\t/music/a.mp3\t1790000000\nsong\t/music/b.mp3\n";
+
 #[test]
 fn a_file_from_a_later_version_is_neither_moved_nor_saved_over() {
-    let later = b"playlists\t2\nlist\tfavorites\tall\nsong\t/music/a.mp3\t1790000000\nsong\t/music/b.mp3\n";
     let fs = card("playlists-later-version");
-    put(&fs, later);
+    put(&fs, LATER);
     // Read whole, and over the size this version reads.
     for most in [FILE_BYTES_MAX as usize, 64] {
         let (store, state) = (Playlists::with_max_bytes(most), state());
-        store.toggle_favorite(OTHER).unwrap();
         store.load(&fs, &state);
-        assert!(store.is_loaded() && store.is_favorite(OTHER) && !store.needs_flush());
-        store.toggle_favorite(OTHER).unwrap();
+        assert!(store.is_loaded() && !store.needs_flush() && store.take_refused().is_none());
         assert!(!store.flush(&fs, &state).unwrap());
-        assert_eq!(held(&fs, PLAYLISTS_FILE).as_deref(), Some(&later[..]));
+        assert_eq!(held(&fs, PLAYLISTS_FILE).as_deref(), Some(LATER));
         assert_eq!(held(&fs, BAD_FILE), None);
         assert_eq!(logged(&state), ["READ playlists, file kept: made by a later version"]);
     }
+}
+
+#[test]
+fn no_edit_is_taken_that_a_later_versions_file_would_lose() {
+    let fs = card("playlists-later-edits");
+    put(&fs, LATER);
+    let store = Playlists::default();
+    let early = store.create("Early", &[]).unwrap();
+    store.add_track(&early, SONG).unwrap();
+    store.toggle_favorite(OTHER).unwrap();
+    store.load(&fs, &state());
+
+    // Edits made before the load go, with a word.
+    assert_eq!((store.take_refused(), store.take_refused()), (Some(PlaylistError::Newer), None));
+    let only_favorites = Playlists::default().snapshot();
+    assert_eq!((store.snapshot(), store.is_favorite(OTHER)), (only_favorites.clone(), false));
+
+    let refused = Some(PlaylistError::Newer);
+    assert_eq!(store.create("Road", &[]).err(), refused);
+    assert_eq!(store.toggle_favorite(SONG).err(), refused);
+    assert_eq!(store.toggle_track(FAVORITES_ID, SONG).err(), refused);
+    assert_eq!(store.add_track(FAVORITES_ID, SONG).err(), refused);
+    assert_eq!((store.snapshot(), store.needs_flush()), (only_favorites, false));
+
+    // A renamed folder alone is no edit of a person's.
+    let renamed = Playlists::default();
+    renamed.remap_prefix("/music", "/songs");
+    renamed.load(&fs, &state());
+    assert_eq!((renamed.take_refused(), renamed.needs_flush()), (None, false));
 }

@@ -49,3 +49,22 @@ fn a_move_beside_a_song_already_saved_ends_beside_it() {
     store.load(&fs, &state());
     assert_eq!(favorites(&store), ["/x.mp3", "/c.mp3", "/b.mp3", "/y.mp3", "/a.mp3"]);
 }
+
+#[test]
+fn an_early_edit_the_saved_lists_leave_no_room_for_is_told() {
+    let fs = card("playlists-early-refused");
+    let saved = Playlists::default();
+    let road = saved.create("Road", &[]).unwrap();
+    saved.add_track(&road, "/x.mp3").unwrap();
+    saved.flush(&fs, &state()).unwrap();
+    let size = format::encoded_bytes(&saved.snapshot());
+    let most = [(FILE_BYTES_MAX as usize, PlaylistError::DuplicateName), (size, PlaylistError::TooLarge)];
+    for ((most, refused), name) in most.into_iter().zip(["road", "A"]) {
+        let store = Playlists::with_max_bytes(most);
+        let early = store.create(name, &[]).unwrap();
+        store.add_track(&early, "/y.mp3").unwrap();
+        store.load(&fs, &state());
+        assert_eq!((store.take_refused(), store.take_refused()), (Some(refused), None), "{name}");
+        assert_eq!(store.snapshot(), saved.snapshot());
+    }
+}

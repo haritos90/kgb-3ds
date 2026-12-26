@@ -51,8 +51,8 @@ pub(super) struct Inner {
     pub revision: u64,
     pub is_dirty: bool,
     pub is_loaded: bool,
-    /// A later version's file is kept: edits stay in RAM.
-    pub is_unsaved: bool,
+    /// A later version's file is kept, so nothing is edited.
+    pub is_newer: bool,
     /// The generation too large for the file.
     pub outgrown: Option<u64>,
     /// What could not be kept, until the screen says it.
@@ -70,7 +70,7 @@ impl Default for Inner {
             revision: 0,
             is_dirty: false,
             is_loaded: false,
-            is_unsaved: false,
+            is_newer: false,
             outgrown: None,
             refused: None,
             pending: Vec::new(),
@@ -84,9 +84,17 @@ pub(super) fn favorites_playlist() -> Playlist {
 
 impl Inner {
     pub(super) fn note_change(&mut self) {
-        self.is_dirty = !self.is_unsaved;
+        self.is_dirty = true;
         self.generation += 1;
         self.revision += 1;
+    }
+
+    /// Keeps a later version's file; early edits go.
+    pub(super) fn give_way(&mut self, early: &[PendingOp]) {
+        let is_edit = |op: &PendingOp| !matches!(op, PendingOp::RemapPrefix { .. });
+        let refused = early.iter().any(is_edit).then_some(PlaylistError::Newer);
+        let revision = self.revision + 1;
+        *self = Inner { is_loaded: true, is_newer: true, revision, refused, ..Inner::default() };
     }
 
     pub(super) fn record_pending(&mut self, op: PendingOp) {
@@ -140,23 +148,36 @@ impl Inner {
         reserved: &[&str],
         max_bytes: usize,
     ) -> Result<String, PlaylistError> {
+        self.check_new(cleaned, reserved)?;
+        self.insert(self.peek_id(), cleaned, max_bytes)
+    }
+
+    /// Makes an early playlist again, by its ID if free.
+    fn create_again(&mut self, id: &str, name: &str, max_bytes: usize) -> Result<String, PlaylistError> {
+        self.check_new(name, &[])?;
+        let is_taken = self.playlists.iter().any(|list| list.id == id);
+        let ids = if is_taken { self.peek_id() } else { (id.to_string(), self.next_id) };
+        self.insert(ids, name, max_bytes)
+    }
+
+    fn check_new(&self, name: &str, reserved: &[&str]) -> Result<(), PlaylistError> {
         if self.playlists.len() >= PLAYLISTS_MAX {
             return Err(PlaylistError::TooManyPlaylists);
         }
-        if self.name_clashes(cleaned, reserved, None) {
+        if self.name_clashes(name, reserved, None) {
             return Err(PlaylistError::DuplicateName);
         }
-        let (id, next_id) = self.peek_id();
-        if format::would_exceed_create(&self.playlists, &id, cleaned, max_bytes) {
+        Ok(())
+    }
+
+    /// Adds an empty playlist, given its ID and the next.
+    fn insert(&mut self, ids: (String, u64), name: &str, max_bytes: usize) -> Result<String, PlaylistError> {
+        let (id, next_id) = ids;
+        if format::would_exceed_create(&self.playlists, &id, name, max_bytes) {
             return Err(PlaylistError::TooLarge);
         }
         self.next_id = next_id;
-        self.playlists.push(Playlist {
-            id: id.clone(),
-            name: cleaned.to_string(),
-            is_system: false,
-            tracks: Vec::new(),
-        });
+        self.playlists.push(Playlist { id: id.clone(), name: name.to_string(), is_system: false, tracks: Vec::new() });
         Ok(id)
     }
 
@@ -303,6 +324,14 @@ impl Inner {
         changed
     }
 
+    /// Whether an early edit was kept; notes a refusal.
+    fn is_kept(&mut self, edit: Result<bool, PlaylistError>) -> bool {
+        edit.unwrap_or_else(|error| {
+            self.refused.get_or_insert(error);
+            false
+        })
+    }
+
     pub(super) fn replay(&mut self, ops: Vec<PendingOp>, max_bytes: usize) -> bool {
         // Remap provisional IDs so disk playlists are never clobbered.
         let mut id_map: HashMap<String, Option<String>> = HashMap::new();
@@ -316,34 +345,16 @@ impl Inner {
         for op in ops {
             match op {
                 PendingOp::Create { id, name } => {
-                    if self.playlists.len() < PLAYLISTS_MAX && !self.name_clashes(&name, &[], None) {
-                        let (actual, next_id) = if self.playlists.iter().any(|list| list.id == id) {
-                            self.peek_id()
-                        } else {
-                            (id.clone(), self.next_id)
-                        };
-                        if format::would_exceed_create(&self.playlists, &actual, &name, max_bytes) {
-                            id_map.insert(id, None);
-                        } else {
-                            self.next_id = next_id;
-                            self.playlists.push(Playlist {
-                                id: actual.clone(),
-                                name,
-                                is_system: false,
-                                tracks: Vec::new(),
-                            });
-                            id_map.insert(id, Some(actual));
-                            changed = true;
-                        }
-                    } else {
-                        id_map.insert(id, None);
-                    }
+                    let made = self.create_again(&id, &name, max_bytes);
+                    changed |= self.is_kept(made.as_ref().map(|_| true).map_err(|error| *error));
+                    id_map.insert(id, made.ok());
                 }
                 PendingOp::Rename { id, name } => {
                     if let Some(target) = resolve(&id, &id_map)
                         && target != FAVORITES_ID
                     {
-                        changed |= self.rename_raw(&target, &name, &[], max_bytes).unwrap_or(false);
+                        let renamed = self.rename_raw(&target, &name, &[], max_bytes);
+                        changed |= self.is_kept(renamed);
                     }
                 }
                 PendingOp::Delete { id } => {
@@ -357,7 +368,8 @@ impl Inner {
                 }
                 PendingOp::AddTrack { id, path } => {
                     if let Some(target) = resolve(&id, &id_map) {
-                        changed |= self.add_track_raw(&target, &path, max_bytes).unwrap_or(false);
+                        let added = self.add_track_raw(&target, &path, max_bytes);
+                        changed |= self.is_kept(added);
                     }
                 }
                 PendingOp::RemoveTrack { id, path } => {

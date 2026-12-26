@@ -66,6 +66,7 @@ const ALLOWED: [Allowed; 40] = [
             "music-artists*",
             "music-albums",
             "music-playlists",
+            "music-refused-*",
             "music-empty",
             "music-unplayable",
             "store-panel*",

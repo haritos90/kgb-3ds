@@ -8,8 +8,8 @@ mod tests;
 
 use std::collections::HashSet;
 use std::io;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use super::cache::{Cache as SongCache, Cached};
 use super::queue::Track;
@@ -60,6 +60,8 @@ pub enum PlaylistError {
     NotFound,
     Protected,
     InvalidPath,
+    /// A later version of the app keeps the file.
+    Newer,
 }
 
 /// Shared playlist store, loaded and saved off the screen thread.
@@ -126,12 +128,18 @@ impl Playlists {
         self.inner.locked().favorites.contains(&fold_key(path))
     }
 
+    /// The lists to edit; refused where edits are lost.
+    fn editable(&self) -> Result<MutexGuard<'_, Inner>, PlaylistError> {
+        let inner = self.inner.locked();
+        if inner.is_newer { Err(PlaylistError::Newer) } else { Ok(inner) }
+    }
+
     /// Toggles `path` in Favorites; returns its new favorited state.
     pub fn toggle_favorite(&self, path: &str) -> Result<bool, PlaylistError> {
         if !is_valid_path(path) {
             return Err(PlaylistError::InvalidPath);
         }
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let key = fold_key(path);
         let now_fav = if inner.favorites.contains(&key) {
             inner.remove_track_raw(FAVORITES_ID, path)?;
@@ -152,7 +160,7 @@ impl Playlists {
         if cleaned.is_empty() {
             return Err(PlaylistError::EmptyName);
         }
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let id = inner.create_raw(&cleaned, reserved, self.max_bytes)?;
         inner.record_pending(PendingOp::Create { id: id.clone(), name: cleaned });
         inner.note_change();
@@ -168,7 +176,7 @@ impl Playlists {
         if cleaned.is_empty() {
             return Err(PlaylistError::EmptyName);
         }
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         if !inner.rename_raw(id, &cleaned, reserved, self.max_bytes)? {
             return Ok(());
         }
@@ -182,7 +190,7 @@ impl Playlists {
         if id == FAVORITES_ID {
             return Err(PlaylistError::Protected);
         }
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let before = inner.playlists.len();
         inner.playlists.retain(|list| list.id != id);
         if inner.playlists.len() == before {
@@ -220,7 +228,7 @@ impl Playlists {
 
     /// Adds `path` to playlist `id`; false if already present.
     pub fn add_track(&self, id: &str, path: &str) -> Result<bool, PlaylistError> {
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let added = inner.add_track_raw(id, path, self.max_bytes)?;
         if added {
             inner.record_pending(PendingOp::AddTrack { id: id.to_string(), path: path.to_string() });
@@ -231,7 +239,7 @@ impl Playlists {
 
     /// Removes `path` from playlist `id`; true if removed.
     pub fn remove_track(&self, id: &str, path: &str) -> Result<bool, PlaylistError> {
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let removed = inner.remove_track_raw(id, path)?;
         if removed {
             inner.record_pending(PendingOp::RemoveTrack { id: id.to_string(), path: path.to_string() });
@@ -242,7 +250,7 @@ impl Playlists {
 
     /// Removes track at `index` from playlist `id`; true if removed.
     pub fn remove_track_at(&self, id: &str, index: usize) -> Result<bool, PlaylistError> {
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let path = inner
             .playlists
             .iter()
@@ -268,7 +276,7 @@ impl Playlists {
         if !is_valid_path(path) {
             return Err(PlaylistError::InvalidPath);
         }
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let folded = fold_key(path);
         let has = inner
             .playlists
@@ -293,7 +301,7 @@ impl Playlists {
 
     /// Moves a track from `from` to `to` within playlist `id`.
     pub fn move_track(&self, id: &str, from: usize, to: usize) -> Result<bool, PlaylistError> {
-        let mut inner = self.inner.locked();
+        let mut inner = self.editable()?;
         let Some(moved) = inner.move_track_raw(id, from, to)? else { return Ok(false) };
         inner.record_pending(moved);
         inner.note_change();
@@ -363,7 +371,7 @@ impl Playlists {
                 inner.ensure_favorites();
                 inner.sync_next_id();
             }
-            Loaded::Newer => (inner.is_unsaved, inner.is_dirty) = (true, false),
+            Loaded::Newer => inner.give_way(&pending),
             Loaded::Damaged(list) | Loaded::List(list) => {
                 inner.playlists = list;
                 inner.ensure_favorites();
