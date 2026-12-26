@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use server::card::dirs;
 use server::config::Settings;
+use server::failure::Failure;
 use server::platform::{Fs, Media, PlayEvent, PlayKind, Power};
 use server::retroarch;
 use server::state::Note;
@@ -167,6 +168,48 @@ fn a_waiting_launch_waits_for_text_typed_meanwhile() {
     assert!(!bench.frame(NO_INPUT, None));
     bench.later(RESTART_SETTLE);
     assert!(bench.frame(NO_INPUT, None));
+}
+
+#[test]
+fn a_waiting_launch_whose_title_was_removed_leaves_the_app_open_and_says_why() {
+    let mut bench = under_a_closed_lid();
+    asked_from_the_page(&mut bench, GAME);
+    waits(&mut bench);
+    bench.console.title = Some(Err(Failure::UnknownTitle));
+    assert!(!opens_and_leaves(&mut bench), "a jump to a title that is gone");
+    assert_eq!((bench.lights.leaving(), bench.state.is_closing()), (None, false));
+    assert_eq!((&bench.console.not_started, &bench.console.dropped), (&vec![Failure::UnknownTitle], &vec![GAME]));
+    assert!(bench.has_logged(&Note::homebrew_launch_failed("0004000000055D00", Failure::UnknownTitle)));
+    bench.later(LONG);
+    assert!(!bench.frame(NO_INPUT, None), "it is not tried again");
+    // Installed again, it starts.
+    bench.console.title = Some(Ok(()));
+    assert!(!asked_from_the_page(&mut bench, GAME));
+    bench.later(LEAVE_PAUSE);
+    assert!(bench.frame(NO_INPUT, None));
+}
+
+#[test]
+fn a_launch_waits_while_the_title_list_is_busy() {
+    let mut bench = Bench::new(&Settings::default());
+    bench.frame(NO_INPUT, Some(GAME));
+    bench.console.title = None;
+    bench.later(LEAVE_PAUSE);
+    assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing(), "looked at again next frame");
+    bench.console.title = Some(Ok(()));
+    assert!(bench.frame(NO_INPUT, None));
+    assert_eq!(bench.lights.leaving(), Some(GAME));
+}
+
+#[test]
+fn a_title_removed_while_the_app_closes_is_not_jumped_to() {
+    let mut bench = Bench::new(&Settings::default());
+    bench.frame(NO_INPUT, Some(GAME));
+    bench.later(LEAVE_PAUSE);
+    assert!(bench.frame(NO_INPUT, None));
+    bench.console.title = Some(Err(Failure::UnknownTitle));
+    assert_eq!(bench.lights.finish_leaving(&mut bench.console), None);
+    assert_eq!(bench.console.dropped, [GAME]);
 }
 
 /// What the lights hear after the lid keys.

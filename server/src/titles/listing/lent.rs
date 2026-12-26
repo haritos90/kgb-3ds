@@ -1,9 +1,22 @@
 //! Lending the titles, whole or as far as listed.
 
-use super::{Known, Listing};
+use super::{Held, Known, Listing};
 use crate::failure::Failure;
 use crate::lock::LockExt;
-use crate::platform::{Media, Title};
+use crate::platform::{Media, Power, Title};
+
+impl Held {
+    /// Why title `id` on `media` cannot start, if so.
+    fn check(&self, id: u64, media: Media) -> Result<(), Failure> {
+        if self.position(id, media).is_some() {
+            Ok(())
+        } else if self.has_all_of(media) {
+            Err(Failure::UnknownTitle)
+        } else {
+            Err(Failure::TitlesUnread)
+        }
+    }
+}
 
 impl Listing {
     /// Lends the titles once listed, waiting for the lock.
@@ -41,13 +54,16 @@ impl Listing {
 
     /// Why title `id` on `media` cannot start, if so.
     pub fn check(&self, id: u64, media: Media) -> Result<(), Failure> {
-        let held = self.held.locked();
-        if held.position(id, media).is_some() {
-            Ok(())
-        } else if held.has_all_of(media) {
-            Err(Failure::UnknownTitle)
-        } else {
-            Err(Failure::TitlesUnread)
+        self.held.locked().check(id, media)
+    }
+
+    /// As `check`, for what `action` starts; none while busy.
+    pub fn check_power_now(&self, action: &Power) -> Option<Result<(), Failure>> {
+        match action {
+            Power::Launch(id, media) | Power::LaunchWith(id, media, _) => {
+                Some(self.held.try_locked()?.check(*id, *media))
+            }
+            Power::Restart | Power::Chainload | Power::Reboot | Power::Off => Some(Ok(())),
         }
     }
 }

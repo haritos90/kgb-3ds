@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use server::config::{ScreensOff, Settings};
+use server::failure::Failure;
 use server::platform::Power;
 use server::state::{Active, Job, Kind, Note, Reach, State, Subject};
 use ui::Canvas;
@@ -68,6 +69,10 @@ struct Console {
     told_waits: usize,
     /// What the editor holds unsaved.
     unsaved: &'static str,
+    /// Whether the title to start is there; none while busy.
+    title: Option<Result<(), Failure>>,
+    /// Why nothing started, each time it was said.
+    not_started: Vec<Failure>,
 }
 
 impl Console {
@@ -90,6 +95,8 @@ impl Console {
             jumps: 0,
             told_waits: 0,
             unsaved: "",
+            title: Some(Ok(())),
+            not_started: Vec::new(),
         }
     }
 
@@ -160,6 +167,14 @@ impl Shell for Console {
 
     fn drop_power(&mut self, action: &Power) {
         self.dropped.push(action.clone());
+    }
+
+    fn check_power(&self, action: &Power) -> Option<Result<(), Failure>> {
+        if matches!(action, Power::Launch(..) | Power::LaunchWith(..)) { self.title } else { Some(Ok(())) }
+    }
+
+    fn say_not_started(&mut self, why: Failure) {
+        self.not_started.push(why);
     }
 
     fn sleeps_unserved(&mut self) {

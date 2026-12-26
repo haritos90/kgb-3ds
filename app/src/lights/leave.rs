@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use server::platform::Power;
 use server::state::{Note, State};
+use server::title_id;
 use ui::fade::Fade;
 
 use super::{Lights, Shell};
@@ -66,10 +67,11 @@ impl Lights {
         self.leaving.as_ref().filter(|leaving| leaving.is_closing).map(|leaving| leaving.action.clone())
     }
 
-    /// What the app closes for; drops any waiting request.
+    /// What the app closes for; else drops the request.
     pub fn finish_leaving(&mut self, shell: &mut impl Shell) -> Option<Power> {
         let leaving = self.leaving.take()?;
-        if leaving.is_closing {
+        // A removal under way may have ended since.
+        if leaving.is_closing && !matches!(shell.check_power(&leaving.action), Some(Err(_))) {
             Some(leaving.action)
         } else {
             shell.drop_power(&leaving.action);
@@ -123,9 +125,23 @@ impl Lights {
         // A held one closes early, once it can.
         let may_leave = (is_due || leaving.is_held) && self.may_leave(shell, state, &action, now);
         if may_leave && is_due {
-            return true;
+            return self.finds_title(shell, state, &action);
         }
         self.log_work_wait(state);
+        false
+    }
+
+    /// Whether `action`'s title is there; gone, the app stays.
+    fn finds_title(&mut self, shell: &mut impl Shell, state: &State, action: &Power) -> bool {
+        let Some(found) = shell.check_power(action) else { return false };
+        let Err(why) = found else { return true };
+        self.leaving = None;
+        state.reopen();
+        shell.drop_power(action);
+        shell.say_not_started(why);
+        if let Power::Launch(id, _) | Power::LaunchWith(id, ..) = action {
+            state.log(Note::homebrew_launch_failed(&title_id::hex(*id).to_string(), why));
+        }
         false
     }
 

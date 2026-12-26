@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use server::card::dirs;
 use server::config::registry::LIST;
+use server::failure::Failure;
 use server::host::HostFs;
 use server::install::Installer;
 use server::lock::LockExt;
@@ -23,6 +24,7 @@ use server::state::{FinishedJob, Job, JobEnd, Kind, Reach, Subject};
 use server::storage::{GAMES_FILE, LAST_LINKS_FILE, NET_FILE};
 use server::time::Formats;
 use server::titles::started::{self, Jump};
+use server::toast::Toast;
 use server::undo::{self, Deleting, Item};
 use ui::model::{Bottom, JobLine, Key, Tab, Touch};
 
@@ -85,6 +87,14 @@ impl Shell for TestShell<'_> {
 
     fn drop_power(&mut self, action: &Power) {
         self.bench.app.noted_jumps.take_back_off_thread(&self.bench.app, action);
+    }
+
+    fn check_power(&self, action: &Power) -> Option<Result<(), Failure>> {
+        self.bench.app.plat.listing().check_power_now(action)
+    }
+
+    fn say_not_started(&mut self, why: Failure) {
+        self.bench.app.refusals.because(Toast::NotStarted, why);
     }
 
     fn holds_text(&self) -> bool {

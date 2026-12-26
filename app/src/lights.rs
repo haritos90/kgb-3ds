@@ -7,6 +7,7 @@ mod tests;
 use std::io;
 use std::time::{Duration, Instant};
 
+use server::failure::Failure;
 use server::platform::Power;
 use server::state::{Note, State};
 use ui::fade::Fade;
@@ -50,6 +51,10 @@ pub trait Shell {
     fn now(&self) -> Instant;
     /// A held power request was replaced or dropped.
     fn drop_power(&mut self, _action: &Power) {}
+    /// Whether what `action` starts is there; none while unknown.
+    fn check_power(&self, action: &Power) -> Option<Result<(), Failure>>;
+    /// The screens say why nothing started.
+    fn say_not_started(&mut self, why: Failure);
     /// Whether the editor's text would be lost now.
     fn holds_text(&self) -> bool;
     /// The wanted server stayed away: a closed lid sleeps now.

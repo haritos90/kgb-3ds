@@ -8,7 +8,7 @@ use crate::platform::{Media, Power, Title};
 use crate::saves;
 use crate::state::Note;
 use crate::storage::saves::{find as find_game, keeps_save};
-use crate::titles::ready::{Programs, Readiness};
+use crate::titles::ready::{self, Programs, Readiness};
 use crate::titles::{Removal, started, uninstall};
 use crate::version::Version;
 use crate::{region, title_id};
@@ -119,9 +119,7 @@ pub(crate) fn launch(runtime: &Runtime, request: &Request, _: &mut Connection, _
     if !is_listed {
         return Err(Failure::UnknownTitle.into());
     }
-    if Programs::of([id], runtime.card.as_ref()).readiness(id) == Some(Readiness::NoFiles) {
-        return Err(Failure::TwilightFilesMissing.into());
-    }
+    ready::check(id, runtime.card.as_ref())?;
     power(runtime, Power::Launch(id, media), Note::title_launched(&title_id::hex(id).to_string()))
 }
 

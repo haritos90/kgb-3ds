@@ -5,7 +5,9 @@ use std::time::Instant;
 
 use ctru::services::apt::Apt;
 use ctru::services::gfx::Gfx;
+use server::failure::Failure;
 use server::music::player::{Hold, Status};
+use server::platform::Power;
 use server::state::Note;
 use server::toast::Toast;
 use ui::pace::Frames;
@@ -100,8 +102,17 @@ impl Shell for Console<'_> {
         Instant::now()
     }
 
-    fn drop_power(&mut self, action: &server::platform::Power) {
+    fn drop_power(&mut self, action: &Power) {
         self.app.noted_jumps.take_back_off_thread(self.app, action);
+    }
+
+    fn check_power(&self, action: &Power) -> Option<Result<(), Failure>> {
+        self.app.plat.listing().check_power_now(action)
+    }
+
+    fn say_not_started(&mut self, why: Failure) {
+        self.app.refusals.because(Toast::NotStarted, why);
+        self.frames.forget();
     }
 
     fn sleeps_unserved(&mut self) {
@@ -202,7 +213,7 @@ impl Loop {
     }
 
     /// What the app closes for; drops any waiting jump.
-    pub(super) fn finish_leaving(&mut self) -> Option<server::platform::Power> {
+    pub(super) fn finish_leaving(&mut self) -> Option<Power> {
         let (lights, mut console) = self.lights();
         lights.finish_leaving(&mut console)
     }

@@ -36,6 +36,12 @@ impl Readiness {
     }
 }
 
+/// Fails when the card lacks the program `title` starts.
+pub fn check(title: u64, fs: &dyn Fs) -> Result<(), Failure> {
+    let readiness = Programs::of([title], fs).readiness(title);
+    if readiness == Some(Readiness::NoFiles) { Err(Failure::TwilightFilesMissing) } else { Ok(()) }
+}
+
 /// The programs on the card that DS-type titles start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Programs {

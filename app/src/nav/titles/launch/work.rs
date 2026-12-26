@@ -12,6 +12,7 @@ use server::platform::{Fs, Media, Power};
 use server::state::{Note, State as SharedState};
 use server::title_id;
 use server::titles::play_time::Played;
+use server::titles::ready;
 use server::toast::Toast;
 use ui::model::Icon;
 
@@ -114,6 +115,7 @@ fn prepare_ds_start(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path:
 fn start_title(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, id: u64, media: Media) -> Result<(), Fault> {
     // It may have been removed while the question was open.
     plat.listing().check(id, media)?;
+    ready::check(id, sd)?;
     retro::settle(sd, plat, state);
     plat.power(Power::Launch(id, media)).map_err(|error| Fault::of_io(&error))?;
     state.log(Note::title_launched(&title_id::hex(id).to_string()));
