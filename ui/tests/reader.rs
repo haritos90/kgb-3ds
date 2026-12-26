@@ -168,6 +168,26 @@ fn every_packed_line_draws_whole_at_every_size() {
     }
 }
 
+/// What either screen loses of `rows` at `size`.
+fn lost(rows: &[ReaderRow], size: ReaderSize) -> Vec<record::Clip> {
+    let frames = Frames::new(Theme::Dark, size);
+    record::start();
+    frames.top_at(rows, 0);
+    frames.bottom_at(rows, 0);
+    record::finish()
+}
+
+#[test]
+fn a_note_whose_row_fills_its_column_draws_whole() {
+    let note = "Keyboard: an update, a planned exit or power-off waits until a name or link being typed is done \
+                or cancelled";
+    for size in ReaderSize::ALL {
+        let release = Release { version: "0.39.11", notes: &[note] };
+        let rows = notes::rows(&NoteText::new(paragraphs(&[release]), size));
+        assert!(lost(&rows, size).is_empty(), "{size:?}: {:?}", lost(&rows, size));
+    }
+}
+
 #[test]
 fn after_an_update_the_versions_since_follow_the_head() {
     let rows = notes::rows(&updated(FROM, MEDIUM));

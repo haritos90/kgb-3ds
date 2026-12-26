@@ -89,7 +89,7 @@ pub use log_rows::{LogBounds, LogEntry, LogRows};
 pub use names::{NAMES_ROOM, listed, listed_all, listed_first, naming, naming_all};
 pub use note::draw_note;
 #[cfg(test)]
-pub(crate) use pager::wrap_widths;
+pub(crate) use pager::wrap_spans;
 pub use pager::{
     DUMP_WORDS, PROPERTY_ROWS, PROPERTY_WINDOW, TEXT_ROWS, TEXT_WINDOW, TextRow, fact_column, is_drawable,
     property_rows, row_holding, text_rows,
@@ -207,6 +207,8 @@ pub fn clock(seconds: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    mod every_wrap;
+
     use super::*;
     use crate::font::{BOLD, Cut, SMALL};
 

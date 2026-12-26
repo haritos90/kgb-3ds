@@ -4,8 +4,9 @@ mod view;
 mod words;
 
 use super::*;
+use crate::font::Span;
 use crate::model::{Caret, CaretMove};
-use crate::screens::wrap_widths;
+use crate::screens::wrap_spans;
 
 /// A pixel per character, a tab four: easy to count.
 pub(super) struct Fixed;
@@ -25,8 +26,8 @@ impl Layout for Fixed {
     }
 
     fn wrap(&self, line: &str, row: &mut dyn FnMut(usize, usize)) {
-        let sixteenths = widths(line).map(|(at, width)| (at, width * SIXTEENTHS));
-        wrap_widths(sixteenths, line.len(), ROOM, row);
+        let spans = widths(line).map(|(at, width)| (at, Span::even(width * SIXTEENTHS)));
+        wrap_spans(spans, line.len(), ROOM, row);
     }
 
     fn width(&self, text: &str) -> i32 {

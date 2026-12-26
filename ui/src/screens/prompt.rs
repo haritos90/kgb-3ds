@@ -65,20 +65,21 @@ pub(super) fn wrap(style: Text, text: &str, room: i32) -> Vec<String> {
 pub(super) fn wrap_rows(style: Text, text: &str, room: i32, most: usize) -> Vec<String> {
     let (mut rows, mut rest) = (Vec::new(), text);
     while rows.len() + 1 < most {
-        let fits = |end: usize| style.width(&rest[..end]) <= room;
+        let fits = |end: usize| style.face().holds(&rest[..end], room);
         let space = rest.match_indices(' ').map(|(i, _)| i).take_while(|i| fits(*i)).last();
         let Some(at) = space.filter(|_| !fits(rest.len())) else { break };
         rows.push(rest[..at].to_string());
         rest = &rest[at + 1..];
     }
-    rows.push(clip(style, rest, room, Cut::End).into_owned());
+    rows.push(style.face().fit(rest, room, Cut::End));
     rows
 }
 
 /// Where an address's first row ends: after a `/`.
 fn address_break(text: &str) -> usize {
     let ends = text.char_indices().map(|(at, letter)| at + letter.len_utf8());
-    let fitting = ends.take_while(|end| Text::Body.width(&text[..*end]) <= ROOM).last().unwrap_or(text.len());
+    let face = Text::Body.face();
+    let fitting = ends.take_while(|end| face.holds(&text[..*end], ROOM)).last().unwrap_or(text.len());
     let slash = text[..fitting].rfind('/').filter(|_| fitting < text.len());
     slash.map_or(fitting, |at| at + 1)
 }
@@ -111,14 +112,15 @@ pub fn address_lines(address: &str) -> Vec<Line> {
 
 /// `text` as one row, or two of about equal width.
 pub(super) fn balanced(style: Text, text: &str, room: i32) -> Vec<String> {
-    if style.width(text) <= room {
+    let face = style.face();
+    if face.holds(text, room) {
         return vec![text.to_string()];
     }
-    let halves = |at: usize| (style.width(&text[..at]), style.width(&text[at + 1..]));
-    let spaces = text.match_indices(' ').map(|(i, _)| i).filter(|i| halves(*i).0 <= room);
-    match spaces.min_by_key(|i| (halves(*i).0 - halves(*i).1).abs()) {
-        Some(at) => vec![text[..at].to_string(), clip(style, &text[at + 1..], room, Cut::End).into_owned()],
-        None => vec![clip(style, text, room, Cut::End).into_owned()],
+    let apart = |at: usize| (style.width(&text[..at]) - style.width(&text[at + 1..])).abs();
+    let spaces = text.match_indices(' ').map(|(i, _)| i).filter(|i| face.holds(&text[..*i], room));
+    match spaces.min_by_key(|i| apart(*i)) {
+        Some(at) => vec![text[..at].to_string(), face.fit(&text[at + 1..], room, Cut::End)],
+        None => vec![face.fit(text, room, Cut::End)],
     }
 }
 
@@ -150,7 +152,8 @@ pub(super) fn flow(lines: &[Line], rows: i32) -> Flowed {
             None => wrap_rows(Text::Body, text, ROOM, usize::try_from(rows - row).unwrap_or(0)),
         };
         let mut parts = wrapped(row);
-        if x > LINE_LEFT && (*is_alone || parts.len() > 1 || x + Text::Body.width(&parts[0]) > LINE_LEFT + ROOM) {
+        let is_beside = |text: &str| Text::Body.face().holds(text, LINE_LEFT + ROOM - x);
+        if x > LINE_LEFT && (*is_alone || parts.len() > 1 || !is_beside(&parts[0])) {
             (x, row) = (LINE_LEFT, row + 1);
             parts = wrapped(row);
         }

@@ -149,12 +149,13 @@ pub(super) fn wrapped(role: Text, text: &str, max: i32, rows: usize) -> Vec<Stri
         let rest = lines.split_off(rows - 1).join(" ");
         lines.push(cut_at_word(role, &rest, max));
     }
-    lines.iter().map(|line| clip(role, line, max, Cut::End).into_owned()).collect()
+    lines.iter().map(|line| role.face().fit(line, max, Cut::End)).collect()
 }
 
 fn cut_at_word(role: Text, text: &str, max: i32) -> String {
     let words: Vec<&str> = text.split(' ').collect();
-    let cut = (1..words.len()).rev().map(|n| format!("{}…", words[..n].join(" "))).find(|cut| role.width(cut) <= max);
+    let cut =
+        (1..words.len()).rev().map(|n| format!("{}…", words[..n].join(" "))).find(|cut| role.face().holds(cut, max));
     cut.inspect(|cut| note_shortened(text, cut)).unwrap_or_else(|| text.to_string())
 }
 

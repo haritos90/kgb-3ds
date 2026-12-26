@@ -87,7 +87,7 @@ pub(super) fn path_tail<'a>(style: impl Style, folders: &'a str, name: &'a str, 
 
 /// `path` whole, else a mark and its tail, as text.
 pub(super) fn path_ending(style: impl Style, path: &str, max: i32) -> String {
-    if style.face().width(path) <= max {
+    if style.face().holds(path, max) {
         return path.to_string();
     }
     // Parts round apart; the joined text may be wider.

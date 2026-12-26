@@ -47,11 +47,12 @@ const HINT_HIGH: i32 = 13;
 const HINT_AFTER: i32 = 4;
 
 /// `text` in rows of `room`, broken only at plain spaces.
-fn rows(style: Text, text: &str, room: i32) -> Vec<String> {
+pub(super) fn rows(style: Text, text: &str, room: i32) -> Vec<String> {
+    let fits = |row: &str| style.face().holds(row, room);
     let mut rows: Vec<String> = Vec::new();
     for word in text.split(' ') {
         match rows.last_mut() {
-            Some(row) if style.width(&format!("{row} {word}")) <= room => *row = format!("{row} {word}"),
+            Some(row) if fits(&format!("{row} {word}")) => *row = format!("{row} {word}"),
             _ => rows.push(word.to_string()),
         }
     }
@@ -59,7 +60,7 @@ fn rows(style: Text, text: &str, room: i32) -> Vec<String> {
     if let [.., before, last] = rows.as_mut_slice()
         && !last.contains(' ')
         && let Some((head, word)) = before.rsplit_once(' ')
-        && style.width(&format!("{word} {last}")) <= room
+        && fits(&format!("{word} {last}"))
     {
         (*before, *last) = (head.to_string(), format!("{word} {last}"));
     }
@@ -73,7 +74,7 @@ fn rows_within(style: Text, text: &str, room: i32, most: usize) -> Vec<String> {
         let rest = all.split_off(most - 1).join(" ");
         all.push(rest);
     }
-    all.iter().map(|row| clip(style, row, room, Cut::End).into_owned()).collect()
+    all.iter().map(|row| style.face().fit(row, room, Cut::End)).collect()
 }
 
 /// `rows` in `face` from `top`, dropped past `end`; their end.

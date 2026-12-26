@@ -7,12 +7,12 @@ use super::measure::{
     GROUP_GAP, HINT_BAR, LIST_RIGHT, LIST_TRACK, MARGIN, ROW_ICON, STRIP, STRIP_TEXT, STRIP_TITLE_LEFT, TEXT_GAP,
     TIGHT_GAP,
 };
-use super::pager::wrap_widths;
+use super::pager::wrap_spans;
 use super::pill;
 use super::writing::{clip, middle_baseline, path_tail, put_right};
 use crate::canvas::Canvas;
 use crate::edit::{Layout, clusters};
-use crate::font::Cut;
+use crate::font::{Cut, Span};
 use crate::lang::Label;
 use crate::model::{Caret, EditorPage, EditorRow, VimMode, VimNote, Window};
 use crate::text::Text;
@@ -55,11 +55,10 @@ impl Layout for EditorLayout {
     }
 
     fn wrap(&self, line: &str, row: &mut dyn FnMut(usize, usize)) {
-        let tab = tab_advance();
-        let advances = Text::Body.face().advances(line).map(|placed| placed.advance);
-        let widths = line.char_indices().zip(advances);
-        let widths = widths.map(|(at, advance)| (at, if at.1 == '\t' { tab } else { advance }));
-        wrap_widths(widths, line.len(), LIST_RIGHT - TEXT_LEFT, row);
+        let tab = Span::even(tab_advance());
+        let spans = line.char_indices().zip(Text::Body.face().spans(line));
+        let spans = spans.map(|(at, span)| (at, if at.1 == '\t' { tab } else { span }));
+        wrap_spans(spans, line.len(), LIST_RIGHT - TEXT_LEFT, row);
     }
 
     fn width(&self, text: &str) -> i32 {

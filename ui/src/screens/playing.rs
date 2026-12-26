@@ -17,6 +17,7 @@ use super::parts::{Rect, rect};
 use super::redraw::Part;
 use super::writing::{below, put, put_right};
 use crate::canvas::{Canvas, Edges};
+use crate::font::Cut;
 use crate::lang::Label;
 use crate::model::{Playing, Repeat};
 use crate::picture::Picture;
@@ -132,9 +133,10 @@ fn title_and_detail(canvas: &mut Canvas, playing: &Playing) {
         put(canvas, Text::Title, META_LEFT, TITLE_SINGLE_BASELINE, title_room, &playing.title);
         (TITLE_SINGLE_BASELINE, DETAIL_SINGLE_BASELINE)
     } else {
-        let wrapped = Text::Title.face().wrap(&playing.title, title_room);
+        let face = Text::Title.face();
+        let wrapped = face.wrap(&playing.title, title_room);
         if wrapped.len() >= 2 {
-            let second = wrapped[1..].join(" ");
+            let second = face.fit(&wrapped[1..].join(" "), META_ROOM, Cut::End);
             put(canvas, Text::Title, META_LEFT, TITLE_WRAP_FIRST, title_room, &wrapped[0]);
             put(canvas, Text::Title, META_LEFT, TITLE_WRAP_SECOND, META_ROOM, &second);
             (TITLE_WRAP_FIRST, DETAIL_WRAP_BASELINE)

@@ -19,7 +19,7 @@ use super::properties::name_lines;
 use super::rows::Scroller;
 use super::writing::{below, clip, middle_baseline, put, put_mid, put_right};
 use crate::canvas::Canvas;
-use crate::font::{Cut, stays_with_previous};
+use crate::font::{Cut, Span, stays_with_previous};
 use crate::lang::{Label, Language, Locale};
 use crate::model::controls::arrows;
 use crate::model::{DumpPage, DumpRow, FactGroup, FactPage, FactRow, Pager, Pair, TextPage, Tone, Window};
@@ -75,15 +75,15 @@ pub struct TextRow {
 
 /// Rows of `line` in `room` pixels; spaces break first.
 pub(super) fn wrap(line: &str, text: Text, room: i32) -> Vec<(usize, usize)> {
-    let advances = text.face().advances(line).map(|placed| placed.advance);
     let mut rows = Vec::new();
-    wrap_widths(line.char_indices().zip(advances), line.len(), room, &mut |start, end| rows.push((start, end)));
+    let spans = line.char_indices().zip(text.face().spans(line));
+    wrap_spans(spans, line.len(), room, &mut |start, end| rows.push((start, end)));
     rows
 }
 
-/// Rows of a line from its characters' widths in sixteenths.
-pub(crate) fn wrap_widths(
-    widths: impl Iterator<Item = ((usize, char), i32)>,
+/// Rows of a line from what its characters take.
+pub(crate) fn wrap_spans(
+    spans: impl Iterator<Item = ((usize, char), Span)>,
     length: usize,
     room: i32,
     row: &mut dyn FnMut(usize, usize),
@@ -94,13 +94,13 @@ pub(crate) fn wrap_widths(
     let mut space: Option<(usize, i32)> = None;
     // The character before, and the width before it.
     let mut previous: Option<(usize, i32)> = None;
-    for ((i, character), w) in widths {
-        if used + w > room && character == ' ' {
+    for ((i, character), Span { advance, last }) in spans {
+        if used + last > room && character == ' ' {
             row(start, i);
             (start, used, space) = (i + 1, 0, None);
             continue;
         }
-        while used + w > room && i > start {
+        while used + last > room && i > start {
             // A closing mark takes the character before it along.
             let carried = previous.filter(|(at, _)| *at > start && stays_with_previous(character));
             let (end, next, kept) = match (space, carried) {
@@ -112,10 +112,10 @@ pub(crate) fn wrap_widths(
             (start, used, space) = (next, kept, None);
         }
         if character == ' ' {
-            space = Some((i, used + w));
+            space = Some((i, used + advance));
         }
         previous = Some((i, used));
-        used += w;
+        used += advance;
     }
     row(start, length);
 }

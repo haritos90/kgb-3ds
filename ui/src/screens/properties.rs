@@ -6,7 +6,7 @@ use super::header::Header;
 use super::measure::{BODY_TOP, CARD_PADDING, CARD_WIDTH, MARGIN};
 use super::page::{Page, Shape};
 use super::parts::{Rect, rect};
-use super::writing::{clip, middle_baseline};
+use super::writing::middle_baseline;
 use crate::canvas::Canvas;
 use crate::font::Cut;
 use crate::lang::{Label, Locale};
@@ -32,14 +32,15 @@ const FACT_GAP: i32 = 14;
 
 /// The name over two lines at most.
 pub(super) fn name_lines(name: &str, max: i32) -> Vec<String> {
-    let words = Text::Value.face().wrap(name, max);
-    if words.len() <= NAME_LINES && words.iter().all(|w| Text::Value.width(w) <= max) {
+    let face = Text::Value.face();
+    let words = face.wrap(name, max);
+    if words.len() <= NAME_LINES && words.iter().all(|word| face.holds(word, max)) {
         return words;
     }
     let ends = name.char_indices().map(|(i, character)| i + character.len_utf8());
-    let cut = ends.take_while(|end| Text::Value.width(&name[..*end]) <= max).last().unwrap_or(0);
+    let cut = ends.take_while(|end| face.holds(&name[..*end], max)).last().unwrap_or(0);
     let cut = name[..cut].rfind(' ').filter(|at| *at > 0).unwrap_or(cut);
-    vec![name[..cut].trim_end().to_string(), clip(Text::Value, name[cut..].trim_start(), max, Cut::Middle).into_owned()]
+    vec![name[..cut].trim_end().to_string(), face.fit(name[cut..].trim_start(), max, Cut::Middle)]
 }
 
 impl Page for Properties {

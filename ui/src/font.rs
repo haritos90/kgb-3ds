@@ -69,6 +69,27 @@ impl Glyph {
     pub fn corner(&self, pen: i32, baseline: i32) -> (i32, i32) {
         ((pen + 8) / 16 + i32::from(self.left), baseline - i32::from(self.top))
     }
+
+    /// Room its ink takes past the pen, in 1/16 pixel.
+    fn reach(&self, inset: i32) -> i32 {
+        // `corner` moves the pen right half a pixel at most.
+        inset + (i32::from(self.left) + i32::from(self.w)) * 16 - 7
+    }
+}
+
+/// A character's room in a wrapped row, in 1/16 pixel.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub advance: i32,
+    /// Its room as a row's last, ink included.
+    pub last: i32,
+}
+
+impl Span {
+    /// The same wherever it stands, its ink inside.
+    pub fn even(advance: i32) -> Span {
+        Span { advance, last: advance }
+    }
 }
 
 /// How far glyphs reach from the pen and baseline.
@@ -193,6 +214,12 @@ impl Face {
         })
     }
 
+    /// Each character of `text` as a wrap measures it.
+    pub fn spans<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Span> + 'a {
+        self.advances(text)
+            .map(|Placed { glyph, advance, inset, .. }| Span { advance, last: advance.max(glyph.reach(inset)) })
+    }
+
     /// Where the glyphs of `text` reach; none when nothing shows.
     pub fn extent(&self, text: &str) -> Option<Extent> {
         let mut pen = 0;
@@ -214,9 +241,19 @@ impl Face {
         (self.advances(text).map(|placed| placed.advance).sum::<i32>() + 8) / 16
     }
 
+    /// Whether `text` and its ink end within `max` pixels.
+    pub fn holds(&self, text: &str, max: i32) -> bool {
+        let mut pen = 0;
+        self.advances(text).all(|placed| {
+            let is_inside = pen + placed.glyph.reach(placed.inset) <= max * 16;
+            pen += placed.advance;
+            is_inside
+        }) && (pen + 8) / 16 <= max
+    }
+
     /// Shortens `text` to `max` pixels where `cut` says.
     pub fn fit(&self, text: &str, max: i32, cut: Cut) -> String {
-        if self.width(text) <= max {
+        if self.holds(text, max) {
             return text.to_string();
         }
         let chars: Vec<char> = text.chars().collect();
@@ -245,14 +282,14 @@ impl Face {
         out
     }
 
-    /// Breaks `text` into lines no wider than `max`.
+    /// Breaks `text` into lines within `max`, a long word whole.
     pub fn wrap(&self, text: &str, max: i32) -> Vec<String> {
         let mut lines = Vec::new();
         let mut line = String::new();
         for piece in breaks::pieces(text) {
             let gap = if piece.is_spaced && !line.is_empty() { " " } else { "" };
             let candidate = format!("{line}{gap}{}", piece.text);
-            if self.width(&candidate) <= max || line.is_empty() {
+            if line.is_empty() || self.holds(&candidate, max) {
                 line = candidate;
             } else {
                 lines.push(std::mem::replace(&mut line, piece.text.to_string()));
