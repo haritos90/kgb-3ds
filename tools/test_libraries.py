@@ -135,6 +135,9 @@ class Follows(unittest.TestCase):
         # Under a condition the field is lost, but not what the code reads.
         some = ("ldr r3, =devoptab_list", "ldr r3, [r3, r0, lsl #2]", "ldr r2, [r3, #12]", "cmp r2, #0", "moveq r2, r1", "blx r2")
         self.assertEqual(self.follow(base | {"f": some}, data), {"close"})
+        self.assertEqual(self.follow(base | {"f": (*some[:3], "push {r2}", "pop {r2}", "blx r2")}, data), {"close"})
+        # A field that is only looked at is not called.
+        self.assertEqual(self.follow(base | {"f": (*some[:4], "ldr r3, [r3, #8]", "blx r3")}, data), {"open", "sock"})
         self.assertIn("app adds a device that is not known", self.refuse(base | {"app": ("bl AddDevice",)}, data))
         self.assertIn("socInit adds a device that is not known", self.refuse(base | {"socInit": ("bl AddDevice",)}, {key: data[key] for key in ("devoptab_list", "dotab_stdnull")}))
         self.assertIn("devoptab_list starts with a device that is not known", self.refuse(base, data | {"devoptab_list": (*null, "mine"), "mine": ("open",)}))
