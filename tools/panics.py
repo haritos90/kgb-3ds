@@ -33,13 +33,15 @@ class After:
     def methods(self, table):
         """The functions of the table at `table`: a plain one, or a trait object's."""
         is_table = self.elf.pointers.get(table) in self.funcs or self.elf.read_u32(table) == 0
-        return {*self.listed(table), *self.listed(table + drops.TABLE_BYTES)} if is_table else set()
+        found = self.listed(table, table) + self.listed(table, table + drops.TABLE_BYTES) if is_table else ()
+        # Another trait's table can stand among them.
+        return {addr for addr in found if addr in self.funcs}
 
-    def listed(self, at):
-        """The functions that stand from `at` on."""
+    def listed(self, table, at):
+        """The addresses that stand from `at` on, up to the next object."""
         found = []
-        while (addr := self.elf.pointers.get(at)) in self.funcs:
-            found.append(addr)
+        while at in self.elf.pointers and (at == table or at not in self.elf.starts):
+            found.append(self.elf.pointers[at])
             at += 4
         return found
 
@@ -177,8 +179,8 @@ class After:
         found = self.held(self.reached[label] | self.ways(self.starts(label)).keys())
         for table in self.tables:
             # An error is formatted both ways, its table's first two methods.
-            both = self.listed(table + drops.TABLE_BYTES)[:2]
-            if len(both) == 2 and any(map(self.is_formatter, both)):
+            both = self.listed(table, table + drops.TABLE_BYTES)[:2]
+            if len(both) == 2 and self.funcs.keys() >= {*both} and any(map(self.is_formatter, both)):
                 found |= self.methods(table)
         return frozenset(filter(self.is_formatter, found))
 

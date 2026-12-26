@@ -76,7 +76,7 @@ class AfterPanic(unittest.TestCase):
         words = {}
         for table, methods in (TABLES | (tables or {})).items():
             drop = AT["drop"] if table == OTHER_TABLE else 0
-            words |= {table + 4 * i: word for i, word in enumerate((drop, 4, 4, *(AT[key] for key in methods)))}
+            words |= {table + 4 * i: word for i, word in enumerate((drop, 4, 4, *(AT.get(key, key) for key in methods)))}
         words |= {PLAIN + 4 * i: AT[key] for i, key in enumerate(("type_id", "other", "type_id"))}
         funcs = elf_read.parse_disasm(code)
         for fn in funcs.values():
@@ -284,6 +284,18 @@ class AfterPanic(unittest.TestCase):
         for numbers, found in ((), {AT["debug"]}), ([DEBUG + 12], set()):
             self.assertEqual(self.reading((0, 4, 4, AT["debug"]), numbers=numbers).methods(DEBUG), found)
 
+    def test_a_table_is_read_up_to_the_next_object(self):
+        # Another trait's table is among the methods.
+        after = self.reading((0, 4, 4, AT["debug"], ANY, AT["other"], 7, AT["light"]), (DEBUG,))
+        self.assertEqual(after.methods(DEBUG), {AT["debug"], AT["other"]})
+        # Drop code follows the only method.
+        words, following = (0, 4, 4, AT["debug"], AT["drop"], 4, 4, AT["other"]), DEBUG + 16
+        for starts, listed in (((DEBUG, following), {AT["debug"]}), ((DEBUG,), {AT["debug"], AT["drop"]})):
+            after = self.reading(words, starts)
+            self.assertEqual(after.methods(DEBUG), listed)
+            self.assertEqual(after.methods(following), {AT["drop"], AT["other"]})
+            self.assertEqual(after.listed(DEBUG, following), [AT["drop"]] if len(listed) == 2 else [])
+
     def test_cold_code_on_the_way_to_a_panic_holds_formatters_too(self):
         names = {"other": "core::panicking::assert_failed::<x>", "cleanup": "core::panicking::assert_failed_inner"}
         word, room = f".word 0x{AT['debug']:08x}", FREE - ENTRY - MESSAGE
@@ -297,7 +309,7 @@ class AfterPanic(unittest.TestCase):
 
     def test_an_error_made_elsewhere_can_be_in_any_message(self):
         deep = {"debug": ("sub sp, sp, #200",), "display": ("sub sp, sp, #40",)}
-        for methods, cost in ((("debug", "display", "other"), 200), (("other", "display"), 40), (("debug",), 0), (("other", "light"), 0)):
+        for methods, cost in ((("debug", "display", "other"), 200), (("other", "display"), 40), (("debug",), 0), (("debug", ANY, "other"), 0), (("other", "light"), 0)):
             self.verdict(tables={0x500100: methods}, **deep)
             self.assertEqual((self.message, self.on_screen), (ENTRY + MESSAGE + cost,) * 2, methods)
 
