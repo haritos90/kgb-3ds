@@ -121,8 +121,8 @@ impl Run {
             return Beyond { version: true, standing: true };
         }
         // A build made before its tag names the last release.
-        let lags = read.source == Source::File && read.standing == Standing::Outdated && self.has_build;
-        if lags && self.offered != Offered::Newer {
+        let is_outdated = read.is_told && read.standing == Standing::Outdated;
+        if is_outdated && read.source == Source::File && self.has_build && self.offered != Offered::Newer {
             return Beyond { version: false, standing: true };
         }
         let is_read = read.is_told || (is_alike && self.is_of(version));

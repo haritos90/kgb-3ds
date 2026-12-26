@@ -326,17 +326,21 @@ fn a_placed_luma_stands_by_its_note_until_it_runs() {
 
 #[test]
 fn a_launcher_is_told_by_its_listed_hash_alone() {
-    let card = Card::new("reading-launcher", &[("/boot.3dsx", LATE)]);
-    std::fs::write(card.root.join("boot.3dsx"), program_by("", "Homebrew Menu v5.1.0", 0)).unwrap();
-    card.note(Origin::Table, "3ds-hbmenu", OLDER.0, OLDER.1, card.placed("/boot.3dsx"));
-    let hash = hex(&digest_of(&card.fs, "/boot.3dsx").unwrap());
-    let of = |launcher: &str| {
-        let files = vec!["/boot.3dsx".into()];
-        let row = Release { files, launcher: launcher.into(), ..app("3ds-hbmenu", NEWEST.0, NEWEST.1) };
-        card.told(&Origin::Table, &row, &[])
-    };
-    assert_eq!(of(&hash[..32]), told(Shown::Installed, "v5.1.0", Source::File));
-    assert_eq!(of(&"0".repeat(32)), told(Shown::Update, "v5.2.0", Source::Record));
+    for (noted, standing) in [(OLDER, Shown::Update), (NEWEST, Shown::Installed)] {
+        let card = Card::new("reading-launcher", &[("/boot.3dsx", LATE)]);
+        std::fs::write(card.root.join("boot.3dsx"), program_by("", "Homebrew Menu v5.1.0", 0)).unwrap();
+        card.note(Origin::Table, "3ds-hbmenu", noted.0, noted.1, card.placed("/boot.3dsx"));
+        let hash = hex(&digest_of(&card.fs, "/boot.3dsx").unwrap());
+        let of = |launcher: &str| {
+            let files = vec!["/boot.3dsx".into()];
+            let row = Release { files, launcher: launcher.into(), ..app("3ds-hbmenu", NEWEST.0, NEWEST.1) };
+            card.told(&Origin::Table, &row, &[])
+        };
+        assert_eq!(of(&hash[..32]), told(Shown::Installed, "v5.1.0", Source::File));
+        for unsure in ["0".repeat(32), String::new()] {
+            assert_eq!(of(&unsure), told(standing, noted.0, Source::Record), "{unsure:?}");
+        }
+    }
 }
 
 #[test]
