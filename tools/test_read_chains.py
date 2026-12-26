@@ -22,8 +22,8 @@ import stack_rules
 from test_call_sites import function
 from test_tables import image
 
-BOX = "alloc::boxed::Box<dyn alloc::io::read::Read>"
-READ = "as alloc::io::read::Read>"
+BOX = "alloc::boxed::Box<dyn sevenz_rust2::reader::Pull>"
+READ = "as sevenz_rust2::reader::Pull>"
 FILE = "alloc::io::buffered::bufreader::BufReader<server::archive::sevenz::Stream>"
 # Held by value in another reader, never behind a pointer.
 INNER = {"CountingReader", "OutputBoundReader"}
@@ -51,12 +51,12 @@ def need(coders, *functions):
     return check_stacks.worst_stack(root, *read_chains.unfold(root, frames, calls, direct, names, coders))[0]
 
 
-DECODER = f"<sevenz_rust2::decoder::Decoder<{BOX}> {READ}::read"
+DECODER = f"<sevenz_rust2::decoder::Decoder<{BOX}> {READ}::pull"
 NEXT_BYTE = f"<lzma_rust2::lzma_reader::ReaderInput<{BOX}>>::next_byte"
 PROPS = f"<lzma_rust2::lzma2_reader::Lzma2Reader<{BOX}>>::decode_props"
-BOUNDED = f"<sevenz_rust2::reader::BoundedReader<&mut {FILE}> {READ}::read"
-CHECKED = f"<sevenz_rust2::reader::Crc32VerifyingReader<{BOX}> {READ}::read"
-SIZED = f"<sevenz_rust2::reader::DeclaredSizeReader<{BOX}> {READ}::read"
+BOUNDED = f"<sevenz_rust2::reader::BoundedReader<&mut {FILE}> {READ}::pull"
+CHECKED = f"<sevenz_rust2::reader::Crc32VerifyingReader<{BOX}> {READ}::pull"
+SIZED = f"<sevenz_rust2::reader::DeclaredSizeReader<{BOX}> {READ}::pull"
 
 
 class Chains(unittest.TestCase):
@@ -138,7 +138,7 @@ class Names(unittest.TestCase):
             module = f"sevenz_rust2::{file.removesuffix('.rs')}"
             found |= {(module, name) for name in re.findall(r"^impl<.*\bRead for (\w+)<", code, re.MULTILINE)}
         self.assertGreaterEqual(len(found), 9)
-        missed = {name for module, name in found if not read_chains.is_reader(f"<{module}::{name}<{BOX}> {READ}::read")}
+        missed = {name for module, name in found if not read_chains.is_reader(f"<{module}::{name}<{BOX}> {READ}::pull")}
         self.assertEqual(missed, INNER)
 
     def test_code_that_reads_through_a_pointer_is_a_caller(self):

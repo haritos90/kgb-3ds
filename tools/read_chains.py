@@ -2,11 +2,12 @@
 
 import re
 
-READ_RE = re.compile(r" as \w+::io::(?:read::)?Read>::\w+(?:::<.+>)?$")
+READ_RE = re.compile(r" as (?:\w+::io::(?:read::)?Read|sevenz_rust2::reader::Pull)>::\w+(?:::<.+>)?$")
 SUM_CHECKS = ("sevenz_rust2::reader::Crc32VerifyingReader<", "sevenz_rust2::reader::Crc32VerifyingPassthroughReader<")
 # Readers kept behind a pointer, the outermost first; each reads from one of a later group.
 # A file's sum is checked above its size, the block's below.
 WRAPPERS = (
+    ("alloc::boxed::Box<dyn sevenz_rust2::reader::Pull>",),
     SUM_CHECKS,
     ("sevenz_rust2::reader::DeclaredSizeReader<",),
     SUM_CHECKS,
@@ -15,7 +16,7 @@ CODERS = ("sevenz_rust2::decoder::Decoder<", "sevenz_rust2::reader::Bcj2Verifyin
 SOURCES = ("sevenz_rust2::reader::BoundedReader<", "sevenz_rust2::reader::SharedBoundedReader<")
 READERS = (*WRAPPERS, CODERS, SOURCES)
 # Code that names one of these may read through such a pointer.
-CALLERS = ("server::archive::", "sevenz_rust2::", "lzma_rust2::", "Box<dyn alloc::io::read::Read>")
+CALLERS = ("server::archive::", "sevenz_rust2::", "lzma_rust2::")
 # Calls itself once for each coder in a row.
 BUILDER_RE = re.compile(r"<sevenz_rust2::reader::ArchiveReader<.+>>::get_in_stream2?$")
 # The copies of a function stand this far apart, past any address.

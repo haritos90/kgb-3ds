@@ -16,6 +16,35 @@ use crate::{
     ByteReader, Password, archive::*, bitset::BitSet, block::*, decoder::add_decoder, error::Error,
 };
 
+/// The two methods the decoders of a chain call on each other.
+///
+/// Not in the published 0.27.0, whose chain is of `dyn Read`: a table of that holds a copy of
+/// every method of `Read` for each type, called or not.
+trait Pull {
+    fn pull(&mut self, buf: &mut [u8]) -> io::Result<usize>;
+    fn pull_exact(&mut self, buf: &mut [u8]) -> io::Result<()>;
+}
+
+impl<R: Read> Pull for R {
+    fn pull(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.read(buf)
+    }
+
+    fn pull_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        self.read_exact(buf)
+    }
+}
+
+impl Read for dyn Pull + '_ {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.pull(buf)
+    }
+
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        self.pull_exact(buf)
+    }
+}
+
 const MAX_MEM_LIMIT_KB: usize = usize::MAX / 1024;
 
 /// Upper bound for eagerly pre-allocating an output buffer from an archive-declared
@@ -746,7 +775,7 @@ impl Archive {
         limit: usize,
         thread_count: u32,
         memory_limit_kb: usize,
-    ) -> Result<(Box<dyn Read + 'r>, u64), Error> {
+    ) -> Result<(Box<dyn Pull + 'r>, u64), Error> {
         Self::read_streams_info(header, archive, limit)?;
         let block = archive
             .blocks
@@ -772,7 +801,7 @@ impl Archive {
         let unpack_size = block.get_unpack_size();
         let pack_size = archive.pack_sizes[first_pack_stream_index];
         let input_reader = BoundedReader::new(reader, pack_size);
-        let mut decoder: Box<dyn Read> = Box::new(input_reader);
+        let mut decoder: Box<dyn Pull> = Box::new(input_reader);
         let mut decoder = if coder_len > 0 {
             for (index, coder) in block.ordered_coder_iter() {
                 if coder.num_in_streams != 1 || coder.num_out_streams != 1 {
@@ -1850,7 +1879,7 @@ impl<R: Read + Seek> ArchiveReader<R> {
         password: &Password,
         thread_count: u32,
         memory_limit_kb: usize,
-    ) -> Result<Box<dyn Read + 'r>, Error> {
+    ) -> Result<Box<dyn Pull + 'r>, Error> {
         let block = &archive.blocks[block_index];
         if block.total_input_streams > block.total_output_streams {
             return Self::build_decode_stack2(
@@ -1890,7 +1919,7 @@ impl<R: Read + Seek> ArchiveReader<R> {
         source.seek(SeekFrom::Start(block_offset))?;
         let pack_size = archive.pack_sizes[first_pack_stream_index];
 
-        let mut decoder: Box<dyn Read> = Box::new(BoundedReader::new(source, pack_size));
+        let mut decoder: Box<dyn Pull> = Box::new(BoundedReader::new(source, pack_size));
         let block = &archive.blocks[block_index];
         for (index, coder) in block.ordered_coder_iter() {
             if coder.num_in_streams != 1 || coder.num_out_streams != 1 {
@@ -1926,7 +1955,7 @@ impl<R: Read + Seek> ArchiveReader<R> {
         password: &Password,
         thread_count: u32,
         memory_limit_kb: usize,
-    ) -> Result<Box<dyn Read + 'r>, Error> {
+    ) -> Result<Box<dyn Pull + 'r>, Error> {
         const MAX_CODER_COUNT: usize = 32;
         let block = &archive.blocks[block_index];
         if block.coders.len() > MAX_CODER_COUNT {
@@ -2019,7 +2048,7 @@ impl<R: Read + Seek> ArchiveReader<R> {
         graph: &CoderGraph<'_, 'r, R>,
         in_stream_index: usize,
         depth: usize,
-    ) -> Result<Box<dyn Read + 'r>, Error>
+    ) -> Result<Box<dyn Pull + 'r>, Error>
     where
         R: 'r,
     {
@@ -2044,7 +2073,7 @@ impl<R: Read + Seek> ArchiveReader<R> {
         graph: &CoderGraph<'_, 'r, R>,
         in_stream_index: usize,
         depth: usize,
-    ) -> Result<Box<dyn Read + 'r>, Error>
+    ) -> Result<Box<dyn Pull + 'r>, Error>
     where
         R: 'r,
     {
@@ -2093,7 +2122,7 @@ impl<R: Read + Seek> ArchiveReader<R> {
                     "BCJ2 coder must declare exactly four input streams",
                 ));
             }
-            let mut inputs: Vec<Box<dyn Read>> = Vec::with_capacity(num_in_streams);
+            let mut inputs: Vec<Box<dyn Pull>> = Vec::with_capacity(num_in_streams);
             for i in start_index..start_index + num_in_streams {
                 inputs.push(Self::get_in_stream(graph, i, depth + 1)?);
             }
@@ -2275,7 +2304,7 @@ impl<R: Read + Seek> ArchiveReader<R> {
                 // The entry is the only entry with data in its block. Reading it to the end of
                 // the block verifies the block CRC and rejects surplus output.
                 let policy = Cell::new(DeclaredSizePolicy::RejectSurplus);
-                let mut decoder: Box<dyn Read> = Box::new(DeclaredSizeReader {
+                let mut decoder: Box<dyn Pull> = Box::new(DeclaredSizeReader {
                     inner: &mut block_reader,
                     remaining: file.size,
                     policy: &policy,
@@ -2487,7 +2516,7 @@ impl<'a, R: Read + Seek> BlockDecoder<'a, R> {
                     (true, false) => DeclaredSizePolicy::RejectSurplus,
                     (true, true) => DeclaredSizePolicy::ExposeSurplus,
                 });
-                let mut decoder: Box<dyn Read> = Box::new(DeclaredSizeReader {
+                let mut decoder: Box<dyn Pull> = Box::new(DeclaredSizeReader {
                     inner: &mut block_reader,
                     remaining: file.size,
                     policy: &policy,
@@ -2502,7 +2531,7 @@ impl<'a, R: Read + Seek> BlockDecoder<'a, R> {
                         Box::new(Crc32VerifyingReader::new(decoder, file.size, file.crc))
                     };
                 }
-                let decision = each(file, &mut *decoder)
+                let decision = each(file, &mut decoder)
                     .map_err(|e| e.maybe_bad_password(!self.password.is_empty()))?;
                 if decision != EntryDecision::Continue {
                     return Ok(decision);
