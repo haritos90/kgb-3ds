@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::{Installed, Mark, Noted, Notes, Stamp, save};
+use super::{Came, Installed, Mark, Noted, Notes, Stamp, save};
 use crate::lock::LockExt;
 use crate::platform::{Fs, Titles};
 use crate::state::State;
@@ -34,7 +34,7 @@ impl Notes {
         let read = |(id, mark): (u64, Mark)| {
             let installed = dates.of_id(id).filter(|on| mark.is_near(*on))?;
             let number = system.installed_version(id, title_id::media_for(id))?;
-            let stamp = Stamp { number: Some(number), installed: Some(installed), is_late: true };
+            let stamp = Stamp { number: Some(number), installed: Some(installed), came: Came::Late };
             mark.is_of(stamp).then_some((id, stamp))
         };
         let read: Vec<(u64, Stamp)> = partial(&before.iter()).into_iter().filter_map(read).collect();

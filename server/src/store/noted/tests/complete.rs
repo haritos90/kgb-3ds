@@ -81,7 +81,7 @@ fn a_title_older_than_the_run_is_never_completed() {
             // It may be the release before, installed that day.
             bench.replace(STILL, bench.at - 2 * HOUR);
             assert!(!bench.complete(), "{cells}");
-            assert_eq!((bench.completed(), bench.told()), (line(&cells), recorded()));
+            assert_eq!((bench.completed(), bench.told()), (line(&cells), read("1.0.0")));
         }
     }
 }
@@ -121,9 +121,9 @@ fn nothing_is_completed_that_another_run_may_have_installed() {
         assert!(!bench.complete(), "{cut}");
         assert_eq!(bench.completed(), line(""), "{cut}");
     }
-    std::fs::write(&file, text.replace(&line(""), &line("\t/0"))).unwrap();
+    std::fs::write(&file, text.replace(&line(""), &line("\t//stayed"))).unwrap();
     assert!(!bench.complete(), "an earlier release's");
-    assert_eq!(bench.completed(), line("\t/0"));
+    assert_eq!(bench.completed(), line("\t//stayed"));
     std::fs::write(&file, text).unwrap();
     assert!(bench.complete());
     assert_ne!(bench.note().0, line(""));

@@ -41,7 +41,7 @@ impl Times {
     /// How `title` reads now.
     pub fn of(&self, title: &Family) -> Stamp {
         let installed = self.at(title.id).or(title.installed);
-        Stamp { number: title.base.as_ref().map(|base| base.version), installed, is_late: false }
+        Stamp { number: title.base.as_ref().map(|base| base.version), installed, ..Stamp::default() }
     }
 }
 

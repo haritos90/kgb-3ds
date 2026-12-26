@@ -3,7 +3,7 @@
 pub(super) mod titles;
 
 use self::titles::{Times, Titles};
-use super::note::{self, Mark, Noted, Offered, Origin, Stamp};
+use super::note::{self, Mark, Noted, Offered, Origin, Stamp, Whose, is_after};
 use super::words;
 use crate::homebrew::standing::{self, Standing};
 use crate::homebrew::{Release, known};
@@ -30,13 +30,13 @@ struct Run {
     has_build: bool,
 }
 
-/// A run's title that is there, and how it reads.
+/// A run's title that is there, and whose it is.
 struct There<'a> {
     run: &'a Run,
     id: u64,
-    mark: Mark,
-    /// None while no row shows it.
-    now: Option<Stamp>,
+    whose: Whose,
+    /// Seconds since 1970, as it was installed.
+    on: Option<u64>,
 }
 
 /// What a note tells in place of a reading.
@@ -99,37 +99,31 @@ impl NotedApp {
     ) -> Option<(&Run, Proof, bool)> {
         let there = |run| {
             move |(id, mark): &(u64, Mark)| {
-                has_title(*mark, *id).then(|| There { run, id: *id, mark: *mark, now: now(*id) })
+                let now = has_title(*mark, *id).then(|| now(*id))?;
+                // No row shows it: nothing says otherwise.
+                let whose = now.map_or(Whose::Own, |now| mark.whose(now));
+                Some(There { run, id: *id, whose, on: now.and_then(|now| now.installed) })
             }
         };
         let titles: Vec<There> = self.runs.iter().flat_map(|run| run.titles.iter().filter_map(there(run))).collect();
         let as_left = self.runs.iter().find_map(|run| {
-            let title =
-                titles.iter().find(|title| std::ptr::eq(title.run, run) && title.is_as_left() && !title.is_doubtful());
-            // What replaced a title since is newer than the file.
-            let is_silent = || titles.iter().any(|title| title.was_replaced(run.when));
+            let title = titles.iter().find(|title| std::ptr::eq(title.run, run) && title.whose == Whose::Own);
+            let is_silent = || titles.iter().any(|title| title.came_after(run));
             let file = || run.path.clone().filter(|_| !is_silent()).map(Proof::Path);
             title.map(|title| Proof::Title(title.id)).or_else(file).map(|proof| (run, proof, true))
         });
         as_left.or_else(|| {
-            let title = titles.iter().find(|title| title.was_replaced(title.run.when)).or(titles.first())?;
-            Some((title.run, Proof::Title(title.id), title.is_as_left()))
+            let title = titles.iter().find(|title| title.whose == Whose::Another).or(titles.first())?;
+            Some((title.run, Proof::Title(title.id), false))
         })
     }
 }
 
 impl There<'_> {
-    fn is_as_left(&self) -> bool {
-        self.now.is_none_or(|now| self.mark.is_of(now))
-    }
-
-    fn is_doubtful(&self) -> bool {
-        self.now.is_some_and(|now| self.mark.is_doubtful(now))
-    }
-
-    /// Whether another copy came after its run and `when`.
-    fn was_replaced(&self, when: u64) -> bool {
-        self.now.is_some_and(|now| self.mark.was_replaced(now, when.max(self.run.when)))
+    /// Whether another copy came after what `run` placed.
+    fn came_after(&self, run: &Run) -> bool {
+        let is_later = |on| run.when <= self.run.when || is_after(on, run.when);
+        self.whose == Whose::Another && self.on.is_none_or(is_later)
     }
 }
 

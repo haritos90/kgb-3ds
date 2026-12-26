@@ -4,7 +4,7 @@ use super::reading::{NEWEST, OLDER, Told, listed, number, run, told};
 use super::*;
 use crate::firm::{FirmFile, Luma};
 use crate::homebrew::known;
-use crate::store::note::Stamp;
+use crate::store::note::{Came, Stamp};
 use crate::time::DAY_SECONDS;
 
 const LINKED: u64 = PADDLE + 0x100;
@@ -73,17 +73,57 @@ fn a_title_updated_by_other_means_is_read_beside_a_file_as_left() {
     for origin in origins() {
         // A list may not name its script's title.
         let unnamed = Release { ids: Vec::new(), ..listed(None) };
-        let of = |release: &Release, later: u64| {
+        let of = |release: &Release, on: u64| {
             let card = Card::new("copies-updated", &[(path, LATE)]);
             let mut placed = card.placed(path);
-            placed.land_title(PADDLE, Stamp { number: Some(number(5, 2)), installed: Some(LATE), is_late: false });
+            let stamp = Stamp { number: Some(number(5, 2)), installed: Some(LATE + 5), ..Stamp::default() };
+            placed.land_title(PADDLE, stamp);
             card.keep(note::Installed { placed, ..run(&origin, OLDER) });
-            let title = Title { installed: Some(LATE + later), ..paddle(number(5, 3)) };
-            card.told(&origin, release, &[title])
+            card.told(&origin, release, &[Title { installed: Some(on), ..paddle(number(5, 3)) }])
         };
-        for (release, later) in [(&listed(Some(number(5, 3))), 60), (&unnamed, 60), (&unnamed, 2 * DAY_SECONDS)] {
-            assert_eq!(of(release, later), told(Shown::Installed, "5.3.0", Source::Title), "{origin:?} {later}");
+        let named = listed(Some(number(5, 3)));
+        // The clock may have been ahead as KGB installed it.
+        for on in [LATE + 60, LATE + 2 * DAY_SECONDS, LATE - 60, EARLY] {
+            for release in [&named, &unnamed] {
+                assert_eq!(of(release, on), told(Shown::Installed, "5.3.0", Source::Title), "{origin:?} {on}");
+            }
         }
+    }
+}
+
+#[test]
+fn an_older_copy_put_back_offers_its_update_beside_a_file() {
+    let path = "/3ds/Paddle.3dsx";
+    for origin in origins() {
+        let card = Card::new("copies-restored", &[(path, LATE)]);
+        let mut placed = card.placed(path);
+        let stamp = Stamp { number: Some(number(5, 3)), installed: Some(LATE + 5), ..Stamp::default() };
+        placed.land_title(PADDLE, stamp);
+        card.keep(note::Installed { placed, ..run(&origin, NEWEST) });
+        let restored = Title { installed: Some(EARLY), ..paddle(number(5, 2)) };
+        assert_eq!(
+            card.told(&origin, &listed(None), &[restored]),
+            told(Shown::Update, "5.2.0", Source::Title),
+            "{origin:?}"
+        );
+    }
+}
+
+#[test]
+fn a_title_that_stayed_is_known_after_the_clock_was_set_back() {
+    let path = "/3ds/Paddle.3dsx";
+    for origin in origins() {
+        let card = Card::new("copies-clock", &[(path, LATE)]);
+        let on = LATE + 30 * DAY_SECONDS;
+        let mut placed = Placed::default();
+        placed.land_title(PADDLE, Stamp { number: Some(number(5, 2)), installed: Some(on), ..Stamp::default() });
+        card.keep(note::Installed { placed, when: on, ..run(&origin, OLDER) });
+        // The newest release's script places its file alone.
+        card.keep(note::Installed { placed: card.placed(path), ..run(&origin, NEWEST) });
+        let of = |version, on| card.told(&origin, &listed(None), &[Title { installed: Some(on), ..paddle(version) }]);
+        assert_eq!(of(number(5, 2), on), told(Shown::Installed, NEWEST.0, Source::Record), "{origin:?}");
+        assert_eq!(of(number(5, 2), on + 60), told(Shown::Update, "5.2.0", Source::Title), "{origin:?}");
+        assert_eq!(of(number(5, 3), LATE - 60), told(Shown::Installed, "5.3.0", Source::Title), "{origin:?}");
     }
 }
 
@@ -127,18 +167,19 @@ fn of_two_scripts_the_older_release_speaks_unless_a_title_came_later() {
         (NEWEST, 12 * DAY, OLDER, 10 * DAY, title(Shown::Update)),
         (OLDER, 5 * DAY, NEWEST, -10 * DAY, title(Shown::Update)),
         (NEWEST, 5 * DAY, OLDER, -10 * DAY, title(Shown::Update)),
-        // Older than its own run, whenever the file came.
+        // Another copy, with a time before its own run.
         (OLDER, -5 * DAY, NEWEST, 10 * DAY, file(NEWEST)),
-        (OLDER, -5 * DAY, NEWEST, -10 * DAY, file(NEWEST)),
-        (NEWEST, -5 * DAY, OLDER, -10 * DAY, file(OLDER)),
+        (OLDER, -5 * DAY, NEWEST, -10 * DAY, title(Shown::Update)),
+        (NEWEST, -5 * DAY, OLDER, -10 * DAY, title(Shown::Update)),
+        (NEWEST, -12 * DAY, OLDER, -10 * DAY, title(Shown::Update)),
     ];
     let after = |seconds: i64| LATE.checked_add_signed(seconds).unwrap();
     for origin in origins() {
         for (titled, on, filed, start, says) in &cases {
             let card = Card::new("copies-scripts", &[(path, after(*start))]);
             let mut placed = Placed::default();
-            placed
-                .land_title(PADDLE, Stamp { number: Some(number(5, 2)), installed: Some(after(own)), is_late: false });
+            let stamp = Stamp { number: Some(number(5, 2)), installed: Some(after(own)), ..Stamp::default() };
+            placed.land_title(PADDLE, stamp);
             card.keep(note::Installed { placed, ..run(&origin, *titled) });
             let (script, placed) = ("b".into(), card.placed(path));
             card.keep(note::Installed { script, placed, when: after(*start), ..run(&origin, *filed) });
@@ -152,8 +193,8 @@ fn of_two_scripts_the_older_release_speaks_unless_a_title_came_later() {
 #[test]
 fn a_title_that_stayed_never_speaks_beside_the_releases_own() {
     let path = "/3ds/Paddle.3dsx";
-    let left = Stamp { number: None, installed: Some(0), is_late: false };
-    let own = Stamp { number: Some(number(5, 3)), installed: Some(LATE + 60), is_late: false };
+    let left = Stamp { number: Some(number(5, 1)), installed: Some(LATE - DAY_SECONDS), came: Came::Stayed };
+    let own = Stamp { number: Some(number(5, 3)), installed: Some(LATE + 60), ..Stamp::default() };
     let release = Release { ids: vec![0xF_A001, 0xF_A002], ..listed(None) };
     let (newest, record) =
         (told(Shown::Installed, "5.3.0", Source::Title), told(Shown::Installed, NEWEST.0, Source::Record));
@@ -165,7 +206,7 @@ fn a_title_that_stayed_never_speaks_beside_the_releases_own() {
         // As without a note: any title that is outdated counts.
         (Some(LATE + 2 * DAY_SECONDS), true, &stayed),
         (Some(LATE + 2 * DAY_SECONDS), false, &stayed),
-        (Some(LATE - 60), true, &record),
+        (Some(LATE - 60), true, &stayed),
         (None, true, &record),
         (None, false, &stayed),
     ];

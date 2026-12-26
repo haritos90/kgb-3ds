@@ -1,7 +1,6 @@
 //! Whose file stands at a path.
 
-use super::placed::{File, Placed};
-use super::{Installed, Noted, Origin, Stamp};
+use super::{Came, File, Installed, Noted, Origin, Placed, Stamp, Whose};
 use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::store::bounds;
@@ -86,6 +85,24 @@ impl<'a> Owned<'a> {
     /// Whether such a run installed `title`, which reads as `now`.
     pub fn installed(&self, title: u64, now: Stamp) -> bool {
         self.own().any(|run| run.mark(title).is_some_and(|mark| mark.is_of(now)))
+    }
+
+    /// Notes in `run` how its script's older titles `read` now.
+    pub fn leave_titles(&self, run: &mut Installed, read: impl Fn(u64) -> Stamp) {
+        for old in self.own().filter(|old| !old.is_unfinished && old.script == run.script) {
+            let is_alike = (&old.version, &old.released) == (&run.version, &run.released);
+            for id in old.placed.titles() {
+                let now = read(id);
+                // That release's own copy stays its own.
+                let mark = old.mark(id);
+                let is_own = is_alike && mark.is_some_and(|mark| mark.whose(now) == Whose::Own);
+                if !is_own && now != Stamp::default() {
+                    let is_apps = mark.is_some_and(|mark| mark.is_of(now));
+                    let came = if is_apps { Came::Stayed } else { Came::Found };
+                    run.placed.join_title(id, Stamp { came, ..now });
+                }
+            }
+        }
     }
 
     /// Files the app's runs placed.

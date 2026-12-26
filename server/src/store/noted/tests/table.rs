@@ -11,12 +11,10 @@ mod walk;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Titled {
     AsLeft,
-    /// Changed, and newer than the run.
-    Newer,
-    /// Changed, and not known to be newer.
-    Older,
-    /// By an earlier note: the run's day, but before it.
-    Doubtful,
+    /// Another copy of the app's title, whenever it came.
+    Replaced,
+    /// Not known to be the run's, nor to be newer.
+    Before,
     Anothers,
     Gone,
 }
@@ -47,11 +45,10 @@ enum Speaker {
 }
 
 /// Who speaks, by the file's state; no second copy matters.
-const SPEAKERS: [(Titled, [Speaker; 4]); 6] = [
+const SPEAKERS: [(Titled, [Speaker; 4]); 5] = [
     (Titled::AsLeft, [Speaker::Title, Speaker::Title, Speaker::Title, Speaker::Title]),
-    (Titled::Newer, [Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead]),
-    (Titled::Older, [Speaker::File, Speaker::FileBack, Speaker::TitleRead, Speaker::TitleRead]),
-    (Titled::Doubtful, [Speaker::File, Speaker::FileBack, Speaker::Title, Speaker::Title]),
+    (Titled::Replaced, [Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead]),
+    (Titled::Before, [Speaker::File, Speaker::FileBack, Speaker::TitleRead, Speaker::TitleRead]),
     (Titled::Anothers, [Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
     (Titled::Gone, [Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
 ];
@@ -161,7 +158,7 @@ const RECORDED: [Says; 5] = [
     (Ahead, "v5.4.0", Record, Record),
 ];
 
-/// A title not as KGB left it, by `Noted`.
+/// A title that is not the run's, by `Noted`.
 const TITLE_READ: [(Number, [Says; 3]); 8] = [
     (Number::Newest, [(Installed, "5.3.0", Title, Title); 3]),
     (Number::Older, [(Update, "5.2.0", Title, Title); 3]),

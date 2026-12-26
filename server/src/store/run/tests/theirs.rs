@@ -6,12 +6,12 @@ use crate::state::Reach;
 use crate::store::follow::{Changed, Held, MOST_LISTED, Replaced, Theirs};
 use crate::store::note::Holder;
 use crate::store::tests::{Line, package, question, size_undo};
-use crate::time::DAY_SECONDS;
 use crate::title_id;
 use crate::version::Version;
 
 mod agreed;
 mod parts;
+mod replaced;
 
 const GOOD: &str = "/apps/good.3dsx";
 const FETCH: Line<'static> = ("downloadFile", &["file", "https://example.com/new", "output", GOOD]);
@@ -161,40 +161,6 @@ fn a_signed_package_asks_over_a_strange_or_newer_title() {
             answer(&follow, true);
         }
         assert_eq!((rig.end(&follow), version(&rig)), (Ok(()), Some(to)), "{test}");
-    }
-}
-
-#[test]
-fn a_title_replaced_since_the_apps_own_run_is_asked_about() {
-    let content =
-        "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000/title/00040000/00099900";
-    // Days since the run, its name, whether known.
-    let cases = [
-        (0, "Good Fork", false, false),
-        (3, "Good Fork", false, true),
-        (3, "Good Fork", true, false),
-        (3, "Lantern Bay", true, true),
-    ];
-    for (later, name, is_known, is_asked) in cases {
-        let rig = rig(&format!("replaced-title-{later}-{is_known}-{is_asked}"));
-        rig.serve("/a.cia", &package(OLD));
-        good(&rig, &Origin::Table, &PACKAGE);
-        let when = rig.store.noted().unwrap().installed[0].when;
-        rig.system.delete_title(TITLE, Media::Sd).unwrap();
-        let title = Title { id: TITLE, media: Some(Media::Sd), version: OLD, ..Title::default() };
-        rig.system.add_title(Title { name: name.into(), ..title });
-        let content = format!("{content}/content/00000000.tmd");
-        rig.put(&content, "");
-        let file = std::fs::File::options().write(true).open(rig.root.join(content)).unwrap();
-        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(when + later * DAY_SECONDS)).unwrap();
-        rig.serve("/a.cia", &package(NEW));
-        let titles = if is_known { vec![TITLE] } else { Vec::new() };
-        let follow = rig.start(Order { ids: vec![TITLE], titles, ..order("Good", "a", &PACKAGE) });
-        if is_asked {
-            let Ask::Title(asked) = answer(&follow, true) else { panic!("another question") };
-            assert_eq!((asked.title, asked.name.as_deref()), (TITLE, Some(name)));
-        }
-        assert_eq!((rig.end(&follow), version(&rig)), (Ok(()), Some(NEW)), "{later} {name}");
     }
 }
 

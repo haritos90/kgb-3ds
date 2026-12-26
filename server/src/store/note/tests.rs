@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
 use super::*;
+use crate::time::DAY_SECONDS;
 use crate::undo::Seen;
 
 const SEEN: Seen = Seen { size: 7, mtime: Some(1_700_000_000) };
@@ -21,12 +22,14 @@ fn runs_read_back_as_written() {
     one.placed.files.get_mut("/b/c").unwrap().earlier = Some(Seen { size: 9, ..SEEN });
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);
-    let whole = Stamp { number: Some(16), installed: SEEN.mtime, is_late: false };
+    let whole = Stamp { number: Some(16), installed: SEEN.mtime, came: Came::Landed };
     one.placed.land_title(1, whole);
     one.placed.land_title(2, Stamp { installed: None, ..whole });
     one.placed.land_title(3, Stamp { number: None, ..whole });
-    one.placed.land_title(4, Stamp { is_late: true, ..whole });
-    one.placed.land_title(5, Stamp::LEFT);
+    one.placed.land_title(4, Stamp { came: Came::Late, ..whole });
+    one.placed.land_title(5, Stamp { came: Came::Stayed, ..whole });
+    one.placed.land_title(6, Stamp { came: Came::Stayed, ..Stamp::default() });
+    one.placed.land_title(7, Stamp { came: Came::Found, ..whole });
     one.placed.unlisted = 3;
     let two = Installed { origin: Origin::Added("a@\tb".into()), ..run("Two", "b", &[]) };
     let mut three = Installed { origin: Origin::Added(String::new()), is_unfinished: true, ..run("Three", "c", &[]) };
@@ -40,7 +43,9 @@ fn runs_read_back_as_written() {
         "=\t0000000000000002\t16/\n",
         "=\t0000000000000003\t/1700000000\n",
         "=\t0000000000000004\t16/1700000000/late\n",
-        "=\t0000000000000005\t/0\n",
+        "=\t0000000000000005\t16/1700000000/stayed\n",
+        "=\t0000000000000006\t//stayed\n",
+        "=\t0000000000000007\t16/1700000000/found\n",
         "*\t/old\t7/\n",
         "+\t/a\t7/1700000000\t9/1700000000\n",
         "+\t/B/c\t7/1700000000\t\t9/1700000000\n",
@@ -80,12 +85,15 @@ fn a_titles_line_may_hold_less_or_more_than_is_known() {
 fn what_was_read_of_a_title_must_match_and_the_rest_need_not() {
     let (number, installed) = (Some(16), Some(100));
     let is_of = |stamp: Stamp, now: Stamp| Mark { when: 90, stamp }.is_of(now);
-    let whole = Stamp { number, installed, is_late: false };
+    let whole = Stamp { number, installed, ..Stamp::default() };
     let (undated, unnumbered) = (Stamp { installed: None, ..whole }, Stamp { number: None, ..whole });
     let (renumbered, later) = (Stamp { number: Some(17), ..whole }, Stamp { installed: Some(160), ..whole });
     for (stamp, says) in [
         (whole, [true, false, false, false, false]),
-        (Stamp { is_late: true, ..whole }, [true, false, false, false, false]),
+        (Stamp { came: Came::Late, ..whole }, [true, false, false, false, false]),
+        (Stamp { came: Came::Stayed, ..whole }, [true, false, false, false, false]),
+        (Stamp { came: Came::Stayed, ..Stamp::default() }, [false; 5]),
+        (Stamp { came: Came::Found, ..whole }, [false; 5]),
         (undated, [true, true, false, false, true]),
         (unnumbered, [true, false, true, true, false]),
         (Stamp::default(), [true, true, true, true, true]),
@@ -93,12 +101,51 @@ fn what_was_read_of_a_title_must_match_and_the_rest_need_not() {
         assert_eq!([whole, undated, unnumbered, renumbered, later].map(|now| is_of(stamp, now)), says, "{stamp:?}");
         assert_eq!(Mark { when: 90, stamp }.is_exact(), stamp == whole, "{stamp:?}");
     }
+    // Without its time, the start of the run tells.
+    let of_a_run_at = |when| Mark { when, stamp: undated }.is_of(whole);
+    assert_eq!([96, 200].map(of_a_run_at), [true, false], "installed before it");
+}
+
+#[test]
+fn a_title_is_whose_its_number_and_time_say() {
+    const START: u64 = 1_000_000;
+    let of = |number, installed| Stamp { number, installed, ..Stamp::default() };
+    let whose = |stamp: Stamp, now: Stamp| Mark { when: START, stamp }.whose(now);
+    let (own, later, before) = (START + 60, START + 120, START - 60);
+    let whole = of(Some(16), Some(own));
+    let stayed = |stamp| Stamp { came: Came::Stayed, ..stamp };
+    let cases = [
+        // Any other time is another copy's, an earlier one too.
+        (whole, whole, Whose::Own),
+        (whole, of(Some(16), Some(later)), Whose::Another),
+        (whole, of(Some(16), Some(before)), Whose::Another),
+        (whole, of(Some(17), Some(before)), Whose::Another),
+        (whole, of(Some(17), None), Whose::Another),
+        (whole, of(Some(16), None), Whose::Before),
+        // Only without a time does the start decide.
+        (of(Some(16), None), whole, Whose::Own),
+        (of(Some(16), None), of(Some(16), Some(before)), Whose::Before),
+        (of(Some(16), None), of(Some(17), Some(before)), Whose::Another),
+        (Stamp::default(), of(Some(17), Some(before)), Whose::Before),
+        (Stamp::default(), of(Some(17), Some(START + 2 * DAY_SECONDS)), Whose::Another),
+        // One that stayed is known by both, whatever the clock.
+        (stayed(whole), whole, Whose::Before),
+        (stayed(whole), of(Some(16), Some(before)), Whose::Another),
+        (stayed(whole), of(Some(17), Some(own)), Whose::Another),
+        (stayed(Stamp::default()), of(Some(16), Some(before)), Whose::Before),
+        (stayed(Stamp::default()), whole, Whose::Another),
+        (Stamp { came: Came::Found, ..whole }, whole, Whose::Before),
+        (Stamp { came: Came::Found, ..whole }, of(Some(16), Some(later)), Whose::Another),
+    ];
+    for (stamp, now, says) in cases {
+        assert_eq!(whose(stamp, now), says, "{stamp:?} {now:?}");
+    }
 }
 
 #[test]
 fn a_titles_look_stays_beside_the_release_it_came_with() {
     let (fs, state, notes) = bench("note-title-look");
-    let of = |number| Stamp { number: Some(number), installed: SEEN.mtime, is_late: false };
+    let of = |number| Stamp { number: Some(number), installed: SEEN.mtime, ..Stamp::default() };
     let (old, new) = (of(16), of(32));
     let after = |version: &str, landed: Option<Stamp>| {
         let mut run = Installed { version: version.into(), ..run("Good", "a", &["/a"]) };
@@ -111,10 +158,14 @@ fn a_titles_look_stays_beside_the_release_it_came_with() {
     assert_eq!(after("1", Some(new)), [(1, new)]);
     assert_eq!(after("1", Some(Stamp::default())), [(1, Stamp::default())], "it could not be read");
     assert_eq!(after("1", Some(new)), [(1, new)]);
-    assert_eq!(after("2", None), [(1, Stamp::LEFT)]);
-    assert_eq!(after("2", None), [(1, Stamp::LEFT)], "nor is it the newest one's the second time");
-    let mark = Mark { when: 5, stamp: Stamp::LEFT };
-    assert!([None, Some(5)].iter().all(|on| !mark.is_of(Stamp { installed: *on, ..old })));
+    let stayed = Stamp { came: Came::Stayed, ..new };
+    assert_eq!(after("2", None), [(1, stayed)]);
+    assert_eq!(after("2", None), [(1, stayed)], "nor is it the newest one's the second time");
+    assert_eq!(after("3", None), [(1, stayed)]);
+    assert_eq!(after("3", Some(old)), [(1, old)]);
+    let found = Stamp { came: Came::Found, ..old };
+    assert_eq!(after("3", Some(found)), [(1, found)]);
+    assert_eq!(after("4", None), [(1, found)], "another's never becomes the app's");
 }
 
 #[test]

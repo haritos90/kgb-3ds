@@ -36,6 +36,7 @@ mod complete;
 mod copies;
 mod exact;
 mod reading;
+mod stayed;
 mod table;
 
 /// 2026-11-20, after the releases here, and 2016-01-01.

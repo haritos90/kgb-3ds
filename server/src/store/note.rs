@@ -22,7 +22,8 @@ use gone::take_back;
 pub use offered::Offered;
 pub use owned::{Holder, Owned, every_file};
 pub use placed::{File, Moved, Placed};
-pub use stamp::{Mark, Stamp};
+pub(super) use stamp::is_after;
+pub use stamp::{Came, Mark, Stamp, Whose};
 
 /// The most the file holds.
 const MOST_NOTE_BYTES: usize = 1024 * 1024;
@@ -247,7 +248,7 @@ fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installe
         if old.script == run.script || old.is_void() {
             // What an earlier release installed proves nothing of this one.
             if (&old.version, &old.released) != (&run.version, &run.released) {
-                old.placed.titles.iter_mut().for_each(|(_, stamp)| *stamp = Stamp::LEFT);
+                old.placed.titles.iter_mut().for_each(|(_, stamp)| stamp.stay());
             }
             run.placed.take_over(old.placed, fs);
         } else {

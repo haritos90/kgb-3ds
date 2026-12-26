@@ -238,7 +238,7 @@ impl Work<'_, '_> {
             if holder.is_some() {
                 let mut coming = placed.clone();
                 coming.announce_title(title);
-                journal.add(turn.fs(), turn.state(), coming, true);
+                journal.add(turn.fs(), turn.state(), coming);
             }
             Ok(())
         };

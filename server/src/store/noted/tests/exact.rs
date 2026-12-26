@@ -18,7 +18,7 @@ pub(super) const STILL: u16 = number(1, 0);
 pub(super) struct Bench {
     pub(super) rig: Rig,
     pub(super) card: Card,
-    origin: Origin,
+    pub(super) origin: Origin,
     /// The title's own time.
     pub(super) at: u64,
 }
@@ -75,9 +75,14 @@ impl Bench {
 
     /// Another tool installs the title anew.
     pub(super) fn replace(&self, version: u16, at: u64) {
+        self.renumber(version);
+        self.date(at);
+    }
+
+    /// The same, where nothing tells its time.
+    pub(super) fn renumber(&self, version: u16) {
         self.rig.system.delete_title(TITLE, Media::Sd).unwrap();
         self.rig.system.add_title(Title { id: TITLE, version, ..paddle(version) });
-        self.date(at);
     }
 
     /// Told with the title listed as installed at `kept`.

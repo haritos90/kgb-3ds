@@ -388,7 +388,7 @@ fn every_added_store_goes_by_one_reading_of_the_titles_times() {
     // KGB then installed it anew: that copy is looked up.
     let mut placed = Placed::default();
     let (number, installed) = (Some(number(1, 0)), Some(LATE + 2 * DAY_SECONDS));
-    placed.land_title(PADDLE, Stamp { number, installed, is_late: false });
+    placed.land_title(PADDLE, Stamp { number, installed, ..Stamp::default() });
     card.keep(note::Installed { placed, ..run(&origin, NEWEST) });
     assert_eq!([stands(&first), stands(&later)], [Shown::Installed; 2]);
 }

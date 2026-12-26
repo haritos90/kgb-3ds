@@ -31,6 +31,9 @@ const AT_ONCE: usize = 16;
 /// When the run's title was there, once installed.
 const OWN: u64 = LATE + 60;
 
+/// Longer than any run lasts.
+const DAYS: u64 = 2 * DAY_SECONDS;
+
 /// One way to be `titled`: its cell, its time now.
 struct Way {
     titled: Titled,
@@ -41,49 +44,96 @@ struct Way {
 
 /// Every way a title of the note may stand.
 fn ways() -> Vec<Way> {
-    const DAYS: u64 = 2 * DAY_SECONDS;
-    let exact: fn(u16) -> String = |own| format!("\t{own}/{OWN}");
-    let exact_other: fn(u16) -> String = |own| format!("\t{}/{OWN}", own + 1);
-    let late: fn(u16) -> String = |own| format!("\t{own}/{OWN}/late");
-    let undated: fn(u16) -> String = |own| format!("\t{own}/");
-    let undated_other: fn(u16) -> String = |own| format!("\t{}/", own + 1);
-    let blank: fn(u16) -> String = |_| String::new();
-    let left: fn(u16) -> String = |_| "\t/0".into();
     let way = |titled, cell, on| Way { titled, is_exact: false, cell, on };
+    let exact = |cell, on| Way { is_exact: true, ..way(Titled::AsLeft, cell, on) };
+    let mut ways = vec![
+        exact(|own| format!("\t{own}/{OWN}"), Some(OWN)),
+        // The same release came once more, without the title.
+        exact(|own| format!("\t{own}/{}", LATE - 60), Some(LATE - 60)),
+    ];
+    ways.extend(kept().into_iter().map(|(cell, on)| way(Titled::AsLeft, cell, on)));
+    ways.extend(replaced().into_iter().map(|(cell, on)| way(Titled::Replaced, cell, on)));
+    ways.extend(before().into_iter().map(|(cell, on)| way(Titled::Before, cell, on)));
+    ways.extend([
+        way(Titled::Anothers, |own| format!("\t{own}/{OWN}"), Some(OWN + 60)),
+        way(Titled::Anothers, |own| format!("\t{own}/{OWN}"), Some(LATE - DAYS)),
+        way(Titled::Anothers, |own| format!("\t{own}/{}/stayed", LATE - DAYS), Some(OWN)),
+        way(Titled::Anothers, |own| format!("\t{own}/{OWN}/found"), Some(OWN)),
+        way(Titled::Anothers, |_| String::new(), Some(OWN + DAYS)),
+        way(Titled::Gone, |own| format!("\t{own}/{OWN}"), None),
+        way(Titled::Gone, |own| format!("\t{own}/{}/stayed", LATE - DAYS), None),
+        way(Titled::Gone, |_| String::new(), None),
+    ]);
+    ways
+}
+
+/// Its cell in the note, and its time now.
+type Cell = (fn(u16) -> String, Option<u64>);
+
+/// As KGB left it, by a cell not exact.
+fn kept() -> Vec<Cell> {
     vec![
-        Way { is_exact: true, ..way(Titled::AsLeft, exact, Some(OWN)) },
-        way(Titled::AsLeft, late, Some(OWN)),
-        way(Titled::AsLeft, undated, Some(OWN)),
-        way(Titled::AsLeft, undated, None),
-        way(Titled::AsLeft, blank, Some(OWN)),
-        way(Titled::AsLeft, blank, None),
-        way(Titled::Newer, exact, Some(OWN + 60)),
-        way(Titled::Newer, exact, Some(OWN + DAYS)),
-        way(Titled::Newer, exact_other, Some(OWN)),
-        way(Titled::Newer, late, Some(OWN + 60)),
-        way(Titled::Newer, undated_other, Some(OWN)),
-        way(Titled::Newer, undated_other, None),
-        way(Titled::Newer, undated, Some(OWN + DAYS)),
-        way(Titled::Newer, blank, Some(OWN + DAYS)),
+        (|own| format!("\t{own}/{OWN}/late"), Some(OWN)),
+        (|own| format!("\t{own}/{}/late", LATE - 60), Some(LATE - 60)),
+        (|_| format!("\t/{OWN}"), Some(OWN)),
+        (|own| format!("\t{own}/"), Some(OWN)),
+        (|own| format!("\t{own}/"), None),
+        (|_| String::new(), Some(OWN)),
+        (|_| String::new(), None),
+    ]
+}
+
+/// Another copy, by its number, its time or both.
+fn replaced() -> Vec<Cell> {
+    vec![
+        (|own| format!("\t{own}/{OWN}"), Some(OWN + 60)),
+        (|own| format!("\t{own}/{OWN}"), Some(OWN + DAYS)),
+        (|own| format!("\t{own}/{OWN}"), Some(LATE - 60)),
+        (|own| format!("\t{own}/{OWN}"), Some(LATE - DAYS)),
+        (|own| format!("\t{}/{OWN}", own + 1), Some(OWN)),
+        (|own| format!("\t{}/{OWN}", own + 1), Some(OWN + 60)),
+        (|own| format!("\t{}/{OWN}", own + 1), Some(LATE - DAYS)),
+        (|own| format!("\t{}/{OWN}", own + 1), None),
+        (|own| format!("\t{own}/{OWN}/late"), Some(OWN + 60)),
+        (|own| format!("\t{own}/{OWN}/late"), Some(LATE - 60)),
+        (|own| format!("\t{}/{OWN}/late", own + 1), Some(OWN)),
+        (|own| format!("\t{}/{OWN}/late", own + 1), Some(LATE - 60)),
+        (|_| format!("\t/{OWN}"), Some(OWN + 60)),
+        (|_| format!("\t/{OWN}"), Some(LATE - DAYS)),
+        (|own| format!("\t{}/", own + 1), Some(OWN)),
+        (|own| format!("\t{}/", own + 1), Some(LATE - 60)),
+        (|own| format!("\t{}/", own + 1), Some(LATE - DAYS)),
+        (|own| format!("\t{}/", own + 1), None),
+        (|own| format!("\t{own}/"), Some(OWN + DAYS)),
+        (|_| String::new(), Some(OWN + DAYS)),
         // It stayed from an earlier release, then was replaced.
-        way(Titled::Newer, left, Some(OWN)),
-        way(Titled::Older, exact, Some(LATE - 60)),
-        // Its time was read once, and cannot be now.
-        way(Titled::Older, exact, None),
-        way(Titled::Older, exact, Some(LATE - DAYS)),
-        way(Titled::Older, late, Some(LATE - 60)),
-        way(Titled::Older, undated, Some(LATE - DAYS)),
-        way(Titled::Older, blank, Some(LATE - DAYS)),
-        way(Titled::Older, left, Some(LATE - 60)),
-        way(Titled::Older, left, Some(LATE - DAYS)),
-        way(Titled::Older, left, None),
-        way(Titled::Doubtful, blank, Some(LATE - 60)),
-        way(Titled::Doubtful, undated, Some(LATE - 60)),
-        way(Titled::Anothers, exact, Some(OWN + 60)),
-        way(Titled::Anothers, exact, Some(LATE - DAYS)),
-        way(Titled::Anothers, blank, Some(OWN + DAYS)),
-        way(Titled::Gone, exact, None),
-        way(Titled::Gone, blank, None),
+        (|own| format!("\t{own}/{}/stayed", LATE - DAYS), Some(OWN)),
+        (|own| format!("\t{own}/{}/stayed", LATE - DAYS), Some(LATE - 60)),
+        (|own| format!("\t{}/{}/stayed", own + 1, LATE - DAYS), Some(LATE - DAYS)),
+        (|own| format!("\t{own}/{}/found", LATE - 60), Some(OWN)),
+        (|own| format!("\t{own}//stayed"), Some(OWN)),
+        (|_| "\t//stayed".into(), Some(OWN)),
+    ]
+}
+
+/// From before the run, or without a time now.
+fn before() -> Vec<Cell> {
+    vec![
+        (|own| format!("\t{own}/{OWN}"), None),
+        (|own| format!("\t{own}/{OWN}/late"), None),
+        (|_| format!("\t/{OWN}"), None),
+        (|own| format!("\t{own}/"), Some(LATE - 60)),
+        (|own| format!("\t{own}/"), Some(LATE - DAYS)),
+        (|_| String::new(), Some(LATE - 60)),
+        (|_| String::new(), Some(LATE - DAYS)),
+        (|own| format!("\t{own}/{}/stayed", LATE - DAYS), Some(LATE - DAYS)),
+        (|own| format!("\t{own}/{}/found", LATE - 60), Some(LATE - 60)),
+        // The clock was set back before the run.
+        (|own| format!("\t{own}/{}/stayed", OWN + DAYS), Some(OWN + DAYS)),
+        (|own| format!("\t{own}/{}/stayed", LATE - DAYS), None),
+        (|own| format!("\t{own}//stayed"), Some(LATE - 60)),
+        (|_| "\t//stayed".into(), Some(LATE - 60)),
+        (|_| "\t//stayed".into(), None),
     ]
 }
 

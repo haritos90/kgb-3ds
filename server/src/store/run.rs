@@ -113,12 +113,20 @@ struct Journal<'a> {
 }
 
 impl Journal<'_> {
-    /// Notes the run with what it `placed`.
-    fn add(&self, fs: &dyn Fs, state: &State, placed: Placed, is_unfinished: bool) {
+    /// The run with what it `placed`.
+    fn of(&self, placed: Placed, is_unfinished: bool) -> Installed {
         let Order { origin, app, script, version, released, .. } = self.order;
         let [app, script, version, released] = [app, script, version, released].map(Clone::clone);
         let (origin, when) = (origin.clone(), self.when);
-        let run = Installed { is_unfinished, is_gone: false, origin, app, script, version, released, when, placed };
+        Installed { is_unfinished, is_gone: false, origin, app, script, version, released, when, placed }
+    }
+
+    /// Notes the run with what it `placed` so far.
+    fn add(&self, fs: &dyn Fs, state: &State, placed: Placed) {
+        self.keep(fs, state, self.of(placed, true));
+    }
+
+    fn keep(&self, fs: &dyn Fs, state: &State, run: Installed) {
         if let Err(error) = self.notes.add(fs, state, run)
             && !self.has_failed.replace(true)
         {
@@ -164,7 +172,13 @@ impl Errand for Run {
             Err(_) if transfer.is_cancelled() => Err(Fault::cancelled()),
             ended => ended,
         };
-        work.journal.add(work.turn.fs(), work.turn.state(), placed, ended.is_err());
+        let mut run = work.journal.of(placed, ended.is_err());
+        let (fs, system) = (work.turn.fs(), work.turn.system());
+        // A script that placed nothing leaves the note alone.
+        if ended.is_ok() && !run.placed.is_empty() {
+            work.owned.leave_titles(&mut run, |id| Stamp::read(fs, system, id));
+        }
+        work.journal.keep(fs, work.turn.state(), run);
         follow.end(ended.clone());
         ended
     }
@@ -231,10 +245,10 @@ impl Work<'_, '_> {
             let untold = Listed::new(paths.iter().filter(|path| !consent.may_lose(path)));
             if untold.count == 0 { Ok(true) } else { answered(follow, turn, transfer, Ask::Lost(untold)) }
         };
-        let coming = |coming| journal.add(turn.fs(), turn.state(), coming, true);
+        let coming = |coming| journal.add(turn.fs(), turn.state(), coming);
         let changed = change(&Ground::new(turn.fs(), turn.state(), &order.app, owned, &may_lose, &coming), placed);
         // Also what a change that failed had placed.
-        journal.add(turn.fs(), turn.state(), placed.clone(), true);
+        journal.add(turn.fs(), turn.state(), placed.clone());
         changed
     }
 
@@ -387,7 +401,7 @@ impl Work<'_, '_> {
         let source = self.source(package)?;
         let title = self.install_from(&source, paths::name(package))?;
         self.placed.land_title(title, Stamp::read(self.turn.fs(), self.turn.system(), title));
-        self.journal.add(self.turn.fs(), self.turn.state(), self.placed.clone(), true);
+        self.journal.add(self.turn.fs(), self.turn.state(), self.placed.clone());
         Ok(())
     }
 

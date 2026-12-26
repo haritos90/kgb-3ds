@@ -9,6 +9,31 @@ use crate::undo::{TIME_STEP, is_one_time};
 
 /// Ends the cell of what was read late.
 const LATE: &str = "/late";
+/// Ends the cell of a title that stayed.
+const STAYED: &str = "/stayed";
+/// Ends the cell of one that was another's by then.
+const FOUND: &str = "/found";
+
+/// How a run came by a title.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Came {
+    /// The run installed it.
+    #[default]
+    Landed,
+    /// Read after the run: another copy may have come.
+    Late,
+    /// An earlier release's, which the run left there.
+    Stayed,
+    /// Another's copy, which the run left there.
+    Found,
+}
+
+impl Came {
+    /// Whether the title was there before the run.
+    fn is_older(self) -> bool {
+        matches!(self, Came::Stayed | Came::Found)
+    }
+}
 
 /// What is read of an installed title, where it tells.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -17,8 +42,18 @@ pub struct Stamp {
     pub number: Option<u16>,
     /// Seconds since 1970, as it was installed.
     pub installed: Option<u64>,
-    /// Read after the run: another copy may have come.
-    pub is_late: bool,
+    pub came: Came,
+}
+
+/// Whose an installed title is, beside a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// As the run installed it.
+    Own,
+    /// Not known to be the run's, nor to be newer.
+    Before,
+    /// Another copy took its place since.
+    Another,
 }
 
 /// How a run knows the copy it installed.
@@ -31,43 +66,55 @@ pub struct Mark {
 }
 
 impl Stamp {
-    /// An earlier release's copy: no title was installed in 1970.
-    pub(super) const LEFT: Stamp = Stamp { number: None, installed: Some(0), is_late: false };
-
     /// Reads the title `id`.
     pub fn read(fs: &dyn Fs, system: &dyn Titles, id: u64) -> Stamp {
         let number = system.installed_version(id, title_id::media_for(id));
-        Stamp { number, installed: Dates::new(fs).of_id(id), is_late: false }
+        Stamp { number, installed: Dates::new(fs).of_id(id), came: Came::Landed }
+    }
+
+    /// What it is to a later release of the app.
+    pub(super) fn stay(&mut self) {
+        if self.came != Came::Found {
+            self.came = Came::Stayed;
+        }
     }
 
     /// Its cell in the note, if anything was read.
     pub(super) fn cell(self) -> Option<String> {
         let number = self.number.map_or_default(|number| number.to_string());
         let installed = self.installed.map_or_default(|seconds| seconds.to_string());
-        let late = if self.is_late { LATE } else { "" };
-        (self != Stamp::default()).then(|| format!("{number}{SEEN_MARK}{installed}{late}"))
+        let came = match self.came {
+            Came::Landed => "",
+            Came::Late => LATE,
+            Came::Stayed => STAYED,
+            Came::Found => FOUND,
+        };
+        (self != Stamp::default()).then(|| format!("{number}{SEEN_MARK}{installed}{came}"))
     }
 
     pub(super) fn parse(cell: &str) -> Stamp {
-        let read = cell.strip_suffix(LATE);
-        let (number, installed) = read.unwrap_or(cell).split_once(SEEN_MARK).unwrap_or_default();
-        Stamp { number: number.parse().ok(), installed: installed.parse().ok(), is_late: read.is_some() }
+        let signs = [(LATE, Came::Late), (STAYED, Came::Stayed), (FOUND, Came::Found)];
+        let ended = signs.into_iter().find_map(|(sign, came)| Some((cell.strip_suffix(sign)?, came)));
+        let (read, came) = ended.unwrap_or((cell, Came::Landed));
+        let (number, installed) = read.split_once(SEEN_MARK).unwrap_or_default();
+        Stamp { number: number.parse().ok(), installed: installed.parse().ok(), came }
     }
 }
 
 /// Whether a title installed `on` came after `when`.
-fn is_after(on: u64, when: u64) -> bool {
+pub(in crate::store) fn is_after(on: u64, when: u64) -> bool {
     on + TIME_STEP >= when
 }
 
 impl Mark {
     /// Whether no other copy passes for that one.
     pub fn is_exact(self) -> bool {
-        !self.stamp.is_late && !self.is_partial()
+        self.stamp.came == Came::Landed && !self.is_partial()
     }
 
+    /// Whether it may be completed.
     pub(super) fn is_partial(self) -> bool {
-        self.stamp.number.is_none() || self.stamp.installed.is_none()
+        !self.stamp.came.is_older() && (self.stamp.number.is_none() || self.stamp.installed.is_none())
     }
 
     /// Whether a copy installed `on` may be that one.
@@ -75,25 +122,37 @@ impl Mark {
         is_after(on, self.when) && self.is_of(Stamp { installed: Some(on), ..self.stamp })
     }
 
-    /// Whether that copy may be of an earlier release.
-    pub fn is_doubtful(self, now: Stamp) -> bool {
-        self.stamp.installed.is_none() && now.installed.is_some_and(|on| !is_after(on, self.when))
+    /// Whose the title is that reads as `now`.
+    pub fn whose(self, now: Stamp) -> Whose {
+        let Stamp { number, installed, came } = self.stamp;
+        let by_time = match (installed, now.installed) {
+            (Some(_), Some(_)) if is_one_time(installed, now.installed) => Whose::Own,
+            (Some(_), Some(_)) => Whose::Another,
+            (Some(_), None) => Whose::Before,
+            // Without a time in the note, the start decides.
+            (None, Some(on)) if !is_after(on, self.when) => Whose::Before,
+            (None, Some(on)) if came.is_older() || !self.is_of_its_day(on) => Whose::Another,
+            (None, _) => Whose::Own,
+        };
+        match by_time {
+            _ if number.is_some() && number != now.number => Whose::Another,
+            Whose::Own if came.is_older() => Whose::Before,
+            whose => whose,
+        }
     }
 
-    /// Whether what reads as `now` replaced it after `when`.
-    pub fn was_replaced(self, now: Stamp, when: u64) -> bool {
-        let is_another = self.stamp.number.is_some() && self.stamp.number != now.number;
-        !self.is_of(now) && now.installed.map_or(is_another, |on| is_after(on, when))
-    }
-
-    /// Whether the title that reads as `now` is that copy.
+    /// Whether the title that reads as `now` is the app's.
     pub fn is_of(self, now: Stamp) -> bool {
-        let Stamp { number, installed, .. } = self.stamp;
+        let Stamp { number, installed, came } = self.stamp;
         let is_in_time = match installed {
             Some(_) => is_one_time(installed, now.installed),
-            // No run lasts a day: beyond, it is another copy.
-            None => now.installed.is_none_or(|on| on.abs_diff(self.when) <= DAY_SECONDS),
+            None => !came.is_older() && now.installed.is_none_or(|on| self.is_of_its_day(on)),
         };
-        is_in_time && (number.is_none() || number == now.number)
+        came != Came::Found && is_in_time && (number.is_none() || number == now.number)
+    }
+
+    /// No run lasts a day: beyond, it is another copy.
+    fn is_of_its_day(self, on: u64) -> bool {
+        is_after(on, self.when) && on <= self.when + DAY_SECONDS
     }
 }
