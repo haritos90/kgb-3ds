@@ -40,14 +40,15 @@ impl State {
         self.playlist_io.has_undrawn = self.music_view == MusicView::Playlists || is_picking;
     }
 
-    /// Tells what could not be kept; true when something was.
-    pub(super) fn tell_refused(&self, app: &App) -> bool {
+    /// Tells what could not be kept; START no longer counts.
+    pub(super) fn tell_refused(&mut self, app: &App) -> bool {
         match self.playlists.take_refused() {
             None => return false,
             Some(Refused::Save(cause)) => app.refusals.because(Toast::PlaylistsNotSaved, cause),
             Some(Refused::Create(error)) => toast_playlist_error(app, Toast::NotCreated, error),
             Some(Refused::Edit(error)) => toast_playlist_error(app, Toast::NotChanged, error),
         }
+        self.stay_open();
         true
     }
 

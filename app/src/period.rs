@@ -171,7 +171,7 @@ pub const JUMP_WAIT: Duration = Duration::from_secs(5);
 pub const PANIC_REST: Duration = Duration::from_millis(5);
 /// An install waits this long for the main thread.
 pub const HOME_PATIENCE: Duration = Duration::from_secs(5);
-/// Closing waits five seconds for transfers and the server.
+/// Closing waits five seconds for playlists, transfers and the server.
 pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// Closing unseen looks fifty times a second.
 pub const CLOSE_STEP: Duration = Duration::from_millis(20);

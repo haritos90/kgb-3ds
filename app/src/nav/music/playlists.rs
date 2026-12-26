@@ -1,6 +1,7 @@
 //! Playlist persistence off-thread, Favorites toggle, and Playlist Picker.
 
 mod check;
+mod closing;
 mod follow;
 mod menus;
 mod picker;

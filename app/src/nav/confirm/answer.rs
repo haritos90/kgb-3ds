@@ -66,11 +66,13 @@ impl Nav {
         }
     }
 
-    /// Leaves the app, or holds the prompt while work runs.
+    /// Leaves the app, unless work runs or playlists are unsaved.
     pub(in crate::nav) fn exit(&mut self, app: &App) -> Flow {
-        let Some(hold) = held(app, Leave::Exit) else { return Flow::Exit };
-        self.open(hold);
-        Flow::Stay
+        if let Some(hold) = held(app, Leave::Exit) {
+            self.open(hold);
+            return Flow::Stay;
+        }
+        if self.music.holds_closing(app) { Flow::Stay } else { Flow::Exit }
     }
 
     #[optimize(size)]

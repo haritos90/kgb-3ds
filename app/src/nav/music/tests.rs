@@ -16,6 +16,7 @@ mod live_library_edge;
 mod marquee;
 mod opening;
 mod playlists;
+mod playlists_closing;
 mod playlists_early;
 mod playlists_glance;
 mod playlists_kept;

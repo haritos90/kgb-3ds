@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use ui::Label;
 
-use super::when_done::Words;
+use super::when_done::{Leave, Words};
 use super::{Ask, Flow, Nav, confirm};
 use crate::app::App;
 use crate::platform::UpdateStage;
@@ -65,8 +65,13 @@ impl Nav {
         }
         self.plan.follow(&app.state);
         if self.holds_text() {
+            self.music.stay_open();
             self.ask_to_save(app);
             return false;
+        }
+        if self.music.is_closing_due(app) {
+            let Some(hold) = confirm::held(app, Leave::Exit) else { return true };
+            self.open(hold);
         }
         if std::mem::take(&mut self.waiting).is_install_due {
             app.install_update();

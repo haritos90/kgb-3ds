@@ -1,0 +1,147 @@
+//! START while a playlist edit is not saved yet.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use server::card::dirs;
+use server::lock::LockExt;
+use server::music::playlists::Playlists;
+use server::state::{Job, JobEnd, Kind, Reach, Subject};
+use server::storage::PLAYLISTS_FILE;
+use ui::model::Key;
+
+use super::super::playlists::Io;
+use super::music;
+use crate::nav::Flow;
+use crate::nav::confirm::Ask;
+use crate::period::CLOSE_WAIT;
+use crate::tests::{Bench, SlowFs};
+use crate::whole::FsExt;
+
+const SONG: &str = "/music/a.wav";
+
+/// Lists already read; every save from here runs apart.
+fn read(name: &str) -> Bench {
+    let mut bench = music(name, &["a.wav"]);
+    bench.screens_at_rest();
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    bench
+}
+
+/// Whether START closes the app in the same pass.
+fn start(bench: &mut Bench) -> bool {
+    matches!(bench.press(Key::Start), Flow::Exit)
+}
+
+fn is_leaving(bench: &mut Bench) -> bool {
+    bench.nav.is_leaving(&bench.app)
+}
+
+fn is_starred_on_card(bench: &Bench) -> bool {
+    let saved = Playlists::default();
+    saved.load(bench.app.sd.as_ref(), &bench.app.state);
+    saved.is_favorite(SONG)
+}
+
+#[test]
+fn playlists_a_first_save_that_fails_at_closing_is_told_and_start_closes_then() {
+    // A tick may tell it before the pass does.
+    for is_ticked in [false, true] {
+        let mut bench = read(&format!("music-closing-refused-{is_ticked}"));
+        let card = SlowFs::new(bench.app.sd.clone());
+        bench.app.sd = card.clone();
+        card.refused.locked().push("create");
+        let held = bench.fake.lane_pause.hold();
+        bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+        assert!(!start(&mut bench), "the save has not answered");
+        // The passes go on, and an impatient START changes nothing.
+        assert!(!is_leaving(&mut bench) && !start(&mut bench) && !is_leaving(&mut bench));
+        assert_eq!(bench.toast(), None);
+        drop(held);
+        bench.fake.workers.settle();
+        if is_ticked {
+            bench.nav.tick(&bench.app, true);
+        }
+        assert!(!is_leaving(&mut bench));
+        assert_eq!(bench.toast().as_deref(), Some("Playlists not saved: not enough space"));
+        assert!(!is_leaving(&mut bench));
+        assert!(start(&mut bench), "the second START closes");
+        bench.fake.workers.settle();
+        bench.app.music.quit();
+    }
+}
+
+#[test]
+fn playlists_a_save_that_works_closes_the_app_at_once() {
+    let mut bench = read("music-closing-saved");
+    let held = bench.fake.lane_pause.hold();
+    bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(is_leaving(&mut bench) && is_starred_on_card(&bench));
+    assert_eq!(bench.toast(), None);
+    // Without an edit nothing holds START.
+    assert!(!is_leaving(&mut bench) && start(&mut bench));
+    bench.app.music.quit();
+}
+
+#[test]
+fn playlists_a_card_that_hangs_holds_closing_only_so_long() {
+    let mut bench = read("music-closing-hangs");
+    let _held = bench.fake.lane_pause.hold();
+    let begun = bench.app.state.now();
+    let at = |bench: &Bench, after| bench.app.state.hold_clock(Some(begun + after));
+    at(&bench, Duration::ZERO);
+    bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    at(&bench, CLOSE_WAIT.checked_sub(Duration::from_millis(1)).unwrap());
+    // Pressed again, START does not wait anew.
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    at(&bench, CLOSE_WAIT);
+    assert!(is_leaving(&mut bench));
+    bench.app.music.quit();
+}
+
+#[test]
+fn playlists_an_early_edit_refused_at_closing_is_told_first() {
+    let mut bench = read("music-closing-early");
+    let songs = (0..2000).map(|at| format!("t\t/music/{at}.mp3\n")).collect::<Vec<_>>().concat();
+    bench.app.sd.mkdirs(dirs::APP).unwrap();
+    // Without its sum the file is read as damaged.
+    let full = format!("playlists\t1\np\tfavorites\ts\t\n{songs}");
+    bench.app.sd.write_all(PLAYLISTS_FILE, full.as_bytes()).unwrap();
+    (bench.nav.music.playlists, bench.nav.music.playlist_io) = (Arc::default(), Io::default());
+    assert!(bench.nav.music.playlists.toggle_favorite(SONG).unwrap());
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    bench.fake.workers.settle();
+    assert!(!is_leaving(&mut bench));
+    assert_eq!(bench.toast().as_deref(), Some("Not changed: the playlist is full"));
+    assert!(start(&mut bench));
+    bench.app.music.quit();
+}
+
+#[test]
+fn playlists_work_begun_while_start_waits_is_not_cut_off() {
+    let mut bench = read("music-closing-work");
+    let held = bench.fake.lane_pause.hold();
+    bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+    assert!(!start(&mut bench));
+    // A name being typed: START no longer counts.
+    let typing = bench.nav.music.ask_new_playlist(None, false);
+    bench.nav.act_on(&mut bench.app, typing);
+    assert!(bench.nav.holds_text() && !is_leaving(&mut bench));
+    bench.press(Key::B);
+    assert!(!bench.nav.holds_text());
+    bench.nav.music.toggle_favorite_now(&bench.app, "/music/b.wav");
+    assert!(!start(&mut bench));
+    let upload = Job::new(Kind::Upload, Subject::Path("/other/x.bin".into()));
+    let writing = bench.app.state.begin(upload, 1, Reach::Anywhere);
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(!is_leaving(&mut bench));
+    assert!(matches!(bench.nav.ask, Some(Ask::Hold { .. })), "asked, as START does while work runs");
+    writing.end(JobEnd::Done);
+    bench.app.music.quit();
+}

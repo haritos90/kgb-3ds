@@ -60,6 +60,8 @@ pub(in crate::nav::music) struct Io {
     pub(super) last_save_try: Option<Instant>,
     /// Whether the screens follow the saved lists already.
     pub(super) knows_saved: bool,
+    /// When START began to wait for a save.
+    pub(super) closing_since: Option<Instant>,
     /// Whether loaded rows wait to be drawn over early ones.
     pub(in crate::nav::music) has_undrawn: bool,
 }
