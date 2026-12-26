@@ -1,7 +1,15 @@
+#![expect(clippy::unwrap_used, reason = "a failure here stops the run")]
+
+mod support;
+
+use std::sync::Arc;
+
+use support::{bottom, sample};
+use ui::canvas::record;
 use ui::font::{BODY, BOLD};
 use ui::lang::NumberFormat;
 use ui::model::{Line, Tone};
-use ui::screens::{NAMES_ROOM, leaving, listed, listed_first, naming};
+use ui::screens::{NAMES_ROOM, NameRoom, file_name, leaving, listed, listed_files, listed_first, naming, naming_files};
 use ui::{Label, Language, Locale};
 
 const LANG: Language = Language::DEFAULT;
@@ -87,4 +95,61 @@ fn a_counted_line_takes_the_form_of_its_count() {
 fn a_bounded_list_counts_those_it_does_not_hold() {
     assert_eq!(listed_first(&["a.bin", "b.bin"], 2, LANG.locale()), "a.bin, b.bin");
     assert!(listed_first(&["a.bin", "b.bin"], 40, LANG.locale()).ends_with(" … and 38 more"));
+}
+
+/// Longer than any line has room for.
+const SAVE: &str = "Harbor Lights - The Keeper of the Northern Road (Europe) (En,Fr,De) (Rev 12).sav";
+
+#[test]
+fn a_questions_file_name_is_drawn_with_its_ending() {
+    for (question, room) in [
+        ("browse-ask-delete-icon", NameRoom::Heading),
+        ("browse-ask-paste-taken", NameRoom::Heading),
+        ("titles-panel-ask-name-launch", NameRoom::BesideIcon),
+    ] {
+        let mut screen = sample(question);
+        Arc::make_mut(screen.prompt.as_mut().unwrap()).name = file_name(SAVE, room);
+        record::start();
+        bottom(&screen);
+        let (lost, drawn) = record::finish_with_texts();
+        let lost: Vec<_> = lost.iter().filter(|clip| clip.whole.starts_with("Harbor")).collect();
+        assert!(lost.is_empty(), "{question}: shortened again: {lost:?}");
+        let shown = drawn.iter().find(|drawn| drawn.text.starts_with("Harbor")).unwrap();
+        assert!(shown.text.contains('…') && shown.text.ends_with("12).sav"), "{question}: {}", shown.text);
+    }
+}
+
+#[test]
+fn a_file_name_that_fits_stays_whole() {
+    let rooms = [
+        NameRoom::Heading,
+        NameRoom::BesideIcon,
+        NameRoom::Keys,
+        NameRoom::Title("Options"),
+        NameRoom::Note,
+        NameRoom::Notice,
+    ];
+    for room in rooms {
+        assert_eq!(file_name("boot.firm", room), "boot.firm");
+        let short = file_name(&SAVE.repeat(3), room);
+        assert!(short.starts_with("Harbor") && short.ends_with(").sav") && short.len() < SAVE.len(), "{short}");
+    }
+}
+
+#[test]
+fn one_file_keeps_its_ending_and_several_are_counted() {
+    let locale = LANG.locale();
+    assert!(listed_files(&[SAVE], locale).ends_with("12).sav"));
+    assert_eq!(listed_files(&["a.cia", "b.cia"], locale), "a.cia, b.cia");
+    assert!(listed_files(&[SAVE, "b.cia"], locale).ends_with(" … and 1 more"));
+}
+
+#[test]
+fn a_line_shortens_its_longest_file_name_first() {
+    let line = |from, to| naming_files(Label::NandRename, &[from, to], NameRoom::Heading, LANG);
+    assert_eq!(line("a.nds", "b.nds"), "Rename a.nds to b.nds");
+    let (long, both) = (line(SAVE, "b.nds"), line(SAVE, SAVE));
+    assert!(long.contains(".sav to ") && long.ends_with(" to b.nds"), "{long}");
+    assert!(both.contains(".sav to ") && both.ends_with(").sav"), "{both}");
+    assert!([long, both].iter().all(|line| BODY.width(line) <= NAMES_ROOM));
 }

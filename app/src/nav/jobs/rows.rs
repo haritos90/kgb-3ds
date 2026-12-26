@@ -4,16 +4,17 @@
 mod tests;
 
 use server::failure::Fault;
+use server::paths;
 use server::state::sections::{Row, Section};
 use server::state::{
     Finished, FinishedInstall, FinishedJob, InstallKind, Job, JobEnd, Kind as JobKind, Outcome, Phase, SaveNote,
-    StepKind, Transfer, Unfinished, Versions,
+    StepKind, Subject, Transfer, Unfinished, Versions,
 };
 use server::time::Formats;
 use server::titles::dsiware;
 use ui::Label;
 use ui::model::{Counts, JobDetail, JobRow, Kind, Line, Stage, Tone};
-use ui::screens::job_words;
+use ui::screens::{NameRoom, file_name, job_words};
 
 use crate::language;
 
@@ -78,8 +79,24 @@ fn shown_parts(job: &Job, versions: &Versions) -> (String, String) {
 }
 
 /// A job's name as listed, its folders left out.
-pub(super) fn shown_name(job: &Job, versions: &Versions) -> String {
+fn shown_name(job: &Job, versions: &Versions) -> String {
     shown_parts(job, versions).1
+}
+
+/// `shown` in `room`; a file's name keeps its ending.
+fn within(job: &Job, shown: String, room: NameRoom) -> String {
+    let is_file = match &job.subject {
+        Subject::Path(path) => shown.ends_with(paths::name(path)),
+        Subject::Name(name) => shown.ends_with(name.as_str()),
+        _ => false,
+    };
+    if is_file { file_name(&shown, room) } else { shown }
+}
+
+/// A job's name as the question about it shows it.
+pub(super) fn asked_name(transfer: &Transfer) -> String {
+    let job = transfer.job();
+    within(job, shown_name(job, &transfer.versions()), NameRoom::Heading)
 }
 
 /// The title alone; its label and versions stand beside it.
@@ -368,11 +385,15 @@ pub(super) fn detail(row: Row<'_>, id: usize, clock: (Formats, u64)) -> JobDetai
 
 /// A job's name alone, as its Options head it.
 pub(super) fn name(row: Row<'_>) -> String {
+    let room = NameRoom::Note;
     match row {
-        Row::Transfer(transfer) => shown_name(transfer.job(), &transfer.versions()),
-        Row::Finished(Finished::Job(job)) => shown_name(&job.job, &Versions::default()),
-        Row::Finished(Finished::Install(install)) => installed_name(install),
-        Row::Unfinished(kept) => kept.name.clone(),
+        Row::Transfer(transfer) => within(transfer.job(), shown_name(transfer.job(), &transfer.versions()), room),
+        Row::Finished(Finished::Job(job)) => within(&job.job, shown_name(&job.job, &Versions::default()), room),
+        Row::Finished(Finished::Install(install)) => match installed_name(install) {
+            file if file == install.name => file_name(&file, room),
+            title => title,
+        },
+        Row::Unfinished(kept) => file_name(&kept.name, room),
     }
 }
 

@@ -15,8 +15,9 @@ use server::titles::play_time::Played;
 use server::titles::ready;
 use server::toast::Toast;
 use ui::model::Icon;
+use ui::screens::NameRoom;
 
-use super::{Ask, Launch, Start, done, retro, with_titles};
+use super::{Ask, Launch, Start, asked_name, done, retro, with_titles};
 use crate::app::App;
 use crate::nav::Lane;
 use crate::nav::files::prompts::Blocked;
@@ -66,7 +67,7 @@ fn prepare_homebrew(
             if let Unfit::Broken(broken) = &unfit {
                 state.log(broken.note(path));
             }
-            Ask::Blocked { name, why: Blocked::Launch(unfit) }
+            Ask::Blocked { name: asked_name(&name, path, NameRoom::Heading), why: Blocked::Launch(unfit) }
         }
     }
 }
@@ -81,7 +82,10 @@ fn ds_ask(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path: &str, nam
     };
     match start {
         Ok(start) => Ask::Launch(Launch { name, start, icon, jobs: state.transfer_count() }),
-        Err(failure) => Ask::Blocked { name, why: Blocked::Launch(Unfit::Failure(failure)) },
+        Err(failure) => {
+            let name = asked_name(&name, path, NameRoom::Heading);
+            Ask::Blocked { name, why: Blocked::Launch(Unfit::Failure(failure)) }
+        }
     }
 }
 

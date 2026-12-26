@@ -8,6 +8,7 @@ use ui::model::{Key, Prompt, Tab, Touch};
 use crate::app::App;
 use crate::buttons::Buttons;
 use crate::nav::Keys;
+use crate::nav::confirm::tests::drawn;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::{answer, choose, confirm, files, finish_typing, listed, pass_guard, prompt, select};
 use crate::remote::Source;
@@ -240,6 +241,24 @@ fn a_copy_into_its_own_folder_keeps_both() {
     confirm(&mut bench);
     assert_eq!((read(&bench, "/a (2).txt"), read(&bench, "/a.txt")), ("data".into(), "data".into()));
     assert_eq!(bench.logged(), "COPY a.txt 4B: 1 renamed");
+}
+
+#[test]
+fn a_long_name_and_the_one_beside_it_show_how_they_end() {
+    let name = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).sav";
+    let mut bench = files("clash-long-name", &[name]);
+    bench.app.sd.mkdirs("/box").unwrap();
+    bench.app.sd.write_all(&format!("/box/{name}"), b"old").unwrap();
+    choose(&mut bench, name, Action::Copy);
+    choose(&mut bench, name, Action::Paste);
+    let texts = drawn(&mut bench, "Harbor");
+    assert!(texts.last().is_some_and(|text| text.ends_with(" (2).sav")), "{texts:?}");
+    bench.press(Key::B);
+    go_to(&mut bench, "/box");
+    choose(&mut bench, name, Action::Paste);
+    let texts = drawn(&mut bench, "Harbor");
+    let [.., taken, beside] = texts.as_slice() else { panic!("{texts:?}") };
+    assert!(taken.ends_with("12).sav") && beside.ends_with(" (2).sav"), "{texts:?}");
 }
 
 #[test]

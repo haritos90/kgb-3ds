@@ -19,7 +19,7 @@ use crate::text::Text;
 /// The title, then what it is for.
 const TITLE_TOP: i32 = 8;
 const LINE_TOP: i32 = 30;
-const ROOM: i32 = BOTTOM.0 - 2 * HEADER_LEFT;
+pub(super) const ROOM: i32 = BOTTOM.0 - 2 * HEADER_LEFT;
 /// The ring round the key in turn.
 const RING: i32 = 2 * HAIRLINE;
 /// The keys to press, centred under their caption.

@@ -2,6 +2,7 @@ use server::games::Facts;
 use server::platform::{Media, Title};
 use server::titles::families;
 use server::titles::mods::Mods;
+use ui::text::Text;
 
 use super::*;
 use crate::nav::tests::words;
@@ -58,4 +59,15 @@ fn a_game_files_question_says_whether_undo_keeps_all_that_goes() {
     assert_eq!(game_lines(105, true), ["Undo cannot keep them: no way back"]);
     assert_eq!(game_lines(110, true), ["Undo puts them back"]);
     assert!(game_lines(0, false).is_empty());
+}
+
+#[test]
+fn a_program_named_by_its_file_keeps_its_ending_and_its_size_in_the_list_of_files() {
+    let name = "Harbor Lights - The Keeper of the Northern Road (Rev 12).3dsx";
+    let file = HomebrewFile { path: format!("/3ds/Harbor/{name}"), size: 3_600_000, ..HomebrewFile::default() };
+    let listed = vec![roms::Removal { path: "/3ds/Harbor/data.bin".into(), size: 10 }];
+    let icon = Some(Arc::from(vec![0; 48 * 48]));
+    let room = UndoRoom { limit: 0, is_full: false };
+    let asked = Sheet::of_program(&file, Taken { listed, ..Taken::default() }, icon, room).prompt().name;
+    assert!(asked.contains("12).3dsx") && asked.ends_with("MB") && Text::Body.width(&asked) <= 218, "{asked}");
 }

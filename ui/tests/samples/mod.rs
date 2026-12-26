@@ -26,6 +26,7 @@ mod jobs;
 mod links;
 mod lists;
 pub mod log;
+mod long_names;
 pub mod motion;
 pub mod music;
 mod nand;

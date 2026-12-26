@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use server::failure::Failure;
+use server::paths;
 use server::platform::Fs;
 use server::state::{Note, Reach};
 use server::storage::joined::Storages;
@@ -11,6 +12,7 @@ use server::text::edit::{self, Draft, Over, Saved};
 use server::toast::Toast;
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
+use ui::screens::{self, NameRoom};
 
 use super::Wrote;
 use crate::app::App;
@@ -28,6 +30,11 @@ pub enum Then {
     Close,
     /// Out of the app.
     Exit,
+}
+
+/// The file's name in a question.
+fn named(path: &str) -> String {
+    screens::file_name(paths::name(path), NameRoom::Heading)
 }
 
 /// What a question says of the old version.
@@ -77,7 +84,7 @@ impl Unsaved {
             cancel: Command::new(Key::B, language::string(Label::ButtonKeepEditing)),
             confirm: Some(Command::new(Key::Y, language::string(Label::ButtonSave))),
             is_dangerous: self.is_nand,
-            ..base(language::text(Label::PromptSaveChanges), server::paths::name(&self.path), lines)
+            ..base(language::text(Label::PromptSaveChanges), &named(&self.path), lines)
         }
     }
 }
@@ -94,8 +101,8 @@ pub struct Changed {
 
 impl Changed {
     #[cfg(test)]
-    pub(in crate::nav) fn for_hint_test() -> Changed {
-        Changed { path: "/file".into(), since: None, then: None, keeps_old: false, is_nand: false }
+    pub(in crate::nav) fn for_test(path: &str) -> Changed {
+        Changed { path: path.into(), since: None, then: None, keeps_old: false, is_nand: false }
     }
 
     pub fn then(&self) -> Option<Then> {
@@ -115,7 +122,7 @@ impl Changed {
             cancel: Command::new(Key::B, language::string(Label::ButtonKeepEditing)),
             confirm: Some(Command::new(Key::Y, language::string(Label::ButtonReplace))),
             is_dangerous: self.is_nand,
-            ..base(language::text(Label::PromptReplaceChanged), server::paths::name(&self.path), lines)
+            ..base(language::text(Label::PromptReplaceChanged), &named(&self.path), lines)
         }
     }
 }

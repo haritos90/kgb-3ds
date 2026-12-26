@@ -38,7 +38,7 @@ struct Allowed {
 }
 
 /// Names and paths the screens shorten on purpose.
-const ALLOWED: [Allowed; 39] = [
+const ALLOWED: [Allowed; 40] = [
     allow(&["log*", "shot-*"], Screen::Top, (69, 45, 4, 165), "log lines cut their path midway"),
     allow(&["browse*", "shot-saved-list"], Screen::Top, (46, 50, 5, 150), "file names in the Files list"),
     allow(
@@ -109,7 +109,13 @@ const ALLOWED: [Allowed; 39] = [
     allow(&["browse-ask-*"], Screen::Bottom, (24, 42, 10, 60), "file names in prompts"),
     allow(&["home-link-*"], Screen::Bottom, (24, 40, 10, 80), "links shown by their host's end"),
     allow(
-        &["titles-panel-icon-uninstall-long", "titles-panel-delete-listed-long"],
+        &["browse-ask-name-taken", "browse-ask-name-extract"],
+        Screen::Bottom,
+        (125, 60, 80, 50),
+        "file names beside a question's tick",
+    ),
+    allow(
+        &["titles-panel-icon-uninstall-long", "titles-panel-delete-listed-long", "titles-panel-ask-name-delete"],
         Screen::Bottom,
         (24, 60, 17, 64),
         "a long path keeps its end",

@@ -1,5 +1,7 @@
 //! A list of names cut to one line.
 
+use super::writing::{clip, squeeze};
+use super::{choose, header, top, unlock};
 use crate::font::Cut;
 use crate::lang::{Label, Language, Locale};
 use crate::text::Text;
@@ -8,6 +10,65 @@ use crate::text::Text;
 pub const NAMES_ROOM: i32 = 260;
 /// Parts measured apart can sum a pixel short.
 const ROUNDING: i32 = 1;
+
+/// Where files are named, each with its own room.
+#[derive(Clone, Copy)]
+pub enum NameRoom<'a> {
+    /// A prompt's heading.
+    Heading,
+    /// The same, beside a title's icon.
+    BesideIcon,
+    /// The title over the keys to press.
+    Keys,
+    /// A sheet's title, before this note.
+    Title(&'a str),
+    /// A sheet's note, across from its title.
+    Note,
+    /// The title of the top screen's notice.
+    Notice,
+}
+
+impl NameRoom<'_> {
+    /// The heading, narrower when `has_icon`.
+    pub fn beside(has_icon: bool) -> Self {
+        if has_icon { NameRoom::BesideIcon } else { NameRoom::Heading }
+    }
+
+    fn measure(self) -> (Text, i32) {
+        match self {
+            NameRoom::Heading => (Text::Body, NAMES_ROOM),
+            NameRoom::BesideIcon => (Text::Body, NAMES_ROOM - choose::ICON_ROOM),
+            NameRoom::Keys => (Text::Title, unlock::ROOM),
+            NameRoom::Title(note) => (Text::Title, header::title_room(note)),
+            NameRoom::Note => (Text::Caption, header::NOTE_ROOM),
+            NameRoom::Notice => (top::NOTICE.title, top::NOTICE.room),
+        }
+    }
+}
+
+/// A file's name shortened in its middle, its ending kept.
+pub fn file_name(name: &str, room: NameRoom) -> String {
+    let (text, room) = room.measure();
+    clip(text, name, room, Cut::Middle).into_owned()
+}
+
+/// `label` around files' names, the longest shortened first.
+pub fn naming_files(label: Label, names: &[&str], room: NameRoom, language: Language) -> String {
+    let (text, room) = room.measure();
+    let own = text.width(&language.fill(label, &vec![""; names.len()])) + ROUNDING * names.len() as i32;
+    let mut widths: Vec<i32> = names.iter().map(|name| text.width(name)).collect();
+    squeeze(&mut widths, room - own);
+    let shown: Vec<_> = names.iter().zip(widths).map(|(name, width)| clip(text, name, width, Cut::Middle)).collect();
+    language.fill(label, &shown.iter().map(AsRef::as_ref).collect::<Vec<_>>())
+}
+
+/// Names for a prompt's heading; one alone keeps its ending.
+pub fn listed_files(names: &[&str], locale: Locale) -> String {
+    match names {
+        [only] => file_name(only, NameRoom::Heading),
+        _ => listed(names, locale),
+    }
+}
 
 /// Names joined by commas; what does not fit is counted.
 pub fn listed(names: &[&str], locale: Locale) -> String {

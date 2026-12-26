@@ -10,8 +10,9 @@ use server::titles::Family;
 use server::titles::ready::Readiness;
 use ui::Label;
 use ui::model::{Bottom, Key, List, Menu, MenuRow, Opens, Place, Tone};
-use ui::screens::MENU_WINDOW;
+use ui::screens::{MENU_WINDOW, NameRoom};
 
+use super::launch::asked_name;
 use super::panel::PENDING;
 use super::release::latest;
 use super::uninstall::Sheet;
@@ -345,9 +346,13 @@ impl State {
         };
         let listed = self.menu_rows();
         let rows: List<MenuRow> = self.action.list(listed.len(), MENU_WINDOW, |i| row(listed[i]));
+        let note = language::string(Label::HeadOptions);
+        let title = self.current_row().map_or_default(|row| {
+            asked_name(row.name(), self.current_path().unwrap_or_default(), NameRoom::Title(&note))
+        });
         Bottom::Menu(Menu {
-            title: self.current_row().map_or_default(|row| row.name().to_string()),
-            note: language::string(Label::HeadOptions),
+            title,
+            note,
             has_back: true,
             rows,
             shift: self.action.shift(listed.len(), MENU_WINDOW),

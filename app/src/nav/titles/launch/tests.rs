@@ -22,6 +22,7 @@ use crate::whole::FsExt;
 
 mod ds;
 mod installed;
+mod names;
 mod partial;
 mod retro;
 

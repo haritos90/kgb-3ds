@@ -15,8 +15,8 @@ pub struct Entering {
 
 impl Entering {
     #[cfg(test)]
-    pub(in crate::nav) fn for_hint_test() -> Entering {
-        Entering { item: Item { path: "/file".into(), size: 0, is_folder: false } }
+    pub(in crate::nav) fn for_test(path: &str) -> Entering {
+        Entering { item: Item { path: path.into(), size: 0, is_folder: false } }
     }
 
     pub fn prompt(&self) -> Prompt {

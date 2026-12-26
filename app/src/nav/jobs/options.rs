@@ -239,7 +239,7 @@ impl State {
     fn cancel_selected(&self, frame: &Frame, source: Source) -> Effect {
         let Some(transfer) = self.selected() else { return Effect::None };
         if matches!(transfer.job().kind, JobKind::Install | JobKind::Queued) {
-            let (id, name) = (transfer.id(), rows::shown_name(transfer.job(), &transfer.versions()));
+            let (id, name) = (transfer.id(), rows::asked_name(transfer));
             let deletes_part = transfer.holds_part();
             return Effect::Ask(Ask::CancelJob { id, name, title: Label::PromptCancelInstall, deletes_part });
         }

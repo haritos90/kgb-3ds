@@ -5,6 +5,7 @@ use std::iter::once;
 use std::sync::Arc;
 
 use server::failure::Failure;
+use server::paths;
 use server::platform::{Fs, Items, Media, Title};
 use server::roms::{self, Rom, SaveFile};
 use server::state::Note;
@@ -17,8 +18,9 @@ use server::titles::{Family, Removal};
 use server::toast::Toast;
 use ui::Label;
 use ui::model::{Choice, Command, Fact, Icon, Key, Line, Prompt, Tone};
-use ui::screens::{leaving, staying};
+use ui::screens::{NameRoom, leaving, naming_files, staying};
 
+use super::launch::asked_name;
 use super::{Page, State, own_id};
 use crate::app::App;
 use crate::language;
@@ -196,6 +198,11 @@ impl Sheet {
         Some(Sheet { name: family.name.clone(), icon, ticks, game: None, icons: Some(0), expected: Some(path) })
     }
 
+    /// Where its question names it.
+    fn room(&self) -> NameRoom<'static> {
+        NameRoom::beside(self.icon.is_some())
+    }
+
     /// The question that lists each file that goes.
     fn listing(&self, game: &GameFile, asked: Prompt) -> Prompt {
         let files = game.named();
@@ -204,9 +211,15 @@ impl Sheet {
         let lost = is_lost.then(|| Line::alone(forever(), Tone::Bad));
         let button = if is_lost { Label::ActionForget } else { Label::ButtonDelete };
         let warnings = lost.into_iter().chain(nand::icons_line(self.icons)).collect();
+        let size = language::size(game.whole());
+        let summary = [self.name.as_str(), &size];
         Prompt {
             title: language::counted(Label::PromptDeleteMany, files.len()),
-            name: language::fill(Label::FilesSummary, &[&self.name, &language::size(game.whole())]),
+            name: if self.name == paths::name(&game.path) {
+                naming_files(Label::FilesSummary, &summary, self.room(), language::current())
+            } else {
+                language::fill(Label::FilesSummary, &summary)
+            },
             lines: leaving(warnings, &files, &game.left(), language::locale()),
             confirm: Some(Command::new(Key::A, language::string(button))),
             ..asked
@@ -233,7 +246,10 @@ impl Sheet {
             title_warning: None,
             subtitle: String::new(),
             title: language::string(title),
-            name: self.name.clone(),
+            name: match &self.game {
+                Some(game) => asked_name(&self.name, &game.path, self.room()),
+                None => self.name.clone(),
+            },
             lines: Vec::new(),
             cancel: Command::new(Key::B, language::string(Label::ButtonKeep)),
             facts: Vec::new(),

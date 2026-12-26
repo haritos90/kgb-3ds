@@ -11,6 +11,7 @@ use ui::model::{
 use ui::picture::Scale;
 
 use super::dates;
+use super::long_names::heading;
 use super::picture;
 use super::texts::{capital, text};
 use super::{LONG_FILE, own};
@@ -454,7 +455,7 @@ fn prompts() -> Vec<(&'static str, BottomScreen)> {
         }
     };
     let extract = extracting("Themes.7z", "Themes");
-    let extract_long = extracting(THEME, "Sleeping Giants Valley Theme by Example__Maker (10020)");
+    let extract_long = extracting(&heading(THEME), "Sleeping Giants Valley Theme by Example__Maker (10020)");
     let repack = prompt(
         "Archive needs repacking",
         "Game Boy Advance set.7z",
@@ -472,7 +473,7 @@ fn prompts() -> Vec<(&'static str, BottomScreen)> {
     delete.is_dangerous = true;
     delete.cancel.label = own("Keep");
     let mut repack_long = repack.clone();
-    repack_long.name = own(LONG_FILE);
+    repack_long.name = heading(LONG_FILE);
     repack_long.facts[1].value = own("16 MB or less, and a bigger dictionary will not be read");
     repack_long.lines.push(Line::new(own("Or extract it on a computer first"), Tone::Muted));
     let mut delete_many = delete.clone();

@@ -13,7 +13,7 @@ use server::undo::{self, Item};
 use ui::Label;
 use ui::model::{Choice, Command, Key, Line, Prompt, Tone};
 use ui::picture::PictureError;
-use ui::screens;
+use ui::screens::{self, NameRoom};
 
 use super::card::CardAction;
 use super::counting::SaveHint;
@@ -211,7 +211,7 @@ pub fn install(
         charge.map(|charge| Line::new(language::fill(Label::PromptBattery, &[&charge.to_string()]), Tone::Warn));
     let left = match skipped {
         [] => None,
-        [one] => Some(language::fill(Label::PromptSkippedOne, &[one])),
+        [one] => Some(kinds::naming(Label::PromptSkippedOne, one)),
         many => Some(language::counted(Label::PromptSkippedMany, many.len())),
     };
     let older_line = older.map(|line| Line::new(line.to_string(), Tone::Plain));
@@ -237,7 +237,7 @@ pub fn install(
         choices: vec![tick(Label::PromptDeleteAfterInstall, String::new(), deletes_source)],
         alternative: Some(Command::new(Key::Select, language::string(Label::ButtonSelect))),
         confirm: Some(Command::new(Key::A, language::string(confirm))),
-        ..base(&title, &screens::listed(&names, language::locale()), lines)
+        ..base(&title, &screens::listed_files(&names, language::locale()), lines)
     }
 }
 
@@ -261,7 +261,11 @@ pub fn extract(path: &str, contents: Option<Contents>, free: Option<u64>, how: U
         choices,
         alternative: Some(Command::new(Key::Select, language::string(Label::ButtonSelect))),
         confirm: Some(Command::new(Key::A, language::string(Label::ButtonExtract))),
-        ..base(language::text(Label::PromptExtractTitle), paths::name(path), Vec::new())
+        ..base(
+            language::text(Label::PromptExtractTitle),
+            &screens::file_name(paths::name(path), NameRoom::Heading),
+            Vec::new(),
+        )
     }
 }
 
@@ -282,7 +286,7 @@ pub fn delete_long(paths: &[String], weight: Weight, undone: Undone) -> Prompt {
         bytes if bytes > 0 && undone.frees() => language::fill(Label::PromptFrees, &[&language::size(bytes)]),
         _ => kinds::items(weight.items),
     };
-    let mut prompt = long(&screens::listed(&names, language::locale()), size);
+    let mut prompt = long(&screens::listed_files(&names, language::locale()), size);
     prompt.lines.extend(undone.line(paths.len()));
     prompt
 }
@@ -393,7 +397,14 @@ pub fn blocked(name: &str, why: &Blocked) -> Prompt {
         }
         Blocked::Crash { running } => (language::text(Label::PromptCannotCrash), Vec::new(), still_running(running)),
     };
-    Prompt { facts, cancel: back, ..base(title, name, lines) }
+    let name = match why {
+        // These may name a game, not a file.
+        Blocked::Card(..) | Blocked::Launch(_) | Blocked::Core(..) | Blocked::Ending(..) => name.to_string(),
+        // A link, which only a slash tells from a file.
+        Blocked::Install(_) if name.contains('/') => name.to_string(),
+        _ => screens::file_name(name, NameRoom::Heading),
+    };
+    Prompt { facts, cancel: back, ..base(title, &name, lines) }
 }
 
 #[cfg(test)]

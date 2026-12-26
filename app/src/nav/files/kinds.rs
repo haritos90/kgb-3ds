@@ -6,6 +6,7 @@ use server::platform::Entry;
 use server::state::{Subject, Transfer};
 use ui::Label;
 use ui::model::FileKind;
+use ui::screens::{self, NameRoom};
 
 use crate::language;
 
@@ -120,6 +121,11 @@ pub fn items(count: u64) -> String {
 /// The one item's name, or how many there are.
 pub fn name_or_count(paths: &[String]) -> String {
     Subject::of(paths).text(language::locale())
+}
+
+/// The question's line `label` about the file `name`.
+pub fn naming(label: Label, name: &str) -> String {
+    screens::naming_files(label, &[name], NameRoom::Heading, language::current())
 }
 
 /// Such as "1 file" or "14 files".

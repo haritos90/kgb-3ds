@@ -14,8 +14,9 @@ use server::time;
 use server::titles::play_time::{self, Played};
 use server::titles::started::{self, Jump};
 use ui::model::Icon;
+use ui::screens::NameRoom;
 
-use super::{Ask, Effect, Launch, Outcome, Prep, Start, with_titles};
+use super::{Ask, Effect, Launch, Outcome, Prep, Start, asked_name, with_titles};
 use crate::app::App;
 use crate::nav::files::prompts::Blocked;
 use crate::platform::Platform;
@@ -178,7 +179,7 @@ fn asked(
                 Some(system) if failure == Failure::CoreMissing => no_core(plat, system, path),
                 _ => Blocked::Launch(Unfit::Failure(failure)),
             };
-            Ask::Blocked { name, why }
+            Ask::Blocked { name: asked_name(&name, path, NameRoom::Heading), why }
         }
     }
 }

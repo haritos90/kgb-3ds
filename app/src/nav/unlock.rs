@@ -8,6 +8,7 @@ use server::storage::protected::{self, Protected, Protection, TWL_SYSTEM_KEYS};
 use server::storage::{Change, Storage};
 use ui::Label;
 use ui::model::{Bottom, Hint, Key, KeySequence, Line, SEQUENCE_KEYS, Tone};
+use ui::screens::NameRoom;
 
 use super::{Ask, Flow, Keys, Nav, nand};
 use crate::app::App;
@@ -95,20 +96,20 @@ impl Unlock {
 fn unlocking(app: &App, change: &Change) -> KeySequence {
     let minutes = NAND_UNLOCK.as_secs() / 60;
     let reason = Line::new(language::counted(Label::SequenceUnlocks, minutes as usize), Tone::Warn);
-    KeySequence::new(nand::line(change), reason, TWL_SYSTEM_KEYS, |bytes| app.plat.random(bytes))
+    KeySequence::new(nand::asked(change, NameRoom::Keys), reason, TWL_SYSTEM_KEYS, |bytes| app.plat.random(bytes))
 }
 
 /// The keys a guarded path in `change` needs.
 fn sequence(app: &App, change: &Change) -> Option<KeySequence> {
     let found = protected::protection(change)?;
-    let count = found.protection.keys();
-    Some(KeySequence::new(nand::line(change), reason(change, &found), count, |bytes| app.plat.random(bytes)))
+    let (asked, count) = (nand::asked(change, NameRoom::Keys), found.protection.keys());
+    Some(KeySequence::new(asked, reason(change, &found), count, |bytes| app.plat.random(bytes)))
 }
 
 /// An unguarded save's keys: the fewest, its storage the reason.
 fn saving(app: &App, change: &Change, path: &str) -> Option<KeySequence> {
     let reason = Line::new(language::text(Storage::of(path)?.label()), Tone::Warn);
-    Some(KeySequence::new(nand::line(change), reason, TWL_SYSTEM_KEYS, |bytes| app.plat.random(bytes)))
+    Some(KeySequence::new(nand::asked(change, NameRoom::Keys), reason, TWL_SYSTEM_KEYS, |bytes| app.plat.random(bytes)))
 }
 
 /// Why the path matters; named when the change spans more.

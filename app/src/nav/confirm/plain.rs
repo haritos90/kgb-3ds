@@ -3,7 +3,7 @@
 use server::platform::Power;
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
-use ui::screens;
+use ui::screens::{self, NameRoom};
 
 use super::Ask;
 use crate::language;
@@ -57,7 +57,7 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
                 many => language::counted(Label::PromptDeleteMany, many),
             };
             let lines = leaving_lines(ask, paths.len(), *folders, weight.bytes);
-            question(&title, &screens::listed(&names, language::locale()), lines, Label::ButtonDelete, true)
+            question(&title, &screens::listed_files(&names, language::locale()), lines, Label::ButtonDelete, true)
         }
         Ask::ShrinkUndo { name, leaving, .. } => {
             let title = if name.is_empty() { Label::PromptUndoOff } else { Label::PromptUndoSmaller };
@@ -83,7 +83,8 @@ pub(super) fn prompt(ask: &Ask, is_busy: bool) -> Option<Prompt> {
         }
         Ask::DeleteDownload { name, size, .. } => {
             let frees = muted(language::fill(Label::PromptFrees, &[&language::size(*size)]));
-            question(language::text(Label::PromptDeleteDownload), name, vec![frees], Label::ButtonDelete, true)
+            let name = screens::file_name(name, NameRoom::Heading);
+            question(language::text(Label::PromptDeleteDownload), &name, vec![frees], Label::ButtonDelete, true)
         }
         Ask::CancelUpdate => {
             question(language::text(Label::PromptCancelUpdate), "", vec![], Label::ButtonCancelIt, true)

@@ -14,7 +14,7 @@ use ui::screens;
 use super::manager::Clipboard;
 use super::prompts::{base, tick};
 use super::weighing::Weighing;
-use super::{Ask, State};
+use super::{Ask, State, kinds};
 use crate::app::App;
 use crate::language;
 use crate::remote::Source;
@@ -77,8 +77,9 @@ fn taken(listed: &[Entry], sources: &[String], target: &str, is_moving: bool) ->
 
 impl Clash {
     #[cfg(test)]
-    pub(in crate::nav) fn for_hint_test() -> Clash {
-        Clash { is_lost: false, ..Clash::ending("/from/file".into(), "/to/file") }
+    pub(in crate::nav) fn for_test(name: &str) -> Clash {
+        let old = paths::join("/to", name);
+        Clash { is_lost: false, names: vec![name.into()], ..Clash::ending(paths::join("/from", name), &old) }
     }
 
     /// A copy of `source` over `old`, which undo cannot keep.
@@ -149,7 +150,7 @@ impl Clash {
     /// B cancels, X skips, Y replaces or keeps both.
     pub fn prompt(&self) -> Prompt {
         let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
-        let name = screens::listed(&names, language::locale());
+        let name = screens::listed_files(&names, language::locale());
         if self.is_home() {
             return self.copy_here(&name);
         }
@@ -182,7 +183,7 @@ impl Clash {
     /// A copy into its own folder can only keep both.
     fn copy_here(&self, name: &str) -> Prompt {
         let line = match &self.beside {
-            Some(beside) => language::fill(Label::PromptCopyNamed, &[beside]),
+            Some(beside) => kinds::naming(Label::PromptCopyNamed, beside),
             None => language::string(Label::PromptCopiesNumbered),
         };
         Prompt {

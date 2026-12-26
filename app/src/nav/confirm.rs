@@ -2,6 +2,8 @@
 
 mod answer;
 mod plain;
+#[cfg(test)]
+pub(super) mod tests;
 
 use std::mem;
 use std::sync::Arc;

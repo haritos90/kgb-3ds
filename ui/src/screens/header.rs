@@ -18,9 +18,23 @@ const BUTTON_MOST: i32 = 150;
 pub(super) const BACK_WIDTH: i32 = 44;
 pub(super) const BACK: Rect = rect(HEADER_LEFT, HEADER_BUTTON_TOP, BACK_WIDTH, HEADER_BUTTON_HEIGHT);
 pub(super) const BACK_TOUCH: Rect = rect(0, 0, 58, HEADER_HEIGHT);
+/// Where a title starts beside the back button.
+const TITLE_LEFT: i32 = BACK.right() + COLUMN_GAP;
+/// The widest note beside such a title.
+pub(super) const NOTE_ROOM: i32 = note_room(TITLE_LEFT);
 /// A wrapped title's lines, and their height.
 const LINES: usize = 2;
 const LINE_HEIGHT: i32 = 14;
+
+/// The widest note, its title starting at `x`.
+const fn note_room(x: i32) -> i32 {
+    (HEADER_RIGHT - HEADER_LEFT - x) / 2
+}
+
+/// Room for a title between the back button and `note`.
+pub(super) fn title_room(note: &str) -> i32 {
+    HEADER_RIGHT - Text::Caption.width(note).min(NOTE_ROOM) - COLUMN_GAP - TITLE_LEFT
+}
 
 /// How a title wider than its room shows.
 #[derive(Clone, Copy)]
@@ -78,9 +92,9 @@ impl<'a> Header<'a> {
 
     /// Whether a description fits under a one-line title.
     fn is_described(&self) -> bool {
-        let x = if self.has_back { BACK.right() + COLUMN_GAP } else { HEADER_LEFT };
-        let room = (HEADER_RIGHT - HEADER_LEFT - x) / 2;
-        let note = if self.note.is_empty() { 0 } else { Text::Caption.width(&self.note).min(room) + COLUMN_GAP };
+        let x = if self.has_back { TITLE_LEFT } else { HEADER_LEFT };
+        let note =
+            if self.note.is_empty() { 0 } else { Text::Caption.width(&self.note).min(note_room(x)) + COLUMN_GAP };
         let fits = Text::Value.width(&self.title) <= self.right - note - x;
         matches!(self.fit, Fit::Wrap) && !self.under.is_empty() && fits
     }
@@ -164,13 +178,12 @@ fn frame(canvas: &mut Canvas, edge: i32, note: &str, has_back: bool, band: i32) 
     let mut x = HEADER_LEFT;
     if has_back {
         button::draw(canvas, &Button::back(BACK));
-        x = BACK.right() + COLUMN_GAP;
+        x = TITLE_LEFT;
     }
     let mut right = edge;
     if !note.is_empty() {
-        let room = (HEADER_RIGHT - HEADER_LEFT - x) / 2;
-        right =
-            put_right(canvas, Text::Caption, edge, middle_baseline(Text::Caption, 0, band), room, note) - COLUMN_GAP;
+        right = put_right(canvas, Text::Caption, edge, middle_baseline(Text::Caption, 0, band), note_room(x), note)
+            - COLUMN_GAP;
     }
     (x, right)
 }

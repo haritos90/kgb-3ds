@@ -5,6 +5,7 @@ use server::storage::Change;
 use server::titles::forwarder;
 use ui::Label;
 use ui::model::{Command, Key, Line, Prompt, Tone};
+use ui::screens::{self, NameRoom};
 
 use super::files::kinds;
 use crate::app::App;
@@ -40,7 +41,12 @@ pub fn enable() -> Prompt {
 /// Before a file in NAND's memory opens in the editor.
 pub fn edit(name: &str) -> Prompt {
     let danger = Line::new(language::string(Label::NandWarning), Tone::Bad);
-    let mut prompt = warning(Label::NandEditTitle, name.to_string(), danger, (Key::Y, Label::NandContinue));
+    let mut prompt = warning(
+        Label::NandEditTitle,
+        screens::file_name(name, NameRoom::Heading),
+        danger,
+        (Key::Y, Label::NandContinue),
+    );
     prompt.lines.push(Line::new(language::string(Label::PromptNandNoUndo), Tone::Warn));
     prompt
 }
@@ -48,7 +54,7 @@ pub fn edit(name: &str) -> Prompt {
 /// Before a change inside the SD card's title data.
 pub fn title_data(change: &Change) -> Prompt {
     let line = Line::new(language::string(Label::TitleDataWarning), Tone::Warn);
-    warning(Label::TitleDataTitle, self::line(change), line, (Key::Y, Label::NandContinue))
+    warning(Label::TitleDataTitle, asked(change, NameRoom::Heading), line, (Key::Y, Label::NandContinue))
 }
 
 /// Says that `count` HOME Menu icons will stop working.
@@ -78,13 +84,30 @@ pub fn icons_line(count: Option<usize>) -> Option<Line> {
 
 /// Before a move or rename that takes `count` forwarders' games.
 pub fn icons(change: &Change, count: usize) -> Prompt {
-    warning(Label::PromptIconsTitle, line(change), icons_warning(count), (Key::Y, Label::NandContinue))
+    warning(
+        Label::PromptIconsTitle,
+        asked(change, NameRoom::Heading),
+        icons_warning(count),
+        (Key::Y, Label::NandContinue),
+    )
 }
 
 /// What the change will do, such as "Delete movable.sed".
 pub fn line(change: &Change) -> String {
+    let (label, names) = told(change);
+    language::fill(label, &names.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The same within `room`, each file's ending kept.
+pub fn asked(change: &Change, room: NameRoom) -> String {
+    let (label, names) = told(change);
+    screens::naming_files(label, &names.iter().map(String::as_str).collect::<Vec<_>>(), room, language::current())
+}
+
+/// The words for `change`, and the names they take.
+fn told(change: &Change) -> (Label, Vec<String>) {
     let name = |path: &String| paths::name(path).to_string();
-    let (label, fills) = match change {
+    match change {
         Change::Delete { paths, .. } => (Label::NandDelete, vec![kinds::name_or_count(paths)]),
         Change::Copy { sources, .. } => (Label::NandPaste, vec![kinds::name_or_count(sources)]),
         Change::Move { sources, .. } => (Label::NandMove, vec![kinds::name_or_count(sources)]),
@@ -94,7 +117,5 @@ pub fn line(change: &Change) -> String {
         Change::SaveEdit { path, .. } => (Label::NandSaveEdit, vec![name(path)]),
         Change::Extract { archive, .. } => (Label::NandExtract, vec![name(archive)]),
         Change::Install { paths, .. } => (Label::NandInstall, vec![kinds::name_or_count(paths)]),
-    };
-    let fills: Vec<&str> = fills.iter().map(String::as_str).collect();
-    language::fill(label, &fills)
+    }
 }

@@ -10,6 +10,7 @@ use server::storage::{Change, OnClash, Storage};
 use server::undo::{self, Kind};
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key, LineField};
+use ui::screens::{self, NameRoom};
 
 use super::change::refuses_secret;
 use super::clash::pasting;
@@ -453,9 +454,10 @@ impl State {
     pub(super) fn actions_bottom(&self, frame: &Frame, cursor: usize, from: Origin) -> Bottom {
         let scope = self.scope(frame, from);
         let note = match (from, self.manager.marked.len()) {
-            (Origin::List, 0) | (Origin::Picture, _) => {
-                self.entries.get(self.file.cursor()).map_or_default(|entry| entry.name.clone())
-            }
+            (Origin::List, 0) | (Origin::Picture, _) => self
+                .entries
+                .get(self.file.cursor())
+                .map_or_default(|entry| screens::file_name(&entry.name, NameRoom::Note)),
             (Origin::List, marked) => language::fill(Label::FilesSelected, &[&language::count(marked as u64)]),
         };
         let cell = |action: &Action| Cell {

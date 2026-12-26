@@ -20,7 +20,7 @@ fn unpacking(deletes_after: bool) -> Ask {
 
 /// A paste onto a taken name, with no undo space.
 fn pasting(keeps_both: bool) -> Ask {
-    let mut clash = Clash::for_hint_test();
+    let mut clash = Clash::for_test("file");
     (clash.is_lost, clash.keeps_both) = (true, keeps_both);
     Ask::Clash(clash)
 }

@@ -8,6 +8,7 @@ use server::platform::Worker;
 use server::state::{Note, State};
 use ui::Label;
 use ui::model::{Choice, Command, Key, Line, LineField, Prompt, Tone};
+use ui::screens::{self, NameRoom};
 
 use super::confirm::Ask;
 use super::files::prompts::{self, Blocked};
@@ -95,7 +96,10 @@ fn rows<S: AsRef<str>>(links: &[S], most: usize) -> Vec<Line> {
         && let Some(site) = asked_site(link.as_ref())
     {
         let name = Some(last_part(link.as_ref())).filter(|name| !name.is_empty());
-        return [Line::link(site, "")].into_iter().chain(name.map(|name| Line::new(name, Tone::Plain))).collect();
+        return [Line::link(site, "")]
+            .into_iter()
+            .chain(name.map(|name| Line::new(screens::file_name(&name, NameRoom::Heading), Tone::Plain)))
+            .collect();
     }
     let fits = if links.len() <= most { links.len() } else { most - 1 };
     let row = |link: &S| match asked_site(link.as_ref()) {

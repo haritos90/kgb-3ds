@@ -6,6 +6,7 @@ use server::lock::LockExt;
 use server::state::{Phase, Transfer};
 use ui::Label;
 use ui::model::{Bottom, Command, Key, Line, Notice, Progress, Tone, Top};
+use ui::screens::{self, NameRoom};
 
 use super::{Effect, Keys, State, kinds};
 use crate::app::App;
@@ -42,7 +43,12 @@ impl Watching {
     fn notice(&self) -> Notice {
         let transfer = &self.transfer;
         let progress = (!transfer.is_queued()).then(|| Progress { done: transfer.done(), total: transfer.total() });
-        Notice { title: self.title.clone(), lines: self.lines(), progress, ..self.keys() }
+        Notice {
+            title: screens::file_name(&self.title, NameRoom::Notice),
+            lines: self.lines(),
+            progress,
+            ..self.keys()
+        }
     }
 
     /// Move to background and Cancel; Cancel stays pressed while stopping.
@@ -102,7 +108,7 @@ impl State {
         match &self.watching {
             Some(watching) if keys.is_pressed(Key::X) => Effect::Ask(Ask::CancelJob {
                 id: watching.transfer.id(),
-                name: watching.title.clone(),
+                name: screens::file_name(&watching.title, NameRoom::Heading),
                 title: Label::PromptCancelDelete,
                 deletes_part: false,
             }),

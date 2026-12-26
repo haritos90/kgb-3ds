@@ -11,6 +11,7 @@ use super::{Converting, Work};
 use crate::app::App;
 use crate::buttons::Buttons;
 use crate::nav::Keys;
+use crate::nav::confirm::tests::drawn;
 use crate::nav::files::Page;
 use crate::nav::files::looks::{Found, Item, Look};
 use crate::nav::files::queue::Queued;
@@ -204,4 +205,15 @@ fn only_the_console_vouches_for_an_image_it_installs() {
         };
         assert_eq!(chosen, vouched, "{source:?}");
     }
+}
+
+#[test]
+fn the_page_names_a_long_image_by_how_it_ends() {
+    let mut bench = convert_page("convert-long-name");
+    let files = &mut bench.nav.files;
+    let mut entry = files.entries[0].clone();
+    entry.name = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).3ds".into();
+    files.converting.as_mut().unwrap().image = Item::new(&files.dir, &entry);
+    let named = drawn(&mut bench, "Harbor");
+    assert!(named[0].ends_with("12).3ds"), "{named:?}");
 }

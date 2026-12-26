@@ -14,6 +14,7 @@ use ui::model::{Key, Tone};
 
 use super::*;
 use crate::language;
+use crate::nav::confirm::tests::drawn;
 use crate::nav::files::manager::Measured;
 use crate::nav::tests::{choose, confirm, files, fill_card, prompt, select};
 use crate::platform::Platform;
@@ -259,4 +260,21 @@ fn icons_are_counted_once_the_title_list_is_read() {
     let lines = said(&mut bench);
     assert!(lines.contains(&(language::counted(Label::PromptIconsBreak, 1), Tone::Warn)), "{lines:?}");
     assert!(!lines.contains(&unread));
+}
+
+#[test]
+fn the_options_name_a_file_by_how_it_ends_and_count_several() {
+    let name = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).cia";
+    let mut bench = files("options-long-name", &[name, "a.cia"]);
+    select(&mut bench, name);
+    bench.press(Key::X);
+    let named = drawn(&mut bench, "Harbor");
+    assert!(named.len() == 1 && named[0].ends_with("12).cia"), "{named:?}");
+    bench.press(Key::B);
+    for one in [name, "a.cia"] {
+        select(&mut bench, one);
+        bench.press(Key::Select);
+    }
+    bench.press(Key::X);
+    assert_eq!(drawn(&mut bench, "selected"), ["2 selected"]);
 }

@@ -11,7 +11,7 @@ use super::rows::Rows;
 use super::select::{self, Ring};
 use super::sheet::{self, Spacing};
 use super::thumb::scaled;
-use super::writing::{below, clip, middle_baseline, put, put_right};
+use super::writing::{below, clip, middle_baseline, put};
 use crate::canvas::Canvas;
 use crate::font::Cut;
 use crate::model::{Choice, Key, Prompt, Tone, Touch};
@@ -22,6 +22,8 @@ const ICON_SIDE: i32 = 32;
 const ICON_SOURCE: usize = TITLE_ICON as usize;
 const ICON_RADIUS: i32 = 6;
 const ICON_GAP: i32 = 10;
+/// What an icon takes from the name's row.
+pub(super) const ICON_ROOM: i32 = ICON_SIDE + ICON_GAP;
 pub(super) const NAME_HEIGHT: i32 = 15;
 pub(super) const TITLE_HEIGHT: i32 = 18;
 /// A wrapped title's second row, and a subtitle's rows.
@@ -324,15 +326,10 @@ fn choice(canvas: &mut Canvas, rect: Rect, (ch, mark): (&Choice, Mark)) {
     let mut right = rect.right() - ROW_PAD;
     if !ch.value.is_empty() {
         let spare = rect.w - 4 * ROW_PAD - MARK_SIDE - Text::Body.width(&ch.label);
-        let room = spare.max(VALUE_WIDTH);
-        right = put_right(
-            canvas,
-            Text::Compact.inked(ink),
-            right,
-            middle_baseline(Text::Compact, rect.y, rect.h),
-            room,
-            &ch.value,
-        ) - ROW_PAD;
+        // A file's name keeps its ending.
+        let value = clip(Text::Compact, &ch.value, spare.max(VALUE_WIDTH), Cut::Middle);
+        let base = middle_baseline(Text::Compact, rect.y, rect.h);
+        right = canvas.text_right(Text::Compact.inked(ink), right, base, &value) - ROW_PAD;
     }
     let left = rect.x + ROW_PAD + MARK_SIDE + ROW_PAD;
     canvas.text(
@@ -353,7 +350,7 @@ fn header(canvas: &mut Canvas, prompt: &Prompt, layout: &Layout) {
         let y = top + (layout.head - ICON_SIDE) / 2;
         icon_frame(canvas, rect(x, y, ICON_SIDE, ICON_SIDE), ICON_RADIUS, colors.sheet_frame);
         scaled(canvas, (x, y), icon, (ICON_SOURCE, ICON_SIDE as usize));
-        x += ICON_SIDE + ICON_GAP;
+        x += ICON_ROOM;
     }
     let room = layout.card.right() - layout.pad - x;
     let (title, subtitle) = (&layout.texts.title, &layout.texts.subtitle);

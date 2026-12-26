@@ -86,7 +86,9 @@ pub use jobs::{JOB_HEADING_HEIGHT, JOB_ROW_HEIGHT, JOBS_WINDOW, job_words, jobs_
 pub use keyboard::{KEY_PITCH, words_shown};
 pub use leaving::{leaving, staying};
 pub use log_rows::{LogBounds, LogEntry, LogRows};
-pub use names::{NAMES_ROOM, listed, listed_all, listed_first, naming, naming_all};
+pub use names::{
+    NAMES_ROOM, NameRoom, file_name, listed, listed_all, listed_files, listed_first, naming, naming_all, naming_files,
+};
 pub use note::draw_note;
 #[cfg(test)]
 pub(crate) use pager::wrap_spans;

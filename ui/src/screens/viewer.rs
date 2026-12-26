@@ -7,7 +7,7 @@ use super::header::Header;
 use super::measure::{BODY_TOP, CARD_PADDING, CARD_WIDTH, GROUP_GAP, HINT_BAR, MARGIN};
 use super::page::{Frame, Page, Shape};
 use super::parts::{Rect, rect};
-use super::writing::{below, clip, put};
+use super::writing::{below, clip, put, put_cut};
 use super::{BOTTOM, TOP};
 use crate::canvas::Canvas;
 use crate::font::Cut;
@@ -110,7 +110,8 @@ impl Page for ShotScreen {
 fn sheet(canvas: &mut Canvas, picture_controls: &PictureControls) {
     panel(canvas, SHEET);
     let (left, width) = (SHEET.x + CARD_PADDING, SHEET.w - 2 * CARD_PADDING);
-    put(canvas, Text::Title, left, below(Text::Title, SHEET.y + CARD_PADDING), width, &picture_controls.name);
+    let title = below(Text::Title, SHEET.y + CARD_PADDING);
+    put_cut(canvas, Text::Title, (left, title, width), &picture_controls.name, Cut::Middle);
     let base = below(Text::Caption, SHEET.y + FACTS_TOP);
     let mut x = left;
     for fact in &picture_controls.facts {

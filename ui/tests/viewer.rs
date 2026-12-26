@@ -6,6 +6,7 @@ mod support;
 use support::*;
 use ui::Language;
 use ui::canvas::Canvas;
+use ui::canvas::record;
 use ui::model::{BottomScreen, Key, Touch};
 use ui::palette::{Palette, Theme, ThemePalette};
 use ui::screens::{BOTTOM, Point, Press, TOP, draw_bottom};
@@ -89,4 +90,14 @@ fn a_zoomed_window_leaves_the_key_line_below_it() {
     assert_eq!(zoomed.pixel(2, 230), packed(BAR));
     assert_ne!(fitted.pixel(2, 230), packed(BAR));
     assert!(pixels(&zoomed, line).iter().any(|pixel| *pixel != packed(BAR)), "the hints are on the line");
+}
+
+#[test]
+fn a_long_picture_name_keeps_its_ending() {
+    let screen = sample("browse-viewer-long");
+    record::start();
+    bottom(&screen);
+    let (_, drawn) = record::finish_with_texts();
+    let name = drawn.iter().find(|drawn| drawn.text.starts_with("Moonlit")).unwrap();
+    assert!(name.text.contains('…') && name.text.ends_with("].bin"), "{}", name.text);
 }

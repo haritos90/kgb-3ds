@@ -20,7 +20,7 @@ use crate::slide::Rows;
 use crate::text::Text;
 
 /// A notice: its title, lines and bar.
-const NOTICE: Frame = Frame {
+pub(super) const NOTICE: Frame = Frame {
     title: Text::Display,
     title_top: 66,
     lines_top: 108,

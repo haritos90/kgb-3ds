@@ -19,6 +19,7 @@ use server::state::Note;
 use server::titles::rows::Row;
 use ui::Label;
 use ui::model::{Command, Icon, Key, Line, Prompt, Tone};
+use ui::screens::{self, NameRoom};
 
 use super::{Ask, Effect, State};
 use crate::app::App;
@@ -67,6 +68,11 @@ fn with_titles<T>(plat: &dyn Platform, prepare: impl Fn(Option<&[Title]>) -> Res
     known.unwrap_or_else(|| prepare(None))
 }
 
+/// `name` within `room`; the file at `path` keeps its ending.
+pub(super) fn asked_name(name: &str, path: &str, room: NameRoom) -> String {
+    if name == paths::name(path) { screens::file_name(name, room) } else { name.to_string() }
+}
+
 /// What to launch, and what launching would end.
 pub struct Launch {
     /// A family's name, or a file's.
@@ -98,6 +104,16 @@ impl Launch {
         Launch::ds_game(app, path, paths::name(path).to_string(), None)
     }
 
+    /// Its name in the question, narrower beside an icon.
+    fn heading(&self) -> String {
+        let path = match &self.start {
+            Start::Title(..) | Start::Menu { .. } => return self.name.clone(),
+            Start::Homebrew { path, .. } | Start::DsGame { path } | Start::Core { path, .. } => path,
+            Start::Rename { rename } => rename.game().0,
+        };
+        asked_name(&self.name, path, NameRoom::beside(self.icon.is_some()))
+    }
+
     pub fn prompt(&self) -> Prompt {
         let line = |label| Line::new(language::string(label), Tone::Muted);
         let mut lines = match &self.start {
@@ -121,7 +137,7 @@ impl Launch {
             title_warning: None,
             subtitle: String::new(),
             title: language::string(Label::PromptLaunchTitle),
-            name: self.name.clone(),
+            name: self.heading(),
             lines,
             cancel: Command::new(Key::B, language::string(Label::ButtonKeep)),
             facts: Vec::new(),
@@ -172,7 +188,7 @@ fn renaming(launch: &Launch, rename: &Rename) -> Prompt {
         title_warning: None,
         subtitle: String::new(),
         title: language::string(title),
-        name: launch.name.clone(),
+        name: launch.heading(),
         lines,
         cancel: Command::new(Key::B, language::string(Label::ButtonKeep)),
         facts: Vec::new(),

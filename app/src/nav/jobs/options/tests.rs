@@ -1,10 +1,13 @@
+use std::time::Duration;
+
 use server::config::AppUpdates;
-use server::state::{Active, Job, Leave, Reach, Subject, Unfinished};
+use server::state::{Active, FinishedInstall, Job, Leave, Reach, Subject, Unfinished, Versions};
 use ui::model::{CONFIRM_KEY, Grid, Line, Tab, Tone, Touch};
 use ui::screens::Point;
 
 use super::*;
 use crate::buttons::Buttons;
+use crate::nav::confirm::tests::drawn;
 use crate::nav::tests::presses::Hands;
 use crate::nav::tests::{answer, on, pass_guard};
 use crate::tests::{Bench, Fake, NEWER, OWN, launched, package, site, stand_in};
@@ -193,4 +196,51 @@ fn options_stay_on_a_job_that_ends_under_them() {
     copy.end(JobEnd::Done);
     bench.screens();
     assert!(bench.nav.home.has_options());
+}
+
+const FILE: &str = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).cia";
+
+#[test]
+fn cancelling_an_install_names_how_its_file_ends() {
+    let mut bench = on("options-cancel-long", Tab::Home);
+    let install = bench.app.state.begin_install(None, FILE, 9, Versions::default());
+    on_first(&mut bench);
+    pass_guard(&mut bench);
+    bench.tap(row(Choice::Cancel));
+    let asked = drawn(&mut bench, "Harbor").pop().unwrap();
+    assert!(matches!(bench.nav.ask, Some(Ask::CancelJob { .. })) && asked.ends_with("12).cia"), "{asked}");
+    drop(install);
+}
+
+#[test]
+fn the_options_name_a_file_by_how_it_ends_and_a_title_as_before() {
+    let named = |test: &str, list: &dyn Fn(&mut Bench) -> Option<Active>| {
+        let mut bench = on(test, Tab::Home);
+        let running = list(&mut bench);
+        on_first(&mut bench);
+        let named = drawn(&mut bench, "Harbor").pop().unwrap();
+        drop(running);
+        named
+    };
+    let running = named("options-long-running", &|bench| {
+        Some(bench.app.state.begin(Job::new(JobKind::Copy, Subject::Path(format!("/cias/{FILE}"))), 1, Reach::Anywhere))
+    });
+    let installed = named("options-long-installed", &|bench| {
+        bench.app.state.finish_install(FinishedInstall::new(FILE, 4096, Duration::from_secs(2), None));
+        // A done row has Options while another job runs.
+        let other = bench.app.state.begin(Job::new(JobKind::Copy, Subject::Items(2)), 1, Reach::Anywhere);
+        bench.press(Key::Down);
+        Some(other)
+    });
+    let download = named("options-long-kept", &|bench| {
+        bench.app.state.list_unfinished(Unfinished { name: FILE.into(), ..kept("A1") });
+        None
+    });
+    let texts = [running, installed, download];
+    assert!(texts.iter().all(|text| text.ends_with("12).cia")), "{texts:?}");
+    let title = Subject::Title("Harbor Lights: The Keeper of the Northern Road".into());
+    let title = named("options-long-title", &|bench| {
+        Some(bench.app.state.begin(Job::new(JobKind::Uninstall, title.clone()), 1, Reach::Anywhere))
+    });
+    assert!(title.ends_with('…'), "{title}");
 }

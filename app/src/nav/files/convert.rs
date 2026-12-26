@@ -12,6 +12,7 @@ use server::state::Note;
 use server::storage::{Storage, is_on_nand, is_undo};
 use ui::Label;
 use ui::model::{Bottom, Cell, Grid, Key, LineField};
+use ui::screens::{self, NameRoom};
 
 use super::looks::{Found, Item};
 use super::manager::Typing;
@@ -186,7 +187,7 @@ impl State {
         let converting = self.converting.as_ref()?;
         Some(Bottom::Grid(Grid {
             title: language::string(Label::HeadConvert),
-            note: converting.image.name().to_string(),
+            note: screens::file_name(converting.image.name(), NameRoom::Note),
             columns: 1,
             cells: CHOICES.iter().map(|choice| converting.cell(*choice)).collect(),
             cursor,
