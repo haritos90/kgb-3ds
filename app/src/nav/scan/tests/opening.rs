@@ -2,13 +2,17 @@
 
 use std::sync::atomic::Ordering;
 
+use server::failure::Failure;
+use server::lock::LockExt;
+use ui::Label;
 use ui::model::Key;
 
-use super::{LINK, chooser, code_picture, is_chooser, is_scan_screen, unguarded, until_asked};
+use super::{LINK, asked, chooser, code_picture, is_chooser, is_scan_screen, unguarded, until_asked};
+use crate::language;
 use crate::nav::confirm::Ask;
 use crate::nav::scan::{Scan, Stage};
+use crate::nav::tests::answer;
 use crate::tests::{Lens, wait_until};
-use server::lock::LockExt;
 
 fn wait_opening(lens: &Lens) {
     wait_until(|| lens.is_opening(), "worker never entered camera open");
@@ -58,6 +62,23 @@ fn cancelling_while_opening_returns_immediately_and_closes_the_camera() {
     wait_until(|| bench.fake.lens.opens() == 1 && !bench.fake.lens.is_open(), "cancelled camera stayed open");
     assert_eq!(bench.fake.scan_spawns.load(Ordering::Acquire), 0, "cancelled open never spawns scan reader");
     assert!(!bench.nav.scan.is_open());
+}
+
+#[test]
+fn an_opening_that_panics_is_reported_and_the_next_one_works() {
+    let mut bench = chooser("scan-async-lost");
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    bench.fake.lens.is_broken.store(true, Ordering::Relaxed);
+    bench.press(Key::A);
+    bench.fake.workers.settle();
+    assert_eq!(asked(&mut bench), Some(language::string(Label::PromptCannotScan)));
+    assert_eq!(bench.logged(), format!("READ QR code: {}", Failure::CameraFailed.message(language::current())));
+    bench.fake.lens.is_broken.store(false, Ordering::Relaxed);
+    answer(&mut bench, Key::B);
+    assert!(is_chooser(&mut bench));
+    answer(&mut bench, Key::A);
+    bench.fake.workers.settle();
+    assert!(is_scan_screen(&mut bench) && bench.fake.lens.is_open());
 }
 
 #[test]

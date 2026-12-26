@@ -164,6 +164,19 @@ mod tests {
     }
 
     #[test]
+    fn a_job_that_panics_frees_the_lane_and_leaves_nothing() {
+        let bench = Bench::new("lane-panic", None);
+        bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+        let lane = Lane::default();
+        assert!(lane.start(&bench.app, || panic!("the job of the test")));
+        bench.fake.workers.settle();
+        assert_eq!((lane.is_free(), lane.take()), (true, None));
+        assert!(lane.start(&bench.app, || 1));
+        bench.fake.workers.settle();
+        assert_eq!(lane.take(), Some(1));
+    }
+
+    #[test]
     fn a_job_tells_only_the_app_that_started_it() {
         let [one, other] = ["lane-one", "lane-other"].map(|name| Bench::new(name, None));
         let told = |bench: &Bench| (bench.app.signals.take_finished(), bench.app.signals.take_refused());

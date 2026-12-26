@@ -1,7 +1,7 @@
 //! The outer camera, in memory: a test shows each picture.
 
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 
@@ -20,6 +20,8 @@ pub struct Lens {
     state: Mutex<Shot>,
     /// Camera opens wait here first.
     pub open_pause: Pause,
+    /// Opens panic while set.
+    pub is_broken: AtomicBool,
     active_opens: AtomicUsize,
     max_concurrent_opens: AtomicUsize,
 }
@@ -88,6 +90,7 @@ impl Lens {
 
     /// A fresh start, or the refusal set.
     pub fn open(self: &Arc<Self>) -> io::Result<Box<dyn Camera>> {
+        assert!(!self.is_broken.load(Ordering::Relaxed), "a broken camera");
         let now = self.active_opens.fetch_add(1, Ordering::AcqRel) + 1;
         self.max_concurrent_opens.fetch_max(now, Ordering::AcqRel);
         self.open_pause.pass();
