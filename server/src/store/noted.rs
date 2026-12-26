@@ -195,6 +195,11 @@ impl NotedApps {
         NotedApps { apps, others: Noted { installed, unfinished } }
     }
 
+    /// Whether an added store's app installed the title `id`.
+    pub fn has_added(&self, id: u64) -> bool {
+        self.others.all().any(|run| run.placed.titles().contains(&id))
+    }
+
     /// Whether another app's note holds what `proof` shows.
     fn is_of_another(&self, titles: &Titles<'_>, release: usize, proof: &Proof) -> bool {
         match proof {

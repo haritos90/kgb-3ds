@@ -1,6 +1,7 @@
 //! What is read of an app beside its note.
 
 use super::*;
+use crate::catalog::Class;
 use crate::firm::{FirmFile, Luma};
 use crate::time::DAY_SECONDS;
 
@@ -149,6 +150,24 @@ fn a_title_the_table_does_not_name_is_told_by_itself_once_replaced() {
 }
 
 #[test]
+fn an_added_stores_title_that_passes_for_a_game_is_read_too() {
+    const KART_LISTED: u64 = 0x0004_0000_0003_0600;
+    let origin = StoreId::of(LINK).origin();
+    let of = |noted, version, on| {
+        let card = Card::new("reading-outside", &[]);
+        let mut placed = Placed::default();
+        placed.add_title(KART_LISTED);
+        card.keep(note::Installed { placed, ..run(&origin, noted) });
+        let title = Title { id: KART_LISTED, installed: Some(on), ..paddle(version) };
+        assert_ne!(known_families(vec![title.clone()])[0].class, Class::Homebrew);
+        card.told(&origin, &app("Paddle", NEWEST.0, NEWEST.1), &[title])
+    };
+    assert_eq!(of(OLDER, number(5, 3), LATE + 60), told(Shown::Installed, "5.3.0", Source::Title));
+    assert_eq!(of(NEWEST, number(5, 2), LATE + 2 * DAY_SECONDS), told(Shown::Update, "5.2.0", Source::Title));
+    assert_eq!(of(OLDER, number(1, 0), LATE + 60), told(Shown::Update, "v5.2.0", Source::Record));
+}
+
+#[test]
 fn a_changed_file_ends_what_the_note_says_of_it() {
     let path = "/3ds/Relay.3dsx";
     let release = app("Relay", NEWEST.0, NEWEST.1);
@@ -224,7 +243,7 @@ fn a_launcher_is_told_by_its_listed_hash_alone() {
 fn a_title_installed_anew_is_another_look_at_what_is_here() {
     let here = |on: u64| {
         let titles = known_families(vec![Title { installed: Some(on), ..paddle(number(5, 3)) }]);
-        Here::of(&rows(titles, Vec::new(), &[], &[], &[], Order::default()))
+        Here::of(&rows(titles, Vec::new(), &[], &[], &[], Order::default()), |_| false)
     };
     assert!(here(LATE) == here(LATE) && here(LATE) != here(LATE + DAY_SECONDS));
 }

@@ -75,7 +75,8 @@ fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], sign
 
 fn seen_in(shop: &Shop, apps: &Catalogue, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Seen> {
     let (unfinished, installed) = notes.iter().cloned().partition(|run| run.is_unfinished);
-    let (here, notes) = (Here::of(rows), Noted { installed, unfinished });
+    let notes = Noted { installed, unfinished };
+    let here = Here::of(rows, |id| notes.all().any(|run| run.placed.titles().contains(&id)));
     let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     let found = owned(&shop.sources, StoreId::of(LINK), apps, &console, &job.transfer).into_iter();
@@ -483,7 +484,7 @@ fn a_note_and_the_scan_prove_an_app_together() {
     }
     let note = run(StoreId::of(LINK).origin(), "Leaf", "v1.0", "2026-05-01", placed);
     let notes = Noted { installed: vec![note], unfinished: Vec::new() };
-    let here = Here::of(&installed(&[(PADDLE, 0)], &["/3ds/leaf.3dsx"], &[]));
+    let here = Here::of(&installed(&[(PADDLE, 0)], &["/3ds/leaf.3dsx"], &[]), |_| false);
     let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed: &[] };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     let apps = kept(&shop, vec![release("Leaf", &[], &["/skins/leaf.png", "%3DSX%/leaf.3dsx"])], |_| Vec::new());

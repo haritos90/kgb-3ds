@@ -55,7 +55,7 @@ pub struct Owned {
 pub struct Here {
     /// Every installed title.
     titles: HashSet<u64>,
-    /// The homebrew among them, and the `.3dsx` files.
+    /// The homebrew and noted among them, and the `.3dsx` files.
     rows: Vec<Row>,
 }
 
@@ -77,11 +77,16 @@ impl PartialEq for Here {
 }
 
 impl Here {
-    pub fn of(rows: &[Row]) -> Here {
+    /// What `rows` tell; `is_noted` titles are added stores' apps.
+    pub fn of(rows: &[Row], is_noted: impl Fn(u64) -> bool) -> Here {
         let id = |row: &Row| if let Row::Title { family, .. } = row { Some(family.id) } else { None };
-        let is_program =
-            |row: &&Row| matches!(row, Row::Title { .. } | Row::File { .. }) && row.section() == Section::Homebrew;
-        Here { titles: rows.iter().filter_map(id).collect(), rows: rows.iter().filter(is_program).cloned().collect() }
+        let is_homebrew = |row: &Row| row.section() == Section::Homebrew;
+        let is_told = |row: &&Row| match row {
+            Row::Title { family, .. } => is_homebrew(row) || is_noted(family.id),
+            Row::File { .. } => is_homebrew(row),
+            Row::Firm { .. } | Row::Rom { .. } | Row::Section { .. } => false,
+        };
+        Here { titles: rows.iter().filter_map(id).collect(), rows: rows.iter().filter(is_told).cloned().collect() }
     }
 }
 

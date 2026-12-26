@@ -120,7 +120,8 @@ impl Card {
         let id = StoreId::of(LINK);
         let apps = kept(&self.fs, &paths::join(dirs::STORES, &format!("{id}.unistore")), releases.to_vec(), honest);
         let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], signed, Order::default());
-        let (here, notes) = (Here::of(&rows), Noted::seen(&self.fs));
+        let noted = NotedApps::read(&self.fs, &[]);
+        let (here, notes) = (Here::of(&rows, |id| noted.has_added(id)), Noted::seen(&self.fs));
         let console = Console { fs: &self.fs, here: &here, notes: &notes, signed };
         let state = State::new(Settings::default());
         let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
