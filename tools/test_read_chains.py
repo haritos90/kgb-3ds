@@ -20,6 +20,7 @@ import elf_read
 import read_chains
 import stack_rules
 from test_call_sites import function
+from test_stack_rules import functions_in
 from test_tables import image
 
 BOX = "alloc::boxed::Box<dyn sevenz_rust2::reader::Pull>"
@@ -27,6 +28,21 @@ READ = "as sevenz_rust2::reader::Pull>"
 FILE = "alloc::io::buffered::bufreader::BufReader<server::archive::sevenz::Stream>"
 # Held by value in another reader, never behind a pointer.
 INNER = {"CountingReader", "OutputBoundReader"}
+CRATE = os.path.join(ROOT, "vendor/sevenz-rust2/src")
+# What builds the decoders of a block, and the crate's tests of it.
+WALKS = {"read_encoded_header", "build_decode_stack", "get_in_stream2"}
+BOUND_TESTS = ("each_walk_keeps_the_bound_by_itself", "no_block_that_is_read_nests_more_coders_than_the_bound")
+
+
+def crate_code():
+    """The code of the 7z crate, without its tests and comments."""
+    code = []
+    for folder, _, names in sorted(os.walk(CRATE)):
+        for name in sorted(names):
+            if name.endswith(".rs"):
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    code.append(re.sub(r"//.*", "", handle.read().split("#[cfg(test)]\nmod ")[0]))
+    return code
 
 
 def program(*functions):
@@ -152,11 +168,30 @@ class Names(unittest.TestCase):
         self.assertEqual(errors, [f"a reader of an archive that read_chains.py does not place: {names[0x10]}"])
 
 
-    def test_the_bound_is_the_one_in_the_source(self):
-        coders = stack_rules.most_coders(ROOT)
-        with open(os.path.join(ROOT, "vendor/sevenz-rust2/src/reader.rs"), encoding="utf-8") as handle:
-            self.assertIn("for _ in 0..MAX_CODERS_IN_A_ROW {", handle.read())
-        self.assertIn(coders, range(2, 9))
+class Bound(unittest.TestCase):
+    """The check counts the coders by a constant: the code that builds them must keep to it."""
+
+    def test_every_walk_that_builds_decoders_keeps_the_bound(self):
+        self.assertIn(stack_rules.most_coders(ROOT), range(2, 9))
+        code = {}
+        for name, text in (each for body in crate_code() for each in functions_in(body)):
+            code.setdefault(name, []).append(text)
+        builds = re.compile(r"\badd_decoder\b(?!<)|\bBcj2VerifyingReader::(?:<.*?>::)?new\b")
+        found = [(name, text) for name, texts in code.items() for text in texts if builds.search(text)]
+        self.assertEqual(sorted(name for name, _ in found), sorted(WALKS))
+        for name, text in found:
+            before = text[:builds.search(text).start()]
+            self.assertRegex(before, r"\brefuse_long_row\((?:nested|depth)\)\?;", name)
+        (guard,) = code["refuse_long_row"]
+        self.assertRegex(guard, r"if nested >= MAX_CODERS_IN_A_ROW \{\s*return Err\(")
+
+    def test_the_tests_of_the_bound_run(self):
+        with open(os.path.join(CRATE, "reader/chain_tests.rs"), encoding="utf-8") as handle:
+            tests = handle.read()
+        for name in BOUND_TESTS:
+            self.assertRegex(tests, rf"\n\n#\[test\]\nfn {name}\(\) \{{\n")
+        with open(os.path.join(CRATE, "reader.rs"), encoding="utf-8") as handle:
+            self.assertIn("\n#[cfg(test)]\nmod chain_tests;\n", handle.read())
 
 
 if __name__ == "__main__":
