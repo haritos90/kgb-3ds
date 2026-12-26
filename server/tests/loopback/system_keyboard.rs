@@ -142,7 +142,13 @@ fn a_paused_upload_refused_under_the_keyboard_goes_on_after_it() {
     let open = opened(&fixture);
     assert_eq!(ranged(&fixture, "/paused.txt", all, 3, 6).status, 503);
     assert_eq!(received(&fixture, "/paused.txt"), 3, "what came is kept");
+    // Who asks first sends no body that is refused.
+    let asked = ["/:api/part?path=/paused.txt", "/:api/part?path=/new.txt", "/:api/install/new.cia"];
+    let asks = || ["GET", "POST"].into_iter().flat_map(|method| asked.map(|path| (method, path)));
+    let is_told = |(method, path)| fixture.call(method, path, &[], b"").text().ends_with(",\"keyboard_open\":true}");
+    assert!(asks().all(is_told));
     drop(open);
+    assert!(!asks().any(is_told));
     assert_eq!(ranged(&fixture, "/paused.txt", all, 3, 6).status, 201);
     assert_eq!(fs::read(fixture.root.join("paused.txt")).unwrap(), all);
 }

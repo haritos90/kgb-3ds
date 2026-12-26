@@ -33,7 +33,8 @@ const refused = (url) => (now < (plan.closes[url] ?? plan.closes.all) ? { status
 const made = new Set(["/"]);
 const orphan = (url) => (made.has(url.slice(0, url.lastIndexOf("/")) || "/") ? null : { status: 409, body: '{"code":"parent_missing"}' });
 function answered(method, url) {
-  if (method !== "MKCOL") return { status: 200, body: { received: 0, entries: [] } };
+  if (method === "POST") return { status: 200, body: { received: 0, keyboard_open: !!refused(url.replace(/^.*path=|&.*$/g, "").replaceAll("%2F", "/")) } };
+  if (method !== "MKCOL") return { status: 200, body: { entries: [] } };
   const step = refused(url) || orphan(url) || { status: 201, body: "" };
   if (step.status === 201) made.add(url);
   return step;
@@ -52,6 +53,7 @@ class FakeXHR {
     const step = (plan.closes ? refused(this.url) || orphan(this.url) : plan.puts[putIndex++]) || { status: 201, body: "" };
     events.push({
       kind: "put",
+      at: now,
       status: step.status,
       url: this.url,
       range: this.headers["content-range"] || null,
@@ -175,21 +177,24 @@ def run(plan):
     return json.loads(done.stdout)
 
 
+# What a console without the upload answers.
+NOTHING = {"status": 200, "body": {"received": 0}}
+
+
 class WebUploads(unittest.TestCase):
     def test_resume_sends_one_token_across_drop_probe_and_continuation(self):
         got = run({
             "puts": [{"drop": True}, {"status": 201}],
-            "fetches": [{"status": 200, "body": {"received": 400}}],
+            "fetches": [NOTHING, {"status": 200, "body": {"received": 400}}],
             "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}],
             "waitMs": 5000,
         })
         puts = [e for e in got["events"] if e["kind"] == "put"]
         fetches = [e for e in got["events"] if e["kind"] == "fetch"]
         self.assertEqual(len(puts), 2)
-        self.assertEqual(len(fetches), 1)
         token = puts[0]["token"]
         self.assertTrue(token)
-        self.assertEqual(fetches[0]["token"], token)
+        self.assertEqual([f["token"] for f in fetches], [token, token])
         self.assertEqual(puts[1]["token"], token)
         self.assertEqual(puts[0]["range"], "bytes 0-999/1000")
         self.assertEqual(puts[1]["range"], "bytes 400-999/1000")
@@ -198,7 +203,7 @@ class WebUploads(unittest.TestCase):
     def test_restart_after_zero_received_keeps_the_same_token(self):
         got = run({
             "puts": [{"status": 416, "body": '{"code":"resume_mismatch"}'}, {"status": 201}],
-            "fetches": [{"status": 200, "body": {"received": 0}}],
+            "fetches": [NOTHING, NOTHING],
             "actions": [{"op": "enqueue", "name": "note.bin", "target": "/note.bin", "size": 500}],
             "waitMs": 5000,
         })
@@ -212,11 +217,11 @@ class WebUploads(unittest.TestCase):
     def test_conflict_stops_without_retrying_or_deleting_the_other_senders_part(self):
         got = run({
             "puts": [{"status": 409, "body": '{"code":"upload_in_progress","error":"upload already in progress","fix":"Wait"}'}],
-            "fetches": [],
+            "fetches": [NOTHING],
             "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}],
             "waitMs": 20000,
         })
-        self.assertEqual([e["kind"] for e in got["events"]], ["put"])
+        self.assertEqual([e["kind"] for e in got["events"]], ["fetch", "put"])
         self.assertEqual(got["ended"][0]["status"], "failed")
         self.assertEqual(len(got["notices"]), 1)
 
@@ -224,7 +229,7 @@ class WebUploads(unittest.TestCase):
         waits = {"status": 503, "body": '{"code":"keyboard_open","error":"unused","fix":"unused"}'}
         got = run({
             "puts": [waits, waits, {"status": 201}],
-            "fetches": [{"status": 200, "body": {"received": 0}}, {"status": 200, "body": {"received": 0}}],
+            "fetches": [NOTHING, NOTHING, NOTHING],
             "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}, {"op": "note"}],
             "waitMs": 5000,
         })
@@ -278,6 +283,15 @@ class WebUploads(unittest.TestCase):
             })
             self.assertEqual([j["status"] for j in got["ended"]], ["done"], size)
             self.assertEqual(got["notices"], ["keyboard_open, fix"])
+            # Its bytes went out once, and none under the keyboard.
+            puts = [(e["at"] >= 20 * 60000, e["size"]) for e in got["events"] if e["kind"] == "put"]
+            self.assertEqual(puts, [(True, size)])
+
+    def test_what_follows_a_write_is_sent_without_asking(self):
+        files = [[f"/trip/{at}.jpg", ["/trip"]] for at in range(5)]
+        got = run({"closes": {"all": 0}, "actions": [{"op": "drop", "files": files, "folders": ["/trip"]}], "waitMs": 1000})
+        self.assertEqual([j["status"] for j in got["ended"]], ["done"] * 5)
+        self.assertNotIn("POST", [e.get("method") for e in got["events"]])
 
     def test_the_notice_stays_while_another_upload_waits(self):
         got = run({
@@ -310,7 +324,7 @@ class WebUploads(unittest.TestCase):
     def test_a_lost_connection_shows_the_next_try_and_no_notice(self):
         got = run({
             "puts": [{"drop": True}, {"status": 201}],
-            "fetches": [{"status": 200, "body": {"received": 0}}],
+            "fetches": [NOTHING, NOTHING],
             "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}, {"op": "note"}],
             "waitMs": 5000,
         })
@@ -320,7 +334,7 @@ class WebUploads(unittest.TestCase):
     def test_two_jobs_get_distinct_tokens_and_cancelling_an_unstarted_job_skips_delete(self):
         got = run({
             "puts": [{"hold": True}, {"hold": True}],
-            "fetches": [{"status": 204, "body": ""}],
+            "fetches": [NOTHING, NOTHING, {"status": 204, "body": ""}],
             "actions": [
                 {"op": "enqueue", "name": "a.bin", "target": "/a.bin", "size": 100},
                 {"op": "enqueue", "name": "b.bin", "target": "/b.bin", "size": 100},
@@ -341,7 +355,7 @@ class WebUploads(unittest.TestCase):
     def test_install_upload_sends_token_on_put_probe_and_cancel(self):
         got = run({
             "puts": [{"drop": True}, {"hold": True}],
-            "fetches": [{"status": 200, "body": {"received": 50}}, {"status": 204, "body": ""}],
+            "fetches": [NOTHING, {"status": 200, "body": {"received": 50}}, {"status": 204, "body": ""}],
             "actions": [
                 {"op": "enqueue", "name": "game.cia", "target": "/:api/install/game.cia", "size": 200, "install": True},
                 {"op": "advance", "ms": 2000},
@@ -351,8 +365,8 @@ class WebUploads(unittest.TestCase):
         puts = [e for e in got["events"] if e["kind"] == "put"]
         fetches = [e for e in got["events"] if e["kind"] == "fetch"]
         token = puts[0]["token"]
-        self.assertEqual([f["method"] for f in fetches], ["POST", "DELETE"])
-        self.assertEqual([f["token"] for f in fetches], [token, token])
+        self.assertEqual([f["method"] for f in fetches], ["POST", "POST", "DELETE"])
+        self.assertEqual([f["token"] for f in fetches], [token] * 3)
         self.assertEqual(puts[1]["token"], token)
 
 

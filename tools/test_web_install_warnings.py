@@ -92,9 +92,10 @@ function fetchReply(url) {
   else if (url.includes("/:api/recent")) body = state.recent;
   else if (url.includes("/:api/install?path=")) body = (plan.postReplies || []).shift() || { queued: true };
   else if (url.endsWith("/:api/install")) body = (plan.linkReplies || []).shift() || { queued: 1, links: [{ link: "http://192.168.1.20/seeded.cia", queued: true }] };
+  else if (url.includes("/:api/install/")) body = { received: 0 };
   else if (url.includes("/:api/ls")) body = { entries: [] };
   const text = JSON.stringify(body);
-  return Promise.resolve({ ok: true, status: 200, text: async () => text, clone() { return this; }, headers: { get: () => null } });
+  return Promise.resolve({ ok: true, status: 200, text: async () => text, json: async () => body, clone() { return this; }, headers: { get: () => null } });
 }
 const texts = new Proxy({}, {
   get: (_, key) => (key === "job_dsiware" ? "DSiWare {1} of {2}" : key === "prompt_needs_seed" ? "Needs a seed to start" : String(key)),
@@ -105,7 +106,7 @@ const context = {
   console, document, location: { host: "192.168.1.20", pathname: "/" }, history: { state: null },
   innerWidth: 1280, innerHeight: 800, matchMedia: () => ({ matches: false }),
   HTMLInputElement: class {}, XMLHttpRequest: FakeXHR, performance: { now: () => now },
-  fetch: fetchReply, stored: () => null, addEventListener() {},
+  fetch: fetchReply, AbortController, stored: () => null, addEventListener() {},
   setTimeout: (fn, ms = 0) => (timers.push({ id: ++timerId, at: now + ms, fn }), timerId),
   clearTimeout: (id) => (timers = timers.filter((t) => t.id !== id)),
   useMarks: () => false, useShape: () => false, takeTheme() {}, themeSending: false, webTheme: "dark",

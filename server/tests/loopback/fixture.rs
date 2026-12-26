@@ -462,7 +462,7 @@ pub fn held(fixture: &Fixture, name: &str) -> u64 {
 fn bytes_held(fixture: &Fixture, address: &str) -> u64 {
     let response = fixture.call("POST", address, &[], b"");
     assert_eq!(response.status, 200, "{}", response.text());
-    response.text().trim_start_matches("{\"received\":").trim_end_matches('}').parse().unwrap()
+    response.text().trim_start_matches("{\"received\":").split([',', '}']).next().unwrap().parse().unwrap()
 }
 /// Sends part of a ranged body, then stalls or drops.
 pub fn interrupted(fixture: &Fixture, path: &str, all: &[u8], start: usize, sent: usize, drops: bool) -> Client {

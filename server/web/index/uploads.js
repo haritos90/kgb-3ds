@@ -47,7 +47,7 @@ function ensureDir(p) {
       p,
       (async () => {
         const r = await fetch(pathURL(p), { method: "MKCOL" });
-        if (r.ok) return;
+        if (r.ok) return void (wroteAt = performance.now());
         const e = failure(await r.text(), r.status);
         if (e.failure === F.collection_exists) {
           const data = await request(api + "ls?path=" + encodeURIComponent(p));
@@ -61,6 +61,9 @@ function ensureDir(p) {
     );
   return mkdirs.get(p);
 }
+// After a write the console opens no system keyboard for three seconds.
+let wroteAt = -Infinity;
+const canSend = () => performance.now() - wroteAt < 2000;
 // Jobs the system keyboard holds back.
 const heldBack = new Set();
 const isHeldBack = (e) => e.failure === F.keyboard_open;
@@ -164,6 +167,7 @@ function uploadAttempt(j, received) {
     };
     x.onload = () => {
       if (x.status >= 200 && x.status < 300) {
+        wroteAt = performance.now();
         const reply = parsed(x.responseText);
         if (reply.restarting) restarting();
         j.alert = installWarn(reply);
@@ -195,6 +199,7 @@ async function uploadPart(j) {
       throw error;
     }
     const data = await r.json();
+    if (data.keyboard_open) throw failed(F.keyboard_open);
     if (!Number.isSafeInteger(data.received) || data.received < 0 || data.received > j.size) throw Object.assign(failed(F.resume_mismatch), { retry: false });
     return data.received;
   } catch (e) {
@@ -210,17 +215,18 @@ async function start(j) {
   try {
     let retries = 0,
       waits = 0,
-      reconnect = false,
       status;
     while (!j.cancelled) {
       try {
         for (const p of j.parents) if (!j.cancelled) await ensureDir(p);
         if (j.cancelled) break;
         let received = 0;
-        if (reconnect) {
+        const reconnect = j.started && j.size > 0;
+        // Asked first, so no body is sent only to be refused.
+        if (reconnect || !canSend()) {
           received = await uploadPart(j);
           if (j.cancelled) break;
-          if (received === j.size) {
+          if (reconnect && received === j.size) {
             status = 0;
             break;
           }
@@ -236,7 +242,6 @@ async function start(j) {
         if (!isHeld && (!j.size || !e.retry || retries >= maxRetries)) throw e;
         // Typing may take long: only lost connections are counted.
         const delay = pauseAfter(isHeld ? waits++ : retries++);
-        reconnect = j.started && j.size > 0;
         tellWhy(j, isHeld ? e.message : "");
         Object.assign(j, { note: isHeld ? T.job_waiting : fill(T.web_reconnecting, count(delay), count(retries), count(maxRetries)), warn: true, rate: 0 });
         tick();

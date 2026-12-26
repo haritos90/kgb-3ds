@@ -334,8 +334,11 @@ pub(crate) fn asked_size(request: &Request) -> Option<u64> {
 }
 /// Answers how many bytes are held, and for which upload.
 #[optimize(size)]
-pub(crate) fn told(tag: Option<UploadTag>, held: u64) -> Reply<'static> {
-    let reply = Reply::json(Status::OK, received(held));
+pub(crate) fn told(state: &State, tag: Option<UploadTag>, held: u64) -> Reply<'static> {
+    // So nobody sends a body only to have it refused.
+    let is_refused = state.is_keyboard_open();
+    let body = received(held);
+    let reply = Reply::json(Status::OK, if is_refused { body.bool("keyboard_open", true) } else { body });
     match tag.filter(|_| held > 0) {
         Some(tag) => reply.header(UPLOAD_HEADER, tag.as_str().to_string()),
         None => reply,
@@ -352,7 +355,7 @@ pub(crate) fn tell(
 ) -> Result<Reply<'static>> {
     let tag = runtime.state.paused_tag(key, peer, token(request)?, asked_size(request))?;
     let held = if tag.is_some() { held()? } else { 0 };
-    Ok(told(tag, held))
+    Ok(told(&runtime.state, tag, held))
 }
 /// The size of the part file at `part`, if there.
 pub(crate) fn part_size(runtime: &Runtime, part: &str) -> io::Result<Option<u64>> {
@@ -386,7 +389,7 @@ pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &st
         return Ok(Reply::new(Status::NO_CONTENT));
     }
     if !claimed.has_held {
-        return Ok(told(None, 0));
+        return Ok(told(&runtime.state, None, 0));
     }
     let held = held()?;
     if held == 0 {
@@ -394,7 +397,7 @@ pub(crate) fn part(runtime: &Runtime, request: &Request, peer: IpAddr, path: &st
         drop_part(runtime, &claimed, &part);
         claimed.claim.release_part();
     }
-    Ok(told(claimed.tag, held))
+    Ok(told(&runtime.state, claimed.tag, held))
 }
 /// How the body of one upload request ended.
 pub(crate) enum End {

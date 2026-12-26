@@ -443,7 +443,7 @@ pub(crate) fn part(
         return Ok(Reply::new(Status::NO_CONTENT));
     }
     if !claimed.has_held {
-        return Ok(upload::told(None, 0));
+        return Ok(upload::told(&runtime.state, None, 0));
     }
     runtime.installer.touch_parked(name);
     let held = held()?;
@@ -451,5 +451,5 @@ pub(crate) fn part(
         runtime.state.end_held(is_spool, &JobEnd::Cancelled);
         claimed.claim.release_part();
     }
-    Ok(upload::told(claimed.tag, held))
+    Ok(upload::told(&runtime.state, claimed.tag, held))
 }

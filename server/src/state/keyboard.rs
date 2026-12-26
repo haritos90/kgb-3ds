@@ -92,6 +92,11 @@ impl State {
         Some(OpenKeyboard(self.clone()))
     }
 
+    /// Whether requests that write are refused now.
+    pub(crate) fn is_keyboard_open(&self) -> bool {
+        self.keyboard.door.locked().is_open
+    }
+
     /// Lets a request write, and keeps the keyboard shut meanwhile.
     pub(crate) fn admit_writing(&self) -> Result<WritingRequest<'_>, Failure> {
         let mut door = self.keyboard.door.locked();
