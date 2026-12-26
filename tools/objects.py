@@ -174,12 +174,12 @@ def handed(walk, values):
 
 
 def strays(elf, funcs):
-    """The addresses in the code where no function starts, but for a function's own."""
+    """The addresses in the code where no function starts, each with the first place that holds it, but for a function's own."""
     code, starts = elf.sections.get(".text"), sorted(funcs)
     if not code or not starts:
-        return []
-    inside = {at: to for at, to in elf.pointers.items() if code.addr <= to < code.addr + code.size and to not in funcs}
-    return sorted({to for at, to in inside.items() if bisect.bisect(starts, at) != bisect.bisect(starts, to) or at >= code.addr + code.size})
+        return {}
+    inside = {at: to for at, to in sorted(elf.pointers.items(), reverse=True) if code.addr <= to < code.addr + code.size and to not in funcs}
+    return {to: at for at, to in inside.items() if bisect.bisect(starts, at) != bisect.bisect(starts, to) or at >= code.addr + code.size}
 
 
 def untold(elf):
