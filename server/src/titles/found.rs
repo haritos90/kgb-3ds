@@ -162,7 +162,11 @@ impl Shown {
             version: title_type::told_version(family, Some(release)).map(|version| version.to_string()),
             source: if is_from_file { Source::File } else { Source::Title },
             is_shared: false,
-            is_told: is_from_file || standing::is_told(release, family.id, rows::installed(family)),
+            is_told: if is_from_file {
+                standing::has_number(release)
+            } else {
+                standing::is_told(release, family.id, rows::installed(family))
+            },
             readiness: family.readiness,
         }
     }
@@ -173,7 +177,7 @@ impl Shown {
             proof: firm.file().map_or(Proof::Running, |file| Proof::Scanned(file.path.clone())),
             rank: if version.is_some() { Rank::Read } else { Rank::Dated },
             standing: firm::standing(Some(release), firm),
-            is_told: version.is_some(),
+            is_told: version.is_some() && standing::has_number(release),
             version,
             source: Source::File,
             is_shared: false,

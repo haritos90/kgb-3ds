@@ -160,6 +160,11 @@ pub fn app_standing(release: Option<&Release>, title: u64, installed: u16, insta
     }
 }
 
+/// Whether `release`'s version compares with one read from a file.
+pub fn has_number(release: &Release) -> bool {
+    Version::parse(&release.version).is_some()
+}
+
 /// Outdated when the release's version is newer than `installed`.
 pub fn version_standing(release: Option<&Release>, installed: Version) -> Standing {
     let newest = release.map(|release| Version::parse(&release.version));

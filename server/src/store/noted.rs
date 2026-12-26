@@ -94,8 +94,8 @@ impl Run {
         let is_alike = read.standing == self.standing();
         let Some(version) = &read.version else { return is_alike || !read.is_told };
         // The FIRM it placed runs from the next start on.
-        if read.proofs.contains(&Proof::Running) {
-            return Version::parse(&self.version) > Version::parse(version);
+        if read.proofs.contains(&Proof::Running) && Version::parse(&self.version) > Version::parse(version) {
+            return true;
         }
         let is_agreed = is_alike && self.is_of(version);
         !(read.is_told || is_agreed)

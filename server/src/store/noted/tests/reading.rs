@@ -210,6 +210,25 @@ fn a_firm_that_two_rows_name_is_the_noted_app_and_tells_its_version() {
 }
 
 #[test]
+fn a_release_without_a_number_leaves_a_files_version_unsure() {
+    let nightly = ("nightly-9", "2026-05-01");
+    let [payload, boot] = ["/luma/payloads/GodMode9.firm", "/boot.firm"];
+    let file =
+        FirmFile { path: payload.into(), title: "GodMode9".into(), version: "v5.2.0".into(), ..FirmFile::default() };
+    let luma = Luma { name: "Luma3DS".into(), version: Version { major: 5, minor: 2, micro: 0 }, ..Luma::default() };
+    for (name, path, firm) in [("GodMode9", payload, Firm::File(file)), ("Luma3DS", boot, Firm::Luma(luma))] {
+        let release = Release { files: vec![path.into()], ..app(name, nightly.0, nightly.1) };
+        let of = |(version, released): (&str, &str)| {
+            let card = Card { firms: vec![firm.clone()], ..Card::new("reading-nightly", &[(path, LATE)]) };
+            card.note(Origin::Table, name, version, released, card.placed(path));
+            card.told(&Origin::Table, &release, &[])
+        };
+        assert_eq!(of(("nightly-8", "2026-04-01")), told(Shown::Update, "nightly-8", Source::Record), "{name}");
+        assert_eq!(of(nightly), told(Shown::Installed, "nightly-9", Source::Record), "{name}");
+    }
+}
+
+#[test]
 fn a_placed_luma_stands_by_its_note_until_it_runs() {
     let path = "/boot.firm";
     let release = Release { files: vec![path.into()], ..app("Luma3DS", NEWEST.0, NEWEST.1) };
