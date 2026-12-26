@@ -67,12 +67,13 @@ impl Programs {
         }
     }
 
-    /// The installed `title`'s; none unless its program is known.
+    /// The installed `title`'s; none until its program was looked for.
     pub fn readiness(self, title: u64) -> Option<Readiness> {
-        (title == TWILIGHT_TITLE).then_some(match self.twilight {
-            Some(Ok(true)) => Readiness::Ready,
-            Some(Ok(false)) => Readiness::NoFiles,
-            Some(Err(_)) | None => Readiness::Unknown,
+        let looked = self.twilight.filter(|_| title == TWILIGHT_TITLE)?;
+        Some(match looked {
+            Ok(true) => Readiness::Ready,
+            Ok(false) => Readiness::NoFiles,
+            Err(_) => Readiness::Unknown,
         })
     }
 
@@ -131,7 +132,7 @@ mod tests {
             let programs = Programs::of(titles.iter().copied(), &fs);
             (looks.swap(0, Ordering::Relaxed), programs.readiness(TWILIGHT_TITLE).map(Readiness::key))
         };
-        assert_eq!(asked(&[0x0004_0000_0009_9900, 0x0004_8004_4C4E_5400]).0, 0);
+        assert_eq!(asked(&[0x0004_0000_0009_9900, 0x0004_8004_4C4E_5400]), (0, None));
         assert_eq!(asked(&[0x0004_0000_0009_9900, TWILIGHT_TITLE]), (1, Some("files_missing")));
     }
 
@@ -142,7 +143,7 @@ mod tests {
         let fs = Snag { inner: card("failing").1, state: state.clone(), at };
         let failed = Programs::read(&fs);
         let told = |programs: Programs| programs.readiness(TWILIGHT_TITLE).map(|told| (told.key(), told.is_broken()));
-        assert_eq!((told(failed), told(Programs::default())), (Some(("unknown", false)), Some(("unknown", false))));
+        assert_eq!((told(failed), told(Programs::default())), (Some(("unknown", false)), None), "never asked");
         let locale = lang::Language::DEFAULT.locale();
         let lines =
             || -> Vec<String> { state.with_log_since(0, |fresh| fresh.lines.map(|line| line.text(locale)).collect()) };

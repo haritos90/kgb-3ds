@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock};
 
 use server::firm::{Firm, FirmFile, Luma};
@@ -10,8 +11,10 @@ use server::roms::{Rom, RomKind};
 use server::sources::Sourced;
 use server::titles::families;
 use server::titles::homebrew::HomebrewFile;
+use ui::model::{Bottom, Tab, Touch};
 
 use super::*;
+use crate::nav::tests::on;
 use crate::nav::titles::launch::tests::installed;
 use crate::platform::Platform;
 use crate::tests::{Bench, Fake, Installed, answered, known};
@@ -315,6 +318,25 @@ fn a_ds_file_names_twlmenu_once_launch_finds_it_installed_else_its_home_icon() {
     installed(&bench, &[TWILIGHT_TITLE]);
     let twlmenu = words(Label::ViaTwlMenu, Tone::Plain);
     assert_eq!((via(&bench, &[]), via(&bench, &icons)), (twlmenu.clone(), twlmenu));
+}
+
+#[test]
+fn an_apps_files_are_not_told_of_before_the_first_look_at_the_card() {
+    let mut bench = on("card-first-look", Tab::Home);
+    installed(&bench, &[TWILIGHT_TITLE]);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    bench.tap(Touch::Tab(Tab::Titles));
+    let state = |bench: &mut Bench| {
+        let Bottom::TitlePanel(panel) = bench.screens().1.body else { panic!("not the title's card") };
+        panel.item.expect("a title").state
+    };
+    assert_eq!(state(&mut bench), None);
+    drop(held);
+    bench.fake.workers.settle();
+    // One frame takes what was read, the next shows it.
+    bench.screens();
+    assert_eq!(state(&mut bench), Some(Line::new("Files missing", Tone::Warn)));
 }
 
 #[test]
