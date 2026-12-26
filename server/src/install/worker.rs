@@ -173,7 +173,7 @@ impl Installer {
             {
                 continue;
             }
-            // Nobody wakes it when a closing is called off.
+            // The screen calls a closing off without a wake.
             if queue.parked().is_some() || !queue.jobs.is_empty() {
                 drop(self.wake.wait_timeout_locked(queue, PARKED_INSTALL_POLL));
             } else {
