@@ -67,30 +67,27 @@ fn parse_streaminfo(body: &[u8; STREAMINFO_BYTES as usize]) -> io::Result<Stream
     Ok(StreamInfo { max_block_size, rate, channels, bits, total_samples })
 }
 
+/// Reads the table's first points, up to `SEEKPOINTS_MAX`.
 fn read_seektable(file: &mut dyn FileRead, at: u64, length: u32) -> io::Result<Vec<SeekPoint>> {
     if length < SEEKPOINT_BYTES as u32 || !length.is_multiple_of(SEEKPOINT_BYTES as u32) {
         return Ok(Vec::new());
     }
-    let total_entries = length as usize / SEEKPOINT_BYTES;
-    let stride = total_entries.div_ceil(SEEKPOINTS_MAX).max(1);
-    let mut points = Vec::with_capacity(total_entries.min(SEEKPOINTS_MAX));
+    let length = (length as usize).min(SEEKPOINTS_MAX * SEEKPOINT_BYTES);
+    let mut points = Vec::with_capacity(length / SEEKPOINT_BYTES);
     let chunk_cap = (SEEKTABLE_CHUNK_BYTES / SEEKPOINT_BYTES) * SEEKPOINT_BYTES;
-    let mut buf = vec![0u8; chunk_cap.min(length as usize)];
+    let mut buf = vec![0u8; chunk_cap.min(length)];
     let mut offset = 0usize;
-    let mut index = 0usize;
-    while offset < length as usize {
-        let want = (length as usize - offset).min(buf.len());
+    while offset < length {
+        let want = (length - offset).min(buf.len());
         read_exact_at(file, at + offset as u64, &mut buf[..want]).map_err(|_| damaged())?;
         for entry in buf[..want].as_chunks::<SEEKPOINT_BYTES>().0 {
-            if index.is_multiple_of(stride)
-                && let (Some(sample), Some(byte_off), Some(samples)) =
-                    (u64_be(entry, 0), u64_be(entry, 8), u16_be(entry, 16))
+            if let (Some(sample), Some(byte_off), Some(samples)) =
+                (u64_be(entry, 0), u64_be(entry, 8), u16_be(entry, 16))
                 && sample != u64::MAX
                 && samples > 0
             {
                 points.push(SeekPoint { sample, offset: byte_off });
             }
-            index += 1;
         }
         offset += want;
     }
@@ -136,7 +133,7 @@ fn read_head(
     let mut at = start + 4;
     let mut info: Option<StreamInfo> = None;
     let mut vorbis_tags = Tags::default();
-    let mut seektable = Vec::new();
+    let mut seektable = None;
     let mut saw_last = false;
 
     for block_index in 0..METADATA_BLOCKS_MAX {
@@ -160,8 +157,8 @@ fn read_head(
         } else {
             match kind {
                 0 => return Err(damaged()),
-                3 if want_seektable && seektable.is_empty() => {
-                    seektable = read_seektable(file, body_at, length)?;
+                3 if want_seektable && seektable.is_none() => {
+                    seektable = Some(read_seektable(file, body_at, length)?);
                 }
                 4 if want_tags => {
                     vorbis_tags = vorbis::parse_file(file, body_at, length)?;
@@ -188,7 +185,7 @@ fn read_head(
     }
 
     let audio_bytes = size.saturating_sub(first_frame);
-    let seektable = filter_seektable(seektable, audio_bytes);
+    let seektable = filter_seektable(seektable.unwrap_or_default(), audio_bytes);
     let kbps = if info.total_samples > 0 {
         u32::try_from(u128::from(audio_bytes) * 8 * u128::from(info.rate) / u128::from(info.total_samples) / 1000)
             .unwrap_or(u32::MAX)

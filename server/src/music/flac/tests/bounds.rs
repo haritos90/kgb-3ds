@@ -162,3 +162,31 @@ fn a_card_error_in_a_seek_leaves_the_song_where_it_stood() {
     assert_eq!(decoder.read(&mut out).unwrap(), out.len());
     assert!(out.iter().enumerate().all(|(at, frame)| frame[0] == sample(5000 + at)));
 }
+
+#[test]
+fn only_the_first_seek_table_is_read_and_only_so_far() {
+    const ENTRIES: usize = 50_000;
+    let mut song = half_damaged(Damage::Noise, false);
+    let spare = [[0xFF; 8].as_slice(), &[0; 10]].concat().repeat(ENTRIES);
+    let mut head = (spare.len() as u32).to_be_bytes();
+    head[0] = 3;
+    let mut tables = [head.as_slice(), &spare].concat().repeat(8);
+    // The last table takes the mark of the last block.
+    let last = tables.len() / 8 * 7;
+    tables[last] |= song[4] & 0x80;
+    song[4] &= 0x7F;
+    let (info, rest) = song.split_at(4 + 4 + 34);
+    let fs = Counting::on("flac-many-tables");
+    put(&fs.card, "/song.flac", &[info, &tables, rest].concat());
+    let mut decoder = Flac::new();
+    decoder.open(fs.open("/song.flac").unwrap()).unwrap();
+    assert!(fs.bytes() < 128 * 1024, "{} read", fs.bytes());
+
+    let points: Vec<u8> =
+        (0..5000u64).flat_map(|at| [&at.to_be_bytes()[..], &at.to_be_bytes(), &[0, 1]].concat()).collect();
+    put(&fs.card, "/table", &points);
+    let before = fs.bytes();
+    let kept = read_seektable(fs.open("/table").unwrap().as_mut(), 0, points.len() as u32).unwrap();
+    assert_eq!((kept.len(), kept.last().unwrap().sample), (2048, 2047));
+    assert_eq!(fs.bytes() - before, 2048 * 18);
+}
