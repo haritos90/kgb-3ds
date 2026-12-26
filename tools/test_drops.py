@@ -263,6 +263,7 @@ class Threads(unittest.TestCase):
         later = [line.replace("#12", "#16") for line in self.INLINED]
         for between, needed in (
             ("nop", 64), ("cmp r5, #0", 16384), ("subs r5, r5, #1", 16384), ("subsne r5, r5, #1", 16384), ("bl 100a00 <free>", 16384),
+            ("cmn r5, #1", 16384), ("tst r5, #1", 16384), ("teq r5, r6", 16384), ("tstne r5, #1", 16384), ("vmrs APSR_nzcv, fpscr", 16384),
         ):
             self.assertEqual(self.error(user=empty, site=(*later[:4], between, *later[4:])), 16 + needed, between)
         # A call keeps these registers, not the flags.
