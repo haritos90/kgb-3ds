@@ -16,6 +16,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use super::cache::{Cache as SongCache, Cached};
 use super::queue::Track;
+use super::tags::visible;
 use crate::card::{self, dirs};
 use crate::failure::Failure;
 use crate::lock::LockExt;
@@ -455,8 +456,7 @@ pub(super) fn is_valid_path(path: &str) -> bool {
     path.starts_with('/') && path.len() <= PATH_BYTES_MAX && !path.contains('\0')
 }
 
-/// Strips control characters, trims whitespace, and caps length.
+/// A list's name as shown; empty when nothing shows.
 pub(super) fn clean_name(text: &str) -> String {
-    let filtered: String = text.chars().filter(|&letter| !letter.is_control() && letter != '\u{FEFF}').collect();
-    filtered.trim().chars().take(NAME_CHARS_MAX).collect()
+    visible(text, NAME_CHARS_MAX)
 }

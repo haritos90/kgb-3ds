@@ -2,12 +2,10 @@
 
 use std::io;
 
-use super::tags::{Tags, leading_number};
+use super::tags::{Tags, clean_text, leading_number};
 use super::{damaged, read_some_at};
 use crate::platform::FileRead;
 
-/// Longest text kept from one Vorbis comment field.
-pub(super) const TEXT_MAX_CHARS: usize = 120;
 /// Largest wanted tag value read into memory.
 const TEXT_VALUE_MAX: usize = 4 * 1024;
 /// Prefix bytes inspected to match a tag key and `=`.
@@ -122,7 +120,7 @@ pub(super) fn parse_comments(stream: &mut impl CommentStream) -> io::Result<Tags
             break;
         }
         let value = String::from_utf8_lossy(&value_buf);
-        let clean: String = value.trim().chars().filter(|letter| !letter.is_control()).take(TEXT_MAX_CHARS).collect();
+        let clean = clean_text(&value);
         if clean.is_empty() {
             continue;
         }

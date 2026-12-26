@@ -160,3 +160,23 @@ fn no_edit_is_taken_that_a_later_versions_file_would_lose() {
     renamed.load(&fs, &state());
     assert_eq!((renamed.take_refused(), renamed.needs_flush()), (None, false));
 }
+
+#[test]
+fn a_saved_list_stays_whatever_its_name_shows() {
+    let named = |id: &str, name: &str| Playlist {
+        id: id.into(),
+        name: name.into(),
+        is_system: false,
+        tracks: vec![SONG.into()],
+    };
+    let names = ["Road\u{200B}", "Road", "\u{200B}", "\u{202E}Night", "Favorites\u{200B}"];
+    let mut saved = vec![inner::favorites_playlist()];
+    saved.extend(["u-1", "u-2", "u-3", "u-4", "u-5"].into_iter().zip(names).map(|(id, name)| named(id, name)));
+    let fs = card("playlists-hidden-names");
+    card::ensure_dirs(&fs, dirs::APP).unwrap();
+    card::write_whole(&fs, PLAYLISTS_FILE, encode(&saved, usize::MAX).unwrap().as_bytes()).unwrap();
+    let lists = loaded(&fs).snapshot();
+    let read: Vec<&str> = lists[1..].iter().map(|list| list.name.as_str()).collect();
+    assert_eq!(read, ["Road\u{200B}", "Road", "\u{200B}", "Night", "Favorites\u{200B}"]);
+    assert!(lists[1..].iter().all(|list| list.tracks.len() == 1));
+}

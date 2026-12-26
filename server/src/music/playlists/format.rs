@@ -260,7 +260,7 @@ fn lists<'a>(lines: impl Iterator<Item = &'a str>) -> (Vec<Playlist>, bool) {
                     accepting = false;
                     continue;
                 }
-                let cleaned = if is_system { String::new() } else { clean_name(&name) };
+                let cleaned = if is_system { String::new() } else { as_saved(&name) };
                 if !is_system {
                     let folded = fold_key(&cleaned);
                     if cleaned.is_empty()
@@ -295,5 +295,23 @@ fn lists<'a>(lines: impl Iterator<Item = &'a str>) -> (Vec<Playlist>, bool) {
             _ => (is_whole, accepting) = (false, false),
         }
     }
+    show_names(&mut out);
     (out, is_whole)
+}
+
+fn as_saved(name: &str) -> String {
+    let kept: String = name.chars().filter(|letter| !letter.is_control()).collect();
+    kept.trim().chars().take(NAME_CHARS_MAX).collect()
+}
+
+/// Leaves hidden letters out where the name stays its own.
+fn show_names(lists: &mut [Playlist]) {
+    let mut taken: HashSet<String> = lists.iter().map(|list| fold_key(&list.name)).collect();
+    taken.insert(FAVORITES_ID.to_string());
+    for list in lists.iter_mut().filter(|list| !list.is_system) {
+        let shown = clean_name(&list.name);
+        if !shown.is_empty() && taken.insert(fold_key(&shown)) {
+            list.name = shown;
+        }
+    }
 }

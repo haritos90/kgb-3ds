@@ -4,7 +4,7 @@ use std::fmt::Display;
 use std::str::Split;
 
 use super::{Cached, Row};
-use crate::music::tags::Tags;
+use crate::music::tags::{Tags, clean_text};
 use crate::music::{Codec, Format, UNSUPPORTED};
 
 const MAGIC: &str = "music";
@@ -216,6 +216,11 @@ fn parse_format(word: &str) -> Option<&'static str> {
     }
 }
 
+/// A kept tag without letters that do not show.
+fn shown(text: String) -> String {
+    if text.is_ascii() { text } else { clean_text(&text) }
+}
+
 fn decode_row(line: &str) -> Option<Row> {
     let mut fields = Fields::new(line);
     let tag = fields.raw();
@@ -234,8 +239,8 @@ fn decode_row(line: &str) -> Option<Row> {
             let frames = fields.maybe_number();
             let disc = fields.maybe_number();
             let track = fields.maybe_number();
-            let (title, artist, album) = (fields.words(), fields.words(), fields.words());
-            let album_artist = fields.optional_words();
+            let [title, artist, album] = std::array::from_fn(|_| shown(fields.words()));
+            let album_artist = shown(fields.optional_words());
             if rate == 0 || channels == 0 || disc == Some(0) || track == Some(0) {
                 return None;
             }

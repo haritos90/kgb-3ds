@@ -3,13 +3,14 @@
 use super::read_some_at;
 use crate::bytes::{u32_be, u32_le};
 use crate::platform::FileRead;
+use crate::store::words::{Shape, drawn};
 
 /// The ID3v1 tag at a file's end.
 pub const ID3V1_BYTES: usize = 128;
 const ID3_HEADER: usize = 10;
 const ID3V1_FIELD: usize = 30;
 /// Longest text kept from one field.
-const TEXT_MAX_CHARS: usize = 120;
+pub(super) const TEXT_MAX_CHARS: usize = 120;
 /// Maximum frames inspected in one ID3v2 tag.
 const FRAMES_MAX: usize = 256;
 /// Maximum payload bytes read from one wanted text frame.
@@ -97,9 +98,22 @@ enum Field {
     Disc,
 }
 
-fn clean_text(text: &str) -> String {
-    let filtered: String = text.chars().filter(|&letter| !letter.is_control() && letter != '\u{FEFF}').collect();
-    filtered.trim().chars().take(TEXT_MAX_CHARS).collect()
+/// One line of `raw`; empty when nothing shows.
+pub(super) fn visible(raw: &str, most: usize) -> String {
+    let mut line = Shape::Line.cut(raw, usize::MAX);
+    if drawn(&line).is_empty() {
+        return String::new();
+    }
+    if let Some((end, _)) = line.char_indices().nth(most) {
+        line.truncate(end);
+        line.truncate(line.trim_end().len());
+    }
+    line
+}
+
+/// A tag's text as screens show it.
+pub(super) fn clean_text(text: &str) -> String {
+    visible(text, TEXT_MAX_CHARS)
 }
 
 /// "3" or "3/12" as 3.

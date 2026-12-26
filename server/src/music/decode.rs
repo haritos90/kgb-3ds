@@ -238,7 +238,7 @@ mod tests {
 
     use claxon::input::ReadBytes;
 
-    use super::super::vorbis::TEXT_MAX_CHARS;
+    use super::super::tags::TEXT_MAX_CHARS;
     use super::{CURSOR_BUF_BYTES, FileCursor, vorbis_comments};
     use crate::platform::FileRead;
 
