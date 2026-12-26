@@ -314,7 +314,7 @@ fn a_refused_listener_is_paced_as_plain_until_one_gets_its_sizes() {
     run.poll();
     assert_eq!((run.bench.app.io(), run.outcome()), (plain_io(), (MEASURED_IO, 0)));
     // Another value picked meanwhile leaves the sizes asked for.
-    let slower = Io { write_max: 0x2000, ..run.bench.app.io() };
+    let slower = Io { write_max: 0x2000, queue: 3, is_full_speed: true, ..run.bench.app.io() };
     run.bench.fake.set_io(slower.still_asking(&run.io()));
     run.poll();
     assert!(run.bench.app.server.is_some(), "no size changed");
@@ -322,7 +322,10 @@ fn a_refused_listener_is_paced_as_plain_until_one_gets_its_sizes() {
     run.close();
     run.is_refused = false;
     run.listen();
-    assert_eq!((run.server().buffers(), run.bench.app.io()), (MEASURED, MEASURED_IO));
+    // The queue and the clock are used as picked.
+    let sized = Io { queue: 3, is_full_speed: true, ..MEASURED_IO };
+    assert_eq!((run.server().buffers(), run.bench.app.io()), (MEASURED, sized));
+    assert_eq!((run.io().queue, run.io().is_full_speed), (sized.queue, sized.is_full_speed));
     run.close();
     run.is_refused = true;
     run.listen();

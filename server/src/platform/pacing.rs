@@ -188,10 +188,15 @@ impl Io {
             _ if self.buffers() == (0, 0) => self,
             (false, false) => self,
             (false, true) => self.plain(),
-            // Its values were picked for plain sockets.
-            (true, false) => self.by_choice(&MEASURED_IO),
+            // Its calls and rests were picked for plain sockets.
+            (true, false) => self.beside(self.by_choice(&MEASURED_IO)),
             (true, true) => Io { socket: 0, receive_buffer: 0, send_buffer: 0, ..self },
         }
+    }
+
+    /// `io` with what the whole console reads from this one.
+    fn beside(self, io: Io) -> Io {
+        Io { queue: self.queue, poll_rest_us: self.poll_rest_us, is_full_speed: self.is_full_speed, ..io }
     }
 
     /// Picked on plain sockets, it still asks for `asked`'s sizes.
@@ -292,6 +297,12 @@ mod tests {
         assert_eq!(stored.buffers(), MEASURED_IO.buffers(), "the next listener asks for them");
         assert_eq!(stored.over((0, 0)), slower);
         assert_eq!(stored.over(MEASURED_IO.buffers()), MEASURED_IO, "sized buffers need their rests");
+        // The queue, the poller and the clock use it anyway.
+        let stored = Io { queue: 3, poll_rest_us: 250, is_full_speed: true, ..stored };
+        for buffers in [(0, 0), MEASURED_IO.buffers()] {
+            let io = stored.over(buffers);
+            assert_eq!((io.queue, io.poll_rest_us, io.is_full_speed), (3, 250, true), "{buffers:?}");
+        }
         assert_eq!(slower.still_asking(&MEASURED_IO.plain()), slower, "a run given up for plain sockets stays so");
         let by_hand = Io { socket: 0x4000, ..slower }.by_choice(&MEASURED_IO);
         assert_eq!(by_hand.still_asking(&MEASURED_IO), by_hand);
