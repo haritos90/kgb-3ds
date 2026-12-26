@@ -93,6 +93,20 @@ class Put(unittest.TestCase):
             self.assertEqual(self.led_to("str r1, [r0]", numbers=numbers), set())
 
 
+class Strays(unittest.TestCase):
+    """Addresses in the code that name no function."""
+
+    def test_an_address_where_no_function_starts_is_told(self):
+        for pointers, found in (
+            ({TABLE: METHOD, CODE: WORK}, []), ({TABLE: METHOD + 4}, [METHOD + 4]), ({TABLE: GLUE + 1, TABLE + 4: GLUE + 1}, [GLUE + 1]), ({GLUE: METHOD + 4}, [METHOD + 4]),
+            # A switch goes to its own function's code.
+            ({METHOD + 8: METHOD + 4}, []), ({TABLE: TABLE + 4, TABLE + 4: 0, TABLE + 8: CODE + 0x1000}, []),
+        ):
+            sections = {".text": elf_read.Section(".text", 1, CODE, 0, 0x1000)}
+            self.assertEqual(objects.strays(mock.Mock(pointers=pointers, sections=sections), FUNCS), found, pointers)
+        self.assertEqual(objects.strays(mock.Mock(pointers={TABLE: METHOD + 4}, sections={}), FUNCS), [])
+
+
 class Untold(unittest.TestCase):
     """A file that lacks what the check rests on."""
 
@@ -121,6 +135,11 @@ class Untold(unittest.TestCase):
     def test_a_file_without_the_compilers_marks_is_refused_at_once(self):
         error = "check_stacks: FAIL: no $d symbol marks an object in .rodata: do not strip the file"
         self.assertEqual(self.printed(image(*REAL, starts=())), ([error], False))
+
+    def test_an_address_that_names_no_function_fails_the_check(self):
+        for word, is_told in ((METHOD + 4, True), (METHOD, False)):
+            errors, _ = self.printed(image(*REAL, word))
+            self.assertEqual([error[-8:] for error in errors if "where no function starts" in error], ["0x100604"] if is_told else [])
 
     def test_a_file_that_tells_both_is_checked(self):
         for elf in (image(*REAL), image()):

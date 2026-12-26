@@ -403,6 +403,8 @@ def main(argv=None):
         errors.append("no functions parsed from ELF disassembly")
     elif sum(len(fn.direct_calls) for fn in funcs.values()) == 0:
         errors.append("no direct function calls parsed from ELF disassembly")
+    if strays := objects.strays(elf, funcs):
+        errors.append(f"{len(strays)} addresses lead into the code where no function starts, so what they run is not counted; the first is {strays[0]:#x}")
     if not tables:
         errors.append("no trait object's table found in the ELF")
     if "app::main" not in addr_to_name.values():

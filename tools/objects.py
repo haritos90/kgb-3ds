@@ -61,6 +61,15 @@ class Objects:
         return self.found[first]
 
 
+def strays(elf, funcs):
+    """The addresses in the code where no function starts, but for a function's own."""
+    code, starts = elf.sections.get(".text"), sorted(funcs)
+    if not code or not starts:
+        return []
+    inside = {at: to for at, to in elf.pointers.items() if code.addr <= to < code.addr + code.size and to not in funcs}
+    return sorted({to for at, to in inside.items() if bisect.bisect(starts, at) != bisect.bisect(starts, to) or at >= code.addr + code.size})
+
+
 def untold(elf):
     """What the file does not tell of its addresses and its data."""
     data = [name for name in drops.DATA_SECTIONS if name in elf.sections]
