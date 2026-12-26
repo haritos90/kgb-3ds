@@ -82,7 +82,7 @@ impl State {
         if self.playlists.revision() != self.view_revision && self.music_view == MusicView::Playlists {
             self.resort_library_keeping_cursor();
         }
-        let can_io = is_scanned && !app.state.is_writing() && !app.state.is_closing();
+        let can_io = is_scanned && !app.state.is_closing();
         if can_io && !self.playlists.is_loaded() && self.playlist_io.loading.is_free() {
             let due = self.playlist_io.last_load_try.is_none_or(|at| now.saturating_duration_since(at) >= RETRY_PAUSE);
             if due {
@@ -91,8 +91,7 @@ impl State {
                 self.playlist_io.loading.start(app, move || playlists.load(fs.as_ref(), &state));
             }
         }
-        let can_save = is_scanned && self.can_save(app);
-        if can_save && self.playlists.needs_flush() && self.playlist_io.saving.is_free() {
+        if can_io && self.playlists.needs_flush() && self.playlist_io.saving.is_free() {
             let due = self.playlist_io.last_save_try.is_none_or(|at| now.saturating_duration_since(at) >= RETRY_PAUSE);
             if due {
                 self.playlist_io.last_save_try = Some(now);
@@ -102,7 +101,8 @@ impl State {
                 });
             }
         }
-        if can_io && is_shown && self.music_view == MusicView::Playlists {
+        // A check asks for every song, so writes go first.
+        if can_io && !app.state.is_writing() && is_shown && self.music_view == MusicView::Playlists {
             if let Some(id) = self.playlist_check_target() {
                 self.start_playlist_check(app, &id);
                 self.take_playlist_check();
@@ -110,11 +110,6 @@ impl State {
                 self.playlist_io.cancel_check();
             }
         }
-    }
-
-    /// A save goes between another job's blocks; a load waits.
-    fn can_save(&self, app: &App) -> bool {
-        !app.state.is_closing() && (self.playlists.is_loaded() || !app.state.is_writing())
     }
 
     /// Whether edits wait that no save has taken yet.
@@ -315,7 +310,7 @@ impl State {
     /// Triggers an immediate off-thread save.
     pub(super) fn flush_playlists_soon(&mut self, app: &App) {
         self.playlist_io.last_save_try = None;
-        if !self.can_save(app)
+        if app.state.is_closing()
             || !self.playlist_io.loading.is_free()
             || !self.playlists.needs_flush()
             || !self.playlist_io.saving.is_free()

@@ -1,9 +1,11 @@
 //! Early playlists held open while the saved ones load.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
+use server::music::playlists::Playlists;
 use server::music::resume::{self, ResumeSource};
-use server::state::{Active, Job, JobEnd, Kind, Reach, Subject};
+use server::state::{Job, JobEnd, Kind, Reach, Subject};
 use ui::Label;
 use ui::model::{Bottom, Key, Top, Touch};
 
@@ -14,32 +16,38 @@ use super::super::views::Location;
 use super::music;
 use crate::language;
 use crate::nav::tests::pass_guard;
-use crate::tests::{Bench, settled};
+use crate::tests::{Bench, Held, settled};
 
 const SONG: &str = "/music/a.wav";
 /// The saved lists after the load, and the early one.
 const LISTS: [(&str, usize); 3] = [("Gym", 1), ("Run", 1), ("Road", 1)];
 
-/// "Gym" and "Run" saved but unread; "Road" just made.
+/// "Gym" and "Run" are saved but not read yet.
+fn unread(name: &str) -> Bench {
+    let mut bench = music(name, &["a.wav", "b.wav"]);
+    let saved = bench.nav.music.playlists.clone();
+    for name in ["Gym", "Run"] {
+        let id = saved.create(name, &[]).unwrap();
+        saved.add_track(&id, "/music/b.wav").unwrap();
+    }
+    saved.flush(bench.app.sd.as_ref(), &bench.app.state).unwrap();
+    bench.nav.music.playlists = Arc::default();
+    bench.nav.music.playlist_io = Io::default();
+    bench
+}
+
+/// The same with "Road" just made, on a slow card.
 struct Early {
     bench: Bench,
-    writing: Option<Active>,
+    held: Option<Held>,
 }
 
 impl Early {
     fn new(name: &str) -> Early {
-        let mut bench = music(name, &["a.wav", "b.wav"]);
-        let saved = bench.nav.music.playlists.clone();
-        for name in ["Gym", "Run"] {
-            let id = saved.create(name, &[]).unwrap();
-            saved.add_track(&id, "/music/b.wav").unwrap();
-        }
-        saved.flush(bench.app.sd.as_ref(), &bench.app.state).unwrap();
-        bench.nav.music.playlists = Arc::default();
-        bench.nav.music.playlist_io = Io::default();
-        let job = Job::new(Kind::Upload, Subject::Path("/other/x.bin".into()));
-        let writing = Some(bench.app.state.begin(job, 1, Reach::Anywhere));
-        let mut early = Early { bench, writing };
+        let bench = unread(name);
+        bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+        let held = Some(bench.fake.lane_pause.hold());
+        let mut early = Early { bench, held };
         early.bench.tap(Touch::Filter(3));
         early.bench.nav.music.finish_new_playlist(&early.bench.app, "Road", Some(SONG), false);
         early.bench.screens();
@@ -47,9 +55,9 @@ impl Early {
         early
     }
 
-    /// The write ends, and with it the load.
+    /// The card answers, and with it the load.
     fn load(&mut self) {
-        self.writing.take().unwrap().end(JobEnd::Done);
+        drop(self.held.take());
         self.bench.screens();
         self.bench.screens_at_rest();
         assert!(self.bench.nav.music.playlists.is_loaded());
@@ -77,16 +85,21 @@ impl Early {
 }
 
 #[test]
-fn playlists_made_before_the_load_show_that_they_wait() {
-    let mut early = Early::new("music-early-unsaved");
-    let summary = |early: &mut Early| {
-        let Top::Files(list) = early.bench.screens().0.body else { panic!("no list") };
-        list.summary
-    };
-    assert_eq!(summary(&mut early), "Not saved");
-    early.load();
-    assert_eq!(summary(&mut early), "4 playlists");
-    early.bench.app.music.quit();
+fn playlists_are_first_read_and_saved_during_an_upload() {
+    let mut bench = unread("music-early-upload");
+    let upload = Job::new(Kind::Upload, Subject::Path("/other/x.bin".into()));
+    let writing = bench.app.state.begin(upload, 1, Reach::Anywhere);
+    bench.tap(Touch::Filter(3));
+    bench.nav.music.finish_new_playlist(&bench.app, "Road", Some(SONG), false);
+    bench.screens_at_rest();
+    let Top::Files(list) = bench.screens().0.body else { panic!("no list") };
+    assert_eq!(list.summary, "4 playlists");
+    let saved = Playlists::default();
+    saved.load(bench.app.sd.as_ref(), &bench.app.state);
+    let lists: Vec<_> = saved.briefs().into_iter().skip(1).map(|list| (list.name, list.tracks)).collect();
+    assert_eq!(lists, LISTS.map(|(name, songs)| (name.to_string(), songs)));
+    writing.end(JobEnd::Done);
+    bench.app.music.quit();
 }
 
 #[test]
