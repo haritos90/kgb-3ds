@@ -79,6 +79,23 @@ pub enum Picks {
     #[default]
     Oldest,
     Newest,
+    /// Another place in the line each time.
+    Varying,
+}
+
+/// Of so many calls the kernel may refuse one.
+const REFUSED_EVERY: usize = 5;
+
+/// What a wait is told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Answers {
+    /// Whether it was woken or its limit ran out.
+    #[default]
+    Truly,
+    /// That its limit ran out, always.
+    RanOut,
+    /// Now and then that it cannot sleep.
+    Refused,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -116,6 +133,7 @@ impl Sleepers {
 #[derive(Default)]
 pub struct Kernel {
     picks: Picks,
+    answers: Answers,
     /// Its calls so far, which make each dawdle differently.
     calls: AtomicUsize,
     sleepers: Mutex<Sleepers>,
@@ -123,8 +141,8 @@ pub struct Kernel {
 }
 
 impl Kernel {
-    pub fn picking(picks: Picks) -> Kernel {
-        Kernel { picks, ..Kernel::default() }
+    pub fn of(picks: Picks, answers: Answers) -> Kernel {
+        Kernel { picks, answers, ..Kernel::default() }
     }
 
     /// Lets other threads in between two steps, or not.
@@ -178,9 +196,13 @@ impl Kernel {
 impl Arbiter for Kernel {
     fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> Slept {
         self.dawdle();
+        let calls = self.calls.load(Ordering::Relaxed);
+        if self.answers == Answers::Refused && calls.is_multiple_of(REFUSED_EVERY) {
+            return Slept::Refused;
+        }
         let slept = self.sleep(word, value, limit.map(|limit| Duration::from_nanos(limit.unsigned_abs())), || {});
         self.dawdle();
-        slept
+        if limit.is_some() && self.answers == Answers::RanOut { Slept::RanOut } else { slept }
     }
 
     fn signal(&self, word: &AtomicI32, count: i32) {
@@ -189,8 +211,11 @@ impl Arbiter for Kernel {
         let mut sleepers = self.sleepers.locked();
         let is_here = |sleeper: &&mut Sleeper| sleeper.at == at && sleeper.stands == Stands::Asleep;
         let mut here: Vec<&mut Sleeper> = sleepers.all.iter_mut().filter(is_here).collect();
-        if self.picks == Picks::Newest {
-            here.reverse();
+        let length = here.len();
+        match self.picks {
+            Picks::Oldest => {}
+            Picks::Newest => here.reverse(),
+            Picks::Varying => here.rotate_left(self.calls.load(Ordering::Relaxed).checked_rem(length).unwrap_or(0)),
         }
         let most = usize::try_from(count).unwrap_or(usize::MAX);
         here.into_iter().take(most).for_each(|sleeper| sleeper.stands = Stands::Woken);

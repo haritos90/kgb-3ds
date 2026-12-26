@@ -7,13 +7,13 @@ use std::thread;
 use server::lock::LockExt;
 
 use super::cond::Cond;
-use super::kernel::{Kernel, Picks, wait};
+use super::kernel::{Answers, Kernel, Picks, wait};
 use crate::tests::wait_until;
 
 const ALL: i32 = -1;
 const MOST_WAITERS: usize = 6;
 /// Pieces of work each crowd is given.
-const PIECES: usize = 400;
+const PIECES: usize = 300;
 /// Nanoseconds; so short that limits run out all the time.
 const LIMITS: [i64; 3] = [0, 20_000, 300_000];
 
@@ -33,6 +33,7 @@ struct Crowd {
     /// How many each notify wakes, all if negative.
     count: i32,
     picks: Picks,
+    answers: Answers,
     /// Notifies before it unlocks.
     is_under_lock: bool,
 }
@@ -121,7 +122,7 @@ impl Shared<'_> {
 /// Runs `crowd` over `variable` until every piece is taken.
 #[expect(clippy::disallowed_methods, reason = "host test runs a crowd of threads")]
 fn run(variable: &Cond, crowd: Crowd) {
-    let (kernel, work, taken) = (Kernel::picking(crowd.picks), Mutex::default(), AtomicUsize::new(0));
+    let (kernel, work, taken) = (Kernel::of(crowd.picks, crowd.answers), Mutex::default(), AtomicUsize::new(0));
     let shared = &Shared { variable, kernel, work, taken };
     thread::scope(|scope| {
         let _release = Release(shared);
@@ -138,13 +139,18 @@ fn run(variable: &Cond, crowd: Crowd) {
 
 /// Every way to make up a crowd.
 fn crowds() -> impl Iterator<Item = Crowd> {
-    let sizes = 1..=MOST_WAITERS;
-    let kinds =
-        sizes.flat_map(|waiters| [Timed::Nobody, Timed::EverySecond, Timed::Everybody].map(|timed| (waiters, timed)));
-    let told = kinds.flat_map(|(waiters, timed)| [1, ALL].map(|count| (waiters, timed, count)));
-    let picked = told.flat_map(|told| [Picks::Oldest, Picks::Newest].map(|picks| (told, picks)));
-    picked.flat_map(|((waiters, timed, count), picks)| {
-        [false, true].map(|is_under_lock| Crowd { waiters, timed, count, picks, is_under_lock })
+    let timed = [
+        (Timed::Nobody, Answers::Truly),
+        (Timed::EverySecond, Answers::Truly),
+        (Timed::EverySecond, Answers::Refused),
+        (Timed::Everybody, Answers::Truly),
+        (Timed::Everybody, Answers::RanOut),
+    ];
+    let kinds = (1..=MOST_WAITERS).flat_map(move |waiters| timed.map(|(timed, answers)| (waiters, timed, answers)));
+    let picked = kinds.flat_map(|kind| [Picks::Oldest, Picks::Newest, Picks::Varying].map(|picks| (kind, picks)));
+    let told = picked.flat_map(|picked| [1, ALL].map(|count| (picked, count)));
+    told.flat_map(|(((waiters, timed, answers), picks), count)| {
+        [false, true].map(|is_under_lock| Crowd { waiters, timed, count, picks, answers, is_under_lock })
     })
 }
 
