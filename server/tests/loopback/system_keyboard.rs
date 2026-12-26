@@ -1,7 +1,8 @@
 //! What the network may write under the system keyboard.
 
+use std::path::Path;
 use std::sync::mpsc::channel;
-use std::{fs, thread};
+use std::{fs, io, thread};
 
 use server::period::WRITE_GAP;
 use server::state::OpenKeyboard;
@@ -36,9 +37,14 @@ const ORDERS: [Ask<'static>; 9] = [
 const TITLE: &str = "/:api/titles/0004000000055D00?media=sd";
 const TITLE_ID: u64 = 0x0004_0000_0005_5D00;
 
+/// What the card and the installer's folder hold.
 fn names(fixture: &Fixture) -> Vec<String> {
-    let entries = fs::read_dir(&fixture.root).unwrap();
-    let mut names: Vec<String> = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    let listed = |folder: &Path| -> io::Result<Vec<String>> {
+        fs::read_dir(folder)?.map(|entry| Ok(entry?.path().display().to_string())).collect()
+    };
+    let mut names = listed(&fixture.root).unwrap();
+    // The installer makes its folder when it first needs it.
+    names.extend(listed(&fixture.root.join("3ds/kgb/queue")).unwrap_or_default());
     names.sort();
     names
 }
