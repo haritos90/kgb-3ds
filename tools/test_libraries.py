@@ -171,10 +171,15 @@ class Follows(unittest.TestCase):
         base = {"f": CALLS_DEVICE, "AddDevice": end, "socInit": ("ldr r0, =soc_devoptab", "bl AddDevice"), "open": end, "close": end, "sock": end}
         data = {"devoptab_list": null, "dotab_stdnull": (None, None, "open", "close"), "soc_devoptab": (None, None, "sock", "close")}
         self.assertEqual(self.follow(base, data), {"open", "sock"})
-        # Under a condition the field is lost, but not what the code reads.
-        some = ("ldr r3, =devoptab_list", "ldr r3, [r3, r0, lsl #2]", "ldr r2, [r3, #12]", "cmp r2, #0", "moveq r2, r1", "blx r2")
+        # The code sets a number and jumps past the call.
+        some = ("ldr r3, =devoptab_list", "ldr r3, [r3, r0, lsl #2]", "ldr r2, [r3, #12]", "cmp r2, #0", "moveq r2, #88", "streq r2, [r5]", "beq 200024 <f+0x24>", "ldr r3, [r3, #20]", "blx r2")
         self.assertEqual(self.follow(base | {"f": some}, data), {"close"})
-        self.assertEqual(self.follow(base | {"f": (*some[:3], "push {r2}", "pop {r2}", "blx r2")}, data), {"close"})
+        # A place that is not seen, or none.
+        for lines in (
+            ("ldr r3, [r3, r1]", "blx r3"), ("ldr r2, [r3, #8]", "ldr r3, [r3, r1]", "blx r3"), ("add r3, r3, r1", "ldr r3, [r3, #8]", "blx r3"), ("ldr r3, [r3, #8]", "ldr r3, [r3, #8]", "blx r3"),
+            ("ldr r3, =mine", "ldr r3, [r3]", "ldr r3, [r3, #8]", "blx r3"), (*some[2:4], "moveq r2, r1", "blx r2"), (some[2], "push {r2}", "pop {r2}", "blx r2"), (some[2], "ldr r3, =on", "ldr r3, [r3, #8]", "blx r3"), ("blx r3",), ("mov r3, #8", "blx r3"),
+        ):
+            self.assertIn("a device's table", self.refuse(base | {"on": end, "f": (*some[:2], *lines)}, data | {"mine": ()}), lines)
         # A field that is only looked at is not called.
         self.assertEqual(self.follow(base | {"f": (*some[:4], "ldr r3, [r3, #8]", "blx r3")}, data), {"open", "sock"})
         self.assertIn("app adds a device that is not known", self.refuse(base | {"app": ("bl AddDevice",)}, data))
@@ -188,7 +193,7 @@ class Follows(unittest.TestCase):
         for name, static, maker in (("__srefill_r", "__sf", "_funopen_r"), ("_wcrtomb_r", "__global_locale", "__loadlocale")):
             code = {"f": ("ldr r3, [r0, #32]", "blx r3"), "read": end}
             self.assertEqual(self.follow(code, {static: ("read",)}, names={"f": name}), {"read"})
-            self.assertEqual(self.follow(code, names={"f": name}), set())
+            self.assertIn(f"the program has no {static}", self.refuse(code, names={"f": name}))
             self.assertIn(f"{maker} makes others like {static}", self.refuse(code | {maker: end}, {static: ("read",)}, names={"f": name}))
         for maker in ("_fmemopen_r", "_fopencookie_r", "_funopen_r", "internal_open_memstream_r"):
             self.assertIn(maker, self.refuse(code | {maker: end}, {"__sf": ("read",)}, names={"f": "_fclose_r"}))

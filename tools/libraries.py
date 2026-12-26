@@ -45,7 +45,7 @@ APART = ("startup", "main", "__libctru_exit", "_thread_begin", "pthread_create")
 # As a thread ends, pthread-3ds calls what std gave it with a key, and that calls what std listed.
 ENDS_THREAD, MAKES_KEY = stack_rules.THREAD_BASE[2], "pthread_key_create"
 RUNS_LIST, LISTS = "std::sys::thread_local::guard::key::enable::run", "std::sys::thread_local::destructors::list::register"
-STARTS_THREAD, NUMBER_RE = "threadCreate", re.compile(r"mov \w+, #(\w+)$")
+STARTS_THREAD, NUMBER_RE = "threadCreate", re.compile(r"mov\w* \w+, #(\w+)$")
 
 
 class Unknown(Exception):
@@ -177,7 +177,9 @@ class Libraries:
         """The functions of the object `name` and of all others like it."""
         if others := [other for other in MAKES_OTHERS[name] if other in self.by_name]:
             raise Unknown(f"{others[0]} makes others like {name}")
-        return self.data.functions(self.statics[name][0]) if name in self.statics else set()
+        if name not in self.statics:
+            raise Unknown(f"the program has no {name}")
+        return self.data.functions(self.statics[name][0])
 
     def of_devices(self, walk, targets):
         """The functions that `targets` can be, each a field of a device's table."""
@@ -187,11 +189,21 @@ class Libraries:
         if {to for at, to in self.elf.pointers.items() if start <= at < start + size} - self.tables:
             raise Unknown(f"{DEVICES} starts with a device that is not known")
         fields = set()
-        for what, _, *at in walk.sources(targets):
-            # The walker loses a field that is loaded under a condition.
-            fields.update(at if what == "load" else set().union(*walk.reads.values()))
+        for what, of, *at in walk.sources(targets):
+            if what == "load" and self.is_device(walk, of):
+                fields.update(at)
+            # A number stands there where the code jumps past the call.
+            elif what != "made" or number(walk.lines[of]) is None:
+                raise Unknown("its place in a device's table is not seen")
+        if not fields:
+            raise Unknown("it calls no place of a device's table")
         found = {self.elf.pointers.get(table + field) for table in self.tables for field in fields}
         return found.union(*(self.data.put.get(self.data.bounds(table), ()) for table in self.tables)) & self.funcs.keys()
+
+    def is_device(self, walk, value):
+        """Whether `value` was read from newlib's list of the devices."""
+        bases = [walk.indexed.get(of) if what == "made" else of if what == "load" else None for what, of, *_ in walk.sources([value])]
+        return None not in bases and all(what == "word" and of == self.statics[DEVICES][0] and not is_loaded for what, of, _, is_loaded in walk.roots(bases))
 
     @functools.cached_property
     def devices(self):
