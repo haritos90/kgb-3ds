@@ -2,6 +2,7 @@
 
 import functools
 import re
+from collections import Counter
 
 import call_sites
 import elf_read
@@ -69,6 +70,7 @@ class Libraries:
     def __init__(self, funcs, names, elf, data):
         self.funcs, self.names, self.elf, self.data = funcs, names, elf, data
         self.by_name = {names[addr]: addr for addr in funcs}
+        self.named = Counter(names[addr] for addr in funcs)
         self.statics = {name: (addr, size) for addr, size, kind, name in elf.symbols if kind == elf_read.STT_OBJECT}
         self.calls, self.more, self.threads, self.errors = {}, {}, {}, []
         self.tables = {addr for name, (addr, _) in self.statics.items() if DEVICE_RE.search(name)}
@@ -133,6 +135,8 @@ class Libraries:
 
     def callers(self, name):
         """The code that calls the function `name`, which nobody may call through a pointer."""
+        if self.named[name] > 1:
+            raise Unknown(f"more than one function is named {name}")
         to = self.by_name.get(name)
         if to is not None and to in self.elf.pointers.values():
             raise Unknown(f"{name} is called through a pointer too")

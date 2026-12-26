@@ -15,6 +15,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cia_read
 import elf_read
+import known_names
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -398,7 +399,8 @@ def main(argv=None):
             dsx_bytes = handle.read()
 
     allowed_emails = load_root_ca_emails(args.root)
-    errors = check_elf_and_rsf(elf, funcs, addr_to_name, all_by_name, rsf, cia=cia)
+    errors = known_names.Rules(sys.modules[__name__]).settle(addr_to_name, all_by_name)
+    errors.extend(check_elf_and_rsf(elf, funcs, addr_to_name, all_by_name, rsf, cia=cia))
     errors.extend(check_privacy(elf_bytes, allowed_emails, dsx_bytes=dsx_bytes, cia=cia, zip_path=args.zip_path))
     if args.version:
         errors.extend(check_version(read_programs(elf_bytes, dsx_bytes, cia), args.version))

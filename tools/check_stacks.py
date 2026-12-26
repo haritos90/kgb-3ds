@@ -4,6 +4,7 @@ Usage: python3 -I -B tools/check_stacks.py --elf ELF [--rsf RSF] [--cia CIA]
 """
 
 import argparse
+import functools
 import os
 import sys
 from collections import defaultdict
@@ -14,6 +15,7 @@ import call_sites
 import cia_read
 import drops
 import elf_read
+import known_names
 import libraries
 import objects
 import panics
@@ -22,6 +24,8 @@ import stack_rules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+ROUTERS = ("server::router::dispatch", "server::router::answer")
+MAKES_THREAD = "svcCreateThread"
 
 
 def tarjan_sccs(nodes, edges, cyclic_only=True):
@@ -126,7 +130,7 @@ def build_callgraph(funcs, addr_to_name, stack_sizes, route_handlers):
         return [a for a, n in addr_to_name.items() if a in frames and pred(n)]
 
     # Inject HTTP route-table edges into router dispatch/answer (including re-exported handlers).
-    router_nodes = find_addrs(lambda n: n in ("server::router::dispatch", "server::router::answer"))
+    router_nodes = find_addrs(ROUTERS.__contains__)
     unresolved_routes = []
     handler_addrs = set()
     if route_handlers:
@@ -354,8 +358,8 @@ def analyze(
                 errors.append(f"disallowed pthread_create caller: {caller}")
             elif callee == "threadCreate" and caller not in stack_rules.ALLOWED_THREAD_CREATE:
                 errors.append(f"disallowed threadCreate caller: {caller}")
-            elif callee == "svcCreateThread" and caller not in stack_rules.ALLOWED_SVC_CREATE_THREAD:
-                errors.append(f"disallowed svcCreateThread caller: {caller}")
+            elif callee == MAKES_THREAD and caller not in stack_rules.ALLOWED_SVC_CREATE_THREAD:
+                errors.append(f"disallowed {MAKES_THREAD} caller: {caller}")
             elif any(tok in callee for tok in stack_rules.STD_SPAWN_CALLEES):
                 errors.append(f"disallowed std::thread::spawn caller: {caller} -> {callee}")
     for sym in all_by_name:
@@ -372,6 +376,13 @@ def analyze(
         errors.extend(stack_rules.check_sevenz_single_thread(sevenz_path))
 
     return errors, report
+
+
+def settle_names(names, every, routes):
+    """Names each function as the rules of this check know it, and tells what they know twice."""
+    asked = [is_one for _, *both in stack_rules.dispatch_rules() for is_one in both] + [functools.partial(match_route_handler, route=route) for route in routes]
+    asked += [stack_rules.is_cold, call_sites.PAYLOAD_MAKER.__eq__, MAKES_THREAD.__eq__, ROUTERS.__contains__]
+    return known_names.Rules(stack_rules, libraries, objects, panics, read_chains, asked=asked).settle(names, every)
 
 
 def main(argv=None):
@@ -411,6 +422,7 @@ def main(argv=None):
     budgets = stack_rules.load_budgets(args.root)
     routes = stack_rules.parse_route_handlers(os.path.join(args.root, "server/src/routes.rs"))
     sevenz = os.path.join(args.root, "server/src/archive/sevenz.rs")
+    twice = settle_names(addr_to_name, all_by_name, routes)
 
     tables = drops.read_tables(elf, funcs)
     errors, report = analyze(
@@ -446,7 +458,7 @@ def main(argv=None):
         errors.append("__stacksize__ symbol missing from ELF")
     if not threads:
         errors.append("zero thread roots checked in ELF")
-    errors.extend(stack_rules.unmatched_rules(addr_to_name.values()))
+    errors.extend(twice + stack_rules.unmatched_rules(addr_to_name.values()))
     errors.extend(read_chains.unlisted(addr_to_name, tables))
     errors.extend(drops.check_work(args.root))
 

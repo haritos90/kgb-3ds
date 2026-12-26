@@ -224,6 +224,7 @@ class AfterPanic(unittest.TestCase):
         for key in ("hub", "hook", "keep", "is_screen", "ctru", "default", "eh", "pr0", "pr1", "pr2", "escaped"):
             errors, figures = self.verdict(names={key: f"x::{key}"})
             self.assertIn(f"after a panic, a name matches nothing: {NAMES[key]}", errors)
+            self.assertIn(f"after a panic, a name matches two functions: {NAMES[key]}", self.verdict(names={"other": NAMES[key]})[0])
             self.assertIsNone(figures)
         name = f"<app::x::{{closure#0}}{stack_rules.HOOK_SHIM}"
         self.assertEqual(self.verdict(names={"other": name})[0], [f"a panic hook that the check does not follow: {name}"])

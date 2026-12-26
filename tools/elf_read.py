@@ -339,7 +339,7 @@ def parse_nm(text):
         all_by_name.setdefault(name, []).append((addr, kind))
         if kind in ("T", "t", "W", "w"):
             code_by_addr.setdefault(addr, []).append(name)
-    # Names of one address come in an order that the locale sets.
+    # Names of one address come in an order that the locale sets; a rule may know another, so ask `known_names`.
     return {addr: max(names, key=lambda name: (len(name.lstrip("_")) - len(name), name)) for addr, names in code_by_addr.items()}, all_by_name
 
 

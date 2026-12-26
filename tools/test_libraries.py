@@ -94,6 +94,7 @@ class Follows(unittest.TestCase):
         self.assertEqual(self.follow(base | {"g": ("ldr r1, =kept", "ldr r1, [r1]", "bl f")}, {"kept": ("on",)}, names=names), {"on"})
         for lines in (("mov r1, r5", "bl f"), ("mov r1, #4", "bl f"), ("ldr r1, =kept", "bl f")):
             self.assertIn("g gives _fwalk_sglue one that is not followed", self.refuse(base | {"g": lines}, {"kept": ("on",)}, names=names), lines)
+        self.assertIn("more than one function is named _fwalk_sglue", self.refuse(base | {"h": ("bx lr",)}, names=names | {"h": "_fwalk_sglue"}))
         self.assertIn("_fwalk_sglue is called through a pointer too", self.refuse(base | {"g": ("ldr r3, =f",)}, names=names))
 
     def test_a_static_leads_to_what_is_put_there(self):

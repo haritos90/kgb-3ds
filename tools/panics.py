@@ -2,6 +2,7 @@
 
 import functools
 import re
+from collections import Counter
 
 import call_sites
 import stack_rules
@@ -32,7 +33,8 @@ class After:
     def errors(self):
         """What the rules name and the file does not hold, or holds besides."""
         wanted = (stack_rules.PANIC_HUB, stack_rules.KEEP, stack_rules.IS_SCREEN, *stack_rules.HOOKS, *stack_rules.PERSONALITIES, *stack_rules.WRITERS)
-        gone = [f"after a panic, a name matches nothing: {name}" for name in wanted if name not in self.by_name]
+        named = Counter(self.names[addr] for addr in self.funcs)
+        gone = [f"after a panic, a name matches {'two functions' if named[name] else 'nothing'}: {name}" for name in wanted if named[name] != 1]
         others = set(self.hooks.values()) - {f"<{hook}{stack_rules.HOOK_SHIM}" for hook in stack_rules.HOOKS}
         return gone + [f"a panic hook that the check does not follow: {name}" for name in sorted(others)]
 
