@@ -3,7 +3,7 @@
 pub(super) mod titles;
 
 use self::titles::{Times, Titles};
-use super::note::{self, Noted, Offered, Origin};
+use super::note::{self, Mark, Noted, Offered, Origin, Stamp};
 use super::words;
 use crate::homebrew::standing::{self, Standing};
 use crate::homebrew::{Release, known};
@@ -18,9 +18,7 @@ use crate::version::Version;
 struct Run {
     version: String,
     offered: Offered,
-    /// Seconds since 1970, as it began.
-    when: u64,
-    titles: Vec<u64>,
+    titles: Vec<(u64, Mark)>,
     /// A file that shows it is on the card.
     path: Option<String>,
     has_program: bool,
@@ -61,12 +59,11 @@ impl NotedApp {
             let own = Run {
                 version: run.version.clone(),
                 offered: run.offered(&release.version, &release.released),
-                when: run.when,
-                titles: run.placed.titles().to_vec(),
+                titles: run.placed.titles().filter_map(|id| Some((id, run.mark(id)?))).collect(),
                 path: proof.map(|(file, _)| file.path.clone()),
                 has_program: run.placed.has_program(),
                 // Without a title, a file alone proves the run.
-                has_build: run.placed.titles().is_empty() || run.placed.stands(fs, known::TWILIGHT_VERSION.0),
+                has_build: run.placed.titles().next().is_none() || run.placed.stands(fs, known::TWILIGHT_VERSION.0),
             };
             // The version before its last update has no name here.
             let is_back = proof.is_some_and(|(_, is_back)| is_back);
@@ -81,11 +78,11 @@ impl NotedApp {
     }
 
     /// Its oldest run still there, and what shows it.
-    fn here(&self, has_title: &dyn Fn(&Run, u64) -> bool) -> Option<(&Run, Proof)> {
+    fn here(&self, has_title: &dyn Fn(Mark, u64) -> bool) -> Option<(&Run, Proof)> {
         self.runs.iter().find_map(|run| {
-            let title = run.titles.iter().find(|title| has_title(run, **title));
+            let title = run.titles.iter().find(|(title, mark)| has_title(*mark, *title));
             let path = || run.path.clone().map(Proof::Path);
-            Some((run, title.map(|title| Proof::Title(*title)).or_else(path)?))
+            Some((run, title.map(|(title, _)| Proof::Title(*title)).or_else(path)?))
         })
     }
 }
@@ -99,6 +96,11 @@ impl Run {
     /// Whether `version` is the one it installed.
     fn is_of(&self, version: &str) -> bool {
         version == self.version || Version::parse(version).is_some_and(|own| standing::is_named(&self.version, own))
+    }
+
+    /// Whether title `id`, read as `now`, is its own.
+    fn is_own(&self, id: u64, now: Stamp) -> bool {
+        self.titles.iter().any(|(title, mark)| *title == id && mark.is_of(now))
     }
 
     /// What the note tells beyond what was `read`.
@@ -159,8 +161,8 @@ pub(super) fn corrected(
     (titles, has_title): (&Titles<'_>, &dyn Fn(u64) -> bool),
 ) -> Corrected {
     let is_signed = origin.is_signed();
-    correct(&NotedApp::all(fs, noted, origin, look.releases), found, (look, titles.times), &|release, run, id| {
-        has_title(id) && !titles.is_lost(id, (run.when, is_signed), Some((look.releases, release)))
+    correct(&NotedApp::all(fs, noted, origin, look.releases), found, (look, titles.times), &|release, mark, id| {
+        has_title(id) && !titles.is_lost(id, (mark, is_signed), Some((look.releases, release)))
     })
 }
 
@@ -169,12 +171,12 @@ fn correct(
     apps: &[NotedApp],
     mut found: Vec<Installed>,
     (look, times): (&Look<'_>, &Times),
-    has_title: &dyn Fn(usize, &Run, u64) -> bool,
+    has_title: &dyn Fn(usize, Mark, u64) -> bool,
 ) -> Corrected {
     let mut told = Vec::new();
     for app in apps {
         let release = app.release;
-        let Some((run, proof)) = app.here(&|run, id| has_title(release, run, id)) else { continue };
+        let Some((run, proof)) = app.here(&|mark, id| has_title(release, mark, id)) else { continue };
         let place = found.binary_search_by_key(&release, |app| app.release);
         // The program was not placed by the note's runs.
         if !run.has_program && place.is_ok_and(|at| found[at].proofs.iter().any(shows_program)) {
@@ -184,7 +186,7 @@ fn correct(
         let (proofs, readiness) = every.as_ref().map_or_default(|app| (app.proofs.clone(), app.readiness));
         let title = if let Proof::Title(id) = proof { titles::family(look.rows, id) } else { None };
         // Its own copy speaks, whatever others stand beside it.
-        let is_own = title.is_none_or(|title| titles::is_by(run.when, times.of(title)));
+        let is_own = title.is_none_or(|title| run.is_own(title.id, times.of(title)));
         // The table may not name the title its script installs.
         let read = every.filter(|_| !is_own).or_else(|| look.alone(release, &proof));
         let both = Beyond { version: is_own, standing: is_own };
@@ -229,18 +231,17 @@ impl NotedApps {
 
     /// Whether an added store's app installed the title `id`.
     pub fn has_added(&self, id: u64) -> bool {
-        self.others.all().any(|run| run.placed.titles().contains(&id))
+        self.others.all().any(|run| run.placed.has_title(id))
     }
 
     /// Whether another app's note holds what `proof` shows.
     fn is_of_another(&self, titles: &Titles<'_>, release: usize, proof: &Proof) -> bool {
         match proof {
             Proof::Title(id) => {
-                let is_theirs = |run: &note::Installed| {
-                    run.placed.titles().contains(id) && !titles.is_lost(*id, (run.when, false), None)
-                };
-                let on = titles::family(titles.rows, *id).and_then(|title| titles.times.of(title));
-                let is_its = |run: &Run| run.titles.contains(id) && titles::is_by(run.when, on);
+                let is_theirs =
+                    |run: &note::Installed| run.mark(*id).is_some_and(|mark| !titles.is_lost(*id, (mark, false), None));
+                let now = titles::family(titles.rows, *id).map_or_default(|title| titles.times.of(title));
+                let is_its = |run: &Run| run.is_own(*id, now);
                 let mut holding = self.apps.iter().filter(|app| app.runs.iter().any(is_its)).map(|app| app.release);
                 let is_held = holding.clone().next().is_some() && !holding.any(|app| app == release);
                 is_held || self.others.all().any(is_theirs)
@@ -259,9 +260,8 @@ impl NotedApps {
             app.proofs.retain(|proof| !self.is_of_another(&titles, release, proof));
         }
         found.retain(|app| !app.proofs.is_empty());
-        let has_title = |release, run: &Run, id| {
-            titles::family(look.rows, id).is_some()
-                && !titles.is_lost(id, (run.when, true), Some((look.releases, release)))
+        let has_title = |release, mark, id| {
+            titles::family(look.rows, id).is_some() && !titles.is_lost(id, (mark, true), Some((look.releases, release)))
         };
         let Corrected { found, told } = correct(&self.apps, found, (look, &self.times), &has_title);
         (found, told.iter().filter(|app| app.is_ahead).map(|app| app.release).collect())

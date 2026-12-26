@@ -5,7 +5,7 @@ use crate::platform::{Media, Title, Titles};
 use crate::state::Reach;
 use crate::store::follow::{Changed, Held, MOST_LISTED, Replaced, Theirs};
 use crate::store::note::Holder;
-use crate::store::tests::{Line, question, size_undo};
+use crate::store::tests::{Line, package, question, size_undo};
 use crate::time::DAY_SECONDS;
 use crate::title_id;
 use crate::version::Version;
@@ -45,12 +45,6 @@ fn held(origin: &Origin, path: &str) -> Held {
 fn theirs(files: &[Held], is_replaced: bool) -> Ask {
     let placed = files.iter().filter(|file| file.holder.is_some()).count();
     Ask::Theirs(Theirs { first: files.to_vec(), count: files.len(), placed, lost: 0, has_undo: true, is_replaced })
-}
-
-fn package(version: u16) -> Vec<u8> {
-    let mut bytes = test_cia(TITLE);
-    bytes[0x221C..0x221E].copy_from_slice(&version.to_be_bytes());
-    bytes
 }
 
 fn version(rig: &Rig) -> Option<u16> {

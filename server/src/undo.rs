@@ -24,7 +24,7 @@ use self::record::Book;
 
 pub use self::jobs::{forget_job, restore_in_job, restore_job};
 pub use self::keep::{Allowance, Deleting, Keeping, note_moves, would_keep};
-pub use self::record::{Entry, Item, Kind, Seen, subject_of};
+pub use self::record::{Entry, Item, Kind, Seen, is_one_time, subject_of};
 pub use self::restore::{Placed, Restored, restore};
 pub use self::room::{Cluster, Room, Takes, create, has_room, sd_full, spare};
 pub use self::shed::{Leaving, Warned, file_most, forget, leaving, leaving_from, sweep};

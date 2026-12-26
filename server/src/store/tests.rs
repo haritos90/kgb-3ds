@@ -100,6 +100,13 @@ pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
     }
 }
 
+/// A package of `TITLE` numbered `version`.
+pub(super) fn package(version: u16) -> Vec<u8> {
+    let mut bytes = test_cia(TITLE);
+    bytes[0x221C..0x221E].copy_from_slice(&version.to_be_bytes());
+    bytes
+}
+
 /// Gives the undo space `megabytes`; none turns it off.
 pub(super) fn size_undo(rig: &Rig, megabytes: u32) {
     let undo_space = UndoSpace::ALL.into_iter().find(|space| space.megabytes() == megabytes).unwrap();

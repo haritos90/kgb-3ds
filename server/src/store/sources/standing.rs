@@ -211,8 +211,8 @@ impl Evidence<'_> {
     fn holds(&self, run: &note::Installed, proof: &Proof) -> bool {
         match proof {
             Proof::Title(id) => {
-                let of = (run.when, run.origin.is_signed());
-                run.placed.titles().contains(id) && !self.titles.is_lost(*id, of, self.place(run))
+                let is_signed = run.origin.is_signed();
+                run.mark(*id).is_some_and(|mark| !self.titles.is_lost(*id, (mark, is_signed), self.place(run)))
             }
             Proof::Scanned(path) | Proof::Path(path) => {
                 run.placed.owns(self.console.fs, path) || run.placed.counts(path)

@@ -77,7 +77,7 @@ impl<'a> Held<'a> {
     }
 
     fn has_title(&self, title: u64) -> bool {
-        self.others.iter().any(|run| run.placed.titles().contains(&title))
+        self.others.iter().any(|run| run.placed.has_title(title))
     }
 }
 
@@ -138,10 +138,10 @@ impl Removal {
             removal.unlisted += run.placed.unlisted();
             run.placed.files().for_each(|file| placed.join_file(file));
             run.placed.folders().for_each(|folder| placed.add_folder(folder));
-            run.placed.titles().iter().for_each(|title| placed.add_title(*title));
+            run.placed.titles().for_each(|title| placed.add_title(title));
         }
         let (held, program) = (Held::new(fs, runs, origin, app), system.own_program());
-        removal.add_titles(system, placed.titles(), &held);
+        removal.add_titles(system, &placed.titles().collect::<Vec<u64>>(), &held);
         // Anyone can edit the note: its paths are checked.
         for file in placed.files().filter(|file| place::file(&file.path).is_ok_and(|path| path == file.path)) {
             let Some(found) = standing(fs, &file.path)? else { continue };

@@ -4,6 +4,7 @@ mod gone;
 mod offered;
 mod owned;
 mod placed;
+mod stamp;
 
 use std::io;
 use std::sync::Mutex;
@@ -20,6 +21,7 @@ use gone::take_back;
 pub use offered::Offered;
 pub use owned::{Holder, Owned, every_file};
 pub use placed::{File, Moved, Placed};
+pub use stamp::{Mark, Stamp};
 
 /// The most the file holds.
 const MOST_NOTE_BYTES: usize = 1024 * 1024;
@@ -124,6 +126,12 @@ impl Installed {
         self.origin == *origin && self.app == app
     }
 
+    /// How it knows its title `id`, if it has that.
+    pub fn mark(&self, id: u64) -> Option<Mark> {
+        let (_, stamp) = self.placed.titles.iter().find(|(title, _)| *title == id)?;
+        Some(Mark { when: self.when, stamp: *stamp })
+    }
+
     /// Its lines, the run's own first.
     #[optimize(size)]
     fn text(&self) -> String {
@@ -137,11 +145,14 @@ impl Installed {
         let mut lines = vec![format!("{kind}\t{}\t{}\n", cells.join("\t"), self.when)];
         lines.extend(self.placed.files().map(File::line));
         lines.extend(self.placed.folders().map(|folder| format!("{FOLDER}\t{}\n", escaped(folder))));
-        let title = |kind: &'static str| move |title: &u64| format!("{kind}\t{title:016X}\n");
-        lines.extend(self.placed.titles.iter().map(title(TITLE)));
+        let title = |kind: &str, title: u64, stamp: Stamp| {
+            let stamp = stamp.cell().map_or_default(|cell| format!("\t{cell}"));
+            format!("{kind}\t{title:016X}{stamp}\n")
+        };
+        lines.extend(self.placed.titles.iter().map(|(id, stamp)| title(TITLE, *id, *stamp)));
         let moved = |moved: &Moved| format!("{MOVED}\t{}\t{}\n", escaped(&moved.from), escaped(&moved.to));
         lines.extend(self.placed.moves.iter().map(moved));
-        lines.extend(self.placed.arriving_titles.iter().map(title(ARRIVING_TITLE)));
+        lines.extend(self.placed.arriving_titles.iter().map(|id| title(ARRIVING_TITLE, *id, Stamp::default())));
         lines.extend((self.placed.unlisted > 0).then(|| format!("{UNLISTED}\t{}\n", self.placed.unlisted)));
         lines.concat()
     }
@@ -194,7 +205,10 @@ fn parse(text: &str) -> Vec<Installed> {
                 placed.files.extend(file.map(|file| (folded(&file.path), file)));
             }
             FOLDER => placed.add_folder(cell),
-            TITLE => u64::from_str_radix(cell, 16).iter().for_each(|title| placed.add_title(*title)),
+            TITLE => {
+                let stamp = cells.get(1).map_or_default(|cell| Stamp::parse(cell));
+                u64::from_str_radix(cell, 16).iter().for_each(|title| placed.join_title(*title, stamp));
+            }
             UNLISTED => placed.unlisted = cell.parse().unwrap_or(0),
             ARRIVING_TITLE => placed.arriving_titles.extend(u64::from_str_radix(cell, 16)),
             MOVED => {
@@ -230,6 +244,10 @@ fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installe
             old.placed.give_up(&run.placed, fs);
         }
         if old.script == run.script || old.is_void() {
+            // What an earlier release installed proves nothing of this one.
+            if (&old.version, &old.released) != (&run.version, &run.released) {
+                old.placed.titles.iter_mut().for_each(|(_, stamp)| *stamp = Stamp::default());
+            }
             run.placed.take_over(old.placed, fs);
         } else {
             kept.push(old);
@@ -267,7 +285,7 @@ fn settle(runs: &mut Vec<Installed>, under_way: Option<&Installed>) {
         ended.append(&mut run.placed.arriving_titles);
     }
     if !ended.is_empty() {
-        runs.iter_mut().for_each(|run| run.placed.titles.retain(|title| !ended.contains(title)));
+        runs.iter_mut().for_each(|run| run.placed.titles.retain(|(title, _)| !ended.contains(title)));
         runs.retain(|run| is_under_way(run) || !run.is_void());
     }
 }

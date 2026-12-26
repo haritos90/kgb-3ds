@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{ENTRY_BYTES, NEW, REPLACED, escaped, folded};
+use super::{ENTRY_BYTES, NEW, REPLACED, Stamp, escaped, folded};
 use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::store::place;
 use crate::undo::Seen;
 
-/// Parts a file's size from its time.
-const SEEN_MARK: char = '/';
+/// Parts a size or a title's number from the time.
+pub(super) const SEEN_MARK: char = '/';
 
 /// A file a script placed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +84,8 @@ pub struct Placed {
     /// By path, as the card compares it.
     pub(super) files: BTreeMap<String, File>,
     pub(super) folders: BTreeMap<String, String>,
-    pub(super) titles: Vec<u64>,
+    /// By ID, each as it looked once installed.
+    pub(super) titles: Vec<(u64, Stamp)>,
     /// Files it placed beside these, too many to list.
     pub(super) unlisted: usize,
     /// What was not its own, and where that went.
@@ -104,8 +105,12 @@ impl Placed {
     }
 
     /// Titles its packages installed.
-    pub fn titles(&self) -> &[u64] {
-        &self.titles
+    pub fn titles(&self) -> impl Iterator<Item = u64> {
+        self.titles.iter().map(|(title, _)| *title)
+    }
+
+    pub fn has_title(&self, title: u64) -> bool {
+        self.titles().any(|own| own == title)
     }
 
     /// Files it placed beside `files`, too many to list.
@@ -262,9 +267,20 @@ impl Placed {
     }
 
     pub fn add_title(&mut self, title: u64) {
-        if !self.titles.contains(&title) {
-            self.titles.push(title);
+        self.join_title(title, Stamp::default());
+    }
+
+    /// Adds a title of the app's other run.
+    pub(super) fn join_title(&mut self, title: u64, stamp: Stamp) {
+        if !self.has_title(title) {
+            self.titles.push((title, stamp));
         }
+    }
+
+    /// Notes a title just installed, whatever it was before.
+    pub fn land_title(&mut self, title: u64, stamp: Stamp) {
+        self.join_title(title, stamp);
+        self.titles.iter_mut().filter(|(own, _)| *own == title).for_each(|(_, look)| *look = stamp);
     }
 
     /// Drops `path` and all inside.
@@ -366,7 +382,7 @@ impl Placed {
                 self.folders.entry(key).or_insert(folder);
             }
         }
-        older.titles.into_iter().for_each(|title| self.add_title(title));
+        older.titles.into_iter().for_each(|(title, stamp)| self.join_title(title, stamp));
         for moved in older.moves {
             let is_taken = self.holds(&moved.to) || self.moves.iter().any(|own| paths::is_same(&own.to, &moved.to));
             if !is_taken && moved.stands(fs) {
@@ -419,7 +435,7 @@ impl Placed {
 
     /// Drops the titles and moves that `other` replaced.
     pub(super) fn give_up_titles(&mut self, other: &Placed, fs: &dyn Fs) {
-        self.titles.retain(|title| !other.titles.contains(title));
+        self.titles.retain(|(title, _)| !other.has_title(*title));
         self.moves.retain(|moved| !other.owns(fs, &moved.to));
     }
 

@@ -12,11 +12,10 @@ use crate::platform::Media;
 use crate::state::Versions;
 use crate::store::consent::picked_in;
 use crate::store::follow::{Ask, Changed, Held, Replaced, Theirs};
-use crate::store::note::folded;
+use crate::store::note::{Stamp, folded};
 use crate::store::script::Step;
 use crate::title_id;
 use crate::titles::claimed;
-use crate::titles::installed::Dates;
 use crate::undo::{Allowance, Item, Kind};
 
 /// What becomes of a file that a step changes.
@@ -41,11 +40,6 @@ fn name(turn: &Turn<'_>, title: u64) -> Option<String> {
         name = listed.find(|name| !name.is_empty()).cloned();
     });
     name
-}
-
-/// When the installed `title` was put there, if it tells.
-fn dated(turn: &Turn<'_>, title: u64) -> Option<u64> {
-    Dates::new(turn.fs()).of_id(title)
 }
 
 /// Whether the game card that is in holds `title`.
@@ -201,15 +195,16 @@ impl Work<'_, '_> {
     pub(super) fn install_from(&mut self, source: &str, package: &str) -> Result<u64> {
         let Work { follow, turn, transfer, order, placed, owned, journal, .. } = self;
         let mut agree = |turn: &Turn<'_>, title: u64, versions: Versions| {
-            let is_placed = |title| placed.titles().contains(&title);
+            let is_placed = |title| placed.has_title(title);
             let is_noted = owned.has_title(title);
             let is_listed = is_noted || lists(&order.ids, title);
             let is_own = || {
-                let (name, on) = (name(turn, title), dated(turn, title));
+                let (name, now) = (name(turn, title), Stamp::read(turn.fs(), turn.system(), title));
                 let may_be = |name: &String| claimed::may_be(name, &order.app, &order.called);
                 // Apps may share an ID: the sheet told whose.
                 let is_known = order.titles.contains(&title) && name.as_ref().is_some_and(may_be);
-                is_known || (owned.installed(title, on) && (on.is_some() || name.as_ref().is_none_or(may_be)))
+                is_known
+                    || (owned.installed(title, now) && (now.installed.is_some() || name.as_ref().is_none_or(may_be)))
             };
             let is_older = versions.from.is_some_and(|from| versions.to.is_some_and(|to| to < from));
             let holder = owned.title_holder(title).filter(|_| !is_placed(title));

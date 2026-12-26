@@ -104,7 +104,7 @@ impl Named {
 
     /// How it clashes with what a run placed.
     fn undoes(&self, run: &Installed) -> Option<(Clash, String)> {
-        if run.placed.titles().iter().any(|title| self.touches_title(*title)) {
+        if run.placed.titles().any(|title| self.touches_title(title)) {
             return Some((Clash::Title, String::new()));
         }
         // Files too many to list lie in the run's folders.

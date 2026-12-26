@@ -1,0 +1,167 @@
+//! A title's record, held to how it was installed.
+
+use super::reading::{Told, number, told};
+use super::*;
+use crate::platform::Titles as _;
+use crate::store::Order as Run;
+use crate::store::follow::{Ask, Follow};
+use crate::store::tests::{Rig, TITLE, answer, order, package, rig};
+use crate::time::{DAY_SECONDS, now};
+
+const TMD: &str = "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000/title/00040000/00099900/\
+                   content/00000000.tmd";
+/// Every package of the app says 1.0.0.
+const STILL: u16 = number(1, 0);
+
+/// The newest release of an app, as KGB installed it.
+struct Bench {
+    rig: Rig,
+    card: Card,
+    origin: Origin,
+    /// The title's own time.
+    at: u64,
+}
+
+impl Bench {
+    /// `is_dated` unless the title's time cannot be read.
+    fn new(test: &str, origin: &Origin, is_dated: bool) -> Bench {
+        let rig = rig(&format!("exact-{test}"));
+        let fs = Storages::new(Arc::new(HostFs::new(&rig.root).unwrap()));
+        let card = Card { twl: rig.root.clone(), root: rig.root.clone(), fs, files: Vec::new(), firms: Vec::new() };
+        let bench = Bench { rig, card, origin: origin.clone(), at: now() };
+        bench.rig.serve("/a.cia", &package(STILL));
+        if is_dated {
+            bench.date(bench.at);
+        }
+        bench.install();
+        bench
+    }
+
+    fn start(&self) -> Arc<Follow> {
+        let steps: [(&str, &[&str]); 3] = [
+            ("downloadFile", &["file", "https://example.com/a.cia", "output", "/a.cia"]),
+            ("installCia", &["file", "/a.cia"]),
+            ("deleteFile", &["file", "/a.cia"]),
+        ];
+        let run = Run { origin: self.origin.clone(), version: "v1.2".into(), ..order("Sample", "a", &steps) };
+        self.rig.start(run)
+    }
+
+    /// Installs it without a question.
+    fn install(&self) {
+        self.rig.end(&self.start()).unwrap();
+    }
+
+    /// The note's line of the title, and its whole text.
+    fn note(&self) -> (String, String) {
+        let text = std::fs::read_to_string(self.rig.root.join(&STORE_FILE[1..])).unwrap();
+        (text.lines().find(|line| line.starts_with('=')).unwrap().into(), text)
+    }
+
+    /// Gives the title's folder the time `seconds`.
+    fn date(&self, seconds: u64) {
+        self.rig.put(TMD, "");
+        let file = std::fs::File::options().write(true).open(self.rig.root.join(TMD)).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(seconds)).unwrap();
+    }
+
+    /// Another tool installs the title anew.
+    fn replace(&self, version: u16, at: u64) {
+        self.rig.system.delete_title(TITLE, Media::Sd).unwrap();
+        self.rig.system.add_title(Title { id: TITLE, version, ..paddle(version) });
+        self.date(at);
+    }
+
+    /// Told with the title listed as installed at `kept`.
+    fn told_with(&self, kept: Option<u64>) -> Told {
+        let titles = self.rig.system.titles(false).unwrap();
+        let titles: Vec<Title> = titles.iter().map(|title| Title { installed: kept, ..title.clone() }).collect();
+        let release = Release { ids: vec![0x999], ..app("Sample", "v1.2", "2026-05-01") };
+        self.card.told(&self.origin, &release, &titles)
+    }
+
+    fn told(&self) -> Told {
+        self.told_with(None)
+    }
+}
+
+/// What KGB's record says of the app.
+fn recorded() -> Told {
+    told(Shown::Installed, "v1.2", Source::Record)
+}
+
+/// What the title alone says of the app.
+fn read(version: &str) -> Told {
+    told(Shown::Update, version, Source::Title)
+}
+
+#[test]
+fn a_record_holds_while_number_and_time_are_as_left() {
+    for origin in origins() {
+        let bench = Bench::new("left", &origin, true);
+        assert_eq!(bench.told(), recorded());
+        let at = bench.at;
+        for (version, at, says) in [(STILL, at + 60, "1.0.0"), (STILL, at - 60, "1.0.0"), (number(1, 1), at, "1.1.0")] {
+            bench.replace(version, at);
+            assert_eq!(bench.told(), read(says), "{version} at {at}");
+        }
+        // A list read earlier still has the time KGB left.
+        bench.replace(STILL, at - 60);
+        assert_eq!(bench.told_with(Some(at)), read("1.0.0"));
+        bench.replace(STILL, at);
+        assert_eq!(bench.told(), recorded(), "nothing tells them apart");
+        std::fs::remove_file(bench.rig.root.join(TMD)).unwrap();
+        assert_eq!((bench.told(), bench.told_with(Some(at))), (read("1.0.0"), recorded()));
+    }
+}
+
+#[test]
+fn an_earlier_note_holds_for_a_day_until_the_next_install() {
+    for origin in origins() {
+        let bench = Bench::new("earlier", &origin, true);
+        let ((line, text), at) = (bench.note(), bench.at);
+        let earlier = format!("=\t{TITLE:016X}");
+        assert_eq!(line, format!("{earlier}\t{STILL}/{at}"));
+        std::fs::write(bench.rig.root.join(&STORE_FILE[1..]), text.replace(&line, &earlier)).unwrap();
+        for (version, later, says) in [
+            (STILL, 0, recorded()),
+            (number(1, 1), 60, recorded()),
+            (STILL, 2 * DAY_SECONDS, read("1.0.0")),
+            (STILL, 60, recorded()),
+        ] {
+            bench.replace(version, at + later);
+            assert_eq!(bench.told(), says, "{version} {later} later");
+        }
+        bench.install();
+        assert_eq!(bench.note().0, format!("{earlier}\t{STILL}/{}", at + 60));
+        bench.replace(STILL, at);
+        assert_eq!(bench.told(), read("1.0.0"));
+    }
+}
+
+#[test]
+fn a_title_whose_time_was_not_read_goes_by_its_number_and_day() {
+    for origin in origins() {
+        let (bench, line) = (Bench::new("undated", &origin, false), format!("=\t{TITLE:016X}\t{STILL}/"));
+        assert_eq!((bench.told(), bench.note().0), (recorded(), line));
+        for (version, later, says) in
+            [(STILL, 60, recorded()), (STILL, 2 * DAY_SECONDS, read("1.0.0")), (number(1, 1), 60, read("1.1.0"))]
+        {
+            bench.replace(version, bench.at + later);
+            assert_eq!(bench.told(), says, "{version} {later} later");
+        }
+    }
+}
+
+#[test]
+fn a_title_put_over_the_apps_own_that_day_is_asked_about() {
+    for origin in origins() {
+        let bench = Bench::new("asked", &origin, true);
+        bench.install();
+        bench.replace(STILL, bench.at + 60);
+        let follow = bench.start();
+        let Ask::Title(asked) = answer(&follow, true) else { panic!("another question") };
+        assert_eq!((asked.title, bench.rig.end(&follow)), (TITLE, Ok(())));
+        bench.install();
+    }
+}

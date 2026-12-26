@@ -34,7 +34,7 @@ fn a_failed_run_tells_what_its_finished_steps_placed() {
     rig.store.remove(&removal, Reach::Anywhere, false).unwrap();
     // The title is still there, so the note is too.
     let left = rig.store.noted().unwrap().unfinished;
-    assert_eq!((rig.card(), left[0].placed.titles()), (vec!["s/".into()], &[TITLE][..]));
+    assert_eq!((rig.card(), left[0].placed.titles().collect()), (vec!["s/".into()], vec![TITLE]));
 }
 
 #[test]

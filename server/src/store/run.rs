@@ -11,7 +11,7 @@ use super::consent::{Consent, picked_in};
 use super::fetch::Web;
 use super::follow::{Ask, Ending, Follow, Listed};
 use super::ground::Ground;
-use super::note::{Installed, Noted, Notes, Offered, Owned, Placed, every_file, folded};
+use super::note::{Installed, Noted, Notes, Offered, Owned, Placed, Stamp, every_file, folded};
 use super::order::Order;
 use super::pattern::{Looks, Pattern};
 use super::place;
@@ -386,7 +386,7 @@ impl Work<'_, '_> {
     fn install(&mut self, package: &str) -> Result<()> {
         let source = self.source(package)?;
         let title = self.install_from(&source, paths::name(package))?;
-        self.placed.add_title(title);
+        self.placed.land_title(title, Stamp::read(self.turn.fs(), self.turn.system(), title));
         self.journal.add(self.turn.fs(), self.turn.state(), self.placed.clone(), true);
         Ok(())
     }

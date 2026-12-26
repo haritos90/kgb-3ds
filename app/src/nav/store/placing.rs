@@ -283,9 +283,8 @@ impl Offer {
             details.scripts.iter().map(|script| Offered::new(claims, script, wanted, others)).collect();
         let runs = noted.speakers(&wanted.origin, &wanted.app);
         let is_shown = wanted.proofs.iter().any(shows_program);
-        let has_title = |title: &u64| wanted.proofs.contains(&Proof::Title(*title));
-        let is_there =
-            |run: &&&Installed| run.placed.titles().iter().any(has_title) || run.placed.proof(claims.fs).is_some();
+        let has_title = |title: u64| wanted.proofs.contains(&Proof::Title(title));
+        let is_there = |run: &&&Installed| run.placed.titles().any(has_title) || run.placed.proof(claims.fs).is_some();
         let run = runs.iter().find(is_there).or(runs.first()).filter(|run| run.placed.has_program() || !is_shown);
         // An add-on tells nothing of the form its app has.
         let mains = || scripts.iter().enumerate().filter(|(_, offered)| !offered.is_add_on());

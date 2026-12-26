@@ -76,7 +76,7 @@ fn seen(shop: &Shop, apps: Vec<Release>, rows: &[Row], notes: &[Installed], sign
 fn seen_in(shop: &Shop, apps: &Catalogue, rows: &[Row], notes: &[Installed], signed: &[Release]) -> Vec<Seen> {
     let (unfinished, installed) = notes.iter().cloned().partition(|run| run.is_unfinished);
     let notes = Noted { installed, unfinished };
-    let here = Here::of(rows, |id| notes.all().any(|run| run.placed.titles().contains(&id)));
+    let here = Here::of(rows, |id| notes.all().any(|run| run.placed.has_title(id)));
     let console = Console { fs: shop.rig.fs.as_ref(), here: &here, notes: &notes, signed };
     let job = shop.rig.state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
     let found = owned(&shop.sources, StoreId::of(LINK), apps, &console, &job.transfer).into_iter();

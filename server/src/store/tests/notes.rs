@@ -108,7 +108,7 @@ fn what_an_added_store_replaced_is_no_longer_the_tables() {
     let elsewhere = |origin: &Origin| {
         let noted = rig.store.noted().unwrap();
         let mut others = noted.all().filter(|run| run.origin != *origin);
-        let has_title = others.any(|run| run.placed.titles().contains(&TITLE));
+        let has_title = others.any(|run| run.placed.has_title(TITLE));
         (paths.map(|path| noted.is_file_of_another(origin, path)), has_title)
     };
     assert_eq!((elsewhere(&table), elsewhere(&store)), (([false; 2], false), ([true; 2], true)));

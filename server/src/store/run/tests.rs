@@ -70,7 +70,7 @@ fn a_download_lands_whole_and_is_noted() {
     let run = &runs[0];
     assert_eq!((run.app.as_str(), run.script.as_str()), ("Sample", "Sample.zip"));
     assert_eq!((run.version.as_str(), run.released.as_str()), ("v1.0", "2026-05-01"));
-    assert!(run.when > 0 && run.placed.titles().is_empty());
+    assert!(run.when > 0 && run.placed.titles().next().is_none());
     assert_eq!(noted(&rig), ["+/3ds/Sample/a.3dsx", "/3ds/Sample/"]);
     assert_eq!(rig.undone(), [[""; 0]; 0]);
     let row = rig.state.finished_installs().pop().unwrap();
@@ -164,7 +164,7 @@ fn a_package_made_to_be_deleted_never_reaches_the_card_root() {
     ])
     .unwrap();
     assert_eq!((rig.card(), rig.titles()), (vec!["Sample.cia=own".into()], vec![TITLE]));
-    assert_eq!(rig.store.noted().unwrap().installed[0].placed.titles(), [TITLE]);
+    assert!(rig.store.noted().unwrap().installed[0].placed.titles().eq([TITLE]));
     assert!(rig.undone().is_empty() && noted(&rig).is_empty());
 }
 

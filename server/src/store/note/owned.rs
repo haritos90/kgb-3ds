@@ -1,11 +1,10 @@
 //! Whose file stands at a path.
 
 use super::placed::{File, Placed};
-use super::{Installed, Noted, Origin};
+use super::{Installed, Noted, Origin, Stamp};
 use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::store::bounds;
-use crate::store::noted::titles::is_by;
 
 /// An app that another store's note tells of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,12 +80,12 @@ impl<'a> Owned<'a> {
 
     /// Whether an earlier run of the app installed `title`.
     pub fn has_title(&self, title: u64) -> bool {
-        self.own().any(|run| run.placed.titles.contains(&title))
+        self.own().any(|run| run.placed.has_title(title))
     }
 
-    /// Whether such a run installed `title`, dated `on`.
-    pub fn installed(&self, title: u64, on: Option<u64>) -> bool {
-        self.own().any(|run| run.placed.titles.contains(&title) && is_by(run.when, on))
+    /// Whether such a run installed `title`, which reads as `now`.
+    pub fn installed(&self, title: u64, now: Stamp) -> bool {
+        self.own().any(|run| run.mark(title).is_some_and(|mark| mark.is_of(now)))
     }
 
     /// Files the app's runs placed.
@@ -121,6 +120,6 @@ impl<'a> Owned<'a> {
 
     /// The other store's app that installed `title`.
     pub fn title_holder(&self, title: u64) -> Option<Holder> {
-        self.others().find(|run| run.placed.titles.contains(&title)).map(Holder::of)
+        self.others().find(|run| run.placed.has_title(title)).map(Holder::of)
     }
 }

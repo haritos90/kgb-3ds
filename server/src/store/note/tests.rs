@@ -21,6 +21,9 @@ fn runs_read_back_as_written() {
     one.placed.files.get_mut("/b/c").unwrap().earlier = Some(Seen { size: 9, ..SEEN });
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);
+    one.placed.land_title(1, Stamp { number: Some(16), installed: SEEN.mtime });
+    one.placed.land_title(2, Stamp { number: Some(16), installed: None });
+    one.placed.land_title(3, Stamp { number: None, installed: SEEN.mtime });
     one.placed.unlisted = 3;
     let two = Installed { origin: Origin::Added("a@\tb".into()), ..run("Two", "b", &[]) };
     let mut three = Installed { origin: Origin::Added(String::new()), is_unfinished: true, ..run("Three", "c", &[]) };
@@ -30,6 +33,9 @@ fn runs_read_back_as_written() {
     assert_eq!(parse(&text), runs);
     let lines = [
         "=\t0004000000099900\n",
+        "=\t0000000000000001\t16/1700000000\n",
+        "=\t0000000000000002\t16/\n",
+        "=\t0000000000000003\t/1700000000\n",
         "*\t/old\t7/\n",
         "+\t/a\t7/1700000000\t9/1700000000\n",
         "+\t/B/c\t7/1700000000\t\t9/1700000000\n",
@@ -46,6 +52,58 @@ fn damaged_lines_are_passed_over() {
     assert_eq!(runs.len(), 1);
     let files: Vec<&str> = runs[0].placed.files().map(|file| file.path.as_str()).collect();
     assert_eq!(files, ["/a"]);
+}
+
+#[test]
+fn a_titles_line_may_hold_less_or_more_than_is_known() {
+    let of = |cells: &str| {
+        let runs = parse(&format!("run\t\tOne\ta\tv\td\t5\n=\t1{cells}\n"));
+        runs[0].placed.titles.first().map(|(_, stamp)| (stamp.number, stamp.installed))
+    };
+    for (cells, told) in [
+        ("", (None, None)),
+        ("\t", (None, None)),
+        ("\t16", (None, None)),
+        ("\t70000/x", (None, None)),
+        ("\t16/5\tlater", (Some(16), Some(5))),
+    ] {
+        assert_eq!(of(cells), Some(told), "{cells:?}");
+    }
+}
+
+#[test]
+fn what_was_read_of_a_title_must_match_and_the_rest_need_not() {
+    let (number, installed) = (Some(16), Some(100));
+    let is_of = |stamp: Stamp, now: Stamp| Mark { when: 90, stamp }.is_of(now);
+    let (whole, undated, unnumbered) =
+        (Stamp { number, installed }, Stamp { number, installed: None }, Stamp { number: None, installed });
+    let (renumbered, later) = (Stamp { number: Some(17), installed }, Stamp { number, installed: Some(160) });
+    for (stamp, says) in [
+        (whole, [true, false, false, false, false]),
+        (undated, [true, true, false, false, true]),
+        (unnumbered, [true, false, true, true, false]),
+        (Stamp::default(), [true, true, true, true, true]),
+    ] {
+        assert_eq!([whole, undated, unnumbered, renumbered, later].map(|now| is_of(stamp, now)), says, "{stamp:?}");
+    }
+}
+
+#[test]
+fn a_titles_look_stays_beside_the_release_it_came_with() {
+    let (fs, state, notes) = bench("note-title-look");
+    let (old, new) = [16, 32].map(|number| Stamp { number: Some(number), installed: SEEN.mtime }).into();
+    let after = |version: &str, landed: Option<Stamp>| {
+        let mut run = Installed { version: version.into(), ..run("Good", "a", &["/a"]) };
+        landed.into_iter().for_each(|stamp| run.placed.land_title(1, stamp));
+        notes.add(&fs, &state, run).unwrap();
+        notes.read(&fs, &state).unwrap().installed[0].placed.titles.clone()
+    };
+    assert_eq!(after("1", Some(old)), [(1, old)]);
+    assert_eq!(after("1", None), [(1, old)], "the release's script left it out this time");
+    assert_eq!(after("1", Some(new)), [(1, new)]);
+    assert_eq!(after("1", Some(Stamp::default())), [(1, Stamp::default())], "it could not be read");
+    assert_eq!(after("1", Some(new)), [(1, new)]);
+    assert_eq!(after("2", None), [(1, Stamp::default())]);
 }
 
 #[test]
@@ -184,13 +242,15 @@ fn a_run_under_way_shortens_its_own_list_before_what_is_installed() {
 fn a_title_about_to_be_replaced_is_no_ones_after_a_cut() {
     let (fs, state, notes) = bench("note-title-coming");
     let mut older = run("Good", "a", &["/a"]);
-    (older.placed.titles, older.when) = (vec![1, 2], 1);
+    [1, 2].into_iter().for_each(|title| older.placed.add_title(title));
+    older.when = 1;
     notes.read(&fs, &state).unwrap();
     notes.add(&fs, &state, older).unwrap();
     let mut coming = Installed { is_unfinished: true, ..run("Nice", "a", &[]) };
     coming.placed.announce_title(2);
     notes.add(&fs, &state, coming.clone()).unwrap();
-    let titles = || notes.read(&fs, &state).unwrap().all().map(|run| run.placed.titles.clone()).collect::<Vec<_>>();
+    let titles =
+        || notes.read(&fs, &state).unwrap().all().map(|run| run.placed.titles().collect()).collect::<Vec<Vec<u64>>>();
     assert_eq!(titles(), [[1]]);
     // The install failed: the title is as it was.
     coming.placed.arriving_titles.clear();

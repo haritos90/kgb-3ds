@@ -79,9 +79,14 @@ impl Seen {
 /// Equal once the card has kept both times.
 impl PartialEq for Seen {
     fn eq(&self, other: &Seen) -> bool {
-        let step = |seen: &Seen| seen.mtime.map(|seconds| seconds / TIME_STEP);
-        self.size == other.size && step(self) == step(other)
+        self.size == other.size && is_one_time(self.mtime, other.mtime)
     }
+}
+
+/// Whether the card keeps both as one time.
+pub fn is_one_time(one: Option<u64>, other: Option<u64>) -> bool {
+    let step = |time: Option<u64>| time.map(|seconds| seconds / TIME_STEP);
+    step(one) == step(other)
 }
 
 /// One file or folder an entry brings back.

@@ -4,8 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::homebrew::Release;
 use crate::platform::Fs;
-use crate::store::note::Noted;
-use crate::time::DAY_SECONDS;
+use crate::store::note::{Mark, Noted, Stamp};
 use crate::titles::installed::Dates;
 use crate::titles::rows::Row;
 use crate::titles::{Family, claimed};
@@ -18,13 +17,14 @@ impl Times {
     /// Looks in each folder: a kept list may lag.
     pub fn read(fs: &dyn Fs, noted: &Noted) -> Times {
         let dates = Dates::new(fs);
-        let ids: HashSet<u64> = noted.all().flat_map(|run| run.placed.titles()).copied().collect();
+        let ids: HashSet<u64> = noted.all().flat_map(|run| run.placed.titles()).collect();
         Times(ids.into_iter().filter_map(|id| Some((id, dates.of_id(id)?))).collect())
     }
 
-    /// When `title` was installed, also if that was since.
-    pub fn of(&self, title: &Family) -> Option<u64> {
-        self.0.get(&title.id).copied().max(title.installed)
+    /// How `title` reads now.
+    pub fn of(&self, title: &Family) -> Stamp {
+        let installed = self.0.get(&title.id).copied().or(title.installed);
+        Stamp { number: title.base.as_ref().map(|base| base.version), installed }
     }
 }
 
@@ -34,12 +34,6 @@ pub(in crate::store) struct Titles<'a> {
     pub rows: &'a [Row],
     pub signed: &'a [Release],
     pub times: &'a Times,
-}
-
-/// Whether a run from `when` installed what dates from `on`.
-pub(in crate::store) fn is_by(when: u64, on: Option<u64>) -> bool {
-    // No run lasts a day: beyond, it is another copy.
-    on.is_none_or(|on| on.abs_diff(when) <= DAY_SECONDS)
 }
 
 /// The installed title `id` among `rows`.
@@ -52,8 +46,8 @@ pub(in crate::store) fn family(rows: &[Row], id: u64) -> Option<&Family> {
 
 impl Titles<'_> {
     /// Whether another than `app` took `id` since its run.
-    pub fn is_lost(&self, id: u64, (when, is_signed): (u64, bool), app: Option<(&[Release], usize)>) -> bool {
-        let Some(title) = family(self.rows, id).filter(|title| !is_by(when, self.times.of(title))) else {
+    pub fn is_lost(&self, id: u64, (mark, is_signed): (Mark, bool), app: Option<(&[Release], usize)>) -> bool {
+        let Some(title) = family(self.rows, id).filter(|title| !mark.is_of(self.times.of(title))) else {
             return false;
         };
         let is_anothers = |(apps, at)| claimed::is_anothers(apps, at, title);
