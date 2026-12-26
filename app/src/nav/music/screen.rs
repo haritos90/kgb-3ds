@@ -29,8 +29,9 @@ impl State {
             }
             return Effect::None;
         }
+        self.follow_load(frame.app, true);
         // Keys pressed on rows from before the load choose nothing.
-        if self.follow_load(frame.app, true) {
+        if self.playlist_io.has_undrawn {
             return Effect::None;
         }
         if self.page == Page::Playing {

@@ -285,6 +285,7 @@ impl State {
     /// Follows folder, reads, collects, and leaves a stopped player.
     pub fn prepare(&mut self, frame: &Frame, is_scanned: bool) -> Option<Ask> {
         self.keep_read(frame.app, is_scanned, true, frame.now);
+        self.playlist_io.has_undrawn = false;
         self.poll_collected(frame.app, frame.now);
         self.poll_resume(frame.app, frame.now);
         let view = frame.app.music.view();

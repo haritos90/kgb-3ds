@@ -150,11 +150,30 @@ fn playlists_a_picker_open_across_the_load_stays_on_its_list() {
         // The row touched stood for "Road" when it was drawn.
         early.bench.tap(Touch::Row(1));
         early.assert_untouched();
+        early.bench.screens();
         early.bench.press(Key::A);
         assert_eq!(early.lists(), [("Gym".into(), 1), ("Run".into(), 1), ("Road".into(), 2)]);
         assert_eq!(early.bench.toast(), None);
         early.bench.app.music.quit();
     }
+}
+
+#[test]
+fn playlists_a_touch_waits_until_the_loaded_rows_were_drawn() {
+    let mut early = Early::new("music-early-tick");
+    early.bench.nav.music.list_page = ListPage::PlaylistPicker(Picker::new(SONG.into(), "a".into(), false));
+    early.bench.screens();
+    early.load_unseen();
+    // The tick sees the load; nothing is drawn yet.
+    early.bench.nav.tick(&early.bench.app, true);
+    let is_asked = early.bench.nav.music.is_moving();
+    early.bench.tap(Touch::Switch(1));
+    early.assert_untouched();
+    assert!(is_asked, "no frame that draws them");
+    early.bench.screens();
+    early.bench.tap(Touch::Switch(1));
+    assert_eq!(early.lists(), [("Gym".into(), 2), ("Run".into(), 1), ("Road".into(), 1)]);
+    early.bench.app.music.quit();
 }
 
 #[test]

@@ -60,11 +60,17 @@ pub(in crate::nav::music) struct Io {
     pub(super) last_save_try: Option<Instant>,
     /// Whether the screens follow the saved lists already.
     pub(super) knows_saved: bool,
+    /// Whether loaded rows wait to be drawn over early ones.
+    pub(in crate::nav::music) has_undrawn: bool,
 }
 
 impl Io {
     pub(in crate::nav::music) fn is_moving(&self) -> bool {
-        self.loading.has_result() || self.saving.has_result() || self.checking.has_result() || self.pruning.has_result()
+        self.has_undrawn
+            || self.loading.has_result()
+            || self.saving.has_result()
+            || self.checking.has_result()
+            || self.pruning.has_result()
     }
 
     /// Cancels any in-flight playlist missing-track check.
