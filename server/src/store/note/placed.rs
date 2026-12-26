@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{ENTRY_BYTES, File, Stamp, escaped, folded};
+use super::{ENTRY_BYTES, File, Stamp, Stands, escaped, folded};
 use crate::paths;
 use crate::platform::Fs;
 use crate::store::place;
@@ -159,14 +159,21 @@ impl Placed {
         !self.titles.is_empty() || self.files().any(|file| place::is_program(&file.path))
     }
 
+    /// Its files at paths that `is_meant`, as each stands there.
+    pub fn there(&self, fs: &dyn Fs, is_meant: impl Fn(&str) -> bool) -> impl Iterator<Item = (&File, Stands)> {
+        let files = self.files().filter(move |file| is_meant(&file.path));
+        files.filter_map(|file| Some((file, file.stands(&fs.stat(&file.path).ok()?))))
+    }
+
     /// A file that proves it, and whether one step back.
     #[optimize(size)]
     pub fn proof(&self, fs: &dyn Fs) -> Option<(&File, bool)> {
         // Beside a program, no other file tells.
         let has_program = self.has_program();
-        let telling = || self.files().filter(|file| !has_program || place::is_program(&file.path));
-        let new = telling().find(|file| self.stands(fs, &file.path)).map(|file| (file, false));
-        new.or_else(|| telling().find(|file| self.owns(fs, &file.path)).map(|file| (file, true)))
+        let telling = |path: &str| !has_program || place::is_program(path);
+        let of = |wanted| self.there(fs, telling).find(|(_, stands)| *stands == wanted);
+        let new = of(Stands::AsLeft).map(|(file, _)| (file, false));
+        new.or_else(|| of(Stands::Back).map(|(file, _)| (file, true)))
     }
 
     /// The nearest thing it moved that is or holds `path`.
@@ -190,7 +197,7 @@ impl Placed {
     pub fn add_file(&mut self, path: &str, is_replacing: bool, seen: Seen) {
         let key = folded(path);
         let is_replaced = self.files.get(&key).map_or(is_replacing, |file| file.is_replaced);
-        self.files.insert(key, File { path: path.into(), is_replaced, seen, coming: None, earlier: None });
+        self.files.insert(key, File::new(path, is_replaced, seen));
         // What stood there before is covered.
         self.moves.retain(|moved| !paths::is_same(&moved.to, path));
     }
@@ -202,7 +209,7 @@ impl Placed {
 
     /// Tells of a file before it lands.
     pub fn announce_file(&mut self, path: &str, is_replacing: bool, coming: Seen) {
-        let new = || File { path: path.into(), is_replaced: is_replacing, seen: coming, coming: None, earlier: None };
+        let new = || File::new(path, is_replacing, coming);
         self.files.entry(folded(path)).and_modify(|file| file.coming = Some(coming)).or_insert_with(new);
     }
 
@@ -360,11 +367,12 @@ impl Placed {
                 Some(new) if own.is_own(&found) => Some(new.coming.unwrap_or(new.seen)),
                 _ => None,
             };
+            if is_followed && coming.is_some() {
+                own.is_reinstalled = own.stands(&found) == Stands::AsLeft;
+                own.earlier = Some(Seen::of(&found));
+            }
             if own.is(&found) || (has_landed && is_followed) {
                 own.seen = Seen::of(&found);
-            }
-            if is_followed && coming.is_some() {
-                own.earlier = Some(Seen::of(&found));
             }
             own.coming = coming;
             !has_landed || is_followed

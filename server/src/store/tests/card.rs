@@ -18,8 +18,14 @@ const PACKAGE: [Line<'static>; 3] = [
 
 /// Installs `members` as `script` of the app `Sample`.
 fn install(rig: &Rig, script: &str, members: &[(&str, &[u8])]) {
+    install_release(rig, script, "v1.0", members);
+}
+
+/// The same, at the release `version`.
+fn install_release(rig: &Rig, script: &str, version: &str, members: &[(&str, &[u8])]) {
     rig.serve("/a.zip", &zip(members));
-    let follow = rig.start(order("Sample", script, &[ARCHIVE, UNPACK, DELETE_ARCHIVE]));
+    let lines = [ARCHIVE, UNPACK, DELETE_ARCHIVE];
+    let follow = rig.start(Order { version: version.into(), ..order("Sample", script, &lines) });
     rig.end(&follow).unwrap();
 }
 
@@ -46,9 +52,21 @@ pub(super) fn removal_of(rig: &Rig, origin: &Origin, app: &str) -> Removal {
 
 /// Places `text` at `path` as the app `app` of `origin`.
 pub(in crate::store) fn place(rig: &Rig, origin: &Origin, app: &str, path: &str, text: &str) {
+    place_release(rig, origin, (app, "v1.0"), path, text);
+}
+
+/// The same, as a release of the app.
+pub(in crate::store) fn place_release(
+    rig: &Rig,
+    origin: &Origin,
+    (app, version): (&str, &str),
+    path: &str,
+    text: &str,
+) {
     rig.serve("/x", text.as_bytes());
     let line: [Line<'_>; 1] = [("downloadFile", &["file", "https://example.com/x", "output", path])];
-    let follow = rig.start(Order { origin: origin.clone(), ..order(app, "a", &line) });
+    let run = Order { origin: origin.clone(), version: version.into(), ..order(app, "a", &line) };
+    let follow = rig.start(run);
     wait("the end", || follow.is_ended() || matches!(follow.look().phase, Phase::Asking(_)));
     if !follow.is_ended() {
         answer(&follow, true);
@@ -109,15 +127,17 @@ fn a_file_that_undo_brought_back_is_the_persons() {
 #[test]
 fn an_update_taken_back_leaves_the_app_its_file() {
     let rig = rig("undone-update");
-    let update = |text: &str| install(&rig, "a.zip", &[("s/app.3dsx", text.as_bytes())]);
+    let update =
+        |version: &str, text: &str| install_release(&rig, "a.zip", version, &[("s/app.3dsx", text.as_bytes())]);
     let undo_last = || {
         let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().last().unwrap().id;
         undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
     };
-    update("one");
+    update("v1.0", "one");
     let (own, before) = (vec!["/s/app.3dsx"], noted(&rig));
-    for newer in ["newer", "newest"] {
-        update(newer);
+    // The last one is installed twice.
+    for (version, newer, is_older) in [("v1.1", "newer", true), ("v1.2", "newest", true), ("v1.2", "newest", true)] {
+        update(version, newer);
         undo_last();
         let told = removal(&rig);
         assert_eq!(
@@ -126,7 +146,7 @@ fn an_update_taken_back_leaves_the_app_its_file() {
         );
         let runs = rig.store.noted().unwrap().installed;
         let is_back = runs[0].placed.proof(rig.fs.as_ref()).map(|(_, is_back)| is_back);
-        assert_eq!((noted(&rig), is_back), (before.clone(), Some(true)));
+        assert_eq!((noted(&rig), is_back), (before.clone(), Some(is_older)));
     }
     // Its removal may be taken back as well.
     rig.store.remove(&removal(&rig), Reach::Anywhere, false).unwrap();
@@ -135,6 +155,32 @@ fn an_update_taken_back_leaves_the_app_its_file() {
     assert_eq!((noted(&rig), names(&removal(&rig).files)), (before, own));
     rig.put("s/app.3dsx", "mine");
     assert_eq!(removal(&rig).changed, ["/s/app.3dsx"]);
+}
+
+#[test]
+fn a_second_install_of_a_release_taken_back_leaves_its_file() {
+    let rig = rig("undone-again");
+    let update =
+        |version: &str, text: &str| install_release(&rig, "a.zip", version, &[("s/app.3dsx", text.as_bytes())]);
+    let undone = || {
+        rig.undo_last();
+        let runs = rig.store.noted().unwrap().installed;
+        (rig.card(), runs[0].placed.proof(rig.fs.as_ref()).map(|(_, is_back)| is_back))
+    };
+    update("v1.0", "one");
+    for (version, text, stands, is_back) in [
+        ("v1.0", "again", "one", false),
+        ("v1.0", "once more", "one", false),
+        ("v1.1", "newer", "one", true),
+        // That one is of the release before.
+        ("v1.1", "newest", "one", true),
+    ] {
+        update(version, text);
+        assert_eq!(undone(), (vec![format!("s/app.3dsx={stands}")], Some(is_back)), "{text}");
+    }
+    update("v1.1", "newest");
+    update("v1.1", "the last");
+    assert_eq!(undone(), (vec!["s/app.3dsx=newest".into()], Some(false)));
 }
 
 #[test]

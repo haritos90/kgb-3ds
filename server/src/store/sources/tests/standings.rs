@@ -9,14 +9,13 @@ use crate::homebrew::standing::Standing;
 use crate::platform::{Media, Title};
 use crate::store::note::{Noted, Placed};
 use crate::store::noted::NotedApps;
-use crate::store::tests::card::place;
+use crate::store::tests::card::place_release;
 use crate::store::tests::{answer, look, order, question};
 use crate::store::unistore::tests::{download, honest};
 use crate::titles::found::{self, Proof};
 use crate::titles::homebrew::HomebrewFile;
 use crate::titles::known_families as families;
 use crate::titles::rows::{Row, rows};
-use crate::undo;
 
 /// 2026-12-20, after every release here.
 const LATE: u64 = 1_797_724_800;
@@ -390,13 +389,18 @@ fn an_app_one_step_back_is_outdated_whatever_the_scan_tells() {
             let (mut table, _) = NotedApps::read(rig.fs.as_ref(), &app).corrected(Vec::new(), &look);
             own.or_else(|| table.pop().map(|own| (own.standing, own.version)))
         };
-        for text in ["one", "newer"] {
-            place(rig, &origin, "Leaf", "/skins/leaf.png", text);
-            assert_eq!(standing(), Some((Standing::Current, Some("v1.0".into()))));
+        let current = Some((Standing::Current, Some("v1.0".into())));
+        for (version, text) in [("v0.9", "one"), ("v1.0", "newer")] {
+            place_release(rig, &origin, ("Leaf", version), "/skins/leaf.png", text);
         }
-        let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().pop().unwrap().id;
-        undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+        assert_eq!(standing(), current);
+        rig.undo_last();
         assert_eq!(standing(), Some((Standing::Outdated, None)), "{origin:?}");
+        for text in ["newer", "newest"] {
+            place_release(rig, &origin, ("Leaf", "v1.0"), "/skins/leaf.png", text);
+        }
+        rig.undo_last();
+        assert_eq!(standing(), current, "{origin:?}: installed twice");
     }
 }
 
@@ -409,12 +413,11 @@ fn a_program_one_step_back_is_outdated_though_its_scan_looks_newest() {
         let own = seen(&shop, app.clone(), &rows, &rig.store.noted().unwrap().installed, &[]).remove(0);
         (own.standing, own.version, own.is_noted)
     };
-    for text in ["one", "newer"] {
-        place(rig, &StoreId::of(LINK).origin(), "Leaf", "/3ds/leaf.3dsx", text);
+    for (version, text) in [("v0.9", "one"), ("v1.0", "newer")] {
+        place_release(rig, &StoreId::of(LINK).origin(), ("Leaf", version), "/3ds/leaf.3dsx", text);
     }
     assert_eq!(standing(), (Standing::Current, Some("v1.0".into()), true));
-    let entry = undo::entries(rig.fs.as_ref(), &rig.state).unwrap().pop().unwrap().id;
-    undo::restore(rig.fs.as_ref(), &rig.state, entry).unwrap();
+    rig.undo_last();
     assert_eq!(standing(), (Standing::Outdated, None, true));
 }
 

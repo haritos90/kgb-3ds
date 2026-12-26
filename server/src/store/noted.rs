@@ -3,7 +3,7 @@
 pub(super) mod titles;
 
 use self::titles::{Times, Titles};
-use super::note::{self, Mark, Noted, Offered, Origin, Stamp, Whose, is_after};
+use super::note::{self, Mark, Noted, Offered, Origin, Stamp, Stands, Whose, is_after};
 use super::words;
 use crate::homebrew::standing::{self, Standing};
 use crate::homebrew::{Release, known};
@@ -70,6 +70,7 @@ impl NotedApp {
     fn all(fs: &dyn Fs, noted: &Noted, origin: &Origin, releases: &[Release]) -> Vec<NotedApp> {
         let of = |run: &note::Installed, release: &Release| {
             let proof = run.placed.proof(fs);
+            let mut build = run.placed.there(fs, |path| paths::is_same(path, known::TWILIGHT_VERSION.0));
             Run {
                 version: run.version.clone(),
                 offered: run.offered(&release.version, &release.released),
@@ -79,7 +80,7 @@ impl NotedApp {
                 is_back: proof.is_some_and(|(_, is_back)| is_back),
                 has_program: run.placed.has_program(),
                 // Without a title, a file alone proves the run.
-                has_build: run.placed.titles().next().is_none() || run.placed.stands(fs, known::TWILIGHT_VERSION.0),
+                has_build: run.placed.titles().next().is_none() || build.any(|(_, stands)| stands == Stands::AsLeft),
             }
         };
         let apps = releases.iter().enumerate().filter_map(|(at, release)| {

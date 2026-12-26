@@ -19,7 +19,11 @@ fn runs_read_back_as_written() {
     let mut one = run("One\\ \n", "a.zip", &["/a", "/B/c"]);
     one.placed.add_file("/old", true, Seen { mtime: None, ..SEEN });
     one.placed.announce_file("/a", false, Seen { size: 9, ..SEEN });
-    one.placed.files.get_mut("/b/c").unwrap().earlier = Some(Seen { size: 9, ..SEEN });
+    let earlier = Some(Seen { size: 9, ..SEEN });
+    one.placed.files.get_mut("/b/c").unwrap().earlier = earlier;
+    one.placed.add_file("/d", false, SEEN);
+    let again = one.placed.files.get_mut("/d").unwrap();
+    (again.earlier, again.is_reinstalled) = (earlier, true);
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);
     let whole = Stamp { number: Some(16), installed: SEEN.mtime, came: Came::Landed };
@@ -49,6 +53,7 @@ fn runs_read_back_as_written() {
         "*\t/old\t7/\n",
         "+\t/a\t7/1700000000\t9/1700000000\n",
         "+\t/B/c\t7/1700000000\t\t9/1700000000\n",
+        "+\t/d\t7/1700000000\t\t9/1700000000\tsame\n",
     ];
     assert!(lines.iter().all(|line| text.contains(line)), "{text}");
 }

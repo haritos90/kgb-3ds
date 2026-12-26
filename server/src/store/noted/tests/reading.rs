@@ -271,6 +271,11 @@ fn a_build_that_lags_behind_its_release_asks_for_no_update_forever() {
         card.keep(run);
         let lagging = judged(Shown::Installed, "5.2.9", Source::File);
         assert_eq!(card.told(&Origin::Table, &release, &titles), lagging, "{name}");
+        // Installed twice at one release, then taken back.
+        let note = card.root.join(&STORE_FILE[1..]);
+        let (once, twice) = (format!("\t8/{LATE}"), format!("\t9/{LATE}\t\t8/{LATE}\tsame"));
+        std::fs::write(&note, std::fs::read_to_string(&note).unwrap().replace(&once, &twice)).unwrap();
+        assert_eq!(card.told(&Origin::Table, &release, &titles), lagging, "{name}: back");
         // Another file with the same words is another build.
         write(LATE + 60);
         assert_eq!(card.told(&Origin::Table, &release, &titles), told(Shown::Update, "5.2.9", Source::File), "{name}");

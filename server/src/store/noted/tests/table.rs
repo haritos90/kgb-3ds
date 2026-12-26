@@ -23,7 +23,9 @@ enum Titled {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Filed {
     AsLeft,
-    /// As it was before the run, by undo.
+    /// As the same release left it before, by undo.
+    LeftBefore,
+    /// As the release before left it, by undo.
     Back,
     Changed,
     Gone,
@@ -45,12 +47,15 @@ enum Speaker {
 }
 
 /// Who speaks, by the file's state; no second copy matters.
-const SPEAKERS: [(Titled, [Speaker; 4]); 5] = [
-    (Titled::AsLeft, [Speaker::Title, Speaker::Title, Speaker::Title, Speaker::Title]),
-    (Titled::Replaced, [Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead]),
-    (Titled::Before, [Speaker::File, Speaker::FileBack, Speaker::TitleRead, Speaker::TitleRead]),
-    (Titled::Anothers, [Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
-    (Titled::Gone, [Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
+const SPEAKERS: [(Titled, [Speaker; 5]); 5] = [
+    (Titled::AsLeft, [Speaker::Title, Speaker::Title, Speaker::Title, Speaker::Title, Speaker::Title]),
+    (
+        Titled::Replaced,
+        [Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead, Speaker::TitleRead],
+    ),
+    (Titled::Before, [Speaker::File, Speaker::File, Speaker::FileBack, Speaker::TitleRead, Speaker::TitleRead]),
+    (Titled::Anothers, [Speaker::File, Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
+    (Titled::Gone, [Speaker::File, Speaker::File, Speaker::FileBack, Speaker::Every, Speaker::Every]),
 ];
 
 /// The run's release beside the list's v5.3.0, in order.

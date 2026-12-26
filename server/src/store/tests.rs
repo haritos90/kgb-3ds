@@ -240,6 +240,12 @@ impl Rig {
         self.start_unnamed(order)
     }
 
+    /// Undoes what was done last.
+    pub fn undo_last(&self) {
+        let entry = undo::entries(self.fs.as_ref(), &self.state).unwrap().last().unwrap().id;
+        undo::restore(self.fs.as_ref(), &self.state, entry).unwrap();
+    }
+
     /// Queues `order`, whose sheet named nothing.
     pub fn start_unnamed(&self, order: Order) -> Arc<Follow> {
         self.store.queue(order, None).unwrap()

@@ -19,7 +19,7 @@ use crate::paths;
 use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::STORE_FILE;
-pub use file::File;
+pub use file::{File, Stands};
 use gone::take_back;
 pub use offered::Offered;
 pub use owned::{Holder, Owned, every_file};
@@ -229,12 +229,17 @@ fn parse(text: &str) -> Vec<Installed> {
 fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installed> {
     let (own, mut others): (Vec<Installed>, Vec<Installed>) =
         runs.into_iter().partition(|old| old.is_of(&run.origin, &run.app));
+    let release = (run.version.clone(), run.released.clone());
+    let is_alike = |old: &Installed| (&old.version, &old.released) == (&release.0, &release.1);
     // The app's own earlier file was no foreign one.
     for file in run.placed.files.values_mut() {
         file.is_replaced &= !own.iter().any(|old| old.placed.is_new(&file.path));
         // A run that did not end leaves this to them.
-        let mut earlier = own.iter().filter(|_| !run.is_unfinished).filter_map(|old| old.placed.file(&file.path));
-        file.earlier = file.earlier.or_else(|| earlier.find_map(|old| old.earlier));
+        let olds = own.iter().filter(|_| !run.is_unfinished && file.earlier.is_none());
+        let mut lines = olds.filter_map(|old| Some((old, old.placed.file(&file.path)?)));
+        if let Some((old, line)) = lines.find(|(_, line)| line.earlier.is_some()) {
+            (file.earlier, file.is_reinstalled) = (line.earlier, line.is_reinstalled && is_alike(old));
+        }
     }
     let mut kept = Vec::new();
     for mut old in own {
@@ -249,8 +254,9 @@ fn merged(runs: Vec<Installed>, mut run: Installed, fs: &dyn Fs) -> Vec<Installe
         }
         if old.script == run.script || old.is_void() {
             // What an earlier release installed proves nothing of this one.
-            if (&old.version, &old.released) != (&run.version, &run.released) {
+            if !is_alike(&old) {
                 old.placed.titles.iter_mut().for_each(|(_, stamp)| stamp.stay());
+                old.placed.files.values_mut().for_each(|file| file.is_reinstalled = false);
             }
             run.placed.take_over(old.placed, fs);
         } else {

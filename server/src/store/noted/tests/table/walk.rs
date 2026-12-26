@@ -225,6 +225,7 @@ impl Row<'_> {
         let (version, released) = self.noted.release();
         let look = match self.place.filed {
             Filed::AsLeft | Filed::Gone => format!("0/{LATE}"),
+            Filed::LeftBefore => format!("9/{LATE}\t\t0/{LATE}\tsame"),
             Filed::Back => format!("9/{LATE}\t\t0/{LATE}"),
             Filed::Changed => format!("9/{LATE}"),
         };
@@ -333,7 +334,7 @@ fn every_combination_ends_as_the_tables_say() {
             if program != Program::Plain && !origin.is_signed() {
                 continue;
             }
-            for filed in [Filed::AsLeft, Filed::Back, Filed::Changed, Filed::Gone] {
+            for filed in [Filed::AsLeft, Filed::LeftBefore, Filed::Back, Filed::Changed, Filed::Gone] {
                 for second in Second::ALL {
                     let place = Place { origin: origin.clone(), program, filed, second };
                     let rows = place.rows(&ways);
