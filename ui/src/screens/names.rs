@@ -61,6 +61,12 @@ impl NameRoom<'_> {
     }
 }
 
+/// Whether `room` holds `text` whole.
+pub fn holds(text: &str, room: NameRoom) -> bool {
+    let (style, room) = room.measure();
+    style.width(text) <= room
+}
+
 /// A file's name shortened in its middle, its ending kept.
 pub fn file_name(name: &str, room: NameRoom) -> String {
     cut(name, room.measure())

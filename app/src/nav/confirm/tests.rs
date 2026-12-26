@@ -5,7 +5,8 @@ use server::files::Weight;
 use server::storage::{Change, OnClash, Unpack};
 use ui::Canvas;
 use ui::canvas::record;
-use ui::screens::{BOTTOM, TOP, draw_bottom, draw_top};
+use ui::font::BODY;
+use ui::screens::{BOTTOM, NAMES_ROOM, TOP, draw_bottom, draw_top};
 
 use super::Ask;
 use crate::nav::files::clash::Clash;
@@ -101,6 +102,27 @@ pub(in crate::nav) fn renames() -> Vec<([String; 2], [&'static str; 2])> {
 pub(in crate::nav) fn is_told(bench: &mut Bench, parts: [&str; 2]) -> bool {
     let texts = drawn(bench, "").join(" ");
     parts.iter().all(|part| texts.contains(&part[..2]))
+}
+
+#[test]
+fn a_rename_is_asked_as_one_sentence_while_its_row_holds_it() {
+    let mut bench = Bench::new("asks-short-renames", Some(&answered()));
+    let mut held = [0, 0];
+    for longer in 0..20 {
+        let old = format!("{START}{}{ENDING}", "s".repeat(longer));
+        let change = || Change::Rename { from: format!("/saves/{old}"), to: "/saves/Quay.sav".into() };
+        let sentence = format!("Rename {old} to Quay.sav");
+        let is_held = BODY.width(&sentence) <= NAMES_ROOM;
+        let shown = if is_held { vec![sentence] } else { vec![old.clone(), "New name: Quay.sav".into()] };
+        for ask in [Ask::BreakIcons { change: change(), icons: 1 }, Ask::ChangeTitleData(change())] {
+            bench.nav.open(ask);
+            let mut texts = drawn(&mut bench, START);
+            texts.extend(drawn(&mut bench, "New name"));
+            assert_eq!(texts, shown);
+        }
+        held[usize::from(is_held)] += 1;
+    }
+    assert!(held.iter().all(|count| *count > 0), "{held:?}");
 }
 
 #[test]

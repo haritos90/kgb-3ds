@@ -62,6 +62,10 @@ fn changing(title: Label, change: &Change, why: Line) -> Prompt {
     let Change::Rename { from, to } = change else {
         return warning(title, asked(change, NameRoom::Heading), why, go_on);
     };
+    let sentence = line(change);
+    if screens::holds(&sentence, NameRoom::Heading) {
+        return warning(title, sentence, why, go_on);
+    }
     let say = |name: &str| language::fill(Label::PromptRenameNewName, &[name]);
     let [old, new] = screens::renaming([paths::name(from), paths::name(to)], NameRoom::Heading, say);
     let mut prompt = warning(title, old, Line::alone(new, Tone::Plain), go_on);

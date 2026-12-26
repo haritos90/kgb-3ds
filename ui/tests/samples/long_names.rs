@@ -91,16 +91,6 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
     let replaced = vec![since, line(Label::PromptOtherInUndo, Tone::Muted)];
     let nand = vec![line(Label::NandWarning, Tone::Bad), line(Label::PromptNandNoUndo, Tone::Warn)];
     let go_on = (Label::NandContinue, back);
-    let longest = GAME.replace("(Europe) ", &"(Every Map and Sketch of the Coast) ".repeat(5));
-    let changing = |title: Label, why: Line, [from, to]: [&str; 2]| {
-        let [old, new] = renaming([from, to], NameRoom::Heading, Label::PromptRenameNewName);
-        danger(title, &old, vec![Line::alone(new, Tone::Plain), why], go_on)
-    };
-    let renamed = |from: &str, old: &str, new: &str| {
-        let icons = Line::new(roms::icons_break(1), Tone::Warn);
-        changing(Label::PromptIconsTitle, icons, [from, &from.replace(old, new)])
-    };
-    let title_data = line(Label::TitleDataWarning, Tone::Warn);
     vec![
         (
             "browse-ask-name-delete",
@@ -147,10 +137,32 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
                 go_on,
             ),
         ),
+    ]
+}
+
+/// Questions on a rename, in one part or two.
+fn renames() -> Vec<(&'static str, Prompt)> {
+    let longest = GAME.replace("(Europe) ", &"(Every Map and Sketch of the Coast) ".repeat(5));
+    let changing = |title: Label, why: Line, [from, to]: [&str; 2]| {
+        let sentence = fill(Label::NandRename, &[from, to]);
+        if screens::holds(&sentence, NameRoom::Heading) {
+            return danger(title, &sentence, vec![why], (Label::NandContinue, Label::NandGoBack));
+        }
+        let [old, new] = renaming([from, to], NameRoom::Heading, Label::PromptRenameNewName);
+        danger(title, &old, vec![Line::alone(new, Tone::Plain), why], (Label::NandContinue, Label::NandGoBack))
+    };
+    let renamed = |from: &str, old: &str, new: &str| {
+        let icons = Line::new(roms::icons_break(1), Tone::Warn);
+        changing(Label::PromptIconsTitle, icons, [from, &from.replace(old, new)])
+    };
+    let title_data = line(Label::TitleDataWarning, Tone::Warn);
+    vec![
         (
             "browse-ask-name-title-data-rename",
             changing(Label::TitleDataTitle, title_data, [SAVE, &SAVE.replace("Keeper", "Warden")]),
         ),
+        ("browse-ask-name-rename-fits", renamed("Harbor.nds", "Harbor", "Harbor Lights")),
+        ("browse-ask-name-rename-over", renamed("Harbor.nds", "Harbor", "Harbor Lights 2")),
         ("browse-ask-name-rename", renamed(GAME, "12)", "13)")),
         ("browse-ask-name-rename-ending", renamed(GAME, ".nds", ".dsi")),
         ("browse-ask-name-rename-amid", renamed(GAME, "Keeper", "Keepers and Every Wanderer")),
@@ -290,8 +302,11 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
 }
 
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    let mut all: Vec<_> =
-        over_files().into_iter().map(|(name, prompt)| (name, asking(package_panel(), prompt))).collect();
+    let mut all: Vec<_> = over_files()
+        .into_iter()
+        .chain(renames())
+        .map(|(name, prompt)| (name, asking(package_panel(), prompt)))
+        .collect();
     all.push(("browse-ask-name-long", asking(package_panel(), long_delete())));
     all.push(("browse-ask-name-extract", asking(archive_panel(), extract())));
     all.push(("browse-ask-name-keys", keys(Label::NandSaveEdit, &[NOTE])));
