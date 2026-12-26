@@ -8,7 +8,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::homebrew::standing::lists;
 use crate::install::errand::Turn;
 use crate::paths;
-use crate::platform::{Media, Title};
+use crate::platform::Media;
 use crate::state::Versions;
 use crate::store::consent::picked_in;
 use crate::store::follow::{Ask, Changed, Held, Replaced, Theirs};
@@ -45,8 +45,7 @@ fn name(turn: &Turn<'_>, title: u64) -> Option<String> {
 
 /// When the installed `title` was put there, if it tells.
 fn dated(turn: &Turn<'_>, title: u64) -> Option<u64> {
-    let media = if title_id::is_dsiware(title) { Media::Nand } else { Media::Sd };
-    Dates::new(turn.fs()).of(&Title { id: title, media: Some(media), ..Title::default() })
+    Dates::new(turn.fs()).of_id(title)
 }
 
 /// Whether the game card that is in holds `title`.

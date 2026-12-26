@@ -15,7 +15,8 @@ use crate::host::{HostFs, HostSystem};
 use crate::platform::{Media, Title};
 use crate::sources;
 use crate::state::{Kind, Reach, State};
-use crate::storage::{RELEASES_FILE, STORE_FILE};
+use crate::storage::joined::Storages;
+use crate::storage::{RELEASES_FILE, STORE_FILE, Storage};
 use crate::store::homebrew::{Apps, View};
 use crate::store::note::{Notes, Placed};
 use crate::store::sources::Sources;
@@ -40,10 +41,11 @@ const EARLY: u64 = 1_451_606_400;
 const PADDLE: u64 = 0x0004_0000_0FA0_0100;
 const LINK: &str = "https://store.example.org/skins.unistore";
 
-/// A card of `files` and their times.
+/// A card of `files` and their times, beside TWL NAND.
 struct Card {
     root: PathBuf,
-    fs: HostFs,
+    twl: PathBuf,
+    fs: Storages,
     files: Vec<HomebrewFile>,
     firms: Vec<Firm>,
 }
@@ -65,7 +67,12 @@ impl Card {
             written: Some(*written),
             ..HomebrewFile::default()
         };
-        Card { fs: HostFs::new(&root).unwrap(), files: files.iter().map(of).collect(), firms: Vec::new(), root }
+        let twl = root.join("3ds/kgb/twl");
+        std::fs::create_dir_all(&twl).unwrap();
+        let open = |path, storage| -> Arc<dyn Fs> { Arc::new(HostFs::new(path).unwrap().on(storage)) };
+        let nand = Some(open(&twl, Storage::TwlNand));
+        let fs = Storages::new(open(&root, Storage::Sd)).with_nand(None, nand);
+        Card { fs, files: files.iter().map(of).collect(), firms: Vec::new(), root, twl }
     }
 
     /// The file at `path`, as a run placed it.

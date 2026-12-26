@@ -2,7 +2,7 @@
 
 pub(super) mod titles;
 
-use self::titles::Titles;
+use self::titles::{Times, Titles};
 use super::note::{self, Noted, Offered, Origin};
 use super::words;
 use crate::homebrew::standing::{self, Standing};
@@ -49,6 +49,7 @@ pub struct NotedApps {
     apps: Vec<NotedApp>,
     /// The runs of added stores.
     others: Noted,
+    times: Times,
 }
 
 impl NotedApp {
@@ -158,7 +159,7 @@ pub(super) fn corrected(
     (titles, has_title): (&Titles<'_>, &dyn Fn(u64) -> bool),
 ) -> Corrected {
     let is_signed = origin.is_signed();
-    correct(&NotedApp::all(fs, noted, origin, look.releases), found, look, &|release, run, id| {
+    correct(&NotedApp::all(fs, noted, origin, look.releases), found, (look, titles.times), &|release, run, id| {
         has_title(id) && !titles.is_lost(id, (run.when, is_signed), Some((look.releases, release)))
     })
 }
@@ -167,7 +168,7 @@ pub(super) fn corrected(
 fn correct(
     apps: &[NotedApp],
     mut found: Vec<Installed>,
-    look: &Look<'_>,
+    (look, times): (&Look<'_>, &Times),
     has_title: &dyn Fn(usize, &Run, u64) -> bool,
 ) -> Corrected {
     let mut told = Vec::new();
@@ -183,7 +184,7 @@ fn correct(
         let (proofs, readiness) = every.as_ref().map_or_default(|app| (app.proofs.clone(), app.readiness));
         let title = if let Proof::Title(id) = proof { titles::family(look.rows, id) } else { None };
         // Its own copy speaks, whatever others stand beside it.
-        let is_own = title.is_none_or(|title| titles::is_by(run.when, title.installed));
+        let is_own = title.is_none_or(|title| titles::is_by(run.when, times.of(title)));
         // The table may not name the title its script installs.
         let read = every.filter(|_| !is_own).or_else(|| look.alone(release, &proof));
         let both = Beyond { version: is_own, standing: is_own };
@@ -216,13 +217,14 @@ impl NotedApps {
     pub fn read(fs: &dyn Fs, releases: &[Release]) -> NotedApps {
         let noted = Noted::seen(fs);
         let apps = NotedApp::all(fs, &noted, &Origin::Table, releases);
+        let times = Times::read(fs, &noted);
         let Noted { mut installed, mut unfinished } = noted;
         for runs in [&mut installed, &mut unfinished] {
             runs.retain(|run| run.origin != Origin::Table);
             // A program changed since is not that store's.
             runs.iter_mut().for_each(|run| run.placed.drop_changed_programs(fs));
         }
-        NotedApps { apps, others: Noted { installed, unfinished } }
+        NotedApps { apps, others: Noted { installed, unfinished }, times }
     }
 
     /// Whether an added store's app installed the title `id`.
@@ -237,7 +239,7 @@ impl NotedApps {
                 let is_theirs = |run: &note::Installed| {
                     run.placed.titles().contains(id) && !titles.is_lost(*id, (run.when, false), None)
                 };
-                let on = titles::family(titles.rows, *id).and_then(|title| title.installed);
+                let on = titles::family(titles.rows, *id).and_then(|title| titles.times.of(title));
                 let is_its = |run: &Run| run.titles.contains(id) && titles::is_by(run.when, on);
                 let mut holding = self.apps.iter().filter(|app| app.runs.iter().any(is_its)).map(|app| app.release);
                 let is_held = holding.clone().next().is_some() && !holding.any(|app| app == release);
@@ -251,7 +253,7 @@ impl NotedApps {
     /// `found` with what notes alone tell, and those ahead.
     #[optimize(size)]
     pub fn corrected(&self, mut found: Vec<Installed>, look: &Look<'_>) -> (Vec<Installed>, Vec<usize>) {
-        let titles = Titles { rows: look.rows, signed: look.releases };
+        let titles = Titles { rows: look.rows, signed: look.releases, times: &self.times };
         for app in &mut found {
             let release = app.release;
             app.proofs.retain(|proof| !self.is_of_another(&titles, release, proof));
@@ -261,7 +263,7 @@ impl NotedApps {
             titles::family(look.rows, id).is_some()
                 && !titles.is_lost(id, (run.when, true), Some((look.releases, release)))
         };
-        let Corrected { found, told } = correct(&self.apps, found, look, &has_title);
+        let Corrected { found, told } = correct(&self.apps, found, (look, &self.times), &has_title);
         (found, told.iter().filter(|app| app.is_ahead).map(|app| app.release).collect())
     }
 }

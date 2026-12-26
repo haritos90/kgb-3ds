@@ -135,6 +135,36 @@ fn a_number_no_release_raises_asks_for_no_update_forever() {
 }
 
 #[test]
+fn a_noted_titles_time_is_read_anew_from_its_folder() {
+    let console = "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000";
+    let menu = Title { id: TWILIGHT_TITLE, media: Some(Media::Nand), ..paddle(0) };
+    for title in [paddle(0), menu] {
+        // The kept list still has the time of KGB's copy.
+        let title = Title { installed: Some(LATE), ..title };
+        let release = Release { ids: vec![title.id], ..listed(None) };
+        for origin in origins() {
+            let after = |later: u64| {
+                let card = Card::new("reading-anew", &[]);
+                let mut placed = Placed::default();
+                placed.add_title(title.id);
+                card.keep(note::Installed { placed, ..run(&origin, NEWEST) });
+                let folder = if title.id == PADDLE {
+                    card.root.join(console).join("title/00040000/0fa00100/content")
+                } else {
+                    card.twl.join("title/00030004/53524c41/content")
+                };
+                std::fs::create_dir_all(&folder).unwrap();
+                let tmd = std::fs::File::create(folder.join("00000000.tmd")).unwrap();
+                tmd.set_modified(UNIX_EPOCH + Duration::from_secs(LATE + later)).unwrap();
+                card.told(&origin, &release, std::slice::from_ref(&title))
+            };
+            assert_eq!(after(60), told(Shown::Installed, "v5.3.0", Source::Record), "{origin:?} {:X}", title.id);
+            assert_eq!(after(2 * DAY_SECONDS), told(Shown::Installed, "", Source::Title), "{origin:?} {:X}", title.id);
+        }
+    }
+}
+
+#[test]
 fn where_no_number_tells_the_note_does_until_the_title_is_replaced() {
     let (shared, zero) = (listed(Some(number(1, 0))), listed(None));
     for (release, version, unnoted) in [(&shared, number(1, 0), Shown::Installed), (&zero, 0, Shown::Installed)] {

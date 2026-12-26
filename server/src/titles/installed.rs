@@ -66,6 +66,11 @@ impl<'a> Dates<'a> {
             Media::GameCard => None,
         }
     }
+
+    /// The same for the title `id`, where it belongs.
+    pub fn of_id(&self, id: u64) -> Option<u64> {
+        self.of(&Title { id, media: Some(title_id::media_for(id)), ..Title::default() })
+    }
 }
 
 #[cfg(test)]

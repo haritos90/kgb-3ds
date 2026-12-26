@@ -9,7 +9,7 @@ use crate::homebrew::{Release, words};
 use crate::platform::Fs;
 use crate::state::Transfer;
 use crate::store::note::{self, Noted, Origin, folded};
-use crate::store::noted::titles::Titles;
+use crate::store::noted::titles::{Times, Titles};
 use crate::store::noted::{Corrected, corrected};
 use crate::store::place;
 use crate::store::script::Plan;
@@ -98,12 +98,6 @@ pub struct Console<'a> {
     pub notes: &'a Noted,
     /// The signed table's apps.
     pub signed: &'a [Release],
-}
-
-impl Console<'_> {
-    fn titles(&self) -> Titles<'_> {
-        Titles { rows: &self.here.rows, signed: self.signed }
-    }
 }
 
 /// `id` as both kinds of listing would name one title.
@@ -201,6 +195,7 @@ struct Evidence<'a> {
     apps: &'a [Release],
     names: HashSet<&'a str>,
     claimed: Vec<Option<Claimed>>,
+    titles: Titles<'a>,
 }
 
 impl Evidence<'_> {
@@ -217,7 +212,7 @@ impl Evidence<'_> {
         match proof {
             Proof::Title(id) => {
                 let of = (run.when, run.origin.is_signed());
-                run.placed.titles().contains(id) && !self.console.titles().is_lost(*id, of, self.place(run))
+                run.placed.titles().contains(id) && !self.titles.is_lost(*id, of, self.place(run))
             }
             Proof::Scanned(path) | Proof::Path(path) => {
                 run.placed.owns(self.console.fs, path) || run.placed.counts(path)
@@ -264,7 +259,10 @@ pub fn owned(
 ) -> Vec<Owned> {
     let (apps, rows, origin) = (&catalogue.releases.releases, &console.here.rows, store.origin());
     let names = apps.iter().map(|app| app.name.as_str()).collect();
-    let evidence = Evidence { console, origin: origin.clone(), apps, names, claimed: claimed(console.signed, apps) };
+    let times = Times::read(console.fs, console.notes);
+    let titles = Titles { rows, signed: console.signed, times: &times };
+    let claimed = claimed(console.signed, apps);
+    let evidence = Evidence { console, origin: origin.clone(), apps, names, claimed, titles };
     let placed = Placed::read_added(console.fs, apps, job);
     let mut files = there(&placed, rows, apps);
     files.retain(|(row, path)| {
@@ -286,7 +284,7 @@ pub fn owned(
     let found = found_added(&placed, rows, apps, &may_prove);
     let has_title = |id| console.here.titles.contains(&id);
     let Corrected { found, told } =
-        corrected(console.fs, (console.notes, &origin), found, &look, (&console.titles(), &has_title));
+        corrected(console.fs, (console.notes, &origin), found, &look, (&titles, &has_title));
     let each = found.into_iter().map(|found| {
         let told = told.iter().find(|app| app.release == found.release);
         Owned { found, is_noted: told.is_some(), is_ahead: told.is_some_and(|app| app.is_ahead) }
