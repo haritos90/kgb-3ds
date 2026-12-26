@@ -15,6 +15,7 @@ const ARCHIVE: &str = "Harbor Lights - Maps, Music and Every Sketch (Second Prin
 const FOLDER: &str = "Harbor Lights - Maps, Music and Every Sketch (Second Print)";
 const NOTE: &str = "Harbor Lights - Notes on the Northern Road and Its Keepers (Draft 7).txt";
 const GAME: &str = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).nds";
+const SAVE: &str = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).sav";
 const IMAGE: &str = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).3ds";
 const TOOL: &str = "harbor-lights-companion-for-maps-music-and-sketches-v2.10.3.3dsx";
 
@@ -90,12 +91,16 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
     let replaced = vec![since, line(Label::PromptOtherInUndo, Tone::Muted)];
     let nand = vec![line(Label::NandWarning, Tone::Bad), line(Label::PromptNandNoUndo, Tone::Warn)];
     let go_on = (Label::NandContinue, back);
-    let longest = GAME.replace("(Europe)", &"(Every Map and Sketch of the Coast) ".repeat(5));
-    let renamed = |from: &str, old: &str, new: &str| {
-        let [old, new] = renaming([from, &from.replace(old, new)], NameRoom::Heading, Label::PromptRenameNewName);
-        let icons = Line::new(roms::icons_break(1), Tone::Warn);
-        danger(Label::PromptIconsTitle, &old, vec![Line::alone(new, Tone::Plain), icons], go_on)
+    let longest = GAME.replace("(Europe) ", &"(Every Map and Sketch of the Coast) ".repeat(5));
+    let changing = |title: Label, why: Line, [from, to]: [&str; 2]| {
+        let [old, new] = renaming([from, to], NameRoom::Heading, Label::PromptRenameNewName);
+        danger(title, &old, vec![Line::alone(new, Tone::Plain), why], go_on)
     };
+    let renamed = |from: &str, old: &str, new: &str| {
+        let icons = Line::new(roms::icons_break(1), Tone::Warn);
+        changing(Label::PromptIconsTitle, icons, [from, &from.replace(old, new)])
+    };
+    let title_data = line(Label::TitleDataWarning, Tone::Warn);
     vec![
         (
             "browse-ask-name-delete",
@@ -141,6 +146,10 @@ fn over_files() -> Vec<(&'static str, Prompt)> {
                 vec![line(Label::TitleDataWarning, Tone::Warn)],
                 go_on,
             ),
+        ),
+        (
+            "browse-ask-name-title-data-rename",
+            changing(Label::TitleDataTitle, title_data, [SAVE, &SAVE.replace("Keeper", "Warden")]),
         ),
         ("browse-ask-name-rename", renamed(GAME, "12)", "13)")),
         ("browse-ask-name-rename-ending", renamed(GAME, ".nds", ".dsi")),
@@ -217,6 +226,17 @@ fn over_titles() -> Vec<(&'static str, BottomScreen)> {
             (Label::ButtonRename, Label::ButtonKeep),
         )
     };
+    let moves = |name: &str| fill(Label::PromptRenameMovesTo, &[&format!("/roms/nds/{name}")]);
+    let [old, new] = screens::renaming([&unreadable, GAME], NameRoom::BesideIcon, moves);
+    let moved = Prompt {
+        icon: Some(art(48, 2)),
+        ..ask(
+            Label::PromptRenameMoveTitle,
+            &old,
+            vec![line(Label::PromptRenameFolderLetters, Tone::Muted), Line::new(new, Tone::Plain)],
+            (Label::ButtonMove, Label::ButtonKeep),
+        )
+    };
     let paths = [format!("/3ds/{TOOL}"), "/3ds/harbor-lights-maps.bin".into()];
     let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
     let size = titles::bytes(3.4 * MB);
@@ -235,6 +255,7 @@ fn over_titles() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("titles-panel-ask-name-launch", kart(launch)),
         ("titles-panel-ask-name-rename", kart(rename)),
+        ("titles-panel-ask-name-move", kart(moved)),
         ("titles-panel-ask-name-delete", kart(delete)),
         ("titles-panel-ask-name-refused", kart(Prompt { lines: causes.into(), ..refused })),
     ]
