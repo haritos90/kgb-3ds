@@ -364,6 +364,14 @@ class Threads(unittest.TestCase):
             ((back,), ("bl 100b00 <next>", "mov r2, #0"), 64), (("mov r2, #0", "mov r3, #0", back), ("str r2, [r7, #8]", "str r3, [sp]"), 64),
         ):
             self.assertEqual(needed(*callee, after=after), cost, (callee, after))
+        # So it can when the maker ends in the callee, or returns.
+        made = (f"bl 100a00 <x_{MADE}_x>", *self.LOADED, "stmib r0, {r1, r2, r3}")
+        for end, callee, cost in (
+            (("b 100b00 <next>",), (back,), 64), (("mov r0, r2", "b 100b00 <next>"), (back,), 16384), (("mov r0, r2", "b 100b00 <next>"), ("mov r0, #0", back), 64),
+            (("mov r0, r2", "bne 100b00 <next>", "mov r0, #0"), (back,), 16384), (("mov r0, r2", "bx lr"), (back,), 16384), (("mov r0, r3", "pop {r4, pc}"), (back,), 16384),
+            (("mov r0, r2", "bxeq lr", "mov r0, #0"), (back,), 16384), (("mov r0, #0", "bx lr"), (back,), 64),
+        ):
+            self.assertEqual(self.second(*made, *end, bodies={0x100B00: callee}) - 16, cost, (end, callee))
         # A panic hands on what these registers hold.
         self.assertEqual(needed(back, more=("mov r6, r2",)), 64)
         self.assertEqual(needed(back, more=("mov r6, r2",), after=("udf #1", "str r6, [r7, #8]")), 16384)

@@ -153,9 +153,12 @@ def _spread(funcs, names, maker, walk, loads, drops):
         for called, at, regs in calls:
             for reg in [reg for reg in range(4) if walk.origins(regs[reg]) & known]:
                 is_read, is_back = (False, True) if called in drops else left_over(funcs, called, reg)
-                if is_read:
+                # After a jump out, `r0` goes to the maker's caller.
+                back = walk.ids.get(("made", at, reg))
+                if is_read or is_back and back is None and reg == 0:
                     raise Unproved(maker)
-                loads |= {walk.ids["made", at, reg]} if is_back else set()
+                if is_back and back is not None:
+                    loads.add(back)
     return loads
 
 
@@ -182,7 +185,8 @@ def _held(funcs, names, maker, drops):
     states = [regs for calls in walk.passed.values() for _, regs in calls]
     # A block that no jump leads to runs after a panic, with r4 to r11 kept.
     kept = {("entry", start, reg) for start in walk.blocks if start != maker for reg in range(4, 12)}
-    seen, errors, lost = set(), set(), [*walk.lost, *(regs[reg] for regs in states for reg in range(4, 12) if kept)]
+    # What a return leaves in `r1` is not followed: an error is one word.
+    seen, errors, lost = set(), set(), [*walk.lost, *walk.returned, *(regs[reg] for regs in states for reg in range(4, 12) if kept)]
     for (of, offset), put in walk.stored.items():
         held = copies & set().union(*map(walk.origins, put))
         if offset not in (call_sites.ERROR_INNER, call_sites.ERROR_DROP):

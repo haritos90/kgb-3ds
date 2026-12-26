@@ -98,6 +98,7 @@ class Walk:
         self.stored = defaultdict(set)  # a base and an offset -> the values put there
         self.passed = defaultdict(list)  # a function called, or None -> each call's address and registers
         self.lost = set()  # values used where they are not followed
+        self.returned = set()  # what `r0` holds at each return
         self.uses_pc = False  # whether `pc` is used in a way not followed
         self.stack = self.value("stack", 0)
         self._split()
@@ -153,6 +154,7 @@ class Walk:
         self.stored.clear()
         self.passed.clear()
         self.lost.clear()
+        self.returned.clear()
         for start, block in self.blocks.items():
             self._run(block, entries[start])
 
@@ -186,6 +188,7 @@ class Walk:
                 self.flags = addr
             # A conditional return changes nothing for the code after it.
             if op.startswith("bx") and args == "lr" or "pc}" in args:
+                self.returned.add(state[0])
                 continue
             target = TARGET_RE.match(args) if op.startswith("b") else None
             called = int(target.group(1), 16) if target else None
