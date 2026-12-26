@@ -471,6 +471,13 @@ class Deepest(unittest.TestCase):
         named = self.lines(*two, starts=(0, 4), named=[(4, 20, "ui::font::REGULAR_13")])
         self.assertEqual([told.partition(" is ")[2] for told in named], ["byte 0 of ui::font::REGULAR_13, an object of 20 B at 0x500010"])
 
+    def test_a_drop_that_no_unknown_object_can_have_is_not_named(self):
+        # A thread's own work is dropped by its maker alone.
+        dropped = mock.Mock(any={GLUE}, frames={GLUE: 64, WORK: 4096}, calls={GLUE: set(), WORK: set()}, names={GLUE: "x::glue", WORK: "x::work"})
+        tables = {TABLE: (GLUE, METHOD), TABLE + 16: (WORK, METHOD)}
+        line = check_stacks.deepest_drop(dropped, tables, image(GLUE, 12, 4, METHOD, WORK, 24, 8, METHOD, starts=(0, 4)))
+        self.assertIn("at most 64 B, by x::glue; its table at 0x500000", line)
+
     def test_a_program_without_drop_code_has_no_line(self):
         self.assertEqual(self.lines(0, 12, 4, METHOD), [])
 
