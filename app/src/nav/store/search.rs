@@ -38,8 +38,10 @@ impl Searches for State {
 
     fn search_for(&mut self, text: &str) {
         let is_changed = self.chosen_mut().search.set(text);
-        if is_changed && self.section == StoreSection::Homebrew {
-            self.apps_mut().go_to_top();
+        match self.section {
+            _ if !is_changed => {}
+            StoreSection::Homebrew => self.apps_mut().go_to_top(),
+            StoreSection::Games => self.games.go_to_top(),
         }
     }
 

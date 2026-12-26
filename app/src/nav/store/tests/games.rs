@@ -207,7 +207,8 @@ fn a_window_of_rows_follows_the_cursor() {
     assert_eq!((walked[0].as_str(), walked[ALL - 1].as_str()), ("Amber Hollow", "Game 59"));
 }
 
-fn card_name(bench: &mut Bench) -> String {
+/// The name on the row's card.
+pub fn card_name(bench: &mut Bench) -> String {
     card(bench).name().to_string()
 }
 

@@ -13,6 +13,7 @@ use server::store::{self, CheckState, Counts, Filter, Section, Sort};
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
+use super::answered::{Key, Shown, leads_to};
 use super::known::state_of;
 use super::marks::Marks;
 use super::reading::{Answer, Line, Source, Unread};
@@ -25,24 +26,6 @@ use crate::period::RETRY_PAUSE;
 const WINDOW_ROWS: usize = 24;
 /// The next window is asked for this near an end.
 const EDGE_ROWS: usize = 4;
-
-/// What an answer was made from.
-#[derive(Clone, PartialEq)]
-struct Key {
-    view: View,
-    /// None while no title is listed.
-    installed: Option<Arc<TitleIds>>,
-    /// Moves with every change of Play later.
-    later: u32,
-    /// Moves when another table or index came.
-    table: u32,
-}
-
-/// The rows on screen, old ones until the next answer.
-struct Shown {
-    key: Key,
-    answer: Answer,
-}
 
 pub struct Games {
     pub chosen: Chosen,
@@ -183,6 +166,9 @@ impl Games {
         {
             overtaken.raise();
         }
+        if self.shown.as_mut().is_some_and(|shown| shown.hold_against(&self.chosen.search)) {
+            self.select();
+        }
         if self.pause.is_some_and(|until| Instant::now() < until) {
             return;
         }
@@ -215,7 +201,7 @@ impl Games {
 
     /// Whether the cursor nears rows that were not read.
     fn is_near_edge(&self) -> bool {
-        let Some(Shown { answer, .. }) = &self.shown else { return false };
+        let Some(answer) = self.shown.as_ref().map(|shown| &shown.answer) else { return false };
         let (at, end) = (self.chosen.cursor.cursor(), answer.first + answer.window.len());
         let is_above = answer.first > 0 && at < answer.first + EDGE_ROWS;
         is_above || (end < answer.rows.len() && at + EDGE_ROWS >= end)
@@ -234,11 +220,13 @@ impl Games {
     fn take_answer(&mut self, app: &App, view: &View) {
         let Some((key, result)) = self.lane.take() else { return };
         let is_overtaken = self.asked.take().is_some_and(|(_, overtaken)| overtaken.is_raised());
-        if is_overtaken || key.view != *view {
+        if is_overtaken || !leads_to(&key.view, view) || self.is_nearer(&key.view, view) {
             return;
         }
+        let is_asked = key.view == *view;
         let answer = match result {
             Ok(answer) => answer,
+            Err(_) if !is_asked => return,
             Err(unread) => {
                 // The files may have changed: browse anew, once at once.
                 self.reload();
@@ -257,8 +245,8 @@ impl Games {
             app.homebrew.library().want_index();
         }
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
-        let back = self.back.take().filter(|(view, _)| *view == key.view).map(|(_, cursor)| cursor);
-        self.shown = Some(Shown { key, answer });
+        let back = self.back.take_if(|_| is_asked).filter(|(view, _)| *view == key.view).map(|(_, cursor)| cursor);
+        self.shown = Some(Shown::new(key, answer));
         self.show_marks();
         if !is_same_view {
             self.chosen.cursor = back.unwrap_or_default();
@@ -268,18 +256,30 @@ impl Games {
         self.select();
     }
 
+    /// Whether the rows shown lie nearer `view` than `other`.
+    fn is_nearer(&self, other: &View, view: &View) -> bool {
+        let shown = self.shown.as_ref().map(|shown| &shown.key.view);
+        shown.is_some_and(|shown| leads_to(shown, view) && shown.text.len() > other.text.len())
+    }
+
+    /// Starts at the top, as for another text.
+    pub fn go_to_top(&mut self) {
+        self.chosen.cursor = RowCursor::default();
+    }
+
     /// Goes back to `cursor`, once its rows are read.
     pub fn go_back(&mut self, cursor: RowCursor) {
         let view = self.view();
-        if self.shown.as_ref().is_some_and(|shown| shown.key.view != view) {
-            self.back = Some((view, cursor));
+        match &self.shown {
+            Some(shown) if shown.key.view != view => self.back = Some((view, cursor)),
+            Some(_) => self.chosen.cursor = cursor,
+            None => {}
         }
     }
 
-    /// Where the window holds game `id`.
+    /// Where the rows read hold game `id`.
     pub fn place(&self, id: u64) -> Option<usize> {
-        let answer = self.answer()?;
-        answer.window.iter().position(|line| line.row.id() == id).map(|at| answer.first + at)
+        self.told()?.place(id)
     }
 
     /// Keeps the cursor in the list and notes its game.
@@ -290,14 +290,17 @@ impl Games {
 
     /// The row in place `at`; none until it is read.
     pub fn line(&self, at: usize) -> Option<&Line> {
-        let answer = self.answer()?;
-        answer.window.get(at.checked_sub(answer.first)?)
+        self.told()?.line(at)
     }
 
-    /// The answer on screen; none that failed or cannot tell.
-    fn answer(&self) -> Option<&Answer> {
+    /// The rows on screen; none that failed or cannot tell.
+    fn told(&self) -> Option<&Shown> {
         let cannot_tell = self.is_unmarked() && self.chosen.filter.tells_installed();
-        self.shown.as_ref().filter(|_| !self.has_failed() && !cannot_tell).map(|shown| &shown.answer)
+        self.shown.as_ref().filter(|_| !self.has_failed() && !cannot_tell)
+    }
+
+    fn answer(&self) -> Option<&Answer> {
+        self.told().map(|shown| &shown.answer)
     }
 
     fn rows(&self) -> Option<&Rows> {
@@ -306,12 +309,18 @@ impl Games {
 
     /// Rows in the list, read or not.
     pub fn total(&self) -> usize {
-        self.rows().map_or_default(Rows::len)
+        self.told().map_or_default(Shown::total)
+    }
+
+    /// Whether the rows are all that the text typed finds.
+    pub fn is_whole(&self) -> bool {
+        self.told().is_some_and(Shown::is_whole)
     }
 
     /// Rows each filter shows; none while unread or unindexed.
     pub fn counts(&self) -> Option<Counts> {
-        self.answer().filter(|answer| !answer.is_unindexed).map(|answer| answer.rows.counts())
+        let told = self.told().filter(|shown| shown.is_whole() && !shown.answer.is_unindexed);
+        told.map(|shown| shown.answer.rows.counts())
     }
 
     /// Whether the rows cannot tell what is on Play later.
@@ -338,8 +347,8 @@ impl Games {
         let is_settled = matches!(state_of(app, Check::Games), CheckState::Failed | CheckState::Checking);
         match &self.shown {
             None => true,
-            Some(Shown { key, answer }) if answer.rows.is_empty() => {
-                key.view != self.view() || (answer.is_unindexed && !is_settled)
+            Some(shown) if shown.total() == 0 => {
+                shown.key.view != self.view() || (shown.answer.is_unindexed && !is_settled)
             }
             Some(_) => false,
         }
@@ -368,7 +377,7 @@ impl Games {
     }
 
     fn show_marks(&mut self) {
-        let Some(Shown { key, answer }) = &mut self.shown else { return };
+        let Some(Shown { key, answer, .. }) = &mut self.shown else { return };
         self.marks.forget_read(key.later);
         for line in &mut answer.window {
             line.wanted = self.marks.wanted(line.row.id());

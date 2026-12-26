@@ -108,8 +108,10 @@ impl State {
     fn panel_bottom(&self, frame: &Frame) -> Bottom {
         let (chosen, total, item) = (self.chosen(), self.total(), self.item(frame));
         let counted = [chosen.cursor.cursor() + 1, total].map(|count| language::count(count as u64));
+        // A search's older rows are not all it finds.
+        let is_counted = total > 0 && (self.section == StoreSection::Homebrew || self.games.is_whole());
         let position =
-            if total == 0 { String::new() } else { language::fill(Label::PositionOf, &[&counted[0], &counted[1]]) };
+            if is_counted { language::fill(Label::PositionOf, &[&counted[0], &counted[1]]) } else { String::new() };
         let action = |binding: Binding, is_enabled| Action { binding, is_primary: binding == OPTIONS, is_enabled };
         let panel = StorePanel {
             section: self.section,
