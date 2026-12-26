@@ -239,7 +239,8 @@ impl Row<'_> {
     fn expected(&self, unnoted: Option<&Told>) -> Option<Told> {
         let Row { place, way, number, noted, .. } = *self;
         let kept = match (noted, way.is_exact) {
-            (Noted::Older, _) => Kept::Older,
+            (Noted::Older, true) => Kept::OlderExact,
+            (Noted::Older, false) => Kept::Older,
             (Noted::Newest, true) => Kept::NewestExact,
             (Noted::Newest, false) => Kept::Newest,
             (Noted::Newer, true) => Kept::NewerExact,

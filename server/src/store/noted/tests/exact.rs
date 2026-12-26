@@ -192,6 +192,26 @@ fn a_newest_releases_lower_number_asks_for_no_update_forever() {
 }
 
 #[test]
+fn an_older_releases_higher_number_still_offers_its_update() {
+    for origin in origins() {
+        let bench = Bench::new("higher", &origin, true);
+        let of = |bench: &Bench| {
+            let packed = Some(number(0, 9));
+            bench.told_beside(Release { packed, ..app("Sample", "v1.3", "2026-06-01") }, None)
+        };
+        assert_eq!(of(&bench), told(Shown::Update, "v1.2", Source::Record));
+        // Another tool's copy may be the newest one.
+        let newest = told(Shown::Installed, "", Source::Title);
+        bench.replace(STILL, bench.at + 60);
+        assert_eq!(of(&bench), newest, "another copy");
+        bench.replace(STILL, bench.at);
+        bench.blank();
+        assert!(bench.complete());
+        assert_eq!(of(&bench), newest, "not known to be KGB's own");
+    }
+}
+
+#[test]
 fn a_title_put_over_the_apps_own_that_day_is_asked_about() {
     for origin in origins() {
         let bench = Bench::new("asked", &origin, true);
