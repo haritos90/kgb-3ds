@@ -1,0 +1,153 @@
+"""Tests that the stack check follows the pointers that C code calls.
+
+Run: python3 -I -m unittest discover -s tools -p "test_*.py"
+"""
+import os
+import re
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import elf_read
+import libraries
+import objects
+from test_call_sites import function
+
+CODE, DATA, STEP = 0x200000, 0x500000, 0x100
+# A word that C code loads from a static, and calls.
+CALLS_STATIC = ("ldr r3, =kept", "ldr r3, [r3]", "blx r3")
+CALLS_DEVICE = ("ldr r3, =devoptab_list", "ldr r3, [r3, r0, lsl #2]", "ldr r3, [r3, #8]", "blx r3")
+
+
+def program(code, data=None, names=None):
+    """The functions of `code` and the statics of `data`, each at an address; `ldr r0, =x` and `bl x` name one."""
+    data = data or {}
+    at = {key: start + STEP * i for start, keys in ((CODE, code), (DATA, data)) for i, key in enumerate(keys)}
+    listing, pointers = "", {}
+    for key, lines in code.items():
+        found, pool = [], []
+        for i, line in enumerate(lines):
+            if wanted := re.fullmatch(r"(ldr\w* \w+), =(\w+)", line):
+                pool.append(at[wanted.group(2)])
+                line = f"{wanted.group(1)}, [pc, #{4 * (len(lines) + len(pool) - 1 - i) - 8}]"
+            found.append(re.sub(r"^(bl?) (\w+)$", lambda called: f"{called.group(1)} {at[called.group(2)]:x} <x>", line))
+        pointers |= {at[key] + 4 * (len(lines) + i): word for i, word in enumerate(pool)}
+        listing += function(*found, *(f".word 0x{word:08x}" for word in pool), start=at[key])
+    pointers |= {at[key] + 4 * i: at[word] for key, words in data.items() for i, word in enumerate(words) if word}
+    elf = mock.Mock(
+        pointers=pointers, starts={at[key] for key in data}, sections={".data": elf_read.Section(".data", 1, DATA, 0, STEP * len(data))},
+        symbols=[(at[key], STEP, elf_read.STT_OBJECT, key) for key in data],
+    )
+    funcs = elf_read.parse_disasm(listing)
+    for fn in funcs.values():
+        fn.numbers = set()
+    names = {at[key]: (names or {}).get(key, key) for key in code}
+    return libraries.Libraries(funcs, names, elf, objects.Objects(elf, funcs)), at
+
+
+class Follows(unittest.TestCase):
+    def follow(self, code, data=None, of="f", names=None, more=False):
+        """What the function `of` calls through its pointers, by name."""
+        found, at = program(code, data, names)
+        self.assertEqual(found.errors, [])
+        return {key for key in code if at[key] in (found.more if more else found.calls)[at[of]]}
+
+    def refuse(self, code, data=None, names=None):
+        """Why the one call that is not followed is not."""
+        found, _ = program(code, data, names)
+        self.assertEqual(len(found.errors), 1, found.errors)
+        return found.errors[0]
+
+    def test_a_function_goes_where_the_library_that_was_handed_it_calls(self):
+        end, first = ("bx lr",), ("ldr r3, =aptFirstHook", "ldr r3, [r3]", "ldr r3, [r3, #4]", "blx r3")
+        base = {"f": first, "aptHook": end, "on": end, "other": end}
+        data = {"aptFirstHook": ()}
+        self.assertEqual(self.follow(base | {"app": ("ldr r1, =on", "bl aptHook")}, data), {"on"})
+        self.assertEqual(self.follow(base | {"app": ("ldr r1, =on", "b aptHook"), "too": ("ldr r1, =other", "bl aptHook")}, data), {"on", "other"})
+        self.assertEqual(self.follow(base | {"app": ("cmp r0, #0", "ldrne r1, =on", "ldreq r1, =other", "bl aptHook")}, data), {"on", "other"})
+        # One that is taken back leads nowhere.
+        self.assertEqual(self.follow(base | {"app": ("mov r1, #0", "bl aptHook")}, data), set())
+        self.assertEqual(self.follow({"f": first, "on": end}, data), set())
+
+    def test_a_function_that_is_not_seen_is_refused(self):
+        end, first = ("bx lr",), ("ldr r3, =aptFirstHook", "ldr r3, [r3]", "ldr r3, [r3, #4]", "blx r3")
+        base, data = {"f": first, "aptHook": end, "on": end}, {"aptFirstHook": ()}
+        for lines in (("bl aptHook",), ("cmp r0, #0", "ldrne r1, =on", "bl aptHook"), ("mov r1, #4", "bl aptHook"), ("ldr r1, =aptFirstHook", "bl aptHook")):
+            self.assertEqual(self.refuse(base | {"app": lines}, data), "what f calls through a pointer is not known: app gives aptHook one that is not followed", lines)
+        # Someone who holds the library's function can hand it anything.
+        self.assertIn("aptHook is called through a pointer too", self.refuse(base | {"app": ("ldr r3, =aptHook",)}, data))
+
+    def test_a_static_leads_to_what_is_put_there(self):
+        end = ("bx lr",)
+        base = {"f": CALLS_STATIC, "on": end, "other": end}
+        self.assertEqual(self.follow(base, {"kept": ("on",)}), {"on"})
+        self.assertEqual(self.follow(base | {"app": ("ldr r0, =kept", "ldr r1, =other", "str r1, [r0]")}, {"kept": ("on",)}), {"on", "other"})
+        self.assertEqual(self.follow({"f": ("ldr r3, =on", "blx r3"), "on": end}), {"on"})
+        # A list that is read from its end, up to the next object.
+        self.assertEqual(self.follow(base | {"f": ("ldr r4, =next", "ldr r3, [r4, #-4]", "blx r3")}, {"kept": (*[None] * 63, "on"), "next": ()}), {"on"})
+        self.assertIn("nothing puts a function into kept", self.refuse(base, {"kept": ()}))
+        for lines in (("str r1, [r0]",), ("cmp r2, #0", "ldrne r1, =other", "str r1, [r0]")):
+            self.assertIn("app keeps one that is not followed", self.refuse(base | {"app": ("ldr r0, =kept", *lines)}, {"kept": ("on",)}), lines)
+        # Beside it anything may stand.
+        self.assertEqual(self.follow(base | {"app": ("ldr r0, =kept", "str r1, [r0, #4]")}, {"kept": ("on",)}), {"on"})
+
+    def test_a_pointer_from_elsewhere_is_refused(self):
+        for lines in (("blx r0",), ("ldr r3, [r0, #4]", "blx r3"), ("ldr r3, [sp, #4]", "blx r3"), ("ldr r3, =kept", "cmp r1, #0", "moveq r3, r0", "blx r3")):
+            self.assertIn("what f calls through a pointer is not known: it does not come from the program's data", self.refuse({"f": lines}, {"kept": ("f",)}), lines)
+        # The code of the program itself is followed elsewhere.
+        for name in ("app::f", "<x as y>::f", "_thread_begin"):
+            found, _ = program({"f": ("blx r0",)}, names={"f": name})
+            self.assertEqual((found.calls, found.errors), ({}, []))
+
+    def test_a_file_call_runs_one_field_of_each_device(self):
+        end, null = ("bx lr",), ("dotab_stdnull",)
+        base = {"f": CALLS_DEVICE, "AddDevice": end, "socInit": ("ldr r0, =soc_devoptab", "bl AddDevice"), "open": end, "close": end, "sock": end}
+        data = {"devoptab_list": null, "dotab_stdnull": (None, None, "open", "close"), "soc_devoptab": (None, None, "sock", "close")}
+        self.assertEqual(self.follow(base, data), {"open", "sock"})
+        # Under a condition the field is lost, but not what the code reads.
+        some = ("ldr r3, =devoptab_list", "ldr r3, [r3, r0, lsl #2]", "ldr r2, [r3, #12]", "cmp r2, #0", "moveq r2, r1", "blx r2")
+        self.assertEqual(self.follow(base | {"f": some}, data), {"close"})
+        self.assertIn("app adds a device that is not known", self.refuse(base | {"app": ("bl AddDevice",)}, data))
+        self.assertIn("socInit adds a device that is not known", self.refuse(base | {"socInit": ("bl AddDevice",)}, {key: data[key] for key in ("devoptab_list", "dotab_stdnull")}))
+        self.assertIn("devoptab_list starts with a device that is not known", self.refuse(base, data | {"devoptab_list": (*null, "mine"), "mine": ("open",)}))
+        # A device can be changed.
+        self.assertEqual(self.follow(base | {"app": ("ldr r0, =soc_devoptab", "ldr r1, =close", "str r1, [r0, #8]")}, data), {"open", "sock", "close"})
+
+    def test_a_file_and_a_locale_lead_to_what_they_hold(self):
+        end = ("bx lr",)
+        for name, static, maker in (("__srefill_r", "__sf", "_funopen_r"), ("_wcrtomb_r", "__global_locale", "__loadlocale")):
+            code = {"f": ("ldr r3, [r0, #32]", "blx r3"), "read": end}
+            self.assertEqual(self.follow(code, {static: ("read",)}, names={"f": name}), {"read"})
+            self.assertEqual(self.follow(code, names={"f": name}), set())
+            self.assertIn(f"{maker} makes others like {static}", self.refuse(code | {maker: end}, {static: ("read",)}, names={"f": name}))
+
+    def test_a_function_handed_in_memory_is_one_that_the_caller_holds(self):
+        code = {"f": ("ldr r3, [sp, #32]", "blx r3"), "app": ("ldr r3, =compare", "str r3, [sp]", "bl f"), "compare": ("bx lr",)}
+        self.assertEqual(self.follow(code, names={"f": "bsearch"}), {"compare"})
+        self.assertIn("app gives bsearch one that is not followed", self.refuse(code | {"app": ("bl f",)}, names={"f": "bsearch"}))
+
+    def test_the_unwinder_calls_the_personalities(self):
+        code = {"f": ("ldr r3, [r0]", "blx r3"), "eh": ("bx lr",), "other": ("bx lr",)}
+        self.assertEqual(self.follow(code, names={"f": "unwind_phase2", "eh": "rust_eh_personality"}), {"eh"})
+
+    def test_the_end_of_a_thread_runs_what_std_listed_for_it(self):
+        end, names = ("bx lr",), {"f": libraries.ENDS_THREAD, "key": libraries.MAKES_KEY, "run": libraries.RUNS_LIST, "list": libraries.LISTS}
+        code = {"f": ("blx r3",), "key": end, "run": end, "list": end, "destroy": end, "app": ("ldr r0, =static", "bl key"), "local": ("ldr r1, =destroy", "bl list")}
+        self.assertEqual(self.follow(code, {"static": (None, "run")}, names=names, more=True), {"run"})
+        self.assertEqual(self.follow(code, {"static": (None, "run")}, of="run", names=names, more=True), {"destroy"})
+        self.assertIn("app gives <std::", self.refuse(code | {"app": ("bl key",)}, {"static": (None, "run")}, names=names))
+        self.assertIn("local gives std::", self.refuse(code | {"local": ("bl list",)}, {"static": (None, "run")}, names=names))
+
+    def test_a_librarys_own_thread_is_found_with_its_stack(self):
+        code = {"run": ("bx lr",), "threadCreate": ("bx lr",), "f": ("ldr r0, =run", "mov r2, #4096", "bl threadCreate")}
+        found, at = program(code)
+        self.assertEqual((found.threads, found.errors), ({at["run"]: 4096}, []))
+        self.assertEqual(program(code, names={"f": "pthread_create"})[0].threads, {})
+        for lines in (("ldr r0, =run", "bl threadCreate"), ("ldr r0, =run", "mov r2, #0", "bl threadCreate"), ("mov r2, #4096", "bl threadCreate")):
+            self.assertIn("it starts a thread that is not followed", self.refuse(code | {"f": lines}))
+
+
+if __name__ == "__main__":
+    unittest.main()

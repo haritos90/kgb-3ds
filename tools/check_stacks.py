@@ -14,6 +14,7 @@ import call_sites
 import cia_read
 import drops
 import elf_read
+import libraries
 import objects
 import panics
 import read_chains
@@ -184,6 +185,20 @@ def worst_stack(root, frames, calls, addr_to_name, stack_dp=None, is_left_out=st
     return total, chain
 
 
+def own_threads(library, dropped, before, max_ratio, report):
+    """The errors of the threads that the libraries start for themselves; they run no code that can panic."""
+    errors = []
+    for addr, stack in library.threads.items():
+        graph, name = dropped.graph(addr), library.names[addr]
+        need = worst_stack(addr, *graph, library.names)[0] + library.funcs[library.by_name[stack_rules.THREAD_BASE[0]]].frame_bytes
+        report.append(f"  {name:14s} {need:6d} / {stack:6d} B ({100.0 * need / stack:5.1f}%) a library's own")
+        if need > stack * max_ratio:
+            errors.append(f"stack budget exceeded: {name} needs {need} B of {stack} B, and a library fixes that stack")
+        if graph[0].keys() & before:
+            errors.append(f"{name} can panic, and a library fixes its stack")
+    return errors
+
+
 def object_at(elf, addr):
     """The object of data that `addr` lies in, in words."""
     for start, size, kind, name in elf.symbols:
@@ -242,6 +257,15 @@ def analyze(
     )
     for route in unresolved_routes:
         errors.append(f"HTTP route handler resolved to zero ELF symbols: {route}")
+    followed = {}
+    if elf is not None:
+        data = objects.Objects(elf, funcs)
+        library = libraries.Libraries(funcs, addr_to_name, elf, data)
+        followed, both = library.calls, library.calls | library.more
+        errors += library.errors
+        # The unwinder comes after the hook, so no way to a panic leads through it.
+        direct = direct_only | {addr: direct_only[addr] | to for addr, to in both.items() if not addr_to_name[addr].startswith(stack_rules.UNWINDER)}
+        calls.update({addr: (direct_only if addr in followed else calls)[addr] | to for addr, to in both.items()})
 
     src_main = budgets["Main"]
     if elf_stacksize is not None and elf_stacksize != src_main:
@@ -261,7 +285,7 @@ def analyze(
     for addr, name in sorted(addr_to_name.items()):
         if addr not in frames:
             continue
-        if name == "app::main":
+        if name in stack_rules.ON_MAIN:
             thread_roots.append((addr, "Main", "Main", name))
         elif "FnOnce<()>>::call_once::{shim:vtable#0}" in name:
             classified = stack_rules.classify_closure(name)
@@ -279,7 +303,7 @@ def analyze(
         if label != "Main":
             calls[addr] = calls[addr] | base.keys()
 
-    dropped = drops.Drops(funcs, addr_to_name, tables or {}, {root[0] for root in thread_roots}, frames, calls)
+    dropped = drops.Drops(funcs, addr_to_name, tables or {}, {root[0] for root in thread_roots}, frames, calls, followed.keys())
     reached = {}
     for addr, label, budget_key, name in thread_roots:
         budget = budgets[budget_key]
@@ -331,9 +355,9 @@ def analyze(
             errors.append(f"disallowed std::thread spawn symbol linked: {sym}")
 
     if elf is not None:
-        after = panics.After(funcs, addr_to_name, frames, calls, direct_only, elf, tables or {}, reached, worst_stack)
+        after = panics.After(funcs, addr_to_name, frames, calls, direct, elf, tables or {}, reached, worst_stack, data, followed.keys())
         wrong, line = panics.check(after, {label: budgets[key] for _, label, key, _ in thread_roots}, max_ratio)
-        errors += wrong
+        errors += wrong + own_threads(library, dropped, after.before, max_ratio, report)
         report += [deepest_drop(dropped, tables or {}, elf), line]
 
     if sevenz_path is not None:

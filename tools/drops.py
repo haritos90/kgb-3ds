@@ -239,7 +239,7 @@ class Drops:
     thread that reaches the code that made it. `check_work` guards that.
     """
 
-    def __init__(self, funcs, names, tables, roots, frames, calls):
+    def __init__(self, funcs, names, tables, roots, frames, calls, followed=frozenset()):
         self.names, self.frames, self.calls = names, frames, calls
         works = {addr: {drop} - {0} for addr, (drop, method) in tables.items() if method in roots}
         self.made = {addr: set().union(*(works.get(word, ()) for word in fn.held())) for addr, fn in funcs.items()}
@@ -248,7 +248,8 @@ class Drops:
         dropping = {call_sites.DROP, call_sites.UNKNOWN}
         if not error_drops:
             dropping.add(call_sites.ERROR)
-        self.droppers = {addr for addr in funcs if kinds[addr] & dropping}
+        # What `followed` calls stands in `calls`.
+        self.droppers = {addr for addr in funcs if kinds[addr] & dropping} - followed
         self.any = {drop for addr, (drop, _) in tables.items() if drop and (ANY_THREAD_DROPS_WORK or addr not in works)}
         self.known = {}
         with contextlib.suppress(Unproved):

@@ -72,7 +72,7 @@ FREE = 0x3000 // 4
 
 
 class AfterPanic(unittest.TestCase):
-    def verdict(self, names=None, tables=None, ratio=0.75, stack=0x3000, numbers=(), plain=(), **changed):
+    def verdict(self, names=None, tables=None, ratio=0.75, stack=0x3000, numbers=(), plain=(), symbols=(), **changed):
         """The errors, and the figures of the hook, the rest of std and the screen's hook."""
         names = {at: name for key, at in AT.items() if (name := (NAMES | (names or {}))[key])}
         code = "".join(function(*(BODIES | changed).get(key, ("bx lr",)), start=AT[key]) for key in NAMES if AT[key] in names)
@@ -88,10 +88,11 @@ class AfterPanic(unittest.TestCase):
         with mock.patch("panics.check", side_effect=panics.check) as check:
             errors, report = check_stacks.analyze(
                 funcs, names, {}, {"Main": 0x40000, "Worker::Standing": stack}, set(),
-                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts={PLAIN, *starts}, sections=DATA, symbols=[]),
+                max_ratio=ratio, tables=starts, elf=mock.Mock(read_u32=words.get, pointers=words, starts={PLAIN, *starts}, sections=DATA, symbols=[*symbols]),
                 coders=1,
             )
-        self.line = report[-1]
+        # The deepest of each kind stands last.
+        self.line, self.threads = report[-1], dict(sorted((line.split()[0], int(line.split()[1])) for line in report if line and line.startswith("  ")))
         if self.line is None:
             return errors, None
         parts = check.call_args.args[0].parts
@@ -224,6 +225,50 @@ class AfterPanic(unittest.TestCase):
             self.assertIsNone(figures)
         name = f"<app::x::{{closure#0}}{stack_rules.HOOK_SHIM}"
         self.assertEqual(self.verdict(names={"other": name})[0], [f"a panic hook that the check does not follow: {name}"])
+
+    def test_a_function_that_a_library_keeps_counts_wherever_the_library_calls_it(self):
+        names = {"files": "aptExit", "display": "aptHook", "cleanup": "app::plat::power::on_apt", "light": "exit"}
+        exits = ("ldr r3, [pc, #4]", "ldr r3, [r3]", "blx r3", f".word 0x{PLAIN:08x}")
+        base = {
+            "main": (*BODIES["main"], "ldr r1, [pc, #0]", f"bl {to('display')}", f".word 0x{AT['cleanup']:08x}"),
+            "files": exits, "cleanup": ("sub sp, sp, #200",), "light": ("sub sp, sp, #8", f"bl {to('files')}"),
+        }
+        symbols = [(PLAIN, 4, elf_read.STT_OBJECT, "aptFirstHook")]
+        calls = f"bl {to('files')}"
+        own, hook, std, screen = 2048 + 16, ENTRY + 16 + 608 + 32, ENTRY + STD, ENTRY + SCREEN
+        for changed, figures in (
+            ({}, (own, hook, std, screen)),
+            ({"standing": (*BODIES["standing"], calls)}, (own + 200, hook, std, screen)),
+            ({"open": (*BODIES["open"], calls)}, (own, hook + 200, std, screen)),
+            ({"eh": (*BODIES["eh"], calls)}, (own, hook, std + 200, screen)),
+            ({"ctru": (*BODIES["ctru"], calls)}, (own, hook, std, screen + 200)),
+        ):
+            errors, found = self.verdict(names=names, symbols=symbols, **(base | changed))
+            self.assertEqual((errors, (self.threads["Standing"], *found)), ([], figures), changed)
+        # Where cold code calls it and it can panic, it is part of the way there.
+        cold = {
+            "standing": ("sub sp, sp, #16", f"bl {to('cleanup')}"), "cleanup": (calls,), "debug": ("sub sp, sp, #200", f"bl {to('fmt')}"),
+            "main": (*BODIES["main"], "ldr r1, [pc, #0]", f"bl {to('display')}", f".word 0x{AT['debug']:08x}"),
+        }
+        errors, found = self.verdict(names=names | {"cleanup": NAMES["cleanup"], "debug": names["cleanup"]}, symbols=symbols, **(base | cold))
+        self.assertEqual((errors, found), ([], (hook + 200, std + 200, screen)))
+        errors, _ = self.verdict(names=names, symbols=symbols, **(base | {"standing": (*BODIES["standing"], f"bl {to('display')}")}))
+        self.assertEqual(errors, [f"what aptExit calls through a pointer is not known: {STANDING} gives aptHook one that is not followed"])
+
+    def test_a_librarys_own_thread_is_held_to_the_stack_that_the_library_gives_it(self):
+        names = {"files": "aptInit", "display": "threadCreate", "cleanup": "aptEventHandler", "open": stack_rules.THREAD_BASE[0]}
+        starts = ("ldr r0, [pc, #4]", "mov r2, #4096", f"bl {to('display')}", f".word 0x{AT['cleanup']:08x}")
+        base = {"files": starts, "open": ("sub sp, sp, #8",)}
+        for size, wrong in ((3064, []), (3072, ["stack budget exceeded: aptEventHandler needs 3080 B of 4096 B, and a library fixes that stack"])):
+            errors, _ = self.verdict(names=names, **(base | {"cleanup": (f"sub sp, sp, #{size}",)}))
+            self.assertEqual((errors, self.threads["aptEventHandler"]), (wrong, size + 8))
+        errors, _ = self.verdict(names=names, **(base | {"cleanup": (f"bl {to('fmt')}",)}))
+        self.assertEqual(errors, ["aptEventHandler can panic, and a library fixes its stack"])
+
+    def test_the_first_thread_runs_the_exit_code_too(self):
+        names = {"light": "exit"}
+        errors, _ = self.verdict(names=names, light=("sub sp, sp, #65536", "sub sp, sp, #65536", "sub sp, sp, #65536"))
+        self.assertIn("stack budget exceeded: Main (exit) needs 198656 B (75.8% of 262144 B, limit 196608 B)", "\n".join(errors))
 
     def test_all_that_a_threads_own_figure_leaves_out_is_held(self):
         standing = (*BODIES["standing"], f"bl {to('cleanup')}")

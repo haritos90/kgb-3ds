@@ -4,7 +4,6 @@ import functools
 import re
 
 import call_sites
-import objects
 import stack_rules
 from call_sites import PC, REGS
 
@@ -16,13 +15,13 @@ LENDERS = ("core::result::unwrap_failed::<", "core::panicking::assert_failed::<"
 class After:
     """The code that runs on a thread once it panics."""
 
-    def __init__(self, funcs, names, frames, calls, direct, elf, tables, reached, worst_stack):
+    def __init__(self, funcs, names, frames, calls, direct, elf, tables, reached, worst_stack, data, followed):
         self.funcs, self.names, self.frames, self.calls, self.direct, self.elf = funcs, names, frames, calls, direct, elf
         self.tables, self.reached, self.worst_stack = tables, reached, worst_stack
-        self.objects = objects.Objects(elf, funcs)
+        # Where the pointers of `followed` lead stands in `calls`.
+        self.objects, self.followed = data, followed
         self.known_calls, self.messages, self.alone = {}, {}, {}
         self.by_name = {names[addr]: addr for addr in funcs}
-        self.personalities = {self.by_name[name] for name in stack_rules.PERSONALITIES if name in self.by_name}
         self.hub, self.hook, self.is_screen = (self.by_name.get(name) for name in (stack_rules.PANIC_HUB, stack_rules.HOOK, stack_rules.IS_SCREEN))
         self.hooks = {table: names[method] for table, (_, method) in tables.items() if names.get(method, "").endswith(stack_rules.HOOK_SHIM)}
 
@@ -62,8 +61,6 @@ class After:
             and (name in (stack_rules.HOOK, stack_rules.KEEP) and self.is_handed(addr, 0) or self.is_formatter(addr) and self.is_handed(addr, 1))
         )
         found = self.direct[addr] if is_known else self.calls[addr]
-        if name.startswith(stack_rules.UNWINDER) and self.funcs[addr].has_pointer_call:
-            found = found | self.personalities
         self.known_calls[addr] = {to for to in found if to in self.frames and not self.names[to].startswith(stack_rules.LAST)}
         return self.known_calls[addr]
 
@@ -75,7 +72,7 @@ class After:
         while todo:
             addr = todo.pop()
             edges[addr] = first if addr == root and first is not None else self.called(addr)
-            if self.funcs[addr].has_pointer_call and not self.names[addr].startswith(stack_rules.UNWINDER):
+            if self.funcs[addr].has_pointer_call and addr not in self.followed:
                 asking.add(addr)
             pool |= self.held([addr])
             todo |= edges[addr] - edges.keys()
@@ -90,7 +87,7 @@ class After:
     @functools.cached_property
     def before(self):
         """Every function that can come to where std calls the hook."""
-        found, todo, callers = set(), [self.hub], {}
+        found, todo, callers = set(), [self.hub] if self.hub else [], {}
         for addr, called in self.direct.items():
             for to in called:
                 callers.setdefault(to, set()).add(addr)

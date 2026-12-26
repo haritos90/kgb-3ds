@@ -221,6 +221,8 @@ def is_above_platform(name):
     return ("server::" in name or "app::" in name) and " as server::platform::" not in name and name not in WITHOUT_PLATFORM
 
 
+# What the first thread runs, one after another.
+ON_MAIN = ("initSystem", "app::main", "exit")
 # On a new thread's stack under its work, in order; no starter runs them.
 RUN_JOB = "<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once"
 THREAD_BASE = (
