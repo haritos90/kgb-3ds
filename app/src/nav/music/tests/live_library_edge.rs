@@ -4,13 +4,17 @@ use std::sync::{Arc, Mutex};
 
 use server::config::Folder;
 use server::lock::LockExt;
+use server::music::cache::Cached;
 use server::music::library::{self, ScanPhase};
+use server::music::tags::Tags;
+use server::music::{Codec, Format};
 use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
 
 use super::super::Page;
 use super::live_library::{make_song, seeded_music};
+use super::names;
 use super::ux::make_wav;
 use crate::language;
 use crate::tests::{Bench, answered, card, wait_until};
@@ -218,4 +222,32 @@ fn empty_scanning_artists_and_albums_open_options_with_music_folder() {
 
     drop(guard);
     finish_scan(&mut bench);
+}
+
+#[test]
+fn cached_songs_show_before_the_card_is_read_and_stay_provisional() {
+    let gate = GateFs::on("music-cache-first", "/music", "");
+    gate.mkdirs("/3ds/kgb").unwrap();
+    answered().save(gate.as_ref(), server::time::Formats::default()).unwrap();
+    gate.mkdirs("/music/Sub").unwrap();
+    gate.write_all("/music/Sub/a.wav", &make_wav(1, "Alpha", "Ada", "Dawn", Some(1))).unwrap();
+    let mut bench = Bench::on(gate.clone());
+    bench.nav.tick(&bench.app, true);
+    bench.nav.tick(&bench.app, true);
+    let format = Format { codec: Codec::Wav, rate: 8_000, channels: 1, kbps: 128, frames: Some(8_000) };
+    let tags = Tags { artist: "Cached Band".into(), ..Tags::default() };
+    bench.nav.music.songs.put("/music/Sub/a.wav".into(), 100, 0, Cached::Song { tags, format });
+    bench.tap(Touch::Tab(Tab::Music));
+
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let guard = gate.list_gate.locked();
+    bench.tap(Touch::Filter(1));
+    wait_until(|| !names(&mut bench).is_empty(), "the cached songs never showed");
+    assert_eq!(names(&mut bench), ["Cached Band"]);
+    assert!(bench.nav.music.library_freshness.is_stale(), "a scan still has to end");
+
+    drop(guard);
+    finish_scan(&mut bench);
+    assert_eq!(names(&mut bench), ["Ada"]);
+    assert!(!bench.nav.music.library_freshness.is_stale());
 }

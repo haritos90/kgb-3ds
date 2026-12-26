@@ -1,4 +1,4 @@
-//! Progressive off-thread library scan orchestration and RAM cache seed.
+//! Progressive off-thread library scan orchestration.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
@@ -22,7 +22,8 @@ pub(in crate::nav::music) enum LibraryFreshness {
     #[default]
     Fresh,
     Stale,
-    Seeded,
+    /// A first scan's songs so far.
+    Partial,
 }
 
 impl LibraryFreshness {
@@ -112,19 +113,6 @@ impl State {
         }
     }
 
-    /// Seeds `self.library` from RAM cache without card I/O.
-    pub(super) fn seed_library_from_cache(&mut self) -> bool {
-        if self.library.is_some() || !self.songs.is_loaded() || self.root.is_empty() {
-            return false;
-        }
-        let Some(seed) = library::seed_from_cache(&self.root, &self.songs) else {
-            return false;
-        };
-        self.library = Some(Arc::new(seed));
-        self.library_freshness = LibraryFreshness::Seeded;
-        true
-    }
-
     /// Rebuilds library rows while keeping the selected row.
     fn apply_library_update(&mut self) {
         let kept = self.view_rows.get(self.cursor.cursor()).map(ViewRow::id);
@@ -164,10 +152,10 @@ impl State {
             && let Some((rev, snapshot)) = scan.progress.try_take_snapshot()
         {
             scan.seen_revision = rev;
+            if self.library.is_none() {
+                self.library_freshness = LibraryFreshness::Partial;
+            }
             self.library = Some(snapshot);
-            self.apply_library_update();
-        }
-        if self.is_library_view() && self.library.is_none() && self.seed_library_from_cache() {
             self.apply_library_update();
         }
         let wants = is_shown && self.is_library_view() && (self.library.is_none() || self.library_freshness.is_stale());
@@ -178,7 +166,7 @@ impl State {
             && !self.root.is_empty()
             && !app.state.is_closing()
         {
-            let is_awaited = self.library.is_none() || self.library_freshness == LibraryFreshness::Seeded;
+            let is_awaited = self.library.is_none() || self.library_freshness == LibraryFreshness::Partial;
             if is_awaited || !app.state.is_writing() {
                 self.next_library += 1;
                 let id = self.next_library;

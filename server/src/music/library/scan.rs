@@ -271,6 +271,12 @@ fn prepare_caches(fs: &dyn Fs, root: &str, cache: &SongCache, control: &ScanCont
         }
         cache.load(fs);
     }
+    if let Some(progress) = control.progress
+        && let Some(seed) = seed_from_cache(root, cache)
+    {
+        progress.publish_snapshot(Arc::new(seed));
+        (control.on_progress)();
+    }
     if let Some(dirs) = control.dirs
         && !dirs.is_loaded()
     {
@@ -279,12 +285,6 @@ fn prepare_caches(fs: &dyn Fs, root: &str, cache: &SongCache, control: &ScanCont
             return false;
         }
         dirs.load(fs);
-    }
-    if let Some(progress) = control.progress
-        && let Some(seed) = seed_from_cache(root, cache)
-    {
-        progress.publish_snapshot(Arc::new(seed));
-        (control.on_progress)();
     }
     true
 }

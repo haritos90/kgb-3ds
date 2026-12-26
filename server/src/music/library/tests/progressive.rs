@@ -315,3 +315,34 @@ fn scan_reprobes_cache_entries_whose_codec_disagrees_with_extension() {
         Some(Cached::Unplayable { format: Codec::Wav.name() })
     );
 }
+
+#[test]
+fn cached_songs_are_told_before_a_scan_gives_way() {
+    let fs = CountingFs::new("library-seed-first");
+    crate::card::ensure_dirs(&fs, "/music").unwrap();
+    crate::card::write_whole(&fs, "/music/a.wav", &tagged_wav("Alpha", "Ada", "Dawn", Some(1))).unwrap();
+    let (cache, cancel) = (SongCache::default(), AtomicBool::new(false));
+    let told = AtomicBool::new(false);
+    let is_first = AtomicBool::new(true);
+    let progress = LibraryProgress::default();
+    let dirs = DirStatsCache::default();
+    let tell = || told.store(true, Ordering::Relaxed);
+    let give_way = || {
+        is_first.fetch_and(told.load(Ordering::Relaxed), Ordering::Relaxed);
+    };
+    let control = |dirs| ScanControl {
+        cancel: &cancel,
+        progress: Some(&progress),
+        dirs: Some(dirs),
+        audio_active: None,
+        give_way: &give_way,
+        on_progress: &tell,
+        is_closing: &|| false,
+    };
+    scan(&fs, "/music", &cache, &control(&dirs));
+    // Songs in memory, folders not read yet.
+    told.store(false, Ordering::Relaxed);
+    is_first.store(true, Ordering::Relaxed);
+    scan(&fs, "/music", &cache, &control(&DirStatsCache::default()));
+    assert!(is_first.load(Ordering::Relaxed), "it gave way first");
+}

@@ -13,7 +13,8 @@ use ui::screens::FILE_LIST_ROWS;
 use super::super::Page;
 use super::from_card::{counts, lists, next_run, settle};
 use super::{ended, read_ahead};
-use crate::tests::{Bench, Held, SpyFs, firmware, settled, wait_until};
+use crate::nav::tests::on;
+use crate::tests::{Bench, Held, SpyFs, firmware, settled, wait_until, wav};
 use crate::whole::FsExt;
 
 /// Folders in the library, `s00` first.
@@ -160,6 +161,23 @@ fn a_count_changes_the_listing_without_a_copy() {
     settle(&mut bench);
     assert_eq!(listing(&bench), before);
     assert!(bench.nav.music.folders.has("/music"), "kept for the next visit");
+}
+
+#[test]
+fn songs_read_change_the_listing_without_a_copy() {
+    let mut bench = on("music-pace-songs", Tab::Home);
+    bench.app.sd.mkdirs("/music").unwrap();
+    for at in 0..9 {
+        bench.app.sd.write_all(&format!("/music/{at}.wav"), &wav()).unwrap();
+    }
+    read_ahead(&mut bench);
+    let listing = |bench: &Bench| bench.nav.music.listing.clone().expect("a listing");
+    let before = Arc::as_ptr(&listing(&bench));
+    assert!(listing(&bench).has_unprobed_songs());
+    bench.tap(Touch::Tab(Tab::Music));
+    settle(&mut bench);
+    assert!(!listing(&bench).has_unprobed_songs());
+    assert_eq!(Arc::as_ptr(&listing(&bench)), before);
 }
 
 #[test]

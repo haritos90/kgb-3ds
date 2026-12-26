@@ -148,7 +148,7 @@ fn artists_and_albums_stay_nonblocking_preserve_cursor_and_keep_scan_across_view
 }
 
 #[test]
-fn warm_song_cache_seeds_artists_immediately_while_scan_is_paused() {
+fn a_cached_library_is_grouped_and_sorted_off_the_screen_thread() {
     let mut bench = seeded_music("music-warm-ram-seed", &[("Sub/a.wav", make_wav(1, "Alpha", "Ada", "Dawn", Some(1)))]);
     let fmt = Format { codec: Codec::Wav, rate: 8_000, channels: 1, kbps: 128, frames: Some(8_000) };
     let tags = Tags {
@@ -160,14 +160,11 @@ fn warm_song_cache_seeds_artists_immediately_while_scan_is_paused() {
     bench.nav.music.songs.put("/music/Sub/a.wav".into(), 100, 0, Cached::Song { tags, format: fmt });
     assert!(bench.nav.music.songs.is_loaded());
 
-    // Pause background lane: Artists still populates instantaneously from RAM cache.
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);
     let guard = bench.fake.lane_pause.hold();
     bench.tap(Touch::Filter(1));
-    let Top::Files(seeded) = top(&mut bench) else { panic!("expected seeded Artists") };
-    assert!(seeded.is_busy, "background verification scan still active");
-    assert_eq!(names(&mut bench), ["Cached Band"]);
-    assert!(seeded.summary.contains("1 artist"), "{}", seeded.summary);
+    let Top::Files(waiting) = top(&mut bench) else { panic!("expected Artists") };
+    assert!(waiting.is_busy && bench.nav.music.library.is_none(), "grouped before the lane answered");
 
     drop(guard);
     finish_scan(&mut bench);

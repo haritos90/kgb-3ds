@@ -167,6 +167,7 @@ const FS_PATTERNS: &[&str] = &[
     "shelf.games(",
     "shelf.marks(",
     "shelf.listed(",
+    "seed_from_cache(",
     "rows.window(",
     "rows.read(",
 ];

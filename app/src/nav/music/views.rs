@@ -152,9 +152,6 @@ impl State {
             self.rebuild_view();
             self.cursor.fit(self.rows(), FILE_LIST_ROWS);
         } else {
-            if self.is_library_view() {
-                self.seed_library_from_cache();
-            }
             self.rebuild_library_view();
             self.cursor.fit(self.view_rows.len(), FILE_LIST_ROWS);
             self.keep_library(frame.app, self.title_scan == super::TitleScan::Done, true);
