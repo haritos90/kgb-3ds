@@ -17,6 +17,9 @@ const START: i64 = 1_000_000_000;
 /// The kernel's answer when a limit ran out.
 const RAN_OUT: i32 = 0x0940_1BFE;
 
+/// A kernel's refusal of a handle.
+const REFUSED: i32 = 0xD8E0_07F7_u32 as i32;
+
 /// A mutex of `kind`, free.
 fn mutex_of(kind: i32) -> libc::pthread_mutex_t {
     let mut mutex = libc::pthread_mutex_t([0xA5; 40]);
@@ -66,6 +69,15 @@ fn a_timed_wait_passes_the_time_left_and_tells_how_it_ended() {
     assert_eq!(timed_wait(RAN_OUT, 2_500), (ETIMEDOUT, steps.to_vec(), 2), "its time is up");
     assert_eq!(timed_wait(RAN_OUT, 1_501), (ETIMEDOUT, steps.to_vec(), 2), "up, and the clock lags");
     assert_eq!(timed_wait(RAN_OUT, 1_500), (0, steps.to_vec(), 2), "the clock would show it");
+}
+
+#[test]
+fn a_wait_the_kernel_refuses_rests_before_it_returns() {
+    let steps = ["LightLock_Unlock", "sleep below 1 at 0 for 2500000", "rest 1000000", "LightLock_Lock"];
+    assert_eq!(timed_wait(REFUSED, 0), (0, steps.map(String::from).to_vec(), 1));
+    let (mut cond, mut mutex) = (variable(), mutex_of(libc::PTHREAD_MUTEX_NORMAL));
+    assert_eq!(unsafe { pthread_cond_wait(&mut cond, &mut mutex) }, 0);
+    assert_eq!(calls(), ["LightLock_Unlock", "sleep below 1 at 0", "rest 1000000", "LightLock_Lock"]);
 }
 
 #[test]

@@ -7,17 +7,27 @@
 use std::sync::atomic::AtomicI32;
 use std::sync::atomic::Ordering::Relaxed;
 
-/// How long, in nanoseconds, a waiter rests when no number is left.
+/// How long, in nanoseconds, a waiter rests that cannot sleep until told.
 const REST: i64 = 1_000_000;
+
+/// How a sleep in the kernel ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Slept {
+    /// A signal came, or there was no need to sleep.
+    Woken,
+    /// The kernel says that the limit ran out. That alone proves nothing: it
+    /// may say so too when it did not sleep.
+    RanOut,
+    /// It could not sleep.
+    Refused,
+}
 
 /// What the kernel does for a thread that waits.
 pub trait Arbiter {
-    /// Sleeps if `word` is below `value`; true when it says that `limit`
-    /// nanoseconds ran out.
+    /// Sleeps if `word` is below `value`, for at most `limit` nanoseconds.
     ///
-    /// No signal comes between the look and the sleep. True alone proves
-    /// nothing: a kernel may say so too when it did not sleep.
-    fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> bool;
+    /// No signal comes between the look and the sleep.
+    fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> Slept;
     /// Wakes `count` threads that sleep on `word`, all if negative.
     fn signal(&self, word: &AtomicI32, count: i32);
     /// Sleeps for `nanoseconds`.
@@ -83,13 +93,15 @@ impl Cond {
         let seen = self.number.load(Relaxed);
         self.waiters.store(self.waiters.load(Relaxed) + 1, Relaxed);
         unlock();
-        let has_run_out = if let Some(next) = seen.checked_add(1) {
-            arbiter.sleep_below(&self.number, next, limit)
-        } else {
-            // Nothing is above the highest number: it looks again soon.
+        // Nothing is above the highest number.
+        let slept = seen.checked_add(1).map_or(Slept::Refused, |next| arbiter.sleep_below(&self.number, next, limit));
+        let has_run_out = if slept == Slept::Refused {
+            // Its caller looks again soon, but never without a pause.
             let rest = limit.map_or(REST, |limit| limit.min(REST));
             arbiter.rest(rest);
             limit == Some(rest)
+        } else {
+            slept == Slept::RanOut
         };
         lock();
         let left = self.waiters.load(Relaxed) - 1;

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use server::lock::{CondvarExt, LockExt};
 
-use super::cond::{Arbiter, Cond};
+use super::cond::{Arbiter, Cond, Slept};
 
 /// A condition variable under test.
 pub trait Variable: Default + Sync {
@@ -48,7 +48,7 @@ impl Variable for Counter {
     fn wait(&self, arbiter: &impl Arbiter, limit: Option<i64>, unlock: impl FnOnce(), lock: impl FnOnce()) -> bool {
         self.0.fetch_sub(1, Ordering::SeqCst);
         unlock();
-        let has_run_out = arbiter.sleep_below(&self.0, 0, limit) && self.end_wait(1);
+        let has_run_out = arbiter.sleep_below(&self.0, 0, limit) == Slept::RanOut && self.end_wait(1);
         lock();
         has_run_out
     }
@@ -134,10 +134,10 @@ impl Kernel {
     }
 
     /// Sleeps like the kernel; `is_asleep` runs once signals reach it.
-    pub fn sleep(&self, word: &AtomicI32, value: i32, limit: Option<Duration>, is_asleep: impl FnOnce()) -> bool {
+    pub fn sleep(&self, word: &AtomicI32, value: i32, limit: Option<Duration>, is_asleep: impl FnOnce()) -> Slept {
         let mut sleepers = self.sleepers.locked();
         if sleepers.is_closed || word.load(Ordering::Relaxed) >= value {
-            return false;
+            return Slept::Woken;
         }
         let who = thread::current().id();
         sleepers.all.push(Sleeper { who, at: ptr::from_ref(word).addr(), stands: Stands::Asleep });
@@ -151,7 +151,7 @@ impl Kernel {
         }
         let was_woken = sleepers.of(who).is_some_and(|sleeper| sleeper.stands == Stands::Woken);
         sleepers.all.retain(|sleeper| sleeper.who != who);
-        !was_woken
+        if was_woken { Slept::Woken } else { Slept::RanOut }
     }
 
     /// Ends the sleep of `who`, as its limit does.
@@ -176,11 +176,11 @@ impl Kernel {
 }
 
 impl Arbiter for Kernel {
-    fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> bool {
+    fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> Slept {
         self.dawdle();
-        let has_run_out = self.sleep(word, value, limit.map(|limit| Duration::from_nanos(limit.unsigned_abs())), || {});
+        let slept = self.sleep(word, value, limit.map(|limit| Duration::from_nanos(limit.unsigned_abs())), || {});
         self.dawdle();
-        has_run_out
+        slept
     }
 
     fn signal(&self, word: &AtomicI32, count: i32) {

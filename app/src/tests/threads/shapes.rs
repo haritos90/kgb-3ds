@@ -1,6 +1,6 @@
 //! Lost wakes, one step at a time, for both variables.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicI32;
 use std::sync::atomic::Ordering::Relaxed;
@@ -9,7 +9,7 @@ use std::thread::{self, Scope, ThreadId};
 
 use server::lock::LockExt;
 
-use super::cond::{Arbiter, Cond};
+use super::cond::{Arbiter, Cond, Slept};
 use super::kernel::{Counter, Kernel, Variable, wait};
 use crate::tests::PATIENCE;
 
@@ -51,14 +51,14 @@ impl Held<'_> {
 }
 
 impl Arbiter for Held<'_> {
-    fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> bool {
+    fn sleep_below(&self, word: &AtomicI32, value: i32, _limit: Option<i64>) -> Slept {
         self.stop(Point::Asks);
         // Only the test lets a limit run out.
-        let has_run_out = self.kernel.sleep(word, value, None, || self.tell(Point::Sleeps)) && limit.is_some();
-        if has_run_out {
+        let slept = self.kernel.sleep(word, value, None, || self.tell(Point::Sleeps));
+        if slept == Slept::RanOut {
             self.stop(Point::RanOut);
         }
-        has_run_out
+        slept
     }
 
     fn signal(&self, word: &AtomicI32, count: i32) {
@@ -269,38 +269,60 @@ fn a_notify_that_finds_nobody_calls_no_kernel() {
     assert!(!is_called);
 }
 
-/// Notes each rest; nobody may sleep.
+/// Notes each rest and refuses every sleep.
 #[derive(Default)]
-struct Rests(RefCell<Vec<i64>>);
+struct Refuses {
+    asked: Cell<usize>,
+    rests: RefCell<Vec<i64>>,
+}
 
-impl Arbiter for Rests {
-    fn sleep_below(&self, _word: &AtomicI32, value: i32, _limit: Option<i64>) -> bool {
-        panic!("sleeps below {value}");
+impl Arbiter for Refuses {
+    fn sleep_below(&self, _word: &AtomicI32, _value: i32, _limit: Option<i64>) -> Slept {
+        self.asked.update(|asked| asked + 1);
+        Slept::Refused
     }
 
     fn signal(&self, _word: &AtomicI32, _count: i32) {}
 
     fn rest(&self, nanoseconds: i64) {
-        self.0.borrow_mut().push(nanoseconds);
+        self.rests.borrow_mut().push(nanoseconds);
     }
+}
+
+impl Refuses {
+    /// Waits on `variable` with each limit; each wait rests once.
+    fn rests_once_a_wait(&self, variable: &Cond) {
+        let limits = [None, Some(0), Some(500), Some(1_000_000), Some(1_000_001)];
+        let has_run_out = limits.map(|limit| variable.wait(self, limit, || {}, || {}));
+        assert_eq!(has_run_out, [false, true, true, true, false]);
+        assert_eq!(self.rests.take(), [1_000_000, 0, 500, 1_000_000, 1_000_000]);
+    }
+}
+
+fn words(variable: &Cond) -> (i32, i32) {
+    (variable.number.load(Relaxed), variable.waiters.load(Relaxed))
+}
+
+#[test]
+fn a_waiter_the_kernel_refuses_rests_and_looks_again() {
+    let (refuses, variable) = (Refuses::default(), Cond::default());
+    refuses.rests_once_a_wait(&variable);
+    assert_eq!((refuses.asked.get(), words(&variable)), (5, (0, 0)));
 }
 
 #[test]
 fn a_waiter_at_the_highest_number_rests_and_looks_again() {
-    let rests = Rests::default();
+    let refuses = Refuses::default();
     // Another one waits throughout, so the number stays.
     let variable = Cond { number: AtomicI32::new(i32::MAX - 1), waiters: AtomicI32::new(1) };
     for _ in 0..3 {
-        variable.notify(&rests, 1);
-        assert_eq!(variable.number.load(Relaxed), i32::MAX);
+        variable.notify(&refuses, 1);
+        assert_eq!(words(&variable), (i32::MAX, 1));
     }
-    let waits = |limit| variable.wait(&rests, limit, || {}, || {});
-    let limits = [None, Some(0), Some(500), Some(1_000_000), Some(1_000_001)];
-    assert_eq!(limits.map(waits), [false, true, true, true, false]);
-    assert_eq!(*rests.0.borrow(), [1_000_000, 0, 500, 1_000_000, 1_000_000]);
-    assert_eq!((variable.number.load(Relaxed), variable.waiters.load(Relaxed)), (i32::MAX, 1));
+    refuses.rests_once_a_wait(&variable);
+    assert_eq!((refuses.asked.get(), words(&variable)), (0, (i32::MAX, 1)));
     // The last one that leaves begins the count again.
     variable.waiters.store(0, Relaxed);
-    assert!(!waits(None));
-    assert_eq!((variable.number.load(Relaxed), variable.waiters.load(Relaxed)), (0, 0));
+    assert!(!variable.wait(&refuses, None, || {}, || {}));
+    assert_eq!(words(&variable), (0, 0));
 }

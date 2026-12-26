@@ -4,7 +4,7 @@ use static_assertions::const_assert;
 use std::mem;
 use std::sync::atomic::AtomicI32;
 
-use crate::cond::{Arbiter, Cond, Moment};
+use crate::cond::{Arbiter, Cond, Moment, Slept};
 use crate::mutex;
 
 // Differs from the published 5d9e47a, which hands everything here to libctru's
@@ -20,22 +20,26 @@ const_assert!(matches!(
 struct Kernel;
 
 impl Arbiter for Kernel {
-    fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> bool {
-        let Some(limit) = limit else {
-            let _ = unsafe {
-                ctru_sys::syncArbitrateAddress(word.as_ptr(), ctru_sys::ARBITRATION_WAIT_IF_LESS_THAN, value)
-            };
-            return false;
+    fn sleep_below(&self, word: &AtomicI32, value: i32, limit: Option<i64>) -> Slept {
+        let result = if let Some(limit) = limit {
+            unsafe {
+                ctru_sys::syncArbitrateAddressWithTimeout(
+                    word.as_ptr(),
+                    ctru_sys::ARBITRATION_WAIT_IF_LESS_THAN_TIMEOUT,
+                    value,
+                    limit,
+                )
+            }
+        } else {
+            unsafe { ctru_sys::syncArbitrateAddress(word.as_ptr(), ctru_sys::ARBITRATION_WAIT_IF_LESS_THAN, value) }
         };
-        let result = unsafe {
-            ctru_sys::syncArbitrateAddressWithTimeout(
-                word.as_ptr(),
-                ctru_sys::ARBITRATION_WAIT_IF_LESS_THAN_TIMEOUT,
-                value,
-                limit,
-            )
-        };
-        u32::from(ctru_sys::R_DESCRIPTION(result)) == ctru_sys::RD_TIMEOUT as u32
+        if u32::from(ctru_sys::R_DESCRIPTION(result)) == ctru_sys::RD_TIMEOUT as u32 {
+            Slept::RanOut
+        } else if ctru_sys::R_FAILED(result) {
+            Slept::Refused
+        } else {
+            Slept::Woken
+        }
     }
 
     fn signal(&self, word: &AtomicI32, count: i32) {
@@ -121,7 +125,7 @@ pub unsafe extern "C" fn pthread_cond_timedwait(
         Err(r) => return r,
     };
 
-    // The kernel's word is not enough, see `Arbiter`. After a wake the clock is
+    // The kernel's word is not enough, see `Slept`. After a wake the clock is
     // not read again. It shows whole milliseconds, so less than one left counts
     // as none: std checks `ETIMEDOUT` by a finer clock, but believes a 0.
     if wait(cond, lock, Some(limit)) && now().is_ok_and(|now| now.may_be_past(end)) {
