@@ -1,5 +1,7 @@
 //! Remote install: its chooser, question and install.
 
+use std::sync::Arc;
+
 use server::failure::{Failure, Fault};
 use server::install::link::{MOST_LINK_BYTES, Verdict, asked_site, last_part, logged};
 use server::platform::Worker;
@@ -118,8 +120,8 @@ pub fn question(links: &[String]) -> Prompt {
     }
 }
 
-/// Queues the links off-thread; the first refusal raises Blocked.
-pub fn install(app: &App, links: &[String]) {
+/// Queues the links off-thread, `linking` held; a refusal raises Blocked.
+pub fn install(app: &App, links: &[String], linking: Arc<()>) {
     let text = links.join("\n");
     let (open, state, refusals) = (app.installer_opener(), app.state.clone(), app.refusals.clone());
     let started = app.plat.spawn(
@@ -136,6 +138,7 @@ pub fn install(app: &App, links: &[String]) {
                 }
                 Err(fault) => block_refused(&state, &refusals, "", fault),
             }
+            drop(linking);
         }),
     );
     if started.is_err() {

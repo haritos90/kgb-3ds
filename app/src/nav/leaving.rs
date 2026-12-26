@@ -1,5 +1,7 @@
 //! What ends the app by itself waits for text.
 
+use std::sync::Arc;
+
 use ui::Label;
 
 use super::when_done::Words;
@@ -19,7 +21,17 @@ pub(super) struct Waiting {
 impl Nav {
     /// Whether leaving would lose text: the editor's, or a line.
     pub fn holds_text(&self) -> bool {
-        self.files.holds_text() || self.types_text()
+        self.files.holds_text() || self.types_text() || self.asks_about_text() || self.queues_links()
+    }
+
+    /// Whether the open question came from a typed text.
+    pub(super) fn asks_about_text(&self) -> bool {
+        self.is_ask_typed && self.ask.is_some()
+    }
+
+    /// Whether links agreed to are not jobs yet.
+    fn queues_links(&self) -> bool {
+        Arc::strong_count(&self.linking) > 1
     }
 
     /// How far an update is; text or work holds it.

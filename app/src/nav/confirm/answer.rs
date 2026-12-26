@@ -187,7 +187,7 @@ impl Nav {
                     self.open(refused);
                 }
             }
-            Ask::InstallLinks { links } => link::install(app, &links),
+            Ask::InstallLinks { links } => link::install(app, &links, self.linking.clone()),
             Ask::SaveChanges(unsaved) => self.save_text(app, Some(unsaved.then()), false),
             Ask::ReplaceChanged(changed) => self.save_text(app, changed.then(), true),
             Ask::EditNand(entering) => self.files.enter_edit(entering),

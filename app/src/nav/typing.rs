@@ -212,6 +212,7 @@ impl Nav {
         };
         if let Some(ask) = ask {
             self.open(ask);
+            self.is_ask_typed = true;
         }
     }
 }

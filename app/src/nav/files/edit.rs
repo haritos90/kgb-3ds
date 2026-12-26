@@ -160,9 +160,10 @@ impl State {
         self.session.as_ref().and_then(|session| session.vim.as_ref()).is_some_and(|vim| !vim.can_close())
     }
 
-    /// Whether text is unsaved, or a save of it runs.
+    /// Whether text is unsaved, or its save or change runs.
     pub fn holds_text(&self) -> bool {
-        self.session.as_ref().is_some_and(|session| session.document.is_unsaved() || !session.saving.is_free())
+        self.entry_lanes.iter().any(Lane::is_running)
+            || self.session.as_ref().is_some_and(|session| session.document.is_unsaved() || !session.saving.is_free())
     }
 
     /// Asks about the text before `next`; not while it saves.

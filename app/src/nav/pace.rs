@@ -104,8 +104,8 @@ impl Nav {
 
     /// Whether a prompt, button test or update holds screens lit.
     pub fn holds_screens(&self, app: &App) -> bool {
-        // A due leave's own question may wait all night.
-        (self.ask.is_some() && !self.is_ask_raised())
+        // What a due leave waits for may wait all night.
+        (self.ask.is_some() && !self.is_ask_raised() && !self.asks_about_text())
             || self.system.is_testing()
             || self.update_stage(app) != UpdateStage::Idle
             || self.plan.counting().is_some()

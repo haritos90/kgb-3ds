@@ -93,6 +93,7 @@ impl Nav {
     pub(super) fn open(&mut self, ask: Ask) {
         self.ask = Some(ask);
         self.ask_row = 0;
+        self.is_ask_typed = false;
         self.guard();
         self.ask_changed();
     }
@@ -165,7 +166,10 @@ impl Nav {
 
     /// Its confirm key confirms, B cancels; ticks take the pad.
     pub(super) fn prompt_input(&mut self, app: &mut App, keys: &Keys) -> Flow {
+        let is_typed = self.is_ask_typed;
         let flow = self.answer_prompt(app, keys);
+        // What an answer asks next is about the same text.
+        self.is_ask_typed = is_typed && self.ask.is_some();
         self.ask_changed();
         flow
     }

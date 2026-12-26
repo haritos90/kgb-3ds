@@ -92,6 +92,10 @@ pub struct Nav {
     ask_since: Instant,
     /// Presses begun before that are still to be dropped.
     is_ask_fresh: bool,
+    /// The question came from a typed text, not yet used.
+    is_ask_typed: bool,
+    /// Each worker still queueing links holds a copy.
+    linking: Arc<()>,
     /// What took the first tab's keys last.
     holder: asking::Holder,
     /// The prompt last shown, with what it was built from.
@@ -160,6 +164,8 @@ impl Nav {
             ask_stamp: 0,
             ask_since: Instant::now(),
             is_ask_fresh: false,
+            is_ask_typed: false,
+            linking: Arc::default(),
             holder: asking::Holder::Tab,
             shown_prompt: None,
             qr: None,

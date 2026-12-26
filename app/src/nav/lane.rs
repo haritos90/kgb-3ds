@@ -71,6 +71,11 @@ impl<T: Send + 'static> Lane<T> {
         !slot.is_busy && slot.done.is_none()
     }
 
+    /// A job runs; what the last one left may wait.
+    pub fn is_running(&self) -> bool {
+        self.0.locked().is_busy
+    }
+
     pub fn has_result(&self) -> bool {
         self.0.locked().done.is_some()
     }
