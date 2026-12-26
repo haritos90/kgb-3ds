@@ -102,22 +102,22 @@ class FunctionDisasm:
         return {word for at, word in self.words.items() if at not in self.numbers}
 
 
-def find_tool(preferred, fallbacks=()):
-    """Locates a binutils executable via DEVKITARM, DEVKITPRO or PATH."""
+def find_tool(name):
+    """Finds a tool of the console toolchain by DEVKITARM, DEVKITPRO or PATH."""
     devkitarm = os.environ.get("DEVKITARM", "")
     devkitpro = os.environ.get("DEVKITPRO", "")
     candidates = []
     if devkitarm:
-        candidates.append(os.path.join(devkitarm, "bin", preferred))
+        candidates.append(os.path.join(devkitarm, "bin", name))
     if devkitpro:
-        candidates.append(os.path.join(devkitpro, "devkitARM", "bin", preferred))
-    candidates.append(preferred)
-    candidates.extend(fallbacks)
-    for name in candidates:
-        found = shutil.which(name)
+        candidates.append(os.path.join(devkitpro, "devkitARM", "bin", name))
+    candidates.append(name)
+    for candidate in candidates:
+        found = shutil.which(candidate)
         if found:
             return found
-    raise FileNotFoundError(f"missing required tool: {preferred} (tried {', '.join(candidates)})")
+    # Another binutils names functions differently, which changes figures.
+    raise SystemExit(f"FAIL: {name} is missing (tried {', '.join(candidates)}): set DEVKITARM or DEVKITPRO")
 
 
 def read_uleb128(data, pos):
@@ -337,15 +337,15 @@ def parse_nm(text):
 
 
 def read_nm(elf_path):
-    """Runs `arm-none-eabi-nm -n --print-size -C` (or fallback) on `elf_path`."""
-    tool = find_tool("arm-none-eabi-nm", ("llvm-nm", "nm"))
+    """Runs `arm-none-eabi-nm -n --print-size -C` on `elf_path`."""
+    tool = find_tool("arm-none-eabi-nm")
     out = subprocess.check_output([tool, "-n", "--print-size", "-C", elf_path], text=True)
     return parse_nm(out)
 
 
 def read_objdump(elf_path):
     """Runs `arm-none-eabi-objdump -d` WITHOUT `-C` on `elf_path`."""
-    tool = find_tool("arm-none-eabi-objdump", ("llvm-objdump", "objdump"))
+    tool = find_tool("arm-none-eabi-objdump")
     return subprocess.check_output([tool, "-d", elf_path], text=True)
 
 
