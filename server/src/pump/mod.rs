@@ -67,10 +67,13 @@ fn stopped(helper: Helper) -> io::Error {
 }
 
 /// A reader that can tell when nothing more is waiting.
-pub trait Source: Read {
-    /// Like `read`, but `None` at once when nothing waits.
+pub trait Source {
+    /// Fills `buffer` from its start; zero means the end.
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize>;
+
+    /// Like `pull`, but `None` at once when nothing waits.
     fn read_now(&mut self, buffer: &mut [u8]) -> io::Result<Option<usize>> {
-        self.read(buffer).map(Some)
+        self.pull(buffer).map(Some)
     }
 
     /// Whether its sender is known to be gone; never waits.
@@ -94,10 +97,18 @@ pub struct Reader {
     pub offset: u64,
     pub remaining: u64,
 }
-impl Source for Reader {}
-impl Source for &[u8] {}
+impl Source for &[u8] {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.read(buffer)
+    }
+}
 impl Read for Reader {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.pull(bytes)
+    }
+}
+impl Source for Reader {
+    fn pull(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         if self.remaining == 0 {
             return Ok(0);
         }
@@ -261,15 +272,14 @@ mod tests {
 
     /// Hands over a little at a time, then nothing waits.
     struct Trickle<'a>(&'a [u8]);
-    impl Read for Trickle<'_> {
-        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+    impl Source for Trickle<'_> {
+        fn pull(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
             let n = bytes.len().min(self.0.len()).min(1500);
             bytes[..n].copy_from_slice(&self.0[..n]);
             self.0 = &self.0[n..];
             Ok(n)
         }
-    }
-    impl Source for Trickle<'_> {
+
         fn read_now(&mut self, _: &mut [u8]) -> io::Result<Option<usize>> {
             Ok(None)
         }

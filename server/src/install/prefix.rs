@@ -1,6 +1,6 @@
 //! A package's first bytes: its kind and title.
 
-use std::io::{self, Read};
+use std::io;
 
 use sha2::{Digest, Sha256};
 
@@ -63,12 +63,12 @@ pub(super) struct Prefix {
     pub is_short: bool,
 }
 impl Prefix {
-    pub fn read(reader: &mut dyn Read, name: &str) -> Result<Self> {
+    pub fn read(reader: &mut dyn Source, name: &str) -> Result<Self> {
         Self::read_as(reader, package(name)?)
     }
     /// Reads a package whose kind is already known.
     #[optimize(size)]
-    pub fn read_as(reader: &mut dyn Read, package: Package) -> Result<Self> {
+    pub fn read_as(reader: &mut dyn Source, package: Package) -> Result<Self> {
         let mut buffer = Buffer::default();
         let mut length = 0;
         read_until(reader, &mut buffer, &mut length, CIA_HEADER_BYTES)?;
@@ -317,15 +317,13 @@ impl<'a> Checked<'a> {
     }
 }
 
-impl Read for Checked<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let n = self.source.read(buffer)?;
+impl Source for Checked<'_> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let n = self.source.pull(buffer)?;
         self.observe(&buffer[..n]);
         Ok(n)
     }
-}
 
-impl Source for Checked<'_> {
     fn read_now(&mut self, buffer: &mut [u8]) -> io::Result<Option<usize>> {
         let n = self.source.read_now(buffer)?;
         if let Some(n) = n {
@@ -335,9 +333,9 @@ impl Source for Checked<'_> {
     }
 }
 
-fn read_until(reader: &mut dyn Read, buffer: &mut [u8], length: &mut usize, needs: usize) -> io::Result<()> {
+fn read_until(reader: &mut dyn Source, buffer: &mut [u8], length: &mut usize, needs: usize) -> io::Result<()> {
     while *length < needs {
-        let n = reader.read(&mut buffer[*length..needs])?;
+        let n = reader.pull(&mut buffer[*length..needs])?;
         if n == 0 {
             break;
         }

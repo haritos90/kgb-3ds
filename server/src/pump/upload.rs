@@ -221,7 +221,7 @@ fn write_blocks(transfer: &Transfer, sink: &mut Sink, blocks: &Receiver<Queued>,
 fn fill_block(reader: &mut dyn Source, buffer: &mut [u8], transfer: &Transfer) -> Fill {
     let (mut length, started) = (0, Instant::now());
     let ended = loop {
-        let read = if length == 0 { reader.read(buffer).map(Some) } else { reader.read_now(&mut buffer[length..]) };
+        let read = if length == 0 { reader.pull(buffer).map(Some) } else { reader.read_now(&mut buffer[length..]) };
         match read {
             Ok(Some(0)) => break Ok(true),
             Ok(Some(n)) => length += n,

@@ -133,6 +133,12 @@ impl<'a> Incoming<'a> {
 
 impl Read for Incoming<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.pull(buffer)
+    }
+}
+
+impl Source for Incoming<'_> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         pump::stop_if_cancelled(&self.transfer)?;
         let left = self.ends_at.map_or(u64::MAX, |end| end.saturating_sub(self.read));
         // One byte past the most tells a longer body.
@@ -156,7 +162,11 @@ impl Read for Incoming<'_> {
     }
 }
 
-impl Source for Incoming<'_> {}
+impl Source for io::Chain<&[u8], &mut Incoming<'_>> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.read(buffer)
+    }
+}
 
 /// A link's name as its rows show it.
 fn job_name(link: &str) -> String {
@@ -178,10 +188,10 @@ pub fn read_last_links(fs: &dyn Fs, state: &State) -> Option<String> {
 }
 
 /// Reads until `buffer` is full or the body ends.
-fn read_head(reader: &mut dyn Read, buffer: &mut [u8]) -> io::Result<usize> {
+fn read_head(reader: &mut dyn Source, buffer: &mut [u8]) -> io::Result<usize> {
     let mut length = 0;
     while length < buffer.len() {
-        match reader.read(&mut buffer[length..])? {
+        match reader.pull(&mut buffer[length..])? {
             0 => break,
             n => length += n,
         }

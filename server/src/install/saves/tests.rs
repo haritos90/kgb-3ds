@@ -143,8 +143,8 @@ struct CutSource {
     cut_at: usize,
 }
 
-impl io::Read for CutSource {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+impl Source for CutSource {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.at >= self.cut_at {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
@@ -155,8 +155,6 @@ impl io::Read for CutSource {
         Ok(n)
     }
 }
-
-impl Source for CutSource {}
 
 fn backup_file(rig: &Rig, backup_dir: &str, name: &str) -> Vec<u8> {
     fs::read(rig.sd_path(backup_dir).join("save").join(name)).unwrap()

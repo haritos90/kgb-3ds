@@ -1,13 +1,13 @@
 //! Two passes: contents hashed, then the CIA's bytes in order.
 
-use std::io::{self, Read};
+use std::io;
 
 use sha2::{Digest, Sha256};
 
 use super::package::{Hash, Plan, apply};
 use super::source::{Partition, Source, damaged};
 use crate::platform::FileWrite;
-use crate::pump::{self, Buffer};
+use crate::pump::{self, Buffer, Source as _};
 use crate::state::Transfer;
 
 /// Reads `content` from `offset` into `buffer`, patched; never zero bytes.
@@ -95,7 +95,7 @@ impl<'a> CiaStream<'a> {
             let mut held = 0;
             while held < buffer.len() {
                 pump::stop_if_cancelled(transfer)?;
-                match self.read(&mut buffer[held..])? {
+                match self.pull(&mut buffer[held..])? {
                     0 => break,
                     n => held += n,
                 }
@@ -109,8 +109,8 @@ impl<'a> CiaStream<'a> {
     }
 }
 
-impl Read for CiaStream<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+impl pump::Source for CiaStream<'_> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let Some(span) = self.spans.iter().find(|span| self.at < span.start + span.bytes).copied() else {
             return Ok(0);
         };
@@ -137,5 +137,3 @@ impl Read for CiaStream<'_> {
         Ok(n)
     }
 }
-
-impl pump::Source for CiaStream<'_> {}

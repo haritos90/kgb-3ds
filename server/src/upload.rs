@@ -1,6 +1,6 @@
 //! Uploads to the card: whole, ranged and resumed.
 
-use std::io::{self, Read};
+use std::io;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -475,14 +475,13 @@ impl<'a> Limited<'a> {
         Ok(n)
     }
 }
-impl Read for Limited<'_> {
-    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+impl Source for Limited<'_> {
+    fn pull(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         let limit = self.limit(bytes);
-        let n = self.reader.read(&mut bytes[..limit])?;
+        let n = self.reader.pull(&mut bytes[..limit])?;
         self.count(n)
     }
-}
-impl Source for Limited<'_> {
+
     fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<Option<usize>> {
         let limit = self.limit(bytes);
         match self.reader.read_now(&mut bytes[..limit])? {

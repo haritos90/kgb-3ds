@@ -220,9 +220,9 @@ struct Hashed<'a> {
     left: u64,
 }
 
-impl Read for Hashed<'_> {
+impl Source for Hashed<'_> {
     #[optimize(size)]
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let most = buffer.len().min(usize::try_from(self.left.saturating_add(1)).unwrap_or(usize::MAX));
         let n = self.body.read(&mut buffer[..most])?;
         if n as u64 > self.left {
@@ -233,8 +233,6 @@ impl Read for Hashed<'_> {
         Ok(n)
     }
 }
-
-impl Source for Hashed<'_> {}
 
 /// Writes the package to its part file; returns its SHA-256.
 #[optimize(size)]

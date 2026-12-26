@@ -12,6 +12,7 @@ use crate::failure::{Failure, Fault, Result};
 use crate::net::waits::{CROWDED_HEAD_TIMEOUT, Deadline, REQUEST_HEAD_TIMEOUT, SMALL_BODY_TIMEOUT, STALL_TIMEOUT};
 use crate::period::PICTURE_WAIT;
 use crate::platform::{Io, System};
+use crate::pump::Source;
 
 /// Most body bytes read past before an answer; more closes.
 const MAX_DRAINED_BYTES: u64 = 64 * 1024;
@@ -366,6 +367,12 @@ impl Ahead for Connection {
 
 impl Read for Connection {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.pull(buffer)
+    }
+}
+
+impl Source for Connection {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if buffer.is_empty() {
             return Ok(0);
         }
@@ -385,15 +392,13 @@ impl Read for Connection {
             };
         }
     }
-}
 
-impl crate::pump::Source for Connection {
     fn read_now(&mut self, buffer: &mut [u8]) -> io::Result<Option<usize>> {
         self.accept_body()?;
         // Buffered input and chunk framing take the waiting path.
         let left = match self.body_left() {
             Some(left) if !buffer.is_empty() && !self.has_buffered() => left,
-            _ => return self.read(buffer).map(Some),
+            _ => return self.pull(buffer).map(Some),
         };
         let limit = buffer.len().min(usize::try_from(left).unwrap_or(usize::MAX)).min(self.pace.read_max.max(1));
         match (&*self.stream).read(&mut buffer[..limit]) {

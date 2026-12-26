@@ -1,4 +1,4 @@
-use std::io::{self, Read};
+use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -149,8 +149,8 @@ impl<'a> OddChunks<'a> {
     }
 }
 
-impl Read for OddChunks<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+impl Source for OddChunks<'_> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.data.is_empty() {
             return Ok(0);
         }
@@ -164,9 +164,7 @@ impl Read for OddChunks<'_> {
         self.data = &self.data[n..];
         Ok(n)
     }
-}
 
-impl Source for OddChunks<'_> {
     fn read_now(&mut self, _: &mut [u8]) -> io::Result<Option<usize>> {
         Ok(None)
     }
@@ -203,8 +201,8 @@ struct PausingSource<'a> {
     step: usize,
 }
 
-impl Read for PausingSource<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+impl Source for PausingSource<'_> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.data.is_empty() {
             return Ok(0);
         }
@@ -218,9 +216,7 @@ impl Read for PausingSource<'_> {
         self.data = &self.data[n..];
         Ok(n)
     }
-}
 
-impl Source for PausingSource<'_> {
     fn read_now(&mut self, _: &mut [u8]) -> io::Result<Option<usize>> {
         Ok(None)
     }
@@ -253,8 +249,8 @@ struct StalledSource {
     released: Receiver<()>,
 }
 
-impl Read for StalledSource {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+impl Source for StalledSource {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if !self.sent_first {
             self.sent_first = true;
             let n = buffer.len().min(self.first.len());
@@ -266,9 +262,7 @@ impl Read for StalledSource {
         self.released.recv().ok();
         Err(io::Error::from(io::ErrorKind::Interrupted))
     }
-}
 
-impl Source for StalledSource {
     fn read_now(&mut self, _: &mut [u8]) -> io::Result<Option<usize>> {
         Ok(None)
     }

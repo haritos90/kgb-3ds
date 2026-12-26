@@ -1,6 +1,6 @@
 //! Which tickets a title holds around an install.
 
-use std::io;
+use std::io::{self, Read};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -63,8 +63,8 @@ struct Watching<'a> {
     is_cut: bool,
 }
 
-impl io::Read for Watching<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+impl Source for Watching<'_> {
+    fn pull(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         assert_eq!(self.rig.system.ticket_ids(self.title).unwrap(), HELD);
         if self.bytes.is_empty() && self.is_cut {
             return Err(io::ErrorKind::BrokenPipe.into());
@@ -72,8 +72,6 @@ impl io::Read for Watching<'_> {
         self.bytes.read(buffer)
     }
 }
-
-impl Source for Watching<'_> {}
 
 /// Installs `bytes` and says which tickets are held then.
 fn install(rig: &Rig, title: u64, name: &str, bytes: &[u8], is_cut: bool) -> Vec<u64> {
