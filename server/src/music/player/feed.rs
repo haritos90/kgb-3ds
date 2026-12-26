@@ -1,5 +1,7 @@
 //! Decoding, buffering, seeking and queue reordering for `Player`.
 
+use std::io;
+
 use super::super::queue::Queue;
 use super::super::ring::{BLOCK_FRAMES, Piece};
 use super::super::{Format, Frame, millis_to_frames};
@@ -91,12 +93,21 @@ impl Player {
             match self.decoders.of(heard.format.codec).seek(frame) {
                 Ok(at) => return self.stand_at(heard, place, at, out),
                 Err(cause) if Failure::carried(&cause) == Some(Failure::SongDamaged) => {
-                    return self.events.push(Event::Failed { path: self.track_path(heard.track), cause });
+                    return self.tell_unsought(heard.track, cause);
                 }
                 Err(_) => {}
             }
         }
         self.begin(Entry::Frame(frame), Step::Forward, fs, out);
+    }
+
+    /// Tells a refused seek, once per song.
+    fn tell_unsought(&mut self, track: usize, cause: io::Error) {
+        let path = self.track_path(track);
+        if self.unsought.as_ref() != Some(&path) {
+            self.unsought = Some(path.clone());
+            self.events.push(Event::Failed { path, cause });
+        }
     }
 
     /// Drops the waiting sound and goes on from `at`.

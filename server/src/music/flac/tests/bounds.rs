@@ -9,17 +9,17 @@ use crate::music::queue::Track;
 use crate::music::tests::{Counting, Fake, put};
 use crate::platform::Fs;
 
-const RATE: u32 = 44_100;
-const LENGTH: usize = 1_500_000;
+pub(super) const RATE: u32 = 44_100;
+pub(super) const LENGTH: usize = 1_500_000;
 const MIB: usize = 1024 * 1024;
 
-fn sample(at: usize) -> i16 {
+pub(super) fn sample(at: usize) -> i16 {
     (at % 25_000) as i16 - 12_500
 }
 
 /// What the second half of a song is damaged with.
 #[derive(Clone, Copy, Debug)]
-enum Damage {
+pub(super) enum Damage {
     /// Not one frame is left.
     Noise,
     /// Every frame holds a code the decoder does not know.
@@ -27,7 +27,7 @@ enum Damage {
 }
 
 /// A song damaged from its middle on.
-fn half_damaged(damage: Damage, with_seektable: bool) -> Vec<u8> {
+pub(super) fn half_damaged(damage: Damage, with_seektable: bool) -> Vec<u8> {
     let samples: Vec<i32> = (0..LENGTH).map(|at| i32::from(sample(at))).collect();
     let spec = FlacSpec {
         rate: RATE,

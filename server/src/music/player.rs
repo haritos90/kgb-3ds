@@ -78,6 +78,8 @@ pub struct Player {
     /// Songs this turn may still open.
     opens_left: usize,
     barren: Barren,
+    /// The last song told to have refused a seek.
+    unsought: Option<String>,
     /// Track index currently open in `decoders`.
     pub(super) open_track: Option<usize>,
     pub(super) heard: Option<Heard>,
@@ -117,6 +119,7 @@ impl Player {
             walk: None,
             opens_left: OPENS_PER_TURN,
             barren: Barren::default(),
+            unsought: None,
             open_track: None,
             heard: None,
             status: Status::Stopped,
