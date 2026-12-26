@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::*;
 use crate::failure::Failure;
 use crate::music::queue::Track;
-use crate::music::tests::{Fake, card, put, wav};
+use crate::music::tests::{Counting, Fake, card, put, wav};
 use crate::tests::waiting::{PATIENCE, wait_until};
 
 #[test]
@@ -183,4 +183,27 @@ fn run_lazy_releases_output_on_stop_and_reopens_on_next_play() {
     assert!(link.wait_done(PATIENCE));
     thread.join().unwrap();
     assert_eq!(live.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn a_turn_opens_only_its_share_of_songs_whatever_waits() {
+    const MISSING: usize = 60;
+    let fs = Counting::on("link-opens-a-turn");
+    let path = |song: usize| format!("/music/{song}.wav");
+    put(&fs.card, &path(MISSING), &wav(&vec![7; 8000], 8000, 1, &[]));
+    let song = |at| Track { path: path(at), title: String::new(), detail: String::new(), millis: None };
+    let tracks: Arc<[Track]> = (0..=MISSING).map(song).collect();
+    let (link, mut player, mut out) = (Link::default(), Player::new(), Fake::default());
+    link.send(Command::Play { tracks, first: 0, seed: 1, start_ms: 0 });
+    for _ in 0..4 {
+        link.send(Command::Next);
+    }
+    let mut turns = 0;
+    while link.view().now != Some(MISSING) || player.is_searching() {
+        let before = fs.opens();
+        assert!(link.turn(&mut player, &fs, &mut out) && turns < MISSING, "the song that opens was never reached");
+        assert!(fs.opens() - before <= 8, "{} opened in a turn", fs.opens() - before);
+        turns += 1;
+    }
+    assert_eq!(link.view().status, Status::Playing);
 }

@@ -41,10 +41,11 @@ impl Search {
         self.apply(Command::Play { tracks: self.tracks.clone(), first, seed: 1, start_ms });
     }
 
-    /// One command; it may open only its share of songs.
+    /// One command's turn, which opens only its share.
     fn apply(&mut self, command: Command) {
         let before = self.fs.opens();
         self.player.apply(command, &self.fs, &mut self.out);
+        self.player.step(&self.fs, &mut self.out);
         assert!(self.fs.opens() - before <= OPENS, "{} opened", self.fs.opens() - before);
     }
 
@@ -80,10 +81,10 @@ fn a_command_is_taken_while_the_next_song_is_looked_for() {
     assert_eq!(search.state(), (Status::Playing, Some(OPENS)), "the song tried next is shown");
     search.turn(0);
     search.apply(Command::Toggle);
-    assert_eq!(search.state(), (Status::Paused(Hold::Asked), Some(2 * OPENS)));
+    assert_eq!(search.state(), (Status::Paused(Hold::Asked), Some(3 * OPENS)));
     // Paused, the search goes on without a sound.
     search.turn(0);
-    assert_eq!(search.state(), (Status::Paused(Hold::Asked), Some(3 * OPENS)));
+    assert_eq!(search.state(), (Status::Paused(Hold::Asked), Some(4 * OPENS)));
     search.apply(Command::Stop);
     let opens = search.fs.opens();
     search.turns(3);
@@ -138,7 +139,7 @@ fn a_song_plays_to_its_end_while_the_next_is_looked_for() {
     search.turns(4);
     assert_eq!(search.state(), (Status::Playing, Some(0)), "the song heard is shown");
     // Back in the song heard, the search begins anew.
-    search.apply(Command::SeekTo(0));
+    search.player.apply(Command::SeekTo(0), &search.fs, &mut search.out);
     assert_eq!((search.state(), search.player.is_searching()), ((Status::Playing, Some(0)), false));
     search.turns(12);
     assert_eq!(search.state(), (Status::Playing, Some(41)));
@@ -184,5 +185,5 @@ fn a_new_order_is_searched_forwards_and_a_new_repeat_goes_on_backwards() {
     search.apply(Command::Previous);
     search.apply(Command::Repeat);
     search.turn(0);
-    assert_eq!(search.state(), (Status::Playing, Some(40 - 1 - 2 * OPENS)));
+    assert_eq!(search.state(), (Status::Playing, Some(40 - 1 - 3 * OPENS)));
 }

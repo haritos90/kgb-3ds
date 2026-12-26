@@ -179,9 +179,14 @@ impl Player {
         }
     }
 
-    /// Hands played blocks back and fills the free ones.
+    /// Plays on after the turn's commands, which it ends.
     pub fn step(&mut self, fs: &dyn Fs, out: &mut dyn Output) {
+        self.play_on(fs, out);
         self.opens_left = OPENS_PER_TURN;
+    }
+
+    /// Hands played blocks back and fills the free ones.
+    fn play_on(&mut self, fs: &dyn Fs, out: &mut dyn Output) {
         self.drain_played(out);
         let is_playing = self.status == Status::Playing;
         if let Some(feed) = self.feed.filter(|_| is_playing && self.is_primed && self.ring.is_empty()) {

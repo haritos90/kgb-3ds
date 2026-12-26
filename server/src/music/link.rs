@@ -221,9 +221,7 @@ impl Link {
                     self.close(&mut out, &mut player);
                 }
             }
-            if let Some(active) = out.as_deref_mut() {
-                player.step(fs, active);
-            }
+            player.step(fs, out.as_deref_mut().unwrap_or(&mut Silent));
             if player.status() == Status::Stopped {
                 self.close(&mut out, &mut player);
             }

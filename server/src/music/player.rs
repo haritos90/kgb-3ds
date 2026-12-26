@@ -198,7 +198,6 @@ impl Player {
     }
 
     pub fn apply(&mut self, command: Command, fs: &dyn Fs, out: &mut dyn Output) {
-        self.opens_left = OPENS_PER_TURN;
         self.drain_played(out);
         match command {
             Command::Play { tracks, first, seed, start_ms } => self.apply_play(tracks, first, seed, start_ms, fs, out),
