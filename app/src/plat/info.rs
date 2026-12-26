@@ -1,12 +1,12 @@
 //! Facts about the console.
 
-use std::ffi::{CStr, c_char};
+use std::ffi::CStr;
 
 use ctru_sys::{
     AM_GetTWLPartitionInfo, AM_TWLPartitionInfo, CFG_LANGUAGE_DE, CFG_LANGUAGE_EN, CFG_LANGUAGE_JP, CFG_LANGUAGE_KO,
     CFG_LANGUAGE_RU, CFG_LANGUAGE_TW, CFG_LANGUAGE_ZH, CFG_Language, CFG_REGION_USA, CFGU_GetSystemLanguage,
     MCUHWC_GetBatteryLevel, MCUHWC_GetBatteryPcbTemperature, OS_VersionBin, PTMU_GetBatteryChargeState,
-    PTMU_GetBatteryLevel, PTMU_GetShellState, RUNFLAG_APTREINIT, envGetSystemRunFlags, osGetSystemVersionDataString,
+    PTMU_GetBatteryLevel, PTMU_GetShellState, RUNFLAG_APTREINIT, envGetSystemRunFlags, osGetSystemVersionData,
     svcGetSystemInfo,
 };
 use server::firm::Luma;
@@ -24,8 +24,6 @@ pub(super) const MODELS: [Label; 6] = [
     Label::ModelNew3dsXl,
     Label::ModelNew2dsXl,
 ];
-/// Room for the version text, such as `11.17.0-50J`.
-const VERSION_TEXT_BYTES: usize = 64;
 /// ptm:u counts the charge in five steps.
 const PTM_LEVEL_STEPS: u8 = 5;
 const PTM_STEP_PERCENT: u8 = 20;
@@ -49,15 +47,15 @@ pub(super) fn config_byte(read: unsafe extern "C" fn(*mut u8) -> ctru_sys::Resul
     (unsafe { read(&raw mut value) } >= 0).then_some(value)
 }
 
+/// The version as System Settings writes it, such as `11.17.0-50J`.
 pub(super) fn firmware() -> String {
     let mut nver = OS_VersionBin::default();
     let mut cver = OS_VersionBin::default();
-    let mut buffer = [0 as c_char; VERSION_TEXT_BYTES];
-    // SAFETY: two live versions and `buf.len()` bytes of room.
-    if unsafe { osGetSystemVersionDataString(&raw mut nver, &raw mut cver, buffer.as_mut_ptr(), buffer.len() as u32) }
-        >= 0
-    {
-        return text_until_nul(&buffer).trim().to_string();
+    // SAFETY: the pointers are to live locals.
+    if unsafe { osGetSystemVersionData(&raw mut nver, &raw mut cver) } >= 0 {
+        let region = text_until_nul(&[nver.region]);
+        let text = format!("{}.{}.{}-{}{region}", cver.mainver, cver.minor, cver.build, nver.mainver);
+        return text.trim().to_string();
     }
     let version = ctru::os::firm_version();
     format!("{}.{}", version.major(), version.minor())
