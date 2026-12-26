@@ -1,5 +1,6 @@
 //! Which app a title is when several list its ID.
 
+use super::{Family, rows};
 use crate::homebrew::Release;
 use crate::homebrew::standing::{self, lists_title};
 use crate::version::Version;
@@ -88,6 +89,16 @@ pub fn release_of(releases: &[Release], id: u64, name: &str, number: u16) -> Opt
         let left = if left.is_empty() { older } else { left };
         told(releases, &left, name, is_akin).or_else(|| left.first().copied())
     })
+}
+
+/// The app that an installed `title` tells.
+pub fn named(releases: &[Release], title: &Family) -> Option<usize> {
+    release_of(releases, title.id, title.own_name().unwrap_or_default(), rows::installed(title))
+}
+
+/// Whether `title` tells another app than the one at `at`.
+pub fn is_anothers(releases: &[Release], at: usize, title: &Family) -> bool {
+    named(releases, title).map_or_else(|| lists_title(&releases[at], title.id), |found| found != at)
 }
 
 #[cfg(test)]

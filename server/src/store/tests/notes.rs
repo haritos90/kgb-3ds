@@ -107,7 +107,9 @@ fn what_an_added_store_replaced_is_no_longer_the_tables() {
     rig.end(&rig.start(order("Good", "cia", &package))).unwrap();
     let elsewhere = |origin: &Origin| {
         let noted = rig.store.noted().unwrap();
-        (paths.map(|path| noted.is_file_of_another(origin, path)), noted.is_title_of_another(origin, TITLE))
+        let mut others = noted.all().filter(|run| run.origin != *origin);
+        let has_title = others.any(|run| run.placed.titles().contains(&TITLE));
+        (paths.map(|path| noted.is_file_of_another(origin, path)), has_title)
     };
     assert_eq!((elsewhere(&table), elsewhere(&store)), (([false; 2], false), ([true; 2], true)));
     place(&rig, &store, "Nice", paths[1], "nice");

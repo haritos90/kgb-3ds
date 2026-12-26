@@ -272,6 +272,7 @@ impl Offered {
             agreed: self.agreed.clone(),
             ids: wanted.ids.clone(),
             called: wanted.called.clone(),
+            titles: wanted.proofs.iter().filter_map(Proof::title).collect(),
             // An add-on's version is noted alone.
             installed: if self.is_add_on() || wanted.is_recorded { String::new() } else { wanted.installed.clone() },
             is_step_back: wanted.standing == Standing::Ahead && !wanted.installed.is_empty(),

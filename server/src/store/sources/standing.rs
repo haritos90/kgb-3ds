@@ -9,11 +9,12 @@ use crate::homebrew::{Release, words};
 use crate::platform::Fs;
 use crate::state::Transfer;
 use crate::store::note::{self, Noted, Origin, folded};
+use crate::store::noted::titles::Titles;
 use crate::store::noted::{Corrected, corrected};
 use crate::store::place;
 use crate::store::script::Plan;
 use crate::store::unistore::Catalogue;
-use crate::store::words::drawn;
+use crate::store::words::{drawn, named};
 use crate::title_id;
 use crate::titles::found::{Installed, Look, Placed, Proof, found_added};
 use crate::titles::rows::{Row, RowId, Section};
@@ -92,6 +93,12 @@ pub struct Console<'a> {
     pub notes: &'a Noted,
     /// The signed table's apps.
     pub signed: &'a [Release],
+}
+
+impl Console<'_> {
+    fn titles(&self) -> Titles<'_> {
+        Titles { rows: &self.here.rows, signed: self.signed }
+    }
 }
 
 /// `id` as both kinds of listing would name one title.
@@ -192,10 +199,21 @@ struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
+    /// The app of `run` by its place in its store.
+    fn place(&self, run: &note::Installed) -> Option<(&[Release], usize)> {
+        let apps = if run.origin.is_signed() { self.console.signed } else { self.apps };
+        let is_known = run.origin.is_signed() || run.origin == self.origin;
+        let at = is_known.then(|| apps.iter().position(|app| named(&app.name) == run.app)).flatten();
+        at.map(|at| (apps, at))
+    }
+
     /// Whether `run` holds what `proof` shows.
     fn holds(&self, run: &note::Installed, proof: &Proof) -> bool {
         match proof {
-            Proof::Title(id) => run.placed.titles().contains(id),
+            Proof::Title(id) => {
+                let of = (run.when, run.origin.is_signed());
+                run.placed.titles().contains(id) && !self.console.titles().is_lost(*id, of, self.place(run))
+            }
             Proof::Scanned(path) | Proof::Path(path) => {
                 run.placed.owns(self.console.fs, path) || run.placed.counts(path)
             }
@@ -262,7 +280,8 @@ pub fn owned(
     let look = Look { placed: &placed, rows, releases: apps };
     let found = found_added(&placed, rows, apps, &may_prove);
     let has_title = |id| console.here.titles.contains(&id);
-    let Corrected { found, told } = corrected(console.fs, (console.notes, &origin), found, &look, &has_title);
+    let Corrected { found, told } =
+        corrected(console.fs, (console.notes, &origin), found, &look, (&console.titles(), &has_title));
     let each = found.into_iter().map(|found| {
         let told = told.iter().find(|app| app.release == found.release);
         Owned { found, is_noted: told.is_some(), is_ahead: told.is_some_and(|app| app.is_ahead) }

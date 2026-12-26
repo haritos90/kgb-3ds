@@ -6,6 +6,7 @@ use crate::state::Reach;
 use crate::store::follow::{Changed, Held, MOST_LISTED, Replaced, Theirs};
 use crate::store::note::Holder;
 use crate::store::tests::{Line, question, size_undo};
+use crate::time::DAY_SECONDS;
 use crate::title_id;
 use crate::version::Version;
 
@@ -127,7 +128,8 @@ fn a_signed_package_asks_over_a_strange_or_newer_title() {
         ("listed-told", table.clone(), false, NEW, OLD, true, false),
         ("listed-other", table.clone(), false, OLD, NEW, false, true),
         ("listed-other-told", table.clone(), false, NEW, OLD, true, true),
-        ("listed-unnamed", table, false, OLD, NEW, false, true),
+        ("listed-unnamed", table.clone(), false, OLD, NEW, false, true),
+        ("listed-akin", table, false, OLD, NEW, false, true),
         ("noted", noted(), true, OLD, NEW, false, false),
         ("noted-again", noted(), true, OLD, OLD, false, false),
         ("noted-older", noted(), true, NEW, OLD, false, true),
@@ -148,7 +150,12 @@ fn a_signed_package_asks_over_a_strange_or_newer_title() {
             rig.system.add_title(Title { name: name.into(), ..title });
         }
         rig.serve("/a.cia", &package(to));
-        let start = || rig.start(Order { ids: ids.clone(), is_step_back, ..order("Good", "a", &PACKAGE) });
+        // Its sheet may show it as an akin app's.
+        let titles = if test == "listed-akin" { Vec::new() } else { ids.clone() };
+        let start = || {
+            let known = Order { ids: ids.clone(), titles: titles.clone(), ..order("Good", "a", &PACKAGE) };
+            rig.start(Order { is_step_back, ..known })
+        };
         if is_asked {
             let follow = start();
             let Ask::Title(asked) = answer(&follow, false) else { panic!("{test}: another question") };
@@ -160,6 +167,40 @@ fn a_signed_package_asks_over_a_strange_or_newer_title() {
             answer(&follow, true);
         }
         assert_eq!((rig.end(&follow), version(&rig)), (Ok(()), Some(to)), "{test}");
+    }
+}
+
+#[test]
+fn a_title_replaced_since_the_apps_own_run_is_asked_about() {
+    let content =
+        "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000/title/00040000/00099900";
+    // Days since the run, its name, whether known.
+    let cases = [
+        (0, "Good Fork", false, false),
+        (3, "Good Fork", false, true),
+        (3, "Good Fork", true, false),
+        (3, "Lantern Bay", true, true),
+    ];
+    for (later, name, is_known, is_asked) in cases {
+        let rig = rig(&format!("replaced-title-{later}-{is_known}-{is_asked}"));
+        rig.serve("/a.cia", &package(OLD));
+        good(&rig, &Origin::Table, &PACKAGE);
+        let when = rig.store.noted().unwrap().installed[0].when;
+        rig.system.delete_title(TITLE, Media::Sd).unwrap();
+        let title = Title { id: TITLE, media: Some(Media::Sd), version: OLD, ..Title::default() };
+        rig.system.add_title(Title { name: name.into(), ..title });
+        let content = format!("{content}/content/00000000.tmd");
+        rig.put(&content, "");
+        let file = std::fs::File::options().write(true).open(rig.root.join(content)).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(when + later * DAY_SECONDS)).unwrap();
+        rig.serve("/a.cia", &package(NEW));
+        let titles = if is_known { vec![TITLE] } else { Vec::new() };
+        let follow = rig.start(Order { ids: vec![TITLE], titles, ..order("Good", "a", &PACKAGE) });
+        if is_asked {
+            let Ask::Title(asked) = answer(&follow, true) else { panic!("another question") };
+            assert_eq!((asked.title, asked.name.as_deref()), (TITLE, Some(name)));
+        }
+        assert_eq!((rig.end(&follow), version(&rig)), (Ok(()), Some(NEW)), "{later} {name}");
     }
 }
 

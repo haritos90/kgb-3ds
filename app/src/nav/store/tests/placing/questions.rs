@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::platform::{Media, Title, Titles};
 use server::store::follow::Phase;
+use server::titles::found::Proof;
 use ui::screens::Point;
 
 use super::removals::paused;
@@ -77,6 +78,7 @@ fn a_package_asks_over_a_title_that_its_sheet_did_not_tell_of() {
     const STRANGE: u64 = ANVIL + 0x100;
     let cases = [
         ("strange", STRANGE, "Anvil", 0, "", true),
+        ("unseen", ANVIL, "Anvil", 0, "", true),
         ("listed", ANVIL, "Anvil", 0, "", false),
         ("listed-other", ANVIL, "Lantern Bay", 0, "", true),
         ("newer", ANVIL, "Anvil", u16::MAX, "", true),
@@ -89,7 +91,8 @@ fn a_package_asks_over_a_title_that_its_sheet_did_not_tell_of() {
         let there = Title { id: title, media: Some(Media::Sd), version, name: name.into(), ..Title::default() };
         bench.fake.host.add_title(there);
         let shown = wanted(bench.nav.store.homebrew.app(0).unwrap(), Running::of(&bench.app));
-        let shown = Wanted { standing: server::store::Standing::Ahead, installed: installed.into(), ..shown };
+        let proofs = if ["strange", "unseen"].contains(&test) { Vec::new() } else { vec![Proof::Title(title)] };
+        let shown = Wanted { standing: server::store::Standing::Ahead, installed: installed.into(), proofs, ..shown };
         let sheet = bench.nav.store.work.sheet(Kind::Run(Run::new(shown, None)));
         bench.nav.open(Ask::Store(sheet));
         assert_eq!(prompt(&mut bench).name.contains('→'), !installed.is_empty(), "{test}");

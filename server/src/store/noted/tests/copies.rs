@@ -3,6 +3,7 @@
 use super::reading::{NEWEST, OLDER, Told, listed, number, run, told};
 use super::*;
 use crate::firm::{FirmFile, Luma};
+use crate::time::DAY_SECONDS;
 
 const LINKED: u64 = PADDLE + 0x100;
 
@@ -74,4 +75,65 @@ fn a_payload_beside_the_running_luma_does_not_tell_for_it() {
     let card = Card { firms, ..Card::new("copies-luma", &[(path, LATE)]) };
     card.note(Origin::Table, "Luma3DS", NEWEST.0, NEWEST.1, card.placed(path));
     assert_eq!(card.told(&Origin::Table, &release, &[]), told(Shown::Installed, "5.3.0", Source::File));
+}
+
+/// Paddle and a fork of it, which share an ID.
+fn akin() -> [Release; 2] {
+    let of = |name, version| Release { ids: vec![0xF_A001], ..app(name, version, NEWEST.1) };
+    [of("Paddle", "v1.3.0"), of("Paddle Fork", NEWEST.0)]
+}
+
+fn titled(name: &str, version: u16, on: u64) -> Title {
+    Title { name: name.into(), installed: Some(on), ..paddle(version) }
+}
+
+fn fork(origin: &Origin) -> note::Installed {
+    note::Installed { app: "Paddle Fork".into(), ..run(origin, NEWEST) }
+}
+
+#[test]
+fn a_title_that_is_another_apps_now_ends_the_note_of_the_first() {
+    for origin in origins() {
+        let of = |title: Title| {
+            let card = Card::new("copies-akin", &[]);
+            card.keep(fork(&origin));
+            card.shown(&origin, &akin(), &[title])
+        };
+        let later = LATE + 2 * DAY_SECONDS;
+        // An added store cannot tell two apps of one ID.
+        let first = if origin.is_signed() { (Shown::Installed, 1) } else { (Shown::Absent, 0) };
+        assert_eq!(of(titled("Paddle", number(1, 3), later)), [first, (Shown::Absent, 0)], "{origin:?}");
+        // The fork's own title may carry the first one's name.
+        let fork_alone = [(Shown::Absent, 0), (Shown::Installed, 1)];
+        assert_eq!(of(titled("Paddle", number(5, 3), LATE + 60)), fork_alone, "{origin:?}");
+        assert_eq!(of(titled("Paddle Fork", number(5, 3), later)), fork_alone, "{origin:?}");
+    }
+}
+
+#[test]
+fn a_title_of_a_strange_name_is_not_the_noted_app() {
+    let named = |called: &str| Release { called: Box::new([called.into()]), ..listed(None) };
+    let of = |on: u64| {
+        let card = Card::new("copies-strange", &[]);
+        card.keep(run(&Origin::Table, NEWEST));
+        card.shown(&Origin::Table, &[named("Paddle")], &[titled("Lumen", number(1, 0), on)])
+    };
+    assert_eq!(of(LATE + 60), [(Shown::Installed, 1)]);
+    assert_eq!(of(LATE + 2 * DAY_SECONDS), [(Shown::Absent, 0)]);
+}
+
+#[test]
+fn a_signed_title_put_over_an_added_stores_is_the_signed_apps() {
+    let [first, _] = akin();
+    let store = StoreId::of(LINK).origin();
+    for (on, is_signed) in [(LATE + 60, false), (LATE + 2 * DAY_SECONDS, true)] {
+        let card = Card::new("copies-signed", &[]);
+        card.keep(fork(&store));
+        let titles = [titled("Paddle", number(1, 3), on)];
+        let (apps, _) = card.apps(std::slice::from_ref(&first), &titles);
+        assert_eq!(apps.app(0).unwrap().found.is_some(), is_signed);
+        let added = [Release { ids: Vec::new(), ..akin()[1].clone() }];
+        let shown = card.added(&added, &titles, std::slice::from_ref(&first)).app(0).unwrap().found.is_some();
+        assert_eq!(shown, !is_signed);
+    }
 }

@@ -31,6 +31,7 @@ fn ordered(opened: &Opened, at: usize) -> Result<Order> {
         gone: Vec::new(),
         ids: Vec::new(),
         called: Vec::new(),
+        titles: Vec::new(),
         installed: String::new(),
         agreed: Agreed::default(),
         is_step_back: false,

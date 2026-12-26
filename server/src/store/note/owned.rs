@@ -5,6 +5,7 @@ use super::{Installed, Noted, Origin};
 use crate::paths;
 use crate::platform::{Entry, Fs};
 use crate::store::bounds;
+use crate::store::noted::titles::is_by;
 
 /// An app that another store's note tells of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +82,11 @@ impl<'a> Owned<'a> {
     /// Whether an earlier run of the app installed `title`.
     pub fn has_title(&self, title: u64) -> bool {
         self.own().any(|run| run.placed.titles.contains(&title))
+    }
+
+    /// Whether such a run installed `title`, dated `on`.
+    pub fn installed(&self, title: u64, on: Option<u64>) -> bool {
+        self.own().any(|run| run.placed.titles.contains(&title) && is_by(run.when, on))
     }
 
     /// Files the app's runs placed.

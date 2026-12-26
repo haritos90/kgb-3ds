@@ -64,6 +64,8 @@ pub struct Order {
     pub ids: Vec<u64>,
     /// The names of its packages, by the same table.
     pub called: Vec<String>,
+    /// Installed titles that its sheet knew as the app's.
+    pub titles: Vec<u64>,
     /// The version its sheet read; empty when only noted.
     pub installed: String,
     /// Its sheet told of an older version.

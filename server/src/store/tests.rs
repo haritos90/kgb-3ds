@@ -94,6 +94,7 @@ pub(super) fn order(app: &str, script: &str, lines: &[Line<'_>]) -> Order {
         agreed: Agreed::default(),
         ids,
         called,
+        titles: Vec::new(),
         installed: String::new(),
         is_step_back,
     }

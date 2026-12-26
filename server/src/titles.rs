@@ -9,7 +9,7 @@ pub mod forwarder;
 pub mod found;
 pub mod home_icons;
 pub mod homebrew;
-mod installed;
+pub(crate) mod installed;
 pub mod kept;
 pub mod launcher;
 pub mod listing;

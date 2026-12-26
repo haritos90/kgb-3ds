@@ -75,6 +75,13 @@ pub enum Proof {
     Path(String),
 }
 
+impl Proof {
+    /// The title it names.
+    pub fn title(&self) -> Option<u64> {
+        if let Proof::Title(id) = self { Some(*id) } else { None }
+    }
+}
+
 /// Proofs from best to worst: by version, then by day.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rank {

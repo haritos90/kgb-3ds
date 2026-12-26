@@ -112,14 +112,16 @@ impl Card {
 
     /// The apps of `releases` in the store of `origin`.
     fn apps_of(&self, origin: &Origin, releases: &[Release], titles: &[Title]) -> Apps {
-        if origin.is_signed() {
-            return self.apps(releases, titles).0;
-        }
+        if origin.is_signed() { self.apps(releases, titles).0 } else { self.added(releases, titles, &[]) }
+    }
+
+    /// The apps of an added store, beside the `signed` ones.
+    fn added(&self, releases: &[Release], titles: &[Title], signed: &[Release]) -> Apps {
         let id = StoreId::of(LINK);
         let apps = kept(&self.fs, &paths::join(dirs::STORES, &format!("{id}.unistore")), releases.to_vec(), honest);
-        let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], &[], Order::default());
+        let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], signed, Order::default());
         let (here, notes) = (Here::of(&rows), Noted::seen(&self.fs));
-        let console = Console { fs: &self.fs, here: &here, notes: &notes, signed: &[] };
+        let console = Console { fs: &self.fs, here: &here, notes: &notes, signed };
         let state = State::new(Settings::default());
         let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
         let fs = Arc::new(HostFs::new(&self.root).unwrap());
