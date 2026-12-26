@@ -52,7 +52,7 @@ pub struct Wanted {
     pub standing: Standing,
     /// The installed version; empty when unknown.
     pub installed: String,
-    /// Whether KGB's record alone tells it and the standing.
+    /// Whether KGB's record alone tells it.
     pub is_recorded: bool,
     /// What shows that it is here.
     pub proofs: Vec<Proof>,
