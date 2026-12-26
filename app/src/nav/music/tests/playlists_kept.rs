@@ -194,6 +194,28 @@ fn playlists_not_saved_say_so_on_their_screen_and_as_the_app_closes() {
 }
 
 #[test]
+fn playlists_not_saved_take_the_warnings_row_before_a_launch() {
+    let mut bench = music("music-playlists-unsaved-launch", &["a.wav"]);
+    bench.screens_at_rest();
+    let card = SlowFs::new(bench.app.sd.clone());
+    bench.app.sd = card.clone();
+    card.refused.locked().push("create");
+    let upload = Job::new(Kind::Upload, Subject::Path("/other/x.bin".into()));
+    let writing = bench.app.state.begin(upload, 1, Reach::Anywhere);
+    let said = |bench: &mut Bench| {
+        bench.nav.open(Ask::Launch(Launch { jobs: 1, ..Launch::for_hint_test() }));
+        let prompt = bench.screens().1.prompt.expect("a question");
+        prompt.lines.iter().skip(1).map(|line| line.text.clone()).collect::<Vec<_>>()
+    };
+    let jobs = "Still running jobs: 1, will be cancelled.";
+    assert_eq!(said(&mut bench), ["Warning", jobs]);
+    bench.nav.music.toggle_favorite_now(&bench.app, "/music/a.wav");
+    assert_eq!(said(&mut bench), ["Playlists are not saved.", jobs]);
+    writing.end(JobEnd::Done);
+    bench.app.music.quit();
+}
+
+#[test]
 fn playlists_of_a_later_version_say_so_on_their_screen() {
     let mut bench = music("music-playlists-later-screen", &["a.wav"]);
     bench.tap(Touch::Filter(3));

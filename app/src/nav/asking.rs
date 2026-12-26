@@ -168,11 +168,17 @@ impl Nav {
         }
         let mut prompt = Prompt { cursor: self.ask_row, ..ask.prompt(is_writing)? };
         if has_unsaved_lists {
-            // Its rows are full: the count of jobs gives way.
-            if matches!(ask, Ask::Hold { .. }) {
-                prompt.lines.pop();
+            let unsaved = Line::alone(language::string(Label::PromptPlaylistsUnsaved), Tone::Warn);
+            // A full card gives up the line that says least.
+            let least = match ask {
+                Ask::Hold { .. } => prompt.lines.last_mut(),
+                Ask::Launch(_) => prompt.lines.iter_mut().find(|line| line.tone == Tone::Warn),
+                _ => None,
+            };
+            match least {
+                Some(least) => *least = unsaved,
+                None => prompt.lines.push(unsaved),
             }
-            prompt.lines.push(Line::alone(language::string(Label::PromptPlaylistsUnsaved), Tone::Warn));
         }
         let prompt = Arc::new(prompt);
         self.shown_prompt = Some((makings, prompt.clone()));

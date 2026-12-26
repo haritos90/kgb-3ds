@@ -225,7 +225,11 @@ impl Ask {
 
     /// Whether its answer closes the app.
     pub fn is_closing(&self) -> bool {
-        matches!(self, Ask::Hold { .. } | Ask::Power(_) | Ask::GamePatchingDone { .. } | Ask::Launch(_))
+        match self {
+            Ask::Hold { .. } | Ask::Power(_) | Ask::GamePatchingDone { .. } => true,
+            Ask::Launch(launch) => launch.is_closing(),
+            _ => false,
+        }
     }
 
     /// Reads a question's counts again; true when they moved.

@@ -104,6 +104,11 @@ impl Launch {
         Launch::ds_game(app, path, paths::name(path).to_string(), None)
     }
 
+    /// Whether its answer closes the app; a rename asks again.
+    pub fn is_closing(&self) -> bool {
+        !matches!(self.start, Start::Rename { .. })
+    }
+
     /// Its name in the question, narrower beside an icon.
     fn heading(&self) -> String {
         let path = match &self.start {

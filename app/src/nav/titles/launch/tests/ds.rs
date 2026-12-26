@@ -20,6 +20,7 @@ use ui::model::{Key, Tab, Touch};
 use super::{Shelf, menu, open_cell, pick, powered, refused};
 use crate::buttons::Buttons;
 use crate::language;
+use crate::nav::confirm::Ask;
 use crate::nav::files::actions::Action;
 use crate::nav::tests::{choose, confirm, on, pass_guard, prompt, select, words};
 use crate::nav::{Flow, Keys};
@@ -208,6 +209,8 @@ fn an_unreadable_name_is_renamed_with_its_save_then_the_launch_is_asked() {
     launch(&mut bench);
     let (title, lines, button) = rename_asked(&mut bench);
     assert_eq!((title.as_str(), button.as_str()), ("Rename to launch?", "Rename"));
+    let closes = |bench: &Bench| bench.nav.ask.as_ref().is_some_and(Ask::is_closing);
+    assert!(!closes(&bench), "a rename leaves the app open");
     let said = [
         language::string(Label::PromptRenameLetters),
         "New name: Dash Kart.nds".to_string(),
@@ -218,6 +221,7 @@ fn an_unreadable_name_is_renamed_with_its_save_then_the_launch_is_asked() {
     confirm(&mut bench);
     let (title, name, lines) = words(&prompt(&mut bench));
     assert_eq!((title.as_str(), name.as_str(), lines.len()), ("Launch?", NAME, 2));
+    assert!(closes(&bench));
     let saved = read(&bench, "/roms/nds/saves/Dash Kart.sav");
     assert_eq!((read(&bench, UNREADABLE_SAVE), saved.as_deref()), (None, Some("save")));
     assert!(bench.app.sd.stat(GAME).is_ok() && bench.app.sd.stat(UNREADABLE).is_err());
