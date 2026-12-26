@@ -13,7 +13,9 @@ use ui::model::{Attribute, CellValue, TitleDetail, TitleLine, TitleRow};
 
 use super::*;
 use crate::nav::fact_page::group;
+use crate::nav::files::edit::tests::tap_char;
 use crate::nav::store::card::{More, detail, groups};
+use crate::nav::tests::shoulders::together;
 
 const MARK: &str = "KGB's record";
 
@@ -33,21 +35,26 @@ fn anvil_noted(test: &str, (noted, released): (&str, &str), version: &str) -> Be
     bench
 }
 
-/// The only title's row and card, then its Details.
-fn in_titles(bench: &mut Bench) -> (TitleRow, TitleDetail, Vec<(String, String)>) {
-    bench.tap(Touch::Tab(Tab::Titles));
-    let (top, bottom) = bench.screens();
-    let Top::Titles(titles) = top.body else { panic!("not the titles") };
-    let row = titles.rows.rows.into_iter().find_map(|line| match line {
+/// The title rows on screen, sections left out.
+fn title_rows(bench: &mut Bench) -> Vec<TitleRow> {
+    let Top::Titles(titles) = bench.screens().0.body else { panic!("not the titles") };
+    let titles = titles.rows.rows.into_iter().filter_map(|line| match line {
         TitleLine::Title(row) => Some(row),
         TitleLine::Section { .. } => None,
     });
-    let Bottom::TitlePanel(panel) = bottom.body else { panic!("not a title's card") };
+    titles.collect()
+}
+
+/// The only title's row and card, then its Details.
+fn in_titles(bench: &mut Bench) -> (TitleRow, TitleDetail, Vec<(String, String)>) {
+    bench.tap(Touch::Tab(Tab::Titles));
+    let row = title_rows(bench).pop().unwrap();
+    let Bottom::TitlePanel(panel) = bench.screens().1.body else { panic!("not a title's card") };
     bench.press(Key::X);
     let facts = every_fact(bench);
     bench.press(Key::B);
     bench.tap(Touch::Tab(Tab::Store));
-    (row.unwrap(), panel.item.unwrap(), facts)
+    (row, panel.item.unwrap(), facts)
 }
 
 /// What the app's card and Details tell of its version.
@@ -100,6 +107,27 @@ fn titles_count_no_update_where_the_record_tells_the_newest() {
     assert_eq!((row.detail.as_str(), row.is_recorded, row.tone), ("1.0.0", false, Tone::Plain));
     assert_eq!(cell(&card, Attribute::Latest), &text("—", Tone::Muted));
     assert_eq!(bench.nav.titles.outdated_homebrew(), Some(0));
+}
+
+#[test]
+fn a_typed_search_keeps_what_the_record_tells_of_a_row() {
+    let newest = ("v2.4.1", "2099-01-01");
+    let marked = ("store-typed-recorded", ("v2.4.0", "2098-01-01"), "", ("2.4.0", true, Tone::Warn));
+    let judged = ("store-typed-number", newest, "1.0.0", ("1.0.0", false, Tone::Plain));
+    for (test, noted, version, told) in [marked, judged] {
+        let mut bench = anvil_noted(test, noted, version);
+        let anvil = Installed { version: if version.is_empty() { 0 } else { numbered(version) }, ..app(ANVIL, "1.0") };
+        relist(&bench, &[app(ANVIL - 0x100, "1.0"), anvil]);
+        settle(&mut bench);
+        bench.tap(Touch::Tab(Tab::Titles));
+        assert_eq!(title_rows(&mut bench).len(), 2);
+        together(&mut bench);
+        for key in ['1', '0'] {
+            tap_char(&mut bench, key);
+            let [row] = &title_rows(&mut bench)[..] else { panic!("{test}: {key}") };
+            assert_eq!((row.detail.as_str(), row.is_recorded, row.tone), told, "{test}: {key}");
+        }
+    }
 }
 
 #[test]
