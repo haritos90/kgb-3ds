@@ -10,7 +10,7 @@ use crate::platform::Fs;
 use crate::state::Transfer;
 use crate::store::note::{self, Noted, Origin, folded};
 use crate::store::noted::titles::{Times, Titles};
-use crate::store::noted::{Corrected, corrected};
+use crate::store::noted::{Corrected, NotedApps, corrected};
 use crate::store::place;
 use crate::store::script::Plan;
 use crate::store::unistore::Catalogue;
@@ -57,6 +57,8 @@ pub struct Here {
     titles: HashSet<u64>,
     /// The homebrew and noted among them, and the `.3dsx` files.
     rows: Vec<Row>,
+    /// Read once for every store.
+    times: Times,
 }
 
 /// What of `row` tells an app's standing.
@@ -72,21 +74,26 @@ fn told(row: &Row) -> (Option<RowId>, Option<Version>, Option<u64>) {
 impl PartialEq for Here {
     /// Alike when every app stands the same by both.
     fn eq(&self, other: &Here) -> bool {
-        self.titles == other.titles && self.rows.iter().map(told).eq(other.rows.iter().map(told))
+        let is_alike = self.titles == other.titles && self.times == other.times;
+        is_alike && self.rows.iter().map(told).eq(other.rows.iter().map(told))
     }
 }
 
 impl Here {
-    /// What `rows` tell; `is_noted` titles are added stores' apps.
-    pub fn of(rows: &[Row], is_noted: impl Fn(u64) -> bool) -> Here {
+    /// What `rows` tell beside `noted`.
+    pub fn of(rows: &[Row], noted: &NotedApps) -> Here {
         let id = |row: &Row| if let Row::Title { family, .. } = row { Some(family.id) } else { None };
         let is_homebrew = |row: &Row| row.section() == Section::Homebrew;
         let is_told = |row: &&Row| match row {
-            Row::Title { family, .. } => is_homebrew(row) || is_noted(family.id),
+            Row::Title { family, .. } => is_homebrew(row) || noted.has_added(family.id),
             Row::File { .. } => is_homebrew(row),
             Row::Firm { .. } | Row::Rom { .. } | Row::Section { .. } => false,
         };
-        Here { titles: rows.iter().filter_map(id).collect(), rows: rows.iter().filter(is_told).cloned().collect() }
+        Here {
+            titles: rows.iter().filter_map(id).collect(),
+            rows: rows.iter().filter(is_told).cloned().collect(),
+            times: noted.times().clone(),
+        }
     }
 }
 
@@ -259,8 +266,7 @@ pub fn owned(
 ) -> Vec<Owned> {
     let (apps, rows, origin) = (&catalogue.releases.releases, &console.here.rows, store.origin());
     let names = apps.iter().map(|app| app.name.as_str()).collect();
-    let times = Times::read(console.fs, console.notes);
-    let titles = Titles { rows, signed: console.signed, times: &times };
+    let titles = Titles { rows, signed: console.signed, times: &console.here.times };
     let claimed = claimed(console.signed, apps);
     let evidence = Evidence { console, origin: origin.clone(), apps, names, claimed, titles };
     let placed = Placed::read_added(console.fs, apps, job);

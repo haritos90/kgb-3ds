@@ -10,7 +10,7 @@ use crate::titles::rows::Row;
 use crate::titles::{Family, claimed};
 
 /// When the titles that notes name were installed.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::store) struct Times(HashMap<u64, u64>);
 
 impl Times {

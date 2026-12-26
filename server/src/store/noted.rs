@@ -234,9 +234,12 @@ fn correct(
 
 impl NotedApps {
     /// Reads the note, and looks for what it names.
-    #[optimize(size)]
     pub fn read(fs: &dyn Fs, releases: &[Release]) -> NotedApps {
-        let noted = Noted::seen(fs);
+        NotedApps::of(fs, Noted::seen(fs), releases)
+    }
+
+    #[optimize(size)]
+    pub(super) fn of(fs: &dyn Fs, noted: Noted, releases: &[Release]) -> NotedApps {
         let apps = NotedApp::all(fs, &noted, &Origin::Table, releases);
         let times = Times::read(fs, &noted);
         let is_partial = noted.is_partial(|id| times.at(id));
@@ -247,6 +250,10 @@ impl NotedApps {
             runs.iter_mut().for_each(|run| run.placed.drop_changed_programs(fs));
         }
         NotedApps { apps, others: Noted { installed, unfinished }, times, is_partial }
+    }
+
+    pub(super) fn times(&self) -> &Times {
+        &self.times
     }
 
     /// Whether `Notes::complete` finds something to complete.

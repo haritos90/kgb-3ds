@@ -279,7 +279,7 @@ impl State {
         if self.apps.as_deref() != Some(&apps) {
             self.apps = Some(Arc::new(apps));
         }
-        let here = key.has_added.then(|| Here::of(listed, |id| self.cached.noted.has_added(id)));
+        let here = key.has_added.then(|| Here::of(listed, &self.cached.noted));
         if self.here.as_deref() != here.as_ref() {
             self.here = here.map(Arc::new);
         }

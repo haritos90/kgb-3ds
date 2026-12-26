@@ -352,7 +352,27 @@ fn a_launcher_is_told_by_its_listed_hash_alone() {
 fn a_title_installed_anew_is_another_look_at_what_is_here() {
     let here = |on: u64| {
         let titles = known_families(vec![Title { installed: Some(on), ..paddle(number(5, 3)) }]);
-        Here::of(&rows(titles, Vec::new(), &[], &[], &[], Order::default()), |_| false)
+        Here::of(&rows(titles, Vec::new(), &[], &[], &[], Order::default()), &NotedApps::default())
     };
     assert!(here(LATE) == here(LATE) && here(LATE) != here(LATE + DAY_SECONDS));
+}
+
+#[test]
+fn every_added_store_goes_by_one_reading_of_the_titles_times() {
+    let (card, origin) = (Card::new("reading-once", &[]), StoreId::of(LINK).origin());
+    card.keep(run(&origin, NEWEST));
+    let folder =
+        "Nintendo 3DS/0123456789abcdef0123456789abcdef/00000000000000000000000000000000/title/00040000/0fa00100";
+    let content = card.root.join(folder).join("content");
+    std::fs::create_dir_all(&content).unwrap();
+    let here = |on: u64| {
+        let tmd = std::fs::File::create(content.join("00000000.tmd")).unwrap();
+        tmd.set_modified(UNIX_EPOCH + Duration::from_secs(on)).unwrap();
+        // The kept list lags behind the folder.
+        card.here(&[Title { installed: Some(LATE), ..paddle(number(1, 0)) }], &[])
+    };
+    let (later, first) = (here(LATE + 2 * DAY_SECONDS), here(LATE));
+    assert!(later != first && first == here(LATE));
+    let stands = |here: &Here| card.added_by(here, &[listed(None)], &[]).app(0).unwrap().standing;
+    assert_eq!([stands(&later), stands(&first)], [Shown::Update, Shown::Installed]);
 }

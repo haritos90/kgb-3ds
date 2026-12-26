@@ -128,12 +128,20 @@ impl Card {
 
     /// The apps of an added store, beside the `signed` ones.
     fn added(&self, releases: &[Release], titles: &[Title], signed: &[Release]) -> Apps {
+        self.added_by(&self.here(titles, signed), releases, signed)
+    }
+
+    /// What one reading of the console tells every added store.
+    fn here(&self, titles: &[Title], signed: &[Release]) -> Here {
+        let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], signed, Order::default());
+        Here::of(&rows, &NotedApps::read(&self.fs, &[]))
+    }
+
+    /// The same apps by an earlier reading, `here`.
+    fn added_by(&self, here: &Here, releases: &[Release], signed: &[Release]) -> Apps {
         let id = StoreId::of(LINK);
         let apps = kept(&self.fs, &paths::join(dirs::STORES, &format!("{id}.unistore")), releases.to_vec(), honest);
-        let rows = rows(known_families(titles.to_vec()), self.files.clone(), &[], &[], signed, Order::default());
-        let noted = NotedApps::read(&self.fs, &[]);
-        let (here, notes) = (Here::of(&rows, |id| noted.has_added(id)), Noted::seen(&self.fs));
-        let console = Console { fs: &self.fs, here: &here, notes: &notes, signed };
+        let console = Console { fs: &self.fs, here, notes: &Noted::seen(&self.fs), signed };
         let state = State::new(Settings::default());
         let job = state.begin(Kind::TitleScan.into(), 0, Reach::Anywhere);
         let fs = Arc::new(HostFs::new(&self.root).unwrap());
