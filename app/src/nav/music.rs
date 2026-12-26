@@ -370,7 +370,7 @@ impl State {
     pub fn typed(&mut self, app: &App, text: Option<String>) {
         match self.typing.take().zip(text) {
             Some((Typing::NewPlaylist { add_song, from_playing }, name)) => {
-                self.finish_new_playlist(app, &name, add_song, from_playing);
+                self.finish_new_playlist(app, &name, add_song.as_deref(), from_playing);
             }
             Some((Typing::RenamePlaylist { id }, name)) => self.finish_rename_playlist(app, &id, &name),
             None => {}

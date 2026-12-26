@@ -42,6 +42,7 @@ fn byte_budget_refuses_overflowing_mutations_and_round_trips_losslessly() {
 #[test]
 fn a_file_one_byte_too_large_is_not_written_in_part() {
     let store = Playlists::default();
+    store.load(&card("playlists-budget-byte"), &state());
     let list = store.create("First", &[]).unwrap();
     store.toggle_favorite("/music/fav.mp3").unwrap();
     store.add_track(&list, "/music/one.mp3").unwrap();
@@ -55,23 +56,23 @@ fn a_file_one_byte_too_large_is_not_written_in_part() {
 fn create_exact_budget_boundary_refuses_one_short_without_burning_id() {
     let probe = Playlists::default();
     let expected_id = probe.create("Alpha", &[]).unwrap();
-    assert_eq!(expected_id, "u-1");
+    assert_eq!(expected_id, "u:1");
     let exact = format::encoded_bytes(&probe.snapshot());
     assert_eq!(exact, encode(&probe.snapshot(), usize::MAX).unwrap().len());
 
-    // Exact cap succeeds; one byte shorter refuses without burning u-1.
+    // Exact cap succeeds; one byte shorter burns no ID.
     let at_cap = Playlists::with_max_bytes(exact);
-    assert_eq!(at_cap.create("Alpha", &[]), Ok("u-1".into()));
+    assert_eq!(at_cap.create("Alpha", &[]), Ok("u:1".into()));
 
     let short = Playlists::with_max_bytes(exact - 1);
     assert_eq!(short.create("Alpha", &[]), Err(PlaylistError::TooLarge));
-    assert_eq!(short.create("Alph", &[]), Ok("u-1".into()), "refused create must not burn next_id");
+    assert_eq!(short.create("Alph", &[]), Ok("u:1".into()), "refused create must not burn next_id");
 
     // Rename exact boundary succeeds at cap and refuses one short.
     let rename_probe = Playlists::default();
     let rid = rename_probe.create("Longer", &[]).unwrap();
     let exact_rename = format::encoded_bytes(&rename_probe.snapshot());
-    assert_eq!(rid, "u-1");
+    assert_eq!(rid, "u:1");
     let rename_at = Playlists::with_max_bytes(exact_rename);
     let id_at = rename_at.create("Al", &[]).unwrap();
     assert_eq!(rename_at.rename(&id_at, "Longer", &[]), Ok(()));

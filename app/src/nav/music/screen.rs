@@ -29,6 +29,10 @@ impl State {
             }
             return Effect::None;
         }
+        // Keys pressed on rows from before the load choose nothing.
+        if self.follow_load(frame.app, true) {
+            return Effect::None;
+        }
         if self.page == Page::Playing {
             return self.playing_input(frame, keys);
         }

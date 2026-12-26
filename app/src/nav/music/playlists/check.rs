@@ -58,6 +58,8 @@ pub(in crate::nav::music) struct Io {
     pub(super) next_check: u64,
     pub(super) last_load_try: Option<Instant>,
     pub(super) last_save_try: Option<Instant>,
+    /// Whether the screens follow the saved lists already.
+    pub(super) knows_saved: bool,
 }
 
 impl Io {

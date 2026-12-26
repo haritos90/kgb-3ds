@@ -244,10 +244,10 @@ fn preload_create_collision_remaps_ids_and_preserves_disk_playlists() {
     seed.add_track(&disk_id, "/music/kept.mp3").unwrap();
     seed.save(&fs).unwrap();
 
-    // Unloaded store creates provisional IDs colliding with disk u-1.
+    // An unread store cannot give the ID the card holds.
     let pending = Playlists::default();
     let fresh = pending.create("Fresh", &[]).unwrap();
-    assert_eq!(fresh, "u-1");
+    assert_eq!(fresh, "u:1");
     pending.add_track(&fresh, "/music/fresh.mp3").unwrap();
     pending.rename(&fresh, "Morning", &[]).unwrap();
 
@@ -348,6 +348,7 @@ fn prune_missing_cleans_favorites_and_playlists() {
 fn preload_remap_replays_on_load_and_noop_stays_clean() {
     let fs = card("playlists-preload-replay");
     let seed = Playlists::default();
+    seed.load(&fs, &state());
     let list_id = seed.create("Road", &[]).unwrap();
     seed.toggle_favorite("/music/AlbumA/01.mp3").unwrap();
     seed.toggle_favorite("/music/keep.mp3").unwrap();

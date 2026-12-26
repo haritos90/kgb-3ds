@@ -170,6 +170,7 @@ impl State {
         drop(self.songs.flush(app.sd.as_ref()));
         drop(app.dirs.flush(app.sd.as_ref()));
         drop(self.playlists.flush(app.sd.as_ref(), &app.state));
+        self.follow_resume_source();
         self.resume.flush_sync(app.sd.as_ref());
     }
 

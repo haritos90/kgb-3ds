@@ -68,3 +68,42 @@ fn an_early_edit_the_saved_lists_leave_no_room_for_is_told() {
         assert_eq!(store.snapshot(), saved.snapshot());
     }
 }
+
+#[test]
+fn an_early_id_names_no_saved_list_and_nothing_once_loaded() {
+    let fs = card("playlists-early-ids");
+    let saved = Playlists::default();
+    saved.load(&fs, &state());
+    let gym = saved.create("Gym", &[]).unwrap();
+    saved.add_track(&gym, "/x.mp3").unwrap();
+    saved.flush(&fs, &state()).unwrap();
+
+    let store = Playlists::default();
+    let early = store.create("Road", &[]).unwrap();
+    store.add_track(&early, "/y.mp3").unwrap();
+    store.load(&fs, &state());
+    let gone = Some(PlaylistError::NotFound);
+    assert_eq!(store.rename(&early, "Zed", &[]).err(), gone);
+    assert_eq!(store.add_track(&early, "/z.mp3").err(), gone);
+    assert_eq!(store.toggle_track(&early, "/x.mp3").err(), gone);
+    assert_eq!(store.remove_track(&early, "/x.mp3").err(), gone);
+    assert_eq!(store.remove_track_at(&early, 0).err(), gone);
+    assert_eq!(store.move_track(&early, 0, 0).err(), gone);
+    assert_eq!(store.prune_missing(&early, |_| false), 0);
+    assert_eq!(store.delete(&early).err(), gone);
+    let lists = store.snapshot();
+    assert_eq!(
+        lists[1..].iter().map(|list| (list.name.as_str(), list.tracks.len())).collect::<Vec<_>>(),
+        [("Gym", 1), ("Road", 1)]
+    );
+    assert_eq!((&lists[1].id, store.lasting_id(&early)), (&gym, Some(lists[2].id.clone())));
+    // Nothing saved: the first list is exchanged too.
+    let first = Playlists::default();
+    let early = first.create("Road", &[]).unwrap();
+    let empty = card("playlists-early-ids-empty");
+    first.flush(&empty, &state()).unwrap();
+    let again = Playlists::default();
+    again.load(&empty, &state());
+    assert_eq!(again.snapshot(), first.snapshot());
+    assert_eq!(again.briefs().pop().map(|list| list.id), first.lasting_id(&early));
+}

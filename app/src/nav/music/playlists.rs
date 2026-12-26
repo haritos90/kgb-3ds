@@ -1,6 +1,7 @@
 //! Playlist persistence off-thread, Favorites toggle, and Playlist Picker.
 
 mod check;
+mod follow;
 mod menus;
 mod picker;
 
@@ -18,7 +19,7 @@ use server::paths;
 use server::toast::Toast;
 use ui::Label;
 use ui::model::{LineField, MusicView};
-use ui::screens::{FILE_LIST_ROWS, MENU_WINDOW};
+use ui::screens::FILE_LIST_ROWS;
 
 use super::options::ListPage;
 use super::reading::holds;
@@ -77,14 +78,8 @@ impl State {
         self.playlist_io.saving.take();
         self.take_playlist_prune(app);
         self.take_playlist_check();
-        if let Some(error) = self.playlists.take_refused() {
-            let toast = match error {
-                PlaylistError::TooLarge => Toast::PlaylistsNotSaved,
-                PlaylistError::DuplicateName | PlaylistError::TooManyPlaylists => Toast::NotCreated,
-                _ => Toast::NotChanged,
-            };
-            toast_playlist_error(app, toast, error);
-        }
+        self.follow_load(app, is_shown);
+        self.tell_refused(app);
         if self.playlists.revision() != self.view_revision && self.music_view == MusicView::Playlists {
             self.resort_library_keeping_cursor();
         }
@@ -306,6 +301,7 @@ impl State {
                     is_cancelled: true,
                 };
             };
+            let target = playlists.lasting_id(&target).unwrap_or(target);
             let pruned = playlists.prune_missing(&target, |path| !missing.contains(&fold_key(path)));
             PrunedPlaylist {
                 id: prune_id,
@@ -365,18 +361,16 @@ impl State {
     }
 
     /// Finishes creating a playlist after keyboard entry.
-    pub(super) fn finish_new_playlist(&mut self, app: &App, name: &str, add_song: Option<String>, from_playing: bool) {
+    pub(super) fn finish_new_playlist(&mut self, app: &App, name: &str, song: Option<&str>, from_playing: bool) {
         let reserved = [language::text(Label::MusicFavorites)];
-        let id = match self.playlists.create(name, &reserved) {
-            Ok(id) => id,
+        let (id, refused) = match self.playlists.create_with(name, &reserved, song) {
+            Ok(made) => made,
             Err(error) => {
                 toast_playlist_error(app, Toast::NotCreated, error);
                 return;
             }
         };
-        if let Some(path) = add_song
-            && let Err(error) = self.playlists.add_track(&id, &path)
-        {
+        if let Some(error) = refused {
             toast_playlist_error(app, Toast::NotChanged, error);
         }
         self.flush_playlists_soon(app);
@@ -395,15 +389,12 @@ impl State {
         }
         // Highlight the newly created playlist in any open picker.
         let user_lists = self.user_lists();
-        if let Some(idx) = user_lists.iter().position(|list| list.id == id) {
-            let total = 1 + user_lists.len();
-            if from_playing {
-                if let Some(picker) = &mut self.playing_picker {
-                    picker.place.jump(1 + idx, total, MENU_WINDOW);
-                }
-            } else if let ListPage::PlaylistPicker(picker) = &mut self.list_page {
-                picker.place.jump(1 + idx, total, MENU_WINDOW);
+        if from_playing {
+            if let Some(picker) = &mut self.playing_picker {
+                picker.stand_on(Some(id), &user_lists);
             }
+        } else if let ListPage::PlaylistPicker(picker) = &mut self.list_page {
+            picker.stand_on(Some(id), &user_lists);
         }
     }
 

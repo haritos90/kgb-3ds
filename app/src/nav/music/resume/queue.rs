@@ -220,6 +220,7 @@ pub(super) fn build_resume_queue(work: &ResumeWork<'_>, saved: &Resume) -> Queue
                 }
                 work.playlists.load(work.fs, work.state);
             }
+            let id = &work.playlists.lasting_id(id).unwrap_or_else(|| id.clone());
             if let Some(list) = work.playlists.playlist(id)
                 && list.tracks.iter().any(|path| paths::is_same(path, &saved.track_path))
             {

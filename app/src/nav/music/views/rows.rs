@@ -10,7 +10,7 @@ use ui::Label;
 use ui::model::Search;
 use ui::screens::FILE_LIST_ROWS;
 
-use super::{GroupKind, Location, ViewRow, album_label, artist_label, playlist_label};
+use super::{GroupKind, Location, ViewRow, ViewRowId, album_label, artist_label, playlist_label};
 use crate::language;
 use crate::nav::music::State;
 use crate::nav::music::options::{Order, Sort};
@@ -377,7 +377,10 @@ impl State {
 
     /// Rebuilds the library view, keeping cursor on its row.
     pub(in crate::nav::music) fn resort_library_keeping_cursor(&mut self) {
-        let kept = self.view_rows.get(self.cursor.cursor()).map(ViewRow::id);
+        let kept = self.view_rows.get(self.cursor.cursor()).map(|row| match row.id() {
+            ViewRowId::Playlist(id) => ViewRowId::Playlist(self.playlists.lasting_id(&id).unwrap_or(id)),
+            id => id,
+        });
         self.rebuild_library_view();
         let total = self.view_rows.len();
         if let Some(id) = kept

@@ -66,6 +66,20 @@ impl Tracker {
         self.suppressed_dead.clear();
     }
 
+    /// Replaces the queue's source, saved or not, by `next`'s.
+    pub(super) fn follow_source(&mut self, next: impl Fn(&ResumeSource) -> Option<ResumeSource>) {
+        if let Some(source) = next(&self.active_source) {
+            self.active_source = source;
+        }
+        let Some(saved) = &mut self.saved else { return };
+        let Some(source) = next(&saved.source) else { return };
+        saved.source = source;
+        self.pending = Some(DiskOp::Save(saved.clone()));
+        self.is_dirty = true;
+        self.last_save_try = None;
+        self.bump_epoch();
+    }
+
     pub(super) fn is_starting(&self) -> bool {
         self.resuming_info.is_some()
     }

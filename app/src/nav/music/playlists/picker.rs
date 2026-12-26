@@ -1,5 +1,6 @@
 //! Scrollable playlist picker adding or removing a single song.
 
+use server::music::playlists::Brief;
 use server::toast::Toast;
 use ui::Label;
 use ui::model::{Bottom, Key, Menu, MenuRow, MusicView, Opens, Place, Switch, Tone};
@@ -17,12 +18,21 @@ pub(in crate::nav::music) struct Picker {
     pub path: String,
     pub title: String,
     pub place: Place,
+    /// The playlist under the cursor.
+    pub on: Option<String>,
     pub from_playing: bool,
 }
 
 impl Picker {
     pub(in crate::nav::music) fn new(path: String, title: String, from_playing: bool) -> Picker {
-        Picker { path, title, place: Place::default(), from_playing }
+        Picker { path, title, place: Place::default(), on: None, from_playing }
+    }
+
+    /// Puts the cursor on playlist `id`, else on New playlist.
+    pub(super) fn stand_on(&mut self, id: Option<String>, lists: &[Brief]) {
+        let at = lists.iter().position(|list| Some(&list.id) == id.as_ref()).map_or(0, |at| at + 1);
+        self.place.jump(at, 1 + lists.len(), MENU_WINDOW);
+        self.on = id.filter(|_| at > 0);
     }
 }
 
@@ -88,8 +98,9 @@ impl State {
             picker.place.tap(vis, total, MENU_WINDOW);
             is_chosen = true;
         }
+        let at = picker.place.cursor();
+        picker.on = at.checked_sub(1).and_then(|at| user_lists.get(at)).map(|list| list.id.clone());
         if is_chosen {
-            let at = picker.place.cursor();
             if at == 0 {
                 let effect = self.ask_new_playlist(Some(picker.path.clone()), picker.from_playing);
                 return (Some(picker), effect);

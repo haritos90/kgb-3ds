@@ -3,10 +3,15 @@
 #[cfg(not(target_os = "horizon"))]
 use std::sync::atomic::Ordering;
 
-use super::inner::Inner;
+use super::inner::{EARLY_ID, Inner};
 use super::{FAVORITES_ID, Playlist, Playlists, fold_key};
 use crate::lock::LockExt;
 use crate::paths;
+
+/// Whether `id` was given before the load, which exchanges it.
+pub fn is_early(id: &str) -> bool {
+    id.starts_with(EARLY_ID)
+}
 
 /// One list as a row shows it.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -39,6 +44,11 @@ impl Playlists {
 
     pub fn brief(&self, id: &str) -> Option<Brief> {
         self.inner.locked().playlists.iter().find(|list| list.id == id).map(Brief::of)
+    }
+
+    /// The ID the load gave to the early list `id`.
+    pub fn lasting_id(&self, id: &str) -> Option<String> {
+        self.inner.locked().exchanged.get(id).cloned()
     }
 
     /// Whether playlist `id` contains `path` (case-insensitive).

@@ -91,7 +91,6 @@ const READ_DIRECTLY: &[(&str, &str)] = &[
 ];
 /// Who writes or reads the card's room past `undo::Room`, and why.
 const UNCOUNTED: &[(&str, &str)] = &[
-    ("app/src/nav/music/playlists.rs", "a playlist, a short list too"),
     ("app/src/view.rs", "shown to a person"),
     ("app/src/whole.rs", "a short note"),
     ("server/src/api/status.rs", "shown to a person"),

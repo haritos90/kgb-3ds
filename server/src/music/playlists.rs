@@ -25,7 +25,7 @@ use crate::platform::Fs;
 use crate::state::{Note, State};
 use crate::storage::PLAYLISTS_FILE;
 use format::encode;
-pub use glance::Brief;
+pub use glance::{Brief, is_early};
 use inner::{Inner, PendingOp};
 use loading::Loaded;
 
@@ -184,6 +184,16 @@ impl Playlists {
 
     /// Creates a new user playlist and returns its stable ID.
     pub fn create(&self, name: &str, reserved: &[&str]) -> Result<String, PlaylistError> {
+        self.create_with(name, reserved, None).map(|(id, _)| id)
+    }
+
+    /// As `create`, with `song` in it if it fits.
+    pub fn create_with(
+        &self,
+        name: &str,
+        reserved: &[&str],
+        song: Option<&str>,
+    ) -> Result<(String, Option<PlaylistError>), PlaylistError> {
         let cleaned = clean_name(name);
         if cleaned.is_empty() {
             return Err(PlaylistError::EmptyName);
@@ -191,8 +201,12 @@ impl Playlists {
         let mut inner = self.editable()?;
         let id = inner.create_raw(&cleaned, reserved, self.max_bytes)?;
         inner.record_pending(PendingOp::Create { id: id.clone(), name: cleaned });
+        let added = song.map(|path| (path, inner.add_track_raw(&id, path, self.max_bytes)));
+        if let Some((path, Ok(_))) = added {
+            inner.record_pending(PendingOp::AddTrack { id: id.clone(), path: path.to_string() });
+        }
         inner.note_change();
-        Ok(id)
+        Ok((id, added.and_then(|(_, added)| added.err())))
     }
 
     /// Renames a user playlist; refuses built-in Favorites.
@@ -369,22 +383,18 @@ impl Playlists {
         self.is_loaded.store(true, Ordering::Release);
         let pending = std::mem::take(&mut inner.pending);
         let is_damaged = matches!(loaded, Loaded::Damaged(_));
-        match loaded {
-            Loaded::Missing | Loaded::Failed => {
-                inner.ensure_favorites();
-                inner.sync_next_id();
-            }
-            Loaded::Newer => inner.give_way(&pending),
-            Loaded::Damaged(list) | Loaded::List(list) => {
-                inner.playlists = list;
-                inner.ensure_favorites();
-                inner.sync_next_id();
-                if inner.replay(pending, self.max_bytes) || is_damaged {
-                    inner.note_change();
-                } else {
-                    inner.revision += 1;
-                }
-            }
+        inner.playlists = match loaded {
+            Loaded::Newer => return inner.give_way(&pending),
+            Loaded::Damaged(list) | Loaded::List(list) => list,
+            Loaded::Missing | Loaded::Failed => Vec::new(),
+        };
+        inner.ensure_favorites();
+        inner.next_id = 1;
+        inner.sync_next_id();
+        if inner.replay(pending, self.max_bytes) || is_damaged {
+            inner.note_change();
+        } else {
+            inner.revision += 1;
         }
     }
 

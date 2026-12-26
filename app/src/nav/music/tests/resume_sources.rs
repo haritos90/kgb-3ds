@@ -427,6 +427,7 @@ fn homonym_and_album_artist_sources_restore_distinct_queues_across_restart() {
 fn resuming_a_playlist_leaves_out_the_songs_that_are_gone() {
     let bench = on("resume-playlist-gone", Tab::Home);
     seed_library(&bench);
+    bench.nav.music.playlists.load(bench.app.sd.as_ref(), &bench.app.state);
     let id = bench.nav.music.playlists.create("Mix", &[]).unwrap();
     for path in ["/music/CompA/01.wav", "/music/CompB/02.wav", "/music/Ada/Dawn/01.wav", "/music/Ada/Dawn/02.wav"] {
         bench.nav.music.playlists.add_track(&id, path).unwrap();

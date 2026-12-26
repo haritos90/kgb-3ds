@@ -159,7 +159,7 @@ impl State {
     }
 
     /// Navigates up one level within Artists, Albums, or Playlists.
-    fn view_go_up(&mut self) {
+    pub(super) fn view_go_up(&mut self) {
         let (next, select_id) = match self.location.clone() {
             Location::Artist(name) => (Location::Artists, Some(ViewRowId::Artist(name))),
             Location::ArtistAll(name) => (Location::Artist(name), Some(ViewRowId::AllSongs)),

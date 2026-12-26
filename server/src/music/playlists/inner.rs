@@ -6,6 +6,11 @@ use super::glance::Standing;
 use super::{FAVORITES_ID, PLAYLISTS_MAX, Playlist, PlaylistError, TRACKS_MAX, fold_key, format, is_valid_path};
 use crate::paths;
 
+/// Starts a saved playlist's ID.
+const SAVED_ID: &str = "u-";
+/// Starts an early playlist's ID; no saved one can.
+pub(super) const EARLY_ID: &str = "u:";
+
 /// Mutation recorded before the first disk load succeeds.
 #[derive(Clone)]
 pub(super) enum PendingOp {
@@ -59,6 +64,8 @@ pub(super) struct Inner {
     /// What could not be kept, until the screen says it.
     pub refused: Option<PlaylistError>,
     pub pending: Vec<PendingOp>,
+    /// Early IDs, and the ones they were exchanged for.
+    pub exchanged: HashMap<String, String>,
     /// The song a screen last asked about.
     pub standing: Option<Standing>,
 }
@@ -77,6 +84,7 @@ impl Default for Inner {
             outgrown: None,
             refused: None,
             pending: Vec::new(),
+            exchanged: HashMap::new(),
             standing: None,
         }
     }
@@ -130,15 +138,20 @@ impl Inner {
     }
 
     pub(super) fn sync_next_id(&mut self) {
-        let highest =
-            self.playlists.iter().filter_map(|list| list.id.strip_prefix("u-")?.parse::<u64>().ok()).max().unwrap_or(0);
+        let highest = self
+            .playlists
+            .iter()
+            .filter_map(|list| list.id.strip_prefix(SAVED_ID)?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0);
         self.next_id = self.next_id.max(highest.saturating_add(1));
     }
 
     pub(super) fn peek_id(&self) -> (String, u64) {
+        let prefix = if self.is_loaded { SAVED_ID } else { EARLY_ID };
         let mut cursor = self.next_id;
         loop {
-            let candidate = format!("u-{cursor}");
+            let candidate = format!("{prefix}{cursor}");
             cursor = cursor.wrapping_add(1).max(1);
             if !self.playlists.iter().any(|list| list.id == candidate) {
                 return (candidate, cursor);
@@ -152,36 +165,19 @@ impl Inner {
         reserved: &[&str],
         max_bytes: usize,
     ) -> Result<String, PlaylistError> {
-        self.check_new(cleaned, reserved)?;
-        self.insert(self.peek_id(), cleaned, max_bytes)
-    }
-
-    /// Makes an early playlist again, by its ID if free.
-    fn create_again(&mut self, id: &str, name: &str, max_bytes: usize) -> Result<String, PlaylistError> {
-        self.check_new(name, &[])?;
-        let is_taken = self.playlists.iter().any(|list| list.id == id);
-        let ids = if is_taken { self.peek_id() } else { (id.to_string(), self.next_id) };
-        self.insert(ids, name, max_bytes)
-    }
-
-    fn check_new(&self, name: &str, reserved: &[&str]) -> Result<(), PlaylistError> {
         if self.playlists.len() >= PLAYLISTS_MAX {
             return Err(PlaylistError::TooManyPlaylists);
         }
-        if self.name_clashes(name, reserved, None) {
+        if self.name_clashes(cleaned, reserved, None) {
             return Err(PlaylistError::DuplicateName);
         }
-        Ok(())
-    }
-
-    /// Adds an empty playlist, given its ID and the next.
-    fn insert(&mut self, ids: (String, u64), name: &str, max_bytes: usize) -> Result<String, PlaylistError> {
-        let (id, next_id) = ids;
-        if format::would_exceed_create(&self.playlists, &id, name, max_bytes) {
+        let (id, next_id) = self.peek_id();
+        if format::would_exceed_create(&self.playlists, &id, cleaned, max_bytes) {
             return Err(PlaylistError::TooLarge);
         }
         self.next_id = next_id;
-        self.playlists.push(Playlist { id: id.clone(), name: name.to_string(), is_system: false, tracks: Vec::new() });
+        let name = cleaned.to_string();
+        self.playlists.push(Playlist { id: id.clone(), name, is_system: false, tracks: Vec::new() });
         Ok(id)
     }
 
@@ -337,7 +333,6 @@ impl Inner {
     }
 
     pub(super) fn replay(&mut self, ops: Vec<PendingOp>, max_bytes: usize) -> bool {
-        // Remap provisional IDs so disk playlists are never clobbered.
         let mut id_map: HashMap<String, Option<String>> = HashMap::new();
         let mut changed = false;
         let resolve = |id: &str, map: &HashMap<String, Option<String>>| -> Option<String> {
@@ -349,7 +344,7 @@ impl Inner {
         for op in ops {
             match op {
                 PendingOp::Create { id, name } => {
-                    let made = self.create_again(&id, &name, max_bytes);
+                    let made = self.create_raw(&name, &[], max_bytes);
                     changed |= self.is_kept(made.as_ref().map(|_| true).map_err(|error| *error));
                     id_map.insert(id, made.ok());
                 }
@@ -393,6 +388,7 @@ impl Inner {
         }
         self.ensure_favorites();
         self.sync_next_id();
+        self.exchanged = id_map.into_iter().filter_map(|(early, made)| Some((early, made?))).collect();
         changed
     }
 }
