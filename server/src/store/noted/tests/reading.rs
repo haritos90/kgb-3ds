@@ -88,7 +88,28 @@ fn without_a_packages_number_a_title_tells_what_agrees_or_is_the_newest() {
         for noted in [OLDER, NEWEST, NEWER] {
             assert_eq!(of(noted, number(5, 3)), told(Shown::Installed, "5.3.0", Source::Title), "{noted:?}");
         }
-        assert_eq!(of(OLDER, number(5, 4)), told(Shown::Installed, "5.4.0", Source::Title));
+        // A build may number itself above every release.
+        assert_eq!(of(OLDER, number(5, 4)), told(Shown::Update, "v5.2.0", Source::Record));
+        assert_eq!(of(NEWEST, number(5, 4)), told(Shown::Installed, "v5.3.0", Source::Record));
+        assert_eq!(paddle.after(OLDER, number(5, 4), 2 * DAY_SECONDS), told(Shown::Installed, "5.4.0", Source::Title));
+    }
+}
+
+#[test]
+fn one_number_tells_little_of_an_app_with_several_packages() {
+    let named = |called: &[&str]| Release {
+        called: called.iter().map(ToString::to_string).collect(),
+        ..listed(Some(number(5, 3)))
+    };
+    let linked = Release { ids: vec![0xF_A001, 0xF_A002], ..named(&["Paddle"]) };
+    for release in [named(&["Paddle", "Paddle Link"]), linked] {
+        let paddle = Paddle { card: "reading-packages", origin: &Origin::Table, release: &release };
+        let of = |noted, version| paddle.after(noted, version, 60);
+        for version in [number(1, 0), number(6, 0)] {
+            assert_eq!(of(NEWEST, version), told(Shown::Installed, "v5.3.0", Source::Record), "{version}");
+            assert_eq!(of(OLDER, version), told(Shown::Update, "v5.2.0", Source::Record), "{version}");
+        }
+        assert_eq!(of(OLDER, number(5, 3)), told(Shown::Installed, "5.3.0", Source::Title));
     }
 }
 

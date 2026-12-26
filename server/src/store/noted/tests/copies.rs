@@ -49,14 +49,14 @@ fn an_older_title_beside_the_noted_file_asks_for_no_update_forever() {
 fn the_noted_one_of_two_listed_titles_tells_for_the_app() {
     for origin in origins() {
         let release = Release { ids: vec![0xF_A001, 0xF_A002], ..listed(Some(number(5, 3))) };
-        let of = |own: u16, other: u16| {
+        let of = |noted: (&str, &str), own: u16, other: u16| {
             let card = Card::new("copies-titles", &[]);
-            card.keep(run(&origin, NEWEST));
+            card.keep(run(&origin, noted));
             let linked = Title { id: LINKED, installed: Some(EARLY), ..paddle(other) };
             card.told(&origin, &release, &[linked, Title { installed: Some(LATE), ..paddle(own) }])
         };
-        assert_eq!(of(number(5, 3), number(5, 2)), told(Shown::Installed, "5.3.0", Source::Title));
-        assert_eq!(of(number(5, 2), number(5, 3)), told(Shown::Update, "5.2.0", Source::Title));
+        assert_eq!(of(NEWEST, number(5, 3), number(5, 2)), told(Shown::Installed, "5.3.0", Source::Title));
+        assert_eq!(of(OLDER, number(5, 2), number(5, 3)), told(Shown::Update, "5.2.0", Source::Title));
     }
 }
 

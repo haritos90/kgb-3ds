@@ -129,11 +129,12 @@ pub fn is_told(release: &Release, title: u64, installed: u16) -> bool {
     if title_id::is_dsiware(title) {
         return false;
     }
-    match (release.packed, Version::of_app(installed)) {
-        (Some(packed), _) => installed != packed || is_numbered(release),
-        // Many authors never raise it: a lower one proves nothing.
-        (None, Some(own)) => matches!(beside(&release.version, own), Beside::Same | Beside::Older),
-        (None, None) => false,
+    match release.packed {
+        Some(packed) if installed == packed => is_numbered(release),
+        // The number is of one package: another has its own.
+        Some(_) => release.ids.len() < 2 && release.called.len() < 2,
+        // Many authors never raise it, or number apart.
+        None => Version::of_app(installed).is_some_and(|own| is_named(&release.version, own)),
     }
 }
 
