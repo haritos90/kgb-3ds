@@ -179,6 +179,8 @@ def run(plan):
 
 # What a console without the upload answers.
 NOTHING = {"status": 200, "body": {"received": 0}}
+# And what it answers while its system keyboard is open.
+OPEN = {"status": 200, "body": {"received": 0, "keyboard_open": True}}
 
 
 class WebUploads(unittest.TestCase):
@@ -226,18 +228,30 @@ class WebUploads(unittest.TestCase):
         self.assertEqual(len(got["notices"]), 1)
 
     def test_an_upload_the_console_puts_off_says_why_once_and_goes_on(self):
-        waits = {"status": 503, "body": '{"code":"keyboard_open","error":"unused","fix":"unused"}'}
         got = run({
-            "puts": [waits, waits, {"status": 201}],
-            "fetches": [NOTHING, NOTHING, NOTHING],
+            "puts": [{"status": 201}],
+            "fetches": [OPEN, OPEN, NOTHING],
             "actions": [{"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000}, {"op": "note"}],
             "waitMs": 5000,
         })
         self.assertEqual(got["notes"], [["job_waiting", True]])
         self.assertEqual(got["notices"], ["keyboard_open, fix"])
         self.assertFalse(got["isNoticed"], "the upload went on")
-        self.assertEqual(len([e for e in got["events"] if e["kind"] == "put"]), 3)
+        self.assertEqual([e["kind"] for e in got["events"]], ["fetch", "fetch", "fetch", "put"])
         self.assertEqual(got["ended"][0]["status"], "done")
+
+    def test_the_notice_is_gone_while_an_upload_that_waited_is_sent(self):
+        got = run({
+            "puts": [{"hold": True}],
+            "fetches": [OPEN, NOTHING],
+            "actions": [
+                {"op": "enqueue", "name": "clip.bin", "target": "/clip.bin", "size": 1000},
+                {"op": "rows", "ms": 500},
+                {"op": "rows", "ms": 1000},
+            ],
+        })
+        self.assertEqual([row["waiting"] for row in got["rows"]], [[["/clip.bin", note]] for note in ("job_waiting", "update_starting")])
+        self.assertEqual([row["isNoticed"] for row in got["rows"]], [True, False])
 
     def test_a_folder_dropped_under_the_keyboard_waits_whole_and_goes_on(self):
         files = [["/trip/a.jpg", ["/trip"]], ["/trip/day/b.jpg", ["/trip", "/trip/day"]], ["/trip/c.jpg", ["/trip"]]]

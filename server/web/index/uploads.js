@@ -233,6 +233,7 @@ async function start(j) {
           j.done = received;
         }
         j.note = reconnect ? T.web_resuming : T.update_starting;
+        tellWhy(j, "");
         tick();
         status = await uploadAttempt(j, received);
         break;
