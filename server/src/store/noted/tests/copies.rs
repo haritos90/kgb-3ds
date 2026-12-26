@@ -46,6 +46,48 @@ fn an_older_title_beside_the_noted_file_asks_for_no_update_forever() {
 }
 
 #[test]
+fn a_title_of_an_earlier_release_leaves_the_word_to_the_newest_ones_file() {
+    let path = "/3ds/Paddle.3dsx";
+    for origin in origins() {
+        // Two days before, or the same day.
+        for before in [2 * DAY_SECONDS, 60] {
+            let of = |noted: (&str, &str)| {
+                let card = Card::new("copies-left", &[(path, LATE)]);
+                let first = run(&origin, ("v5.1.0", "2026-03-01"));
+                card.keep(note::Installed { when: LATE - before, ..first });
+                card.keep(note::Installed { placed: card.placed(path), ..run(&origin, noted) });
+                let left = Title { installed: Some(LATE - before), ..paddle(number(5, 1)) };
+                card.told(&origin, &listed(Some(number(5, 3))), &[left])
+            };
+            assert_eq!(of(NEWEST), told(Shown::Installed, NEWEST.0, Source::Record), "{origin:?} {before}");
+            assert_eq!(of(OLDER), told(Shown::Update, OLDER.0, Source::Record), "{origin:?} {before}");
+        }
+    }
+}
+
+#[test]
+fn a_copy_as_it_was_left_speaks_before_a_title_replaced_since() {
+    let path = "/3ds/Paddle.3dsx";
+    for origin in origins() {
+        let card = Card::new("copies-replaced", &[(path, LATE)]);
+        card.keep(run(&origin, OLDER));
+        card.keep(note::Installed { script: "b".into(), placed: card.placed(path), ..run(&origin, NEWEST) });
+        let of = |on: u64| {
+            let title = Title { installed: Some(on), ..paddle(number(5, 2)) };
+            card.told(&origin, &listed(Some(number(5, 3))), &[title])
+        };
+        assert_eq!(of(LATE), told(Shown::Update, "5.2.0", Source::Title), "the older of two that were left");
+        let newest = told(Shown::Installed, NEWEST.0, Source::Record);
+        assert_eq!(of(LATE + 2 * DAY_SECONDS), newest, "{origin:?}");
+        std::fs::remove_file(card.root.join(&path[1..])).unwrap();
+        let card = Card { files: Vec::new(), ..card };
+        let title = Title { installed: Some(LATE + 2 * DAY_SECONDS), ..paddle(number(5, 2)) };
+        let alone = card.told(&origin, &listed(Some(number(5, 3))), &[title]);
+        assert_eq!(alone, told(Shown::Update, "5.2.0", Source::Title));
+    }
+}
+
+#[test]
 fn the_noted_one_of_two_listed_titles_tells_for_the_app() {
     for origin in origins() {
         let release = Release { ids: vec![0xF_A001, 0xF_A002], ..listed(Some(number(5, 3))) };

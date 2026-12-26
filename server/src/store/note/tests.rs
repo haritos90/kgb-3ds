@@ -103,7 +103,10 @@ fn a_titles_look_stays_beside_the_release_it_came_with() {
     assert_eq!(after("1", Some(new)), [(1, new)]);
     assert_eq!(after("1", Some(Stamp::default())), [(1, Stamp::default())], "it could not be read");
     assert_eq!(after("1", Some(new)), [(1, new)]);
-    assert_eq!(after("2", None), [(1, Stamp::default())]);
+    assert_eq!(after("2", None), [(1, Stamp::LEFT)]);
+    assert_eq!(after("2", None), [(1, Stamp::LEFT)], "nor is it the newest one's the second time");
+    let mark = Mark { when: 5, stamp: Stamp::LEFT };
+    assert!([None, Some(5)].iter().all(|on| !mark.is_of(Stamp { number: Some(16), installed: *on })));
 }
 
 #[test]

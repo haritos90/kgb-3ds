@@ -26,6 +26,9 @@ pub struct Mark {
 }
 
 impl Stamp {
+    /// An earlier release's copy: no title was installed in 1970.
+    pub(super) const LEFT: Stamp = Stamp { number: None, installed: Some(0) };
+
     /// Reads the title `id`.
     pub fn read(fs: &dyn Fs, system: &dyn Titles, id: u64) -> Stamp {
         let number = system.installed_version(id, title_id::media_for(id));

@@ -77,13 +77,20 @@ impl NotedApp {
         apps.collect()
     }
 
-    /// Its oldest run still there, and what shows it.
-    fn here(&self, has_title: &dyn Fn(Mark, u64) -> bool) -> Option<(&Run, Proof)> {
-        self.runs.iter().find_map(|run| {
-            let title = run.titles.iter().find(|(title, mark)| has_title(*mark, *title));
-            let path = || run.path.clone().map(Proof::Path);
-            Some((run, title.map(|(title, _)| Proof::Title(*title)).or_else(path)?))
-        })
+    /// Its oldest run there, what shows it, whether as left.
+    fn here(
+        &self,
+        has_title: &dyn Fn(Mark, u64) -> bool,
+        is_as_left: &dyn Fn(Mark, u64) -> bool,
+    ) -> Option<(&Run, Proof, bool)> {
+        let title = |run: &Run, is_it: &dyn Fn(Mark, u64) -> bool| {
+            let mut titles = run.titles.iter().filter(|(title, mark)| has_title(*mark, *title));
+            titles.find(|(title, mark)| is_it(*mark, *title)).map(|(title, _)| Proof::Title(*title))
+        };
+        let own = |run: &Run| title(run, is_as_left).or_else(|| run.path.clone().map(Proof::Path));
+        // A title changed since silences no copy that was not.
+        let as_left = self.runs.iter().find_map(|run| Some((run, own(run)?, true)));
+        as_left.or_else(|| self.runs.iter().find_map(|run| Some((run, title(run, &|_, _| true)?, false))))
     }
 }
 
@@ -176,7 +183,10 @@ fn correct(
     let mut told = Vec::new();
     for app in apps {
         let release = app.release;
-        let Some((run, proof)) = app.here(&|mark, id| has_title(release, mark, id)) else { continue };
+        let is_as_left = |mark: Mark, id| titles::family(look.rows, id).is_none_or(|title| mark.is_of(times.of(title)));
+        let here = app.here(&|mark, id| has_title(release, mark, id), &is_as_left);
+        // Its own copy speaks, whatever others stand beside it.
+        let Some((run, proof, is_own)) = here else { continue };
         let place = found.binary_search_by_key(&release, |app| app.release);
         // The program was not placed by the note's runs.
         if !run.has_program && place.is_ok_and(|at| found[at].proofs.iter().any(shows_program)) {
@@ -185,8 +195,6 @@ fn correct(
         let every = place.ok().map(|at| found.remove(at));
         let (proofs, readiness) = every.as_ref().map_or_default(|app| (app.proofs.clone(), app.readiness));
         let title = if let Proof::Title(id) = proof { titles::family(look.rows, id) } else { None };
-        // Its own copy speaks, whatever others stand beside it.
-        let is_own = title.is_none_or(|title| run.is_own(title.id, times.of(title)));
         // The table may not name the title its script installs.
         let read = every.filter(|_| !is_own).or_else(|| look.alone(release, &proof));
         let both = Beyond { version: is_own, standing: is_own };
