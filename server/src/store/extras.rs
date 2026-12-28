@@ -1,5 +1,6 @@
 //! Parsers and verifiers for optional store extras and retro ranks.
 
+pub mod index;
 pub mod shard;
 
 use std::error::Error;
@@ -84,6 +85,14 @@ pub(crate) fn sha256_matches(bytes: &[u8], expected: &[u8; 32]) -> bool {
     Sha256::digest(bytes).as_slice() == expected
 }
 
+/// Checks `bytes` against an optional expected SHA-256 digest.
+pub(crate) fn check_optional_sha256(bytes: &[u8], expected: Option<&[u8; 32]>) -> Result<(), ExtrasError> {
+    match expected {
+        Some(want) if !sha256_matches(bytes, want) => Err(ExtrasError::HashMismatch),
+        _ => Ok(()),
+    }
+}
+
 /// Whether `commit` is a 40-digit ASCII hex commit SHA.
 pub(crate) fn is_commit_sha(commit: &str) -> bool {
     commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -91,6 +100,17 @@ pub(crate) fn is_commit_sha(commit: &str) -> bool {
 
 /// Parses a canonical non-negative base-10 `u32`.
 pub(crate) fn parse_canon_u32(text: &str) -> Option<u32> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if text.len() > 1 && text.starts_with('0') {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// Parses a canonical non-negative base-10 `u64`.
+pub(crate) fn parse_canon_u64(text: &str) -> Option<u64> {
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
@@ -114,6 +134,11 @@ pub(crate) fn is_slug_ascii(text: &str, max_len: usize) -> bool {
 /// Whether `text` is an uppercase 16-hex Title ID.
 pub(crate) fn is_title_id(text: &str) -> bool {
     text.len() == 16 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
+}
+
+/// Whether `text` is an uppercase 4-char game serial code.
+pub(crate) fn is_code4(text: &str) -> bool {
+    text.len() == 4 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'Z'))
 }
 
 #[cfg(test)]
