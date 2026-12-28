@@ -66,6 +66,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "clock",
             "diag",
             "ds",
+            "emu",
             "files",
             "firm",
             "games",

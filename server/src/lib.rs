@@ -21,6 +21,7 @@ pub mod dav;
 pub mod diag;
 pub mod ds;
 pub mod dump;
+pub mod emu;
 pub mod failure;
 pub mod file_type;
 pub mod files;
