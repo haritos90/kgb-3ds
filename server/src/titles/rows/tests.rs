@@ -292,32 +292,66 @@ fn ds_gba_and_older_games_have_sections_of_their_own() {
 }
 
 #[test]
-fn a_game_file_names_the_forwarders_that_start_it() {
-    let starter = |id: u64, name: &str, game: &str| Title {
-        starts: Some(forwarder::starts(game.into())),
+fn paired_home_icons_fold_their_backing_rom_and_keep_every_icon_and_lone_rom() {
+    use crate::platform::{CoreInfo, CoreMode, Probed, Runner};
+    let starter = |id: u64, name: &str, probed: Probed| Title {
+        product: "CTR-H-TEST01".into(),
+        starts: Some(forwarder::probed(probed)),
         ..title(id, 1, name, 0)
     };
+    let own = |key: &str| Runner::Core(CoreInfo { key: key.into(), version: Some(1), mode: CoreMode::Own });
+    let mut broken = starter(0x0004_0000_0FF4_0200, "Puzzle Town", Probed::card("/roms/nds/Puzzle Town.nds".into()));
+    broken.starts =
+        Some(Arc::new(Starts { path: "/roms/nds/Puzzle Town.nds".into(), is_there: Some(false), ..Starts::default() }));
     let titles = vec![
-        starter(0x0004_0000_0FF4_0100, "Star Racer", "/ROMS/nds/star racer.nds"),
+        // Two DS icons start the same ROM across cases.
+        starter(0x0004_0000_0FF4_0100, "Star Racer", Probed::card("/ROMS/nds/star racer.nds".into())),
         Title {
             media: Some(Media::Nand),
-            ..starter(0x0004_8004_4B5A_5A41, "Star Racer DSi", "/roms/nds/Star Racer.nds")
+            ..starter(0x0004_8004_4B5A_5A41, "Star Racer DSi", Probed::card("/roms/nds/Star Racer.nds".into()))
         },
-        starter(0x0004_0000_0FF4_0200, "Puzzle Town", "/roms/nds/Puzzle Town.nds"),
+        broken,
+        // Two retro icons start the same GB Color ROM.
+        starter(
+            0x0004_0000_0931_0100,
+            "Pocket Lantern Blue",
+            Probed { path: "/ROMS/GB/pocket lantern.gbc".into(), runner: own("gambatte") },
+        ),
+        starter(
+            0x0004_0000_0931_0101,
+            "Pocket Lantern Grey",
+            Probed { path: "/roms/gb/Pocket Lantern.gbc".into(), runner: own("gambatte") },
+        ),
+        // A bundled Red Viper icon folds no SD ROM.
+        starter(0x0004_0000_0931_0200, "Star Volley Icon", Probed { path: String::new(), runner: Runner::RedViper }),
     ];
-    let roms =
-        [rom("/roms/nds/Star Racer.nds", RomKind::Ds, "STARRACER", 64), rom("/gba/Gem.gba", RomKind::Gba, "GEM", 8)];
+    let roms = [
+        rom("/roms/nds/Star Racer.nds", RomKind::Ds, "STARRACER", 64),
+        rom("/gba/Gem.gba", RomKind::Gba, "GEM", 8),
+        rom("/roms/gb/Pocket Lantern.gbc", RomKind::Retro(System::Gbc), "", 4),
+        rom("/roms/nes/Star Quest.nes", RomKind::Retro(System::Nes), "", 2),
+        rom("/roms/vb/Star Volley.vb", RomKind::Retro(System::Vb), "", 3),
+    ];
     let found = rows(families(titles), Vec::new(), &[], &roms, &[], Order::default());
-    let icons = |at: &str| {
-        found.iter().find_map(|row| match row {
-            Row::Rom { rom, icons } if rom.path == at => Some(icons.to_vec()),
-            _ => None,
-        })
-    };
-    assert_eq!(icons("/roms/nds/Star Racer.nds"), Some(vec!["Star Racer".to_string(), "Star Racer DSi".into()]));
-    assert_eq!(icons("/gba/Gem.gba"), Some(Vec::new()));
-    let sections = |section: Section| found.iter().filter(|row| row.section() == section).count();
-    assert_eq!((sections(Section::DsGames), sections(Section::Homebrew)), (5, 0));
+    let expected = [
+        "DsGames 3",
+        "Puzzle Town",
+        "Star Racer",
+        "Star Racer DSi",
+        "GbaGames 1",
+        "Gem rom",
+        "RetroGames 5",
+        "Pocket Lantern Blue",
+        "Pocket Lantern Grey",
+        "Star Quest rom",
+        "Star Volley rom",
+        "Star Volley Icon",
+    ];
+    assert_eq!(names(&found), expected);
+    assert_eq!(counts(&found), [9, 0, 3, 1, 5, 0, 0]);
+    let has_rom = |at: &str| found.iter().any(|row| matches!(row, Row::Rom { rom, .. } if rom.path == at));
+    assert!(!has_rom("/roms/nds/Star Racer.nds") && !has_rom("/roms/gb/Pocket Lantern.gbc"));
+    assert!(has_rom("/gba/Gem.gba") && has_rom("/roms/nes/Star Quest.nes") && has_rom("/roms/vb/Star Volley.vb"));
 }
 
 #[test]

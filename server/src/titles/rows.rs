@@ -12,6 +12,8 @@ use crate::config::{Filter, Order, SortKey};
 use crate::firm::{self, Firm};
 use crate::homebrew::Release;
 use crate::homebrew::standing::{self, Named, Standing};
+use crate::paths;
+use crate::platform::Starts;
 use crate::roms::{Rom, Scanned, Shelf};
 use crate::title_id::Kind;
 
@@ -311,11 +313,16 @@ pub fn rows(
         Row::Firm { firm: Arc::new(firm.clone()), news }
     });
     let (app_news, file_news): (Vec<News>, Vec<News>) = (app_news.collect(), file_news.collect());
-    let icons = |rom: &Rom| -> Arc<[String]> {
-        let starts = |family: &&Family| family.starts().is_some_and(|starts| forwarder::holds(&rom.path, &starts.path));
-        families.iter().filter(starts).map(|family| family.name.clone()).collect()
+    let is_started = |rom: &Rom| {
+        families.iter().any(|family| {
+            family.starts().and_then(Starts::card_path).is_some_and(|path| paths::is_same(&rom.path, path))
+        })
     };
-    let rom_rows: Vec<Row> = roms.iter().map(|rom| Row::Rom { rom: Arc::clone(rom), icons: icons(rom) }).collect();
+    let rom_rows: Vec<Row> = roms
+        .iter()
+        .filter(|rom| !is_started(rom))
+        .map(|rom| Row::Rom { rom: Arc::clone(rom), icons: Arc::default() })
+        .collect();
     let titles = families.into_iter().zip(app_news).map(|(family, news)| Row::Title { family: Arc::new(family), news });
     let files = files.into_iter().zip(file_news).map(|(file, news)| Row::File { file: Arc::new(file), news });
     let mut listed: Vec<Row> = titles.chain(files).chain(firm_rows).chain(rom_rows).collect();
