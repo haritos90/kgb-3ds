@@ -3,8 +3,8 @@
 use std::cmp::Ordering;
 
 use super::super::shard::{MAX_SHOTS, ShotFolder, ShotPointer};
-use super::super::{ExtrasError, check_optional_sha256, is_code4, is_title_id, parse_canon_u32};
-use super::gzip::decompress_gzip_bounded;
+use super::super::{ExtrasError, is_code4, is_title_id, parse_canon_u32, split_cols};
+use super::gzip::decompress_gzip_utf8;
 
 /// Maximum compressed size allowed for a shots table.
 pub const MAX_SHOTS_PACKED_BYTES: usize = 131_072;
@@ -43,6 +43,8 @@ pub struct ShotsTable {
 
 impl ShotsTable {
     /// Parses an unpacked `3ds.shots.tsv` table.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_3ds_tsv(text: &str) -> Result<ShotsTable, ExtrasError> {
         if text.len() > MAX_SHOTS_RAW_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -54,13 +56,9 @@ impl ShotsTable {
         let mut rows = Vec::new();
         let mut prev: Option<u64> = None;
         for line in lines {
-            let mut cols = line.split('\t');
-            let title_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-            let folder_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-            let count_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-            if cols.next().is_some() {
-                return Err(ExtrasError::MalformedRow);
-            }
+            let mut cols = [""; 3];
+            split_cols(line, &mut cols)?;
+            let [title_col, folder_col, count_col] = cols;
             let title_id = parse_title_id_u64(title_col)?;
             check_order(prev.as_ref(), &title_id)?;
             prev = Some(title_id);
@@ -71,14 +69,16 @@ impl ShotsTable {
     }
 
     /// Decompresses, optionally verifies SHA-256, and parses `3ds.shots.tsv.gz`.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_3ds_gz(packed: &[u8], expected_raw_sha256: Option<&[u8; 32]>) -> Result<ShotsTable, ExtrasError> {
-        let raw = decompress_gzip_bounded(packed, MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES)?;
-        check_optional_sha256(&raw, expected_raw_sha256)?;
-        let text = std::str::from_utf8(&raw).map_err(|_| ExtrasError::InvalidUtf8)?;
-        ShotsTable::parse_3ds_tsv(text)
+        let text = decompress_gzip_utf8(packed, MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES, expected_raw_sha256)?;
+        ShotsTable::parse_3ds_tsv(&text)
     }
 
     /// Parses an unpacked `dsi.shots.tsv` table.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_dsi_tsv(text: &str) -> Result<ShotsTable, ExtrasError> {
         if text.len() > MAX_SHOTS_RAW_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -90,14 +90,9 @@ impl ShotsTable {
         let mut rows = Vec::new();
         let mut prev: Option<[u8; 4]> = None;
         for line in lines {
-            let mut cols = line.split('\t');
-            let code_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-            let folder_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-            let count_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-            let title_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-            if cols.next().is_some() {
-                return Err(ExtrasError::MalformedRow);
-            }
+            let mut cols = [""; 4];
+            split_cols(line, &mut cols)?;
+            let [code_col, folder_col, count_col, title_col] = cols;
             let code = parse_code4(code_col)?;
             check_order(prev.as_ref(), &code)?;
             prev = Some(code);
@@ -109,14 +104,15 @@ impl ShotsTable {
     }
 
     /// Decompresses, optionally verifies SHA-256, and parses `dsi.shots.tsv.gz`.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_dsi_gz(packed: &[u8], expected_raw_sha256: Option<&[u8; 32]>) -> Result<ShotsTable, ExtrasError> {
-        let raw = decompress_gzip_bounded(packed, MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES)?;
-        check_optional_sha256(&raw, expected_raw_sha256)?;
-        let text = std::str::from_utf8(&raw).map_err(|_| ExtrasError::InvalidUtf8)?;
-        ShotsTable::parse_dsi_tsv(text)
+        let text = decompress_gzip_utf8(packed, MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES, expected_raw_sha256)?;
+        ShotsTable::parse_dsi_tsv(&text)
     }
 
     /// Binary-searches for `key` and returns its screenshot pointer.
+    #[optimize(size)]
     pub fn lookup(&self, key: &str) -> Option<ShotPointer> {
         match &self.kind {
             ShotsKind::ThreeDs(rows) => {

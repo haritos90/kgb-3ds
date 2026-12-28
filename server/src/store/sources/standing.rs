@@ -81,6 +81,7 @@ impl PartialEq for Here {
 
 impl Here {
     /// What `rows` tell beside `noted`.
+    #[optimize(size)]
     pub fn of(rows: &[Row], noted: &NotedApps) -> Here {
         let id = |row: &Row| if let Row::Title { family, .. } = row { Some(family.id) } else { None };
         let is_homebrew = |row: &Row| row.section() == Section::Homebrew;
@@ -121,6 +122,7 @@ fn paths(release: &Release) -> impl Iterator<Item = String> {
 }
 
 /// The signed app each of `apps` would pass for.
+#[optimize(size)]
 pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
     let (mut names, mut titles, mut files) = (HashMap::new(), HashMap::new(), HashMap::new());
     for (at, release) in signed.iter().enumerate() {
@@ -146,6 +148,7 @@ pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
 }
 
 /// Files here that `apps` name, folded, app by app.
+#[optimize(size)]
 fn there(placed: &Placed, rows: &[Row], apps: &[Release]) -> Vec<(usize, String)> {
     let path = |row: &Row| if let Row::File { file, .. } = row { Some(folded(&file.path)) } else { None };
     let scanned: HashSet<String> = rows.iter().filter_map(path).collect();

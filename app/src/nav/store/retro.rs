@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::store::catalog::bookmarks;
 use server::store::catalog::sync::WebFetcher;
-use server::store::catalog::sync::loader::{PlatformBundle, PlatformLoad, load_platform_catalog};
+use server::store::catalog::sync::loader::{PlatformBundle, PlatformLoad, load_platform_catalog, stop_on};
 use server::store::catalog::{
     BookmarkKey, Bookmarks, CatalogEntryRef, MAX_BOOKMARKS, Query, ShelfId, ShelfKind, ShelfSummary, StorePlatform,
     StoreSort,
@@ -155,7 +155,7 @@ impl Retro {
             self.refresh = None;
         }
         let job = move || {
-            let stop_check = || stop.load(Ordering::Acquire);
+            let stop_check = stop_on(&stop);
             let loaded = if force_network {
                 let web = WebFetcher::from_system(plat.as_ref());
                 load_platform_catalog(&sync, sd.as_ref(), Some(&web), platform, true, &stop_check)
@@ -252,7 +252,7 @@ impl Retro {
         if let Some(Some(updated)) = self.bm_lane.take() {
             self.bookmarks = updated;
         }
-        reading::flush_bookmarks(app, self.bm_queue.drain(..));
+        reading::flush_bookmarks(app, std::mem::take(&mut self.bm_queue));
     }
 
     #[optimize(size)]
@@ -456,6 +456,7 @@ impl Retro {
         self.entry_at(at).map(|entry| retro_card::row(entry, self.sort, self.is_bookmarked(entry.key())))
     }
 
+    #[optimize(size)]
     pub fn detail(&self, at: usize, is_old_3ds: bool) -> Option<GameDetail> {
         let LoadState::Ready(bundle) = &self.state else { return None };
         let entry = self.entry_at(at)?;
@@ -467,6 +468,7 @@ impl Retro {
         Some(retro_card::detail(entry, self.platform, &bundle.view, active, marked, is_old_3ds))
     }
 
+    #[optimize(size)]
     pub fn detail_for(&self, key: &str, is_old_3ds: bool) -> Option<GameDetail> {
         self.detail(self.place_of(key)?, is_old_3ds)
     }

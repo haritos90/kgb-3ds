@@ -3,8 +3,8 @@
 use std::cmp::Ordering;
 use std::mem::size_of;
 
-use super::index::decompress_gzip_bounded;
-use super::{ExtrasError, check_optional_sha256, parse_canon_u32};
+use super::index::decompress_gzip_utf8;
+use super::{ExtrasError, parse_canon_u32, split_cols};
 
 /// Maximum compressed bytes allowed for a ranks table.
 pub const MAX_RANKS_PACKED_BYTES: usize = 262_144;
@@ -104,6 +104,8 @@ pub struct RanksTable {
 
 impl RanksTable {
     /// Auto-detects schema header and parses an unpacked ranks TSV.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_tsv(text: &str) -> Result<RanksTable, ExtrasError> {
         if text.len() > MAX_RANKS_RAW_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -145,14 +147,15 @@ impl RanksTable {
     }
 
     /// Decompresses, optionally verifies SHA-256, and parses a `.ranks.tsv.gz`.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_gz(packed: &[u8], expected_raw_sha256: Option<&[u8; 32]>) -> Result<RanksTable, ExtrasError> {
-        let raw = decompress_gzip_bounded(packed, MAX_RANKS_PACKED_BYTES, MAX_RANKS_RAW_BYTES)?;
-        check_optional_sha256(&raw, expected_raw_sha256)?;
-        let text = std::str::from_utf8(&raw).map_err(|_| ExtrasError::InvalidUtf8)?;
-        RanksTable::parse_tsv(text)
+        let text = decompress_gzip_utf8(packed, MAX_RANKS_PACKED_BYTES, MAX_RANKS_RAW_BYTES, expected_raw_sha256)?;
+        RanksTable::parse_tsv(&text)
     }
 
     /// Binary-searches for `game_key` and returns its unified metrics.
+    #[optimize(size)]
     pub fn lookup(&self, game_key: &str) -> Option<RankEntry> {
         let pos = self.rows.binary_search_by(|row| row.key(&self.keys).cmp(game_key)).ok()?;
         self.rows.get(pos).map(|row| row.unpack(&self.keys))
@@ -179,18 +182,12 @@ impl RanksTable {
     }
 }
 
+#[optimize(size)]
+#[inline(never)]
 fn parse_retro_rank_row(line: &str) -> Result<(&str, PackedRank), ExtrasError> {
-    let mut cols = line.split('\t');
-    let key = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let game_id_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let players_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let ach_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let points_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let ratio_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let hc_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 7];
+    split_cols(line, &mut cols)?;
+    let [key, game_id_col, players_col, ach_col, points_col, ratio_col, hc_col] = cols;
 
     let ra_game_id = parse_canon_u32(game_id_col).ok_or(ExtrasError::MalformedRow)?;
     if ra_game_id == 0 {
@@ -232,19 +229,12 @@ fn parse_retro_rank_row(line: &str) -> Result<(&str, PackedRank), ExtrasError> {
     ))
 }
 
+#[optimize(size)]
+#[inline(never)]
 fn parse_extras_rank_row(line: &str) -> Result<(&str, PackedRank), ExtrasError> {
-    let mut cols = line.split('\t');
-    let key = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let pop_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let critic_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let players_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let ach_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let points_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let ratio_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let badges_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 8];
+    split_cols(line, &mut cols)?;
+    let [key, pop_col, critic_col, players_col, ach_col, points_col, ratio_col, badges_col] = cols;
 
     let pop_rank = parse_opt_u32(pop_col)?;
     if pop_rank == Some(0) {

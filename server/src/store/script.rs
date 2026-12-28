@@ -168,6 +168,7 @@ fn is_project(text: &str) -> bool {
 
 impl Step {
     /// Reads a step of `kind`; `fields` alternates names and values.
+    #[optimize(size)]
     pub fn parse(kind: &str, fields: &[String]) -> Result<Step, Fault> {
         let fields = Fields { kind, fields };
         let path = |name: &str| place::file(fields.need(name)?);

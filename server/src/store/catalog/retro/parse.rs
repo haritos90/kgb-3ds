@@ -1,6 +1,6 @@
 //! TSV header, row and scalar parsers for compact retro tables.
 
-use super::super::super::extras::{ExtrasError, is_slug_ascii, parse_canon_u32, parse_canon_u64};
+use super::super::super::extras::{ExtrasError, heapsort_by, is_slug_ascii, parse_canon_u32, parse_canon_u64};
 use super::super::super::words::{MOST_NAME_BYTES, is_hidden};
 use super::super::url::is_safe_https_url;
 use super::{
@@ -47,6 +47,7 @@ struct Columns {
 }
 
 impl Columns {
+    #[optimize(size)]
     #[inline(never)]
     fn parse(header: &str, platform: &str) -> Result<Columns, ExtrasError> {
         let trimmed = header.trim_start_matches(BYTE_ORDER_MARK).trim_end_matches('\r');
@@ -125,6 +126,7 @@ impl Columns {
     }
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn parse_tsv_into(platform: &str, text: &str) -> Result<(String, Vec<PackedRetroRow>), ExtrasError> {
     if text.len() > MAX_RETRO_RAW_BYTES {
@@ -148,18 +150,20 @@ pub(super) fn parse_tsv_into(platform: &str, text: &str) -> Result<(String, Vec<
     Ok((arena, rows))
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn has_duplicate_keys(arena: &str, rows: &[PackedRetroRow]) -> bool {
     if rows.len() < 2 {
         return false;
     }
     let mut order: Vec<usize> = (0..rows.len()).collect();
-    order.sort_unstable_by(|lhs, rhs| cmp_ascii_lower(rows[*lhs].field(arena, F_KEY), rows[*rhs].field(arena, F_KEY)));
+    heapsort_by(&mut order, |lhs, rhs| cmp_ascii_lower(rows[*lhs].field(arena, F_KEY), rows[*rhs].field(arena, F_KEY)));
     order
         .windows(2)
         .any(|pair| rows[pair[0]].field(arena, F_KEY).eq_ignore_ascii_case(rows[pair[1]].field(arena, F_KEY)))
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn parse_row(
     line: &str,
@@ -232,6 +236,7 @@ fn parse_row(
     PackedRetroRow::push_into(arena, out, &fields, &scalars)
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn validate_row_fields(fields: &[&str; FIELD_COUNT]) -> Result<(), ExtrasError> {
     validate_row_key(fields[F_KEY])?;
@@ -274,6 +279,7 @@ fn validate_clean_text(text: &str, required: bool, max_bytes: usize) -> Result<(
     Ok(())
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn parse_opt_year(text: &str) -> Result<Option<u16>, ExtrasError> {
     if text.is_empty() {

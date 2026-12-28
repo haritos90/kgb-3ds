@@ -5,7 +5,7 @@ use std::io;
 use sha2::{Digest, Sha256};
 
 use super::super::super::extras::shard::{MAX_SHARD_COMPRESSED_BYTES, Shard, ShardCache, ShardManifest};
-use super::super::super::extras::{parse_canon_u32, sha256_matches};
+use super::super::super::extras::{heapsort_by, parse_canon_u32, sha256_matches, split_cols};
 use super::{StoreCacheFs, is_valid_platform_key, parse_bucket_hex, read_bounded, remove_if_exists, write_atomic};
 use crate::card::FOLDER_ENTRIES_MAX;
 use crate::failure::Failure;
@@ -22,6 +22,7 @@ struct LruEntry {
     bytes: usize,
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn store_verified_shard(
     cache: &StoreCacheFs,
@@ -64,6 +65,7 @@ pub(super) fn store_verified_shard(
     Ok(())
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn load_verified_shard<'a>(
     cache: &StoreCacheFs,
@@ -109,12 +111,14 @@ pub(super) fn load_verified_shard<'a>(
     Ok(shard_cache.lookup_verified(platform, bucket, expected_sha256))
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn tracked_bytes(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<usize> {
     let entries = load_lru(cache, fs)?;
     Ok(entries.iter().map(|entry| entry.bytes).sum())
 }
 
+#[optimize(size)]
 fn verify_sd_shard(
     manifest: Option<&ShardManifest>,
     platform: &str,
@@ -132,6 +136,7 @@ fn verify_sd_shard(
     (shard.platform() == platform).then_some(shard)
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn evict_other_entries(
     cache: &StoreCacheFs,
@@ -167,6 +172,7 @@ fn evict_other_entries(
     Ok(evicted)
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn evict_to_budget(cache: &StoreCacheFs, fs: &dyn Fs, entries: &mut Vec<LruEntry>) -> io::Result<bool> {
     let mut total: usize = entries.iter().fold(0usize, |acc, entry| acc.saturating_add(entry.bytes));
@@ -182,6 +188,7 @@ fn evict_to_budget(cache: &StoreCacheFs, fs: &dyn Fs, entries: &mut Vec<LruEntry
     Ok(evicted)
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn drop_corrupt_shard(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, path: &str) -> io::Result<()> {
     remove_if_exists(fs, path)?;
@@ -194,6 +201,7 @@ fn drop_corrupt_shard(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket:
     Ok(())
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn touch_lru(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, bytes: usize) -> io::Result<()> {
     let mut entries = load_lru(cache, fs)?;
@@ -215,6 +223,7 @@ fn touch_lru(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, byte
     Ok(())
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn load_lru(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntry>> {
     let path = cache.shard_lru_path();
@@ -238,6 +247,7 @@ fn load_lru(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntry>> {
     }
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn reconcile_from_disk(cache: &StoreCacheFs, fs: &dyn Fs, had_lru_file: bool) -> io::Result<Vec<LruEntry>> {
     let mut entries = scan_desc_shards(cache, fs)?;
@@ -256,6 +266,7 @@ fn discard_kept(fs: &dyn Fs, path: &str) {
     remove_if_exists(fs, path).ok();
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn save_lru(cache: &StoreCacheFs, fs: &dyn Fs, entries: &[LruEntry]) -> io::Result<()> {
     let mut out = String::with_capacity(entries.len() * 20);
@@ -270,6 +281,7 @@ fn save_lru(cache: &StoreCacheFs, fs: &dyn Fs, entries: &[LruEntry]) -> io::Resu
     write_atomic(fs, &cache.shard_lru_path(), out.as_bytes())
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn scan_desc_shards(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntry>> {
     let desc_root = format!("{}/desc", cache.root());
@@ -316,7 +328,7 @@ fn scan_desc_shards(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntr
             found.push((mtime, LruEntry { platform: platform.clone(), bucket, bytes }));
         }
     }
-    found.sort_unstable_by(|lhs, rhs| {
+    heapsort_by(&mut found, |lhs, rhs| {
         lhs.0
             .cmp(&rhs.0)
             .then_with(|| lhs.1.platform.cmp(&rhs.1.platform))
@@ -331,16 +343,16 @@ fn push_hex_byte(out: &mut String, byte: u8) {
     out.push(HEX[usize::from(byte & 0x0F)] as char);
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn parse_lru(text: &str) -> Option<Vec<LruEntry>> {
     let mut entries: Vec<LruEntry> = Vec::new();
     for line in text.lines() {
-        let mut cols = line.split('\t');
-        let (Some(platform), Some(bucket_col), Some(bytes_col), None) =
-            (cols.next(), cols.next(), cols.next(), cols.next())
-        else {
+        let mut cols = [""; 3];
+        if split_cols(line, &mut cols).is_err() {
             return None;
-        };
+        }
+        let [platform, bucket_col, bytes_col] = cols;
         if !is_valid_platform_key(platform) {
             return None;
         }

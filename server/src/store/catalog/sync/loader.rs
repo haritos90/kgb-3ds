@@ -1,5 +1,7 @@
 //! High-level off-thread loaders for retro catalogs, descriptions, and screenshots.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::super::super::details::Shot;
 use super::super::super::extras::collections::{Collection, MAX_CUSTOM_COLLECTIONS};
 use super::super::super::extras::index::StoreIndex;
@@ -75,7 +77,14 @@ impl StoreSync {
     }
 }
 
+/// Builds a shared cancellation check from `stop`.
+#[optimize(size)]
+pub fn stop_on(stop: &AtomicBool) -> impl Fn() -> bool + '_ {
+    move || stop.load(Ordering::Acquire)
+}
+
 /// Whether `err` indicates no network or unreachable connectivity.
+#[optimize(size)]
 fn is_offline(err: &SyncError) -> bool {
     matches!(err, SyncError::Network(inner) if matches!(
         inner.as_ref(),
@@ -176,10 +185,12 @@ fn sync_platform(
     PlatformLoad::Ready(build_bundle(platform, &tables, ranks.as_ref(), cols))
 }
 
+#[optimize(size)]
 fn classify_load_err(err: &SyncError) -> PlatformLoad {
     if is_offline(err) { PlatformLoad::Offline } else { PlatformLoad::Failed }
 }
 
+#[optimize(size)]
 fn load_cached_ranks_for(
     sync: &StoreSync,
     fs: &dyn Fs,
@@ -191,6 +202,7 @@ fn load_cached_ranks_for(
         .find_map(|sys| sync.load_cached_ranks(fs, index, sys).ok().flatten())
 }
 
+#[optimize(size)]
 fn ensure_ranks_for(
     sync: &StoreSync,
     fs: &dyn Fs,
@@ -226,6 +238,7 @@ fn build_bundle(
 }
 
 /// Ensures verified `StoreIndex` from cache first, then network.
+#[optimize(size)]
 fn ensure_store_index(
     sync: &StoreSync,
     fs: &dyn Fs,

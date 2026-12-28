@@ -5,6 +5,7 @@ pub mod index;
 pub mod ranks;
 pub mod shard;
 
+use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt;
 
@@ -64,6 +65,7 @@ impl fmt::Display for ExtrasError {
 impl Error for ExtrasError {}
 
 /// Parses a 64-character ASCII hex SHA-256 digest.
+#[optimize(size)]
 pub(crate) fn parse_sha256_hex(text: &str) -> Option<[u8; 32]> {
     let bytes = text.as_bytes();
     if bytes.len() != 64 {
@@ -89,6 +91,7 @@ fn hex_nibble(byte: u8) -> Option<u8> {
 }
 
 /// Whether `bytes` matches `expected` SHA-256 digest.
+#[optimize(size)]
 pub(crate) fn sha256_matches(bytes: &[u8], expected: &[u8; 32]) -> bool {
     Sha256::digest(bytes).as_slice() == expected
 }
@@ -107,6 +110,7 @@ pub(crate) fn is_commit_sha(commit: &str) -> bool {
 }
 
 /// Parses a canonical non-negative base-10 `u32`.
+#[optimize(size)]
 pub(crate) fn parse_canon_u32(text: &str) -> Option<u32> {
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
@@ -118,6 +122,7 @@ pub(crate) fn parse_canon_u32(text: &str) -> Option<u32> {
 }
 
 /// Parses a canonical non-negative base-10 `u64`.
+#[optimize(size)]
 pub(crate) fn parse_canon_u64(text: &str) -> Option<u64> {
     if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
@@ -147,6 +152,59 @@ pub(crate) fn is_title_id(text: &str) -> bool {
 /// Whether `text` is an uppercase 4-char game serial code.
 pub(crate) fn is_code4(text: &str) -> bool {
     text.len() == 4 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'Z'))
+}
+
+/// Splits `line` into exactly `out.len()` tab-separated fields.
+#[optimize(size)]
+#[inline(never)]
+pub(crate) fn split_cols<'a>(line: &'a str, out: &mut [&'a str]) -> Result<(), ExtrasError> {
+    let mut cols = line.split('\t');
+    for slot in out.iter_mut() {
+        *slot = cols.next().ok_or(ExtrasError::MalformedRow)?;
+    }
+    if cols.next().is_some() {
+        return Err(ExtrasError::MalformedRow);
+    }
+    Ok(())
+}
+
+/// Iterative in-place heapsort keeping binary size small on cold paths.
+#[optimize(size)]
+pub(crate) fn heapsort_by<T, F: FnMut(&T, &T) -> Ordering>(slice: &mut [T], mut cmp: F) {
+    let len = slice.len();
+    if len < 2 {
+        return;
+    }
+    for start in (0..len / 2).rev() {
+        sift_down(slice, start, len, &mut cmp);
+    }
+    for end in (1..len).rev() {
+        slice.swap(0, end);
+        sift_down(slice, 0, end, &mut cmp);
+    }
+}
+
+#[optimize(size)]
+fn sift_down<T, F: FnMut(&T, &T) -> Ordering>(slice: &mut [T], mut root: usize, end: usize, cmp: &mut F) {
+    loop {
+        let left = root * 2 + 1;
+        if left >= end {
+            break;
+        }
+        let mut swap = root;
+        if cmp(&slice[swap], &slice[left]).is_lt() {
+            swap = left;
+        }
+        let right = left + 1;
+        if right < end && cmp(&slice[swap], &slice[right]).is_lt() {
+            swap = right;
+        }
+        if swap == root {
+            break;
+        }
+        slice.swap(root, swap);
+        root = swap;
+    }
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ mod index;
 mod ranks;
 mod shard;
 
-use super::ExtrasError;
+use super::{ExtrasError, heapsort_by, split_cols};
 
 #[test]
 fn extras_error_display_uses_snake_case_keys() {
@@ -35,4 +35,22 @@ fn extras_error_display_uses_snake_case_keys() {
             "unexpected display key for {err:?}: {key:?}"
         );
     }
+}
+
+#[test]
+fn split_cols_and_heapsort_handle_exact_widths_and_edge_cases() {
+    let mut cols = [""; 3];
+    split_cols("a\tb\tc", &mut cols).unwrap();
+    assert_eq!(cols, ["a", "b", "c"]);
+    assert_eq!(split_cols("a\tb", &mut cols), Err(ExtrasError::MalformedRow));
+    assert_eq!(split_cols("a\tb\tc\td", &mut cols), Err(ExtrasError::MalformedRow));
+
+    let mut empty: [i32; 0] = [];
+    heapsort_by(&mut empty, Ord::cmp);
+    let mut one = [42];
+    heapsort_by(&mut one, Ord::cmp);
+    assert_eq!(one, [42]);
+    let mut nums = [5, 1, 4, 1, 9, 2, 6, 5, 3, 5];
+    heapsort_by(&mut nums, Ord::cmp);
+    assert_eq!(nums, [1, 1, 2, 3, 4, 5, 5, 5, 6, 9]);
 }

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use self::parse::{has_duplicate_keys, parse_tsv_into};
 use self::row::{PackedRetroRow, RowScalars};
 pub use self::row::{RetroRow, RetroRowRef, ThumbKinds};
-use super::super::extras::index::decompress_gzip_bounded;
-use super::super::extras::{ExtrasError, check_optional_sha256};
+use super::super::extras::index::decompress_gzip_utf8;
+use super::super::extras::{ExtrasError, heapsort_by};
 
 /// Maximum compressed bytes allowed for one retro platform table.
 pub const MAX_RETRO_PACKED_BYTES: usize = 524_288;
@@ -92,6 +92,8 @@ impl RetroTable {
     }
 
     /// Parses an unpacked retro platform or hacks TSV table.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_tsv(platform: &str, text: &str) -> Result<RetroTable, ExtrasError> {
         let (arena, rows) = parse_tsv_into(platform, text)?;
         if has_duplicate_keys(&arena, &rows) {
@@ -107,15 +109,15 @@ impl RetroTable {
     }
 
     /// Decompresses, optionally verifies SHA-256, and parses a retro table.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_gz(
         platform: &str,
         packed: &[u8],
         expected_raw_sha256: Option<&[u8; 32]>,
     ) -> Result<RetroTable, ExtrasError> {
-        let raw = decompress_gzip_bounded(packed, MAX_RETRO_PACKED_BYTES, MAX_RETRO_RAW_BYTES)?;
-        check_optional_sha256(&raw, expected_raw_sha256)?;
-        let text = std::str::from_utf8(&raw).map_err(|_| ExtrasError::InvalidUtf8)?;
-        RetroTable::parse_tsv(platform, text)
+        let text = decompress_gzip_utf8(packed, MAX_RETRO_PACKED_BYTES, MAX_RETRO_RAW_BYTES, expected_raw_sha256)?;
+        RetroTable::parse_tsv(platform, &text)
     }
 
     /// Merges a separate hacks table into this base table.
@@ -189,7 +191,9 @@ fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack
     let mut arena = String::from(&*base.inner.arena);
     let mut rows = base.inner.rows.to_vec();
     let mut seen: Vec<usize> = (0..rows.len()).collect();
-    seen.sort_unstable_by(|lhs, rhs| cmp_ascii_lower(rows[*lhs].field(&arena, F_KEY), rows[*rhs].field(&arena, F_KEY)));
+    heapsort_by(&mut seen, |lhs, rhs| {
+        cmp_ascii_lower(rows[*lhs].field(&arena, F_KEY), rows[*rhs].field(&arena, F_KEY))
+    });
 
     for table in extra {
         for row in table.iter() {

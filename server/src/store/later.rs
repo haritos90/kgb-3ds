@@ -28,6 +28,7 @@ fn publisher(row: &Marked) -> &str {
 }
 
 /// Leaves the rows `view` keeps, in its order.
+#[optimize(size)]
 pub(super) fn narrow(view: &View, marked: &mut Vec<Marked>) {
     let terms = Terms::of(&view.text);
     marked.retain(|row| {
@@ -44,6 +45,7 @@ fn folded(text: &str) -> String {
 }
 
 /// Sorts `marked`; rows without the value come last, either way.
+#[optimize(size)]
 fn order(marked: &mut [Marked], sort: Sort) {
     if sort.key == SortKey::Added {
         // The list's own order; the console's clock may turn back.
@@ -84,6 +86,7 @@ fn listed_since(fs: &dyn Fs, id: u64) -> io::Result<Option<u64>> {
 }
 
 /// Lists the table's title `id`; answers when it was added.
+#[optimize(size)]
 pub fn add(shelf: &Shelf, fs: &dyn Fs, id: u64, now: u64, installed: &TitleIds) -> Result<u64> {
     if installed.contains(id) {
         return Err(Refusal::Installed.into());

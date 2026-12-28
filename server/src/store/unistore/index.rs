@@ -36,6 +36,7 @@ impl Stamp {
 }
 
 /// An app's line, as `row` reads it.
+#[optimize(size)]
 pub(super) fn line(release: &Release, mark: &Mark) -> String {
     let Release { name, version, released, author, ids, files, categories, .. } = release;
     let Mark { at, length, consoles, has_3ds_file, scripts } = mark;
@@ -57,6 +58,7 @@ fn texts(cell: &str) -> Vec<String> {
 }
 
 /// The app of one line; none when it is damaged.
+#[optimize(size)]
 fn row(line: &str) -> Option<(Release, Mark)> {
     let cells: Vec<&str> = line.split('\t').collect();
     let cells: [&str; 13] = cells.try_into().ok()?;
@@ -84,6 +86,7 @@ fn row(line: &str) -> Option<(Release, Mark)> {
 }
 
 /// The rows' catalogue; none when a line is damaged.
+#[optimize(size)]
 fn catalogue(rows: &str, stamp: Stamp, left_out: LeftOut) -> Option<Catalogue> {
     // A store can be large: its vectors are made once.
     let count = rows.lines().count().min(MOST_APPS);
@@ -98,6 +101,7 @@ fn catalogue(rows: &str, stamp: Stamp, left_out: LeftOut) -> Option<Catalogue> {
 }
 
 /// Writes the index of the store file `stamp` marks.
+#[optimize(size)]
 pub(in crate::store) fn write(fs: &dyn Fs, path: &str, stamp: Stamp, apps: &Apps) -> io::Result<()> {
     let Apps { count, left_out: LeftOut { unnamed, doubled }, rows, .. } = apps;
     let head = format!("{MAGIC}\t{}\t{}\t{count}\t{unnamed}\t{doubled}\n", stamp.size, stamp.mtime);
@@ -119,6 +123,7 @@ pub(in crate::store) fn read(fs: &dyn Fs, path: &str, stamp: Stamp) -> io::Resul
     }
 }
 
+#[optimize(size)]
 fn parse(text: &str, stamp: Stamp) -> Option<Catalogue> {
     let (body, sum) = text.strip_suffix('\n')?.rsplit_once('\n')?;
     let whole = &text[..=body.len()];

@@ -353,3 +353,24 @@ fn description_and_dual_screen_shot_loaders_use_cache_and_platform_layouts() {
     assert_eq!(ds.len(), 1);
     assert_eq!(ds[0].layout, ShotLayout::Ds);
 }
+
+#[test]
+fn stop_on_reflects_atomic_flag_and_cancels_platform_load() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::super::sync::loader::stop_on;
+
+    let flag = AtomicBool::new(false);
+    let check = stop_on(&flag);
+    assert!(!check());
+    flag.store(true, Ordering::Release);
+    assert!(check());
+
+    let fs = MockFs::new();
+    let pair = KeyPair::from_seed(Seed::new([7u8; 32]));
+    let sync = StoreSync::new(StoreSources::default_with_key(*pair.pk), StoreCacheFs::default());
+    let fetcher = StubFetcher::new();
+    let outcome = load_platform_catalog(&sync, &fs, Some(&fetcher), StorePlatform::Gba, true, &check);
+    assert!(matches!(outcome, PlatformLoad::NotDownloaded));
+    assert_eq!(fetcher.call_count(), 0);
+}

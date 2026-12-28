@@ -28,6 +28,7 @@ pub(in crate::store) struct Apps {
 }
 
 /// Reads a whole store file; none at the revision `known`.
+#[optimize(size)]
 pub(in crate::store) fn read(source: &mut dyn Bytes, known: Option<i64>) -> io::Result<Option<Apps>> {
     let mut values = Values::new(source, MOST_LINK_BYTES);
     if !values.enters_object()? {
@@ -64,6 +65,7 @@ pub(in crate::store) fn info(source: &mut dyn Bytes) -> io::Result<Info> {
 }
 
 /// The next value as a store's own lines.
+#[optimize(size)]
 fn store_info(values: &mut Values<'_>) -> io::Result<Info> {
     if !values.enters_object()? {
         return Err(not_a_store("storeInfo"));
@@ -101,6 +103,7 @@ fn is_3ds_file(name: &str) -> bool {
 
 impl Apps {
     /// The next value's entries, which must be a list.
+    #[optimize(size)]
     fn read(values: &mut Values<'_>) -> io::Result<Apps> {
         if !matches!(values.value()?, Value::List) {
             return Err(not_a_store("storeContent"));
@@ -118,6 +121,7 @@ impl Apps {
         }
     }
 
+    #[optimize(size)]
     fn add(&mut self, facts: Option<Facts>) -> io::Result<()> {
         let Some(facts) = facts.filter(|facts| !facts.release.name.is_empty()) else {
             self.left_out.unnamed += 1;
@@ -138,6 +142,7 @@ impl Apps {
 }
 
 /// An app's entry, its object open; none without facts.
+#[optimize(size)]
 fn entry(values: &mut Values<'_>) -> io::Result<Option<Facts>> {
     let at = values.offset() - 1;
     let mut facts = None;

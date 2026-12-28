@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::catalog::Listed;
 use server::store::catalog::sync::WebFetcher;
-use server::store::catalog::sync::loader::{DescOutcome, ShotsOutcome, load_description, load_game_shots};
+use server::store::catalog::sync::loader::{DescOutcome, ShotsOutcome, load_description, load_game_shots, stop_on};
 use server::store::catalog::{RetroMedia, ShotSources, StorePlatform, resolve_shots};
 use server::store::details::Shot;
 use server::store::extras::shard::ShardCache;
@@ -98,7 +98,7 @@ impl GameMedia {
         let mut cache = self.shards.take().unwrap_or_default();
         let job_req = req.clone();
         let job = move || {
-            let stop_check = || stop.load(Ordering::Acquire);
+            let stop_check = stop_on(&stop);
             let web = WebFetcher::from_system(plat.as_ref());
             let outcome = load_description(
                 &sync,
@@ -151,7 +151,7 @@ impl GameMedia {
             (self.shots_stop.clone(), app.sd.clone(), app.plat.clone(), platforms::store_sync());
         let job_req = req.clone();
         let job = move || {
-            let stop_check = || stop.load(Ordering::Acquire);
+            let stop_check = stop_on(&stop);
             let web = WebFetcher::from_system(plat.as_ref());
             let outcome = load_game_shots(
                 &sync,

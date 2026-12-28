@@ -248,12 +248,14 @@ impl Apps {
     }
 
     /// The apps `view` keeps, with every filter's count.
+    #[optimize(size)]
     pub fn narrow(&self, view: &View) -> Narrowed {
         let terms = Terms::of(&view.text);
         self.narrow_by(view, |release| terms.matches(&[&release.name, &release.author]))
     }
 
     /// The same, `is_found` asked once for each app.
+    #[optimize(size)]
     fn narrow_by(&self, view: &View, is_found: impl Fn(&Release) -> bool) -> Narrowed {
         let mut kept: Vec<Listed> = self.listed().filter(|app| is_found(app.release)).collect();
         let has_category = |app: &Listed| {

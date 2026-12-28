@@ -230,44 +230,21 @@ impl StorePlatform {
     }
 
     /// Looks up a platform by canonical key or known alias.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn from_key(key: &str) -> Option<StorePlatform> {
-        let mut buf = [0u8; 8];
-        if key.is_empty() || key.len() > buf.len() || !key.is_ascii() {
-            return None;
+        const ALIASES: &[(&str, StorePlatform)] = &[
+            ("nds", StorePlatform::DsAndDsi),
+            ("dsi", StorePlatform::DsAndDsi),
+            ("fbneo", StorePlatform::Arcade),
+            ("mame2003", StorePlatform::Arcade),
+            ("mame2000", StorePlatform::Arcade),
+            ("sg", StorePlatform::Sg1000),
+        ];
+        if let Some(&plat) = StorePlatform::ALL.iter().find(|plat| plat.key().eq_ignore_ascii_case(key)) {
+            return Some(plat);
         }
-        for (slot, byte) in buf.iter_mut().zip(key.bytes()) {
-            *slot = byte.to_ascii_lowercase();
-        }
-        let lower = std::str::from_utf8(&buf[..key.len()]).ok()?;
-        match lower {
-            "3ds" => Some(StorePlatform::ThreeDs),
-            "ds" | "nds" | "dsi" => Some(StorePlatform::DsAndDsi),
-            "gba" => Some(StorePlatform::Gba),
-            "gb" => Some(StorePlatform::Gb),
-            "gbc" => Some(StorePlatform::Gbc),
-            "nes" => Some(StorePlatform::Nes),
-            "snes" => Some(StorePlatform::Snes),
-            "md" => Some(StorePlatform::MegaDrive),
-            "sms" => Some(StorePlatform::MasterSystem),
-            "gg" => Some(StorePlatform::GameGear),
-            "pce" => Some(StorePlatform::PcEngine),
-            "psx" => Some(StorePlatform::PlayStation),
-            "arcade" | "fbneo" | "mame2003" | "mame2000" => Some(StorePlatform::Arcade),
-            "vb" => Some(StorePlatform::VirtualBoy),
-            "fds" => Some(StorePlatform::Fds),
-            "ngp" => Some(StorePlatform::NeoGeoPocket),
-            "ngpc" => Some(StorePlatform::NeoGeoPocketColor),
-            "ws" => Some(StorePlatform::WonderSwan),
-            "wsc" => Some(StorePlatform::WonderSwanColor),
-            "a2600" => Some(StorePlatform::Atari2600),
-            "a7800" => Some(StorePlatform::Atari7800),
-            "lynx" => Some(StorePlatform::AtariLynx),
-            "32x" => Some(StorePlatform::Sega32x),
-            "megacd" => Some(StorePlatform::SegaCd),
-            "sg1000" | "sg" => Some(StorePlatform::Sg1000),
-            "n64" => Some(StorePlatform::N64),
-            _ => None,
-        }
+        ALIASES.iter().find(|&&(alias, _)| alias.eq_ignore_ascii_case(key)).map(|&(_, plat)| plat)
     }
 
     /// Whether `raw` maps canonically to this platform.

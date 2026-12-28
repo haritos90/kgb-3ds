@@ -6,14 +6,16 @@ mod shots;
 
 use std::cmp::Ordering;
 
-pub(crate) use gzip::decompress_zlib_bounded;
 pub use gzip::{MAX_GZIP_MEMBERS, decompress_gzip_bounded};
+pub(crate) use gzip::{decompress_gzip_utf8, decompress_zlib_bounded};
 pub use retro::{RetroIndex, RetroIndexEntry};
 pub use shots::{MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES, ShotsTable};
 
 use super::super::words::is_hidden;
 use super::shard::{MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES, SHARD_COUNT};
-use super::{ExtrasError, is_commit_sha, is_slug_ascii, parse_canon_u32, parse_canon_u64, parse_sha256_hex};
+use super::{
+    ExtrasError, is_commit_sha, is_slug_ascii, parse_canon_u32, parse_canon_u64, parse_sha256_hex, split_cols,
+};
 use crate::signature::Key;
 
 /// Maximum bytes allowed for an index manifest file.
@@ -79,6 +81,8 @@ pub struct StoreIndex {
 
 impl StoreIndex {
     /// Parses `store.index.tsv` without checking an external signature.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse(bytes: &[u8]) -> Result<StoreIndex, ExtrasError> {
         if bytes.len() > MAX_INDEX_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -97,6 +101,7 @@ impl StoreIndex {
     }
 
     /// Verifies `signature` under `key` before parsing `store.index.tsv`.
+    #[optimize(size)]
     pub fn parse_signed(bytes: &[u8], signature: &[u8], key: &Key) -> Result<StoreIndex, ExtrasError> {
         if bytes.len() > MAX_INDEX_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -160,18 +165,12 @@ struct StoreIndexBuilder {
 }
 
 impl StoreIndexBuilder {
+    #[optimize(size)]
+    #[inline(never)]
     fn add_line(&mut self, line: &str) -> Result<(), ExtrasError> {
-        let mut cols = line.split('\t');
-        let kind = cols.next().ok_or(ExtrasError::MalformedRow)?;
-        let key = cols.next().ok_or(ExtrasError::MalformedRow)?;
-        let hash_or_val = cols.next().ok_or(ExtrasError::MalformedRow)?;
-        let raw_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-        let packed_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-        let count_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-        let extra = cols.next().ok_or(ExtrasError::MalformedRow)?;
-        if cols.next().is_some() {
-            return Err(ExtrasError::MalformedRow);
-        }
+        let mut cols = [""; 7];
+        split_cols(line, &mut cols)?;
+        let [kind, key, hash_or_val, raw_col, packed_col, count_col, extra] = cols;
 
         let raw_bytes = parse_canon_u64(raw_col).ok_or(ExtrasError::MalformedRow)?;
         let packed_bytes = parse_canon_u64(packed_col).ok_or(ExtrasError::MalformedRow)?;
@@ -193,6 +192,8 @@ impl StoreIndexBuilder {
         }
     }
 
+    #[optimize(size)]
+    #[inline(never)]
     fn add_meta(&mut self, key: &str, value: &str, extra: &str) -> Result<(), ExtrasError> {
         if has_disallowed_control(value) || has_disallowed_control(extra) {
             return Err(ExtrasError::InvalidText);
@@ -244,6 +245,8 @@ impl StoreIndexBuilder {
         Ok(())
     }
 
+    #[optimize(size)]
+    #[inline(never)]
     fn add_desc(
         &mut self,
         platform: &str,
@@ -290,6 +293,8 @@ impl StoreIndexBuilder {
         Ok(())
     }
 
+    #[optimize(size)]
+    #[inline(never)]
     fn add_collections(
         &mut self,
         key: &str,
@@ -358,6 +363,8 @@ fn check_ascending_platform(prev: Option<&str>, current: &str) -> Result<(), Ext
     Ok(())
 }
 
+#[optimize(size)]
+#[inline(never)]
 fn parse_artifact(
     platform: &str,
     hash_col: &str,
@@ -397,6 +404,7 @@ fn push_ordered_artifact(list: &mut Vec<ArtifactIndexEntry>, entry: ArtifactInde
     Ok(())
 }
 
+#[optimize(size)]
 fn parse_extra_pairs(extra: &str) -> Result<Vec<(&str, &str)>, ExtrasError> {
     if extra.is_empty() {
         return Ok(Vec::new());
@@ -422,6 +430,7 @@ fn has_disallowed_control(text: &str) -> bool {
     text.chars().any(|ch| is_hidden(ch) || matches!(ch, '\u{2028}' | '\u{2029}'))
 }
 
+#[optimize(size)]
 fn validate_rel_path(path: &str) -> Result<String, ExtrasError> {
     if path.is_empty() || path.len() > MAX_PATH_LEN || path.starts_with('/') || path.ends_with('/') {
         return Err(ExtrasError::MalformedRow);

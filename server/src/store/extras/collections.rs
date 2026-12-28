@@ -1,12 +1,11 @@
 //! Curated collections and custom HTTPS collection feed parser.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 
 use super::super::words::{drawn, is_hidden};
-use super::index::decompress_gzip_bounded;
-use super::{ExtrasError, check_optional_sha256, is_slug_ascii, parse_canon_u32};
+use super::index::decompress_gzip_utf8;
+use super::{ExtrasError, heapsort_by, is_slug_ascii, parse_canon_u32, split_cols};
 use crate::install::link::{Address, Own};
 
 /// Maximum compressed bytes for an official collections archive.
@@ -118,11 +117,12 @@ pub struct Collections {
 
 impl Collections {
     /// Decompresses, optionally checks SHA-256, and parses `collections.tsv.gz`.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_gz(packed: &[u8], expected_raw_sha256: Option<&[u8; 32]>) -> Result<Collections, ExtrasError> {
-        let raw = decompress_gzip_bounded(packed, MAX_COLLECTIONS_PACKED_BYTES, MAX_COLLECTIONS_RAW_BYTES)?;
-        check_optional_sha256(&raw, expected_raw_sha256)?;
-        let text = std::str::from_utf8(&raw).map_err(|_| ExtrasError::InvalidUtf8)?;
-        parse_with_limits(text, OFFICIAL_LIMITS)
+        let text =
+            decompress_gzip_utf8(packed, MAX_COLLECTIONS_PACKED_BYTES, MAX_COLLECTIONS_RAW_BYTES, expected_raw_sha256)?;
+        parse_with_limits(&text, OFFICIAL_LIMITS)
     }
 
     /// Parses an unpacked official `collections.tsv` payload.
@@ -131,11 +131,12 @@ impl Collections {
     }
 
     /// Parses a custom user-supplied plain-TSV or gzip collection feed.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_custom(bytes: &[u8]) -> Result<Collections, ExtrasError> {
         if bytes.starts_with(&GZIP_MAGIC) {
-            let raw = decompress_gzip_bounded(bytes, MAX_CUSTOM_PACKED_BYTES, MAX_CUSTOM_RAW_BYTES)?;
-            let text = std::str::from_utf8(&raw).map_err(|_| ExtrasError::InvalidUtf8)?;
-            parse_with_limits(text, CUSTOM_LIMITS)
+            let text = decompress_gzip_utf8(bytes, MAX_CUSTOM_PACKED_BYTES, MAX_CUSTOM_RAW_BYTES, None)?;
+            parse_with_limits(&text, CUSTOM_LIMITS)
         } else {
             if bytes.len() > MAX_CUSTOM_RAW_BYTES {
                 return Err(ExtrasError::TooLarge);
@@ -199,6 +200,8 @@ impl Collections {
     }
 }
 
+#[optimize(size)]
+#[inline(never)]
 fn parse_with_limits(text: &str, limits: FeedLimits) -> Result<Collections, ExtrasError> {
     if text.len() > limits.max_raw {
         return Err(ExtrasError::TooLarge);
@@ -209,7 +212,6 @@ fn parse_with_limits(text: &str, limits: FeedLimits) -> Result<Collections, Extr
     }
 
     let mut items: Vec<Collection> = Vec::new();
-    let mut by_id: HashMap<String, usize> = HashMap::new();
     let mut total_entries = 0usize;
 
     for line in lines {
@@ -218,19 +220,16 @@ fn parse_with_limits(text: &str, limits: FeedLimits) -> Result<Collections, Extr
                 return Err(ExtrasError::LimitExceeded);
             }
             let collection = parse_collection_row(rest, limits.strict_slots)?;
-            if by_id.contains_key(&collection.id) {
+            if items.iter().any(|seen| seen.id == collection.id) {
                 return Err(ExtrasError::DuplicateKey);
             }
-            let pos = items.len();
-            by_id.insert(collection.id.clone(), pos);
             items.push(collection);
         } else if let Some(rest) = line.strip_prefix("M\t") {
             if total_entries >= limits.max_total_entries {
                 return Err(ExtrasError::LimitExceeded);
             }
             let (col_id, entry) = parse_member_row(rest)?;
-            let pos = *by_id.get(col_id).ok_or(ExtrasError::OutOfBounds)?;
-            let col = &mut items[pos];
+            let col = items.iter_mut().find(|seen| seen.id == col_id).ok_or(ExtrasError::OutOfBounds)?;
             if col.entries.len() >= MAX_ENTRIES_PER_COLLECTION {
                 return Err(ExtrasError::LimitExceeded);
             }
@@ -244,23 +243,16 @@ fn parse_with_limits(text: &str, limits: FeedLimits) -> Result<Collections, Extr
     for col in &mut items {
         finalize_collection(col, limits.strict_slots)?;
     }
-    items.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+    heapsort_by(&mut items, |left, right| left.id.cmp(&right.id));
     items.shrink_to_fit();
     Ok(Collections { items })
 }
 
+#[optimize(size)]
 fn parse_collection_row(rest: &str, strict_slots: bool) -> Result<Collection, ExtrasError> {
-    let mut cols = rest.split('\t');
-    let id = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let platform = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let category = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let title = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let creator = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let source_url = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let expected_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 7];
+    split_cols(rest, &mut cols)?;
+    let [id, platform, category, title, creator, source_url, expected_col] = cols;
 
     if !is_slug_ascii(id, MAX_ID_LEN)
         || !is_slug_ascii(platform, MAX_PLATFORM_LEN)
@@ -289,15 +281,11 @@ fn parse_collection_row(rest: &str, strict_slots: bool) -> Result<Collection, Ex
     })
 }
 
+#[optimize(size)]
 fn parse_member_row(rest: &str) -> Result<(&str, CollectionEntry), ExtrasError> {
-    let mut cols = rest.split('\t');
-    let col_id = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let rank_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let key = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let note = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 4];
+    split_cols(rest, &mut cols)?;
+    let [col_id, rank_col, key, note] = cols;
 
     let rank = parse_slot_rank(rank_col)?;
     validate_member_key(key)?;
@@ -323,6 +311,7 @@ fn validate_member_key(key: &str) -> Result<(), ExtrasError> {
     if valid { Ok(()) } else { Err(ExtrasError::MalformedRow) }
 }
 
+#[optimize(size)]
 fn validate_text_field(text: &str, required: bool, max_chars: usize) -> Result<(), ExtrasError> {
     if text.chars().any(|ch| is_hidden(ch) || matches!(ch, '\u{2028}' | '\u{2029}' | '<' | '>')) {
         return Err(ExtrasError::InvalidText);
@@ -336,6 +325,7 @@ fn validate_text_field(text: &str, required: bool, max_chars: usize) -> Result<(
     Ok(())
 }
 
+#[optimize(size)]
 fn validate_https_url(url: &str) -> Result<(), ExtrasError> {
     let is_safe_ascii =
         url.bytes().all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>' | b'"' | b'\'' | b'\\'));
@@ -363,21 +353,21 @@ fn is_local_host(address: &Address) -> bool {
     })
 }
 
+#[optimize(size)]
 fn finalize_collection(col: &mut Collection, strict_slots: bool) -> Result<(), ExtrasError> {
     if col.entries.is_empty() {
         return Err(ExtrasError::OutOfBounds);
     }
-    let mut seen_keys = HashSet::with_capacity(col.entries.len());
     let mut ranked: Vec<u16> = Vec::new();
-    for entry in &col.entries {
-        if !seen_keys.insert(entry.key.as_str()) {
+    for (idx, entry) in col.entries.iter().enumerate() {
+        if col.entries[..idx].iter().any(|seen| seen.key == entry.key) {
             return Err(ExtrasError::DuplicateKey);
         }
         if let SlotRank::Rank(slot) = entry.rank {
             ranked.push(slot);
         }
     }
-    ranked.sort_unstable();
+    heapsort_by(&mut ranked, Ord::cmp);
     if ranked.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(ExtrasError::DuplicateKey);
     }
@@ -389,7 +379,7 @@ fn finalize_collection(col: &mut Collection, strict_slots: bool) -> Result<(), E
             return Err(ExtrasError::OutOfBounds);
         }
     }
-    col.entries.sort_unstable_by(|left, right| left.rank.cmp(&right.rank).then_with(|| left.key.cmp(&right.key)));
+    heapsort_by(&mut col.entries, |left, right| left.rank.cmp(&right.rank).then_with(|| left.key.cmp(&right.key)));
     col.entries.shrink_to_fit();
     Ok(())
 }

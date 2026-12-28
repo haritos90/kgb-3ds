@@ -107,6 +107,7 @@ pub fn sanitize_safe_key(raw: &str) -> Option<&str> {
 }
 
 /// Expands a validated `3dsdb` screenshot URL from `index`.
+#[optimize(size)]
 #[inline(never)]
 pub fn expand_dsdb_url(index: &StoreIndex, folder: ShotFolder, id: &str, number: u8) -> Result<String, ExtrasError> {
     if !is_commit_sha(&index.dsdb_commit) {
@@ -133,6 +134,7 @@ pub fn expand_dsdb_url(index: &StoreIndex, folder: ShotFolder, id: &str, number:
 }
 
 /// Resolves validated screenshot URLs and layout provenance.
+#[optimize(size)]
 #[inline(never)]
 pub fn resolve_shots(platform: StorePlatform, key: &str, sources: &ShotSources<'_>) -> Vec<ResolvedShot> {
     let layout = platform.shot_layout();
@@ -171,6 +173,7 @@ pub fn resolve_shots(platform: StorePlatform, key: &str, sources: &ShotSources<'
 }
 
 /// Resolves on-demand description shard coordinates without preloading.
+#[optimize(size)]
 pub fn resolve_desc_shard(
     platform: StorePlatform,
     key: &str,
@@ -193,6 +196,7 @@ pub fn resolve_desc_shard_for_key(shard_platform: &str, key: &str, product: Opti
     Some(build_shard_target(canonical, clean_key, product))
 }
 
+#[optimize(size)]
 fn build_shard_target(shard_platform: &'static str, key: &str, product: Option<&str>) -> DescShardTarget {
     let lookup_key = shard_key(shard_platform, key, product);
     let bucket = shard_bucket(&lookup_key);
@@ -246,6 +250,7 @@ fn normalize_dsdb_id<'a>(id: &str, buf: &'a mut [u8; TITLE_ID_LEN]) -> Option<&'
     std::str::from_utf8(buf).ok()
 }
 
+#[optimize(size)]
 fn lookup_shot_table(table: &ShotsTable, clean_key: &str) -> Option<ShotPointer> {
     if let Some(found) = table.lookup(clean_key) {
         return Some(found);

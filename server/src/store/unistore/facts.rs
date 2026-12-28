@@ -43,6 +43,7 @@ pub(super) struct Facts {
 }
 
 /// `text` single-spaced, without picture codes such as `:video_game:`.
+#[optimize(size)]
 fn plain(text: &str) -> String {
     let is_code = |part: &str| {
         !part.is_empty() && part.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'+' | b'-'))
@@ -77,6 +78,7 @@ fn address(values: &mut Values<'_>) -> io::Result<Option<String>> {
 }
 
 /// The items of the next list as cells, each once.
+#[optimize(size)]
 fn cells(values: &mut Values<'_>) -> io::Result<Vec<String>> {
     let (mut found, mut left) = (Vec::<String>::new(), MOST_ITEMS);
     values.list(&mut |value| {
@@ -117,6 +119,7 @@ fn short(values: &mut Values<'_>) -> io::Result<String> {
 }
 
 /// The pictures of the next list.
+#[optimize(size)]
 fn shots(values: &mut Values<'_>) -> io::Result<Vec<Shot>> {
     let depth = values.depth();
     let mut shots = Vec::new();
@@ -135,6 +138,7 @@ fn shots(values: &mut Values<'_>) -> io::Result<Vec<Shot>> {
 }
 
 /// One picture, its object open.
+#[optimize(size)]
 fn shot(values: &mut Values<'_>) -> io::Result<Option<Shot>> {
     let (mut picture, mut caption) = (None, None);
     while let Some(key) = values.key()? {
@@ -149,6 +153,7 @@ fn shot(values: &mut Values<'_>) -> io::Result<Option<Shot>> {
 
 impl Facts {
     /// The next value's facts; none unless it is an object.
+    #[optimize(size)]
     pub(super) fn read(values: &mut Values<'_>) -> io::Result<Option<Facts>> {
         if !values.enters_object()? {
             return Ok(None);

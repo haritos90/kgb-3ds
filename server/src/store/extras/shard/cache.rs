@@ -1,6 +1,6 @@
 //! Shard manifest verification and bounded LRU shard cache.
 
-use super::super::{ExtrasError, parse_canon_u32, parse_sha256_hex, sha256_matches};
+use super::super::{ExtrasError, parse_canon_u32, parse_sha256_hex, sha256_matches, split_cols};
 use super::{MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES, SHARD_COUNT, Shard};
 
 /// Maximum bytes allowed for a shard manifest file.
@@ -28,6 +28,8 @@ pub struct ShardManifest {
 
 impl ShardManifest {
     /// Parses a 256-row shard manifest.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse(bytes: &[u8]) -> Result<ShardManifest, ExtrasError> {
         if bytes.len() > MAX_MANIFEST_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -50,6 +52,7 @@ impl ShardManifest {
     }
 
     /// Verifies `expected_sha256` before parsing the manifest.
+    #[optimize(size)]
     pub fn parse_verified(bytes: &[u8], expected_sha256: &[u8; 32]) -> Result<ShardManifest, ExtrasError> {
         if bytes.len() > MAX_MANIFEST_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -66,6 +69,7 @@ impl ShardManifest {
     }
 
     /// Verifies a packed `.z` shard's size and SHA-256.
+    #[optimize(size)]
     pub fn verify_shard(&self, bucket: u8, packed: &[u8]) -> Result<&ShardManifestRow, ExtrasError> {
         if packed.len() > MAX_SHARD_COMPRESSED_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -81,6 +85,7 @@ impl ShardManifest {
     }
 
     /// Verifies, inflates and cross-checks a packed `.z` shard.
+    #[optimize(size)]
     pub fn open_shard(&self, bucket: u8, platform: &str, packed: &[u8]) -> Result<Shard, ExtrasError> {
         let row = self.verify_shard(bucket, packed)?;
         let shard = Shard::from_zlib(packed)?;
@@ -97,17 +102,11 @@ impl ShardManifest {
     }
 }
 
+#[optimize(size)]
 fn parse_manifest_row(idx: usize, line: &str) -> Result<ShardManifestRow, ExtrasError> {
-    let mut cols = line.split('\t');
-    let shard_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let raw_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let z_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let keys_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let texts_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let sha_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 6];
+    split_cols(line, &mut cols)?;
+    let [shard_col, raw_col, z_col, keys_col, texts_col, sha_col] = cols;
     let expected_hex = format!("{idx:02x}");
     if shard_col != expected_hex {
         return Err(ExtrasError::UnsortedKeys);
@@ -163,6 +162,7 @@ impl ShardCache {
     }
 
     /// Looks up a verified shard matching `expected_sha256` as MRU.
+    #[optimize(size)]
     pub fn lookup_verified(&mut self, platform: &str, bucket: u8, expected_sha256: &[u8; 32]) -> Option<&Shard> {
         let pos = self.entries.iter().position(|entry| entry.bucket == bucket && entry.shard.platform() == platform)?;
         if self.entries[pos].sha256 != Some(*expected_sha256) {
@@ -195,6 +195,7 @@ impl ShardCache {
         true
     }
 
+    #[optimize(size)]
     fn insert_inner(&mut self, bucket: u8, sha256: Option<[u8; 32]>, shard: Shard) {
         let platform = shard.platform();
         if let Some(pos) =

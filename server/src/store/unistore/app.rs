@@ -21,6 +21,7 @@ const NESTED: &str = "[]";
 
 impl App {
     /// Reads the one entry `source` holds, of the store `from`.
+    #[optimize(size)]
     pub(in crate::store) fn read(source: &mut dyn Bytes, from: &Origin) -> io::Result<App> {
         let mut values = Values::new(source, MOST_FILE_BYTES);
         if !values.enters_object()? {
@@ -71,6 +72,7 @@ fn keep(script: &mut Script, parts: &mut usize) {
 }
 
 /// The next value as a download; none without steps.
+#[optimize(size)]
 fn script(values: &mut Values<'_>, name: String, from: &Origin, parts: &mut usize) -> io::Result<Option<Script>> {
     let mut script = Script { name, size: None, build: None, plan: Ok(Plan::default()) };
     let outside = values.depth();
@@ -90,6 +92,7 @@ fn script(values: &mut Values<'_>, name: String, from: &Origin, parts: &mut usiz
 }
 
 /// A download's own fields, its object open.
+#[optimize(size)]
 fn fields(values: &mut Values<'_>, script: &mut Script) -> io::Result<bool> {
     let inside = values.depth();
     let mut has_steps = false;
@@ -116,6 +119,7 @@ fn field(values: &mut Values<'_>) -> io::Result<Option<String>> {
 }
 
 /// Adds the open list's steps, checked as signed ones are.
+#[optimize(size)]
 fn steps(values: &mut Values<'_>, script: &mut Script) -> io::Result<()> {
     let inside = values.depth();
     loop {
@@ -130,6 +134,7 @@ fn steps(values: &mut Values<'_>, script: &mut Script) -> io::Result<()> {
 }
 
 /// A step's kind, fields and values; nothing of too many.
+#[optimize(size)]
 fn step(values: &mut Values<'_>) -> io::Result<Vec<String>> {
     let inside = values.depth();
     let (mut kind, mut cells) = (None, vec![String::new()]);

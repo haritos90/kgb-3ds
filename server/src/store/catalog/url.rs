@@ -7,34 +7,50 @@ use crate::install::link::{Address, Own};
 const MAX_URL_LEN: usize = 512;
 
 /// Whether `url` is a safe public HTTPS link.
+#[optimize(size)]
 #[inline(never)]
 pub(crate) fn is_safe_https_url(url: &str) -> bool {
-    if !url.starts_with("https://") || url.len() > MAX_URL_LEN || url.contains('#') {
-        return false;
+    parse_safe_https(url, MAX_URL_LEN, &Own::default(), true).is_some()
+}
+
+/// Validates and parses a public HTTPS URL within `max_len`.
+#[optimize(size)]
+#[inline(never)]
+pub(crate) fn parse_safe_https(url: &str, max_len: usize, own: &Own, check_query: bool) -> Option<Address> {
+    if !url.starts_with("https://") || url.len() > max_len || url.contains('#') {
+        return None;
     }
     let is_safe_ascii =
         url.bytes().all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>' | b'"' | b'\'' | b'\\'));
     if !is_safe_ascii {
-        return false;
+        return None;
     }
-    let Ok(address) = Address::parse(url) else { return false };
-    if !address.is_secure || !is_valid_host(&address.host) || is_non_public_host(&address) {
-        return false;
+    let address = Address::parse(url).ok()?;
+    if !address.is_secure || !is_valid_host(&address.host) || is_non_public_host(&address, own) {
+        return None;
     }
-    !has_path_traversal(&address.path)
+    let checked =
+        if check_query { address.path.as_str() } else { address.path.split('?').next().unwrap_or(&address.path) };
+    if has_path_traversal(checked) {
+        return None;
+    }
+    Some(address)
 }
 
+#[optimize(size)]
 fn is_valid_host(host: &str) -> bool {
     !host.is_empty() && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..")
 }
 
-fn is_non_public_host(address: &Address) -> bool {
-    if address.is_console(&Own::default()) || address.host == "local" || address.host.strip_suffix(".local").is_some() {
+#[optimize(size)]
+fn is_non_public_host(address: &Address, own: &Own) -> bool {
+    if address.is_console(own) || address.host == "local" || address.host.strip_suffix(".local").is_some() {
         return true;
     }
     address.host.parse::<Ipv4Addr>().is_ok_and(is_non_public_ipv4)
 }
 
+#[optimize(size)]
 fn is_non_public_ipv4(ip: Ipv4Addr) -> bool {
     let octets = ip.octets();
     let is_cgnat = octets[0] == 100 && (64..=127).contains(&octets[1]);
@@ -52,6 +68,7 @@ fn is_non_public_ipv4(ip: Ipv4Addr) -> bool {
         || is_reserved
 }
 
+#[optimize(size)]
 fn has_path_traversal(path_and_query: &str) -> bool {
     let raw_path = path_and_query.split('?').next().unwrap_or(path_and_query);
     if raw_path.split(['/', '\\']).any(|segment| segment == ".." || segment == ".") {
@@ -60,6 +77,7 @@ fn has_path_traversal(path_and_query: &str) -> bool {
     has_encoded_traversal(path_and_query)
 }
 
+#[optimize(size)]
 fn has_encoded_traversal(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0usize;

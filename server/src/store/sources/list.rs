@@ -27,6 +27,7 @@ pub(super) struct Listed {
 }
 
 /// A store's line; none when it is damaged.
+#[optimize(size)]
 fn source(line: &str) -> Option<Source> {
     let cells: Vec<String> = line.split('\t').map(unescape).collect::<Option<_>>()?;
     let [link, title, author, revision, info_link, checked, failure, detail] = <[String; 8]>::try_from(cells).ok()?;
@@ -50,6 +51,7 @@ fn source(line: &str) -> Option<Source> {
     })
 }
 
+#[optimize(size)]
 fn line(source: &Source) -> String {
     let Source { link, title, author, revision, info_link, checked, fault, .. } = source;
     let failure = fault.as_ref().map_or("", |fault| fault.failure.key());
@@ -60,6 +62,7 @@ fn line(source: &Source) -> String {
 }
 
 /// The stores listed; none without a file.
+#[optimize(size)]
 pub(super) fn read(fs: &dyn Fs, state: &State) -> io::Result<Listed> {
     let Some(found) = card::put_back(fs, STORES_FILE)? else { return Ok(Listed::default()) };
     if found.size > MOST_BYTES {
@@ -84,6 +87,7 @@ pub(super) fn read(fs: &dyn Fs, state: &State) -> io::Result<Listed> {
 }
 
 /// Writes the stores that were fetched once.
+#[optimize(size)]
 pub(super) fn write(fs: &dyn Fs, sources: &[Source]) -> io::Result<()> {
     let text: String = sources.iter().filter(|source| !source.is_new).map(line).collect();
     card::ensure_dirs(fs, dirs::APP)?;

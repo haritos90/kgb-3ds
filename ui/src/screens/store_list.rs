@@ -51,6 +51,7 @@ fn pill_label(filter: StoreFilter) -> Label {
 }
 
 /// Each filter's pill: its name, and its rows once counted.
+#[optimize(size)]
 fn pill_labels(locale: Locale, filters: &[StoreFilter], counts: &[usize]) -> Vec<String> {
     let label = |(i, filter): (usize, &StoreFilter)| match counts.get(i) {
         Some(count) => locale.language.fill(pill_label(*filter), &[&locale.marks.count(*count as u64)]),
@@ -60,6 +61,7 @@ fn pill_labels(locale: Locale, filters: &[StoreFilter], counts: &[usize]) -> Vec
 }
 
 /// Each dynamic shelf's pill: its name, and rows once counted.
+#[optimize(size)]
 fn shelf_pill_labels(locale: Locale, shelves: &[String], counts: &[usize]) -> Vec<String> {
     shelves
         .iter()
@@ -101,6 +103,7 @@ pub fn store_titled_pills_rest(
 }
 
 /// Where dynamic shelf pills rest for shelf `at`.
+#[optimize(size)]
 pub fn store_shelf_pills_rest(
     locale: Locale,
     title: &str,
@@ -210,6 +213,7 @@ enum Columns {
 }
 
 /// A row's right columns; where the last of them starts.
+#[optimize(size)]
 fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
     let standing = || (canvas.label(row.standing.label()), standing_tone(row.standing));
     let doing = row.doing.as_ref().map(|doing| (doing.text.as_str(), doing.tone));
@@ -253,6 +257,7 @@ fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
     put(canvas, LIST_RIGHT - FACT_ROOM - COLUMN_GAP, VERSION_ROOM, &version)
 }
 
+#[optimize(size)]
 fn row(canvas: &mut Canvas, y: i32, (columns, row): (Columns, &StoreRow), selected_with: Option<Focus>) {
     let band = selected_with.map(|focus| if focus == Focus::None { Band::Raised } else { Band::Tint });
     select::band(canvas, (y, LIST_ROW_HEIGHT), band, |canvas| {
@@ -313,6 +318,7 @@ pub(super) fn added(canvas: &mut Canvas, AddedList { store, list }: &AddedList) 
     drawn(canvas, (list, Columns::AddedApps), &store_title(store), StoreFilter::ADDED);
 }
 
+#[optimize(size)]
 fn drawn(canvas: &mut Canvas, (list, columns): (&StoreList, Columns), title: &str, filters: &[StoreFilter]) {
     let labels = if list.shelves.is_empty() {
         pill_labels(canvas.locale(), filters, &list.counts)

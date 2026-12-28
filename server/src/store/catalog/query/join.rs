@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use super::super::super::extras::collections::{Collection, SlotRank};
+use super::super::super::extras::heapsort_by;
 use super::super::retro::cmp_ascii_lower;
 use super::super::{RetroRowRef, RetroTable, StorePlatform};
 
@@ -14,6 +15,7 @@ pub(super) struct JoinedCollection {
     pub(super) slots: Box<[u32]>,
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn join_collections(
     platform: StorePlatform,
@@ -30,11 +32,11 @@ pub(super) fn join_collections(
     }
 
     let mut by_key: Vec<usize> = (0..table.len()).collect();
-    by_key.sort_unstable_by(|&lhs, &rhs| cmp_key_indices(table, lhs, rhs));
+    heapsort_by(&mut by_key, |&lhs, &rhs| cmp_key_indices(table, lhs, rhs));
 
     let mut by_code: Vec<usize> =
         (0..table.len()).filter(|&idx| table.row(idx).and_then(RetroRowRef::code).is_some()).collect();
-    by_code.sort_unstable_by(|&lhs, &rhs| cmp_code_indices(table, lhs, rhs));
+    heapsort_by(&mut by_code, |&lhs, &rhs| cmp_code_indices(table, lhs, rhs));
 
     let mut seen = vec![0u64; table.len().div_ceil(64)];
     let mut joined: Vec<JoinedCollection> = Vec::new();
@@ -58,7 +60,7 @@ pub(super) fn join_collections(
                 raw_slots.push((member.rank, order, idx_u32));
             }
         }
-        raw_slots.sort_unstable_by(|lhs, rhs| lhs.0.cmp(&rhs.0).then_with(|| lhs.1.cmp(&rhs.1)));
+        heapsort_by(&mut raw_slots, Ord::cmp);
 
         let mut slots = Vec::with_capacity(raw_slots.len());
         for &(_, _, idx) in &raw_slots {
@@ -81,103 +83,80 @@ pub(super) fn join_collections(
         });
     }
 
-    tag_pairs.sort_unstable_by(|lhs, rhs| {
+    heapsort_by(&mut tag_pairs, |lhs, rhs| {
         lhs.0.cmp(&rhs.0).then_with(|| joined[lhs.1 as usize].id.cmp(&joined[rhs.1 as usize].id))
     });
     tag_pairs.dedup();
     (joined, tag_pairs.into_boxed_slice())
 }
 
+#[optimize(size)]
 fn cmp_key_indices(table: &RetroTable, lhs: usize, rhs: usize) -> Ordering {
     let lk = table.row(lhs).map_or("", RetroRowRef::key);
     let rk = table.row(rhs).map_or("", RetroRowRef::key);
     cmp_ascii_lower(lk, rk).then_with(|| lk.cmp(rk)).then_with(|| lhs.cmp(&rhs))
 }
 
+#[optimize(size)]
 fn cmp_code_indices(table: &RetroTable, lhs: usize, rhs: usize) -> Ordering {
     let lc = table.row(lhs).and_then(RetroRowRef::code).unwrap_or("");
     let rc = table.row(rhs).and_then(RetroRowRef::code).unwrap_or("");
     cmp_ascii_lower(lc, rc).then_with(|| lc.cmp(rc)).then_with(|| lhs.cmp(&rhs))
 }
 
+#[optimize(size)]
 fn find_member(table: &RetroTable, by_key: &[usize], by_code: &[usize], wanted: &str) -> Option<usize> {
     if wanted.is_empty() {
         return None;
     }
-    if let Some(idx) = find_by_key(table, by_key, wanted) {
+    if let Some(idx) = find_matching(table, by_key, wanted, false, None) {
         return Some(idx);
     }
     if let Some((crc, size_str)) = wanted.split_once(':')
+        && !crc.is_empty()
         && let Some(size) = parse_u64_digits(size_str)
-        && let Some(idx) = find_by_crc_size(table, by_key, crc, size)
+        && let Some(idx) = find_matching(table, by_key, crc, false, Some(size))
     {
         return Some(idx);
     }
     if !by_code.is_empty() {
-        return find_by_code(table, by_code, wanted);
+        return find_matching(table, by_code, wanted, true, None);
     }
     None
 }
 
-fn find_by_key(table: &RetroTable, by_key: &[usize], wanted: &str) -> Option<usize> {
-    let start = by_key.partition_point(|&i| table.row(i).is_some_and(|row| cmp_ascii_lower(row.key(), wanted).is_lt()));
-    let mut fallback = None;
-    for &idx in &by_key[start..] {
-        let Some(row) = table.row(idx) else {
-            break;
-        };
-        if !row.key().eq_ignore_ascii_case(wanted) {
-            break;
-        }
-        if row.key() == wanted {
-            return Some(idx);
-        }
-        if fallback.is_none() {
-            fallback = Some(idx);
-        }
-    }
-    fallback
+#[optimize(size)]
+fn row_field(row: RetroRowRef<'_>, by_code: bool) -> Option<&str> {
+    if by_code { row.code() } else { Some(row.key()) }
 }
 
-fn find_by_crc_size(table: &RetroTable, by_key: &[usize], crc: &str, size: u64) -> Option<usize> {
-    if crc.is_empty() {
-        return None;
-    }
-    let start = by_key.partition_point(|&i| table.row(i).is_some_and(|row| cmp_ascii_lower(row.key(), crc).is_lt()));
-    let mut fallback = None;
-    for &idx in &by_key[start..] {
-        let Some(row) = table.row(idx) else {
-            break;
-        };
-        if !row.key().eq_ignore_ascii_case(crc) {
-            break;
-        }
-        if row.size() != Some(size) {
-            continue;
-        }
-        if row.key() == crc {
-            return Some(idx);
-        }
-        if fallback.is_none() {
-            fallback = Some(idx);
-        }
-    }
-    fallback
-}
-
-fn find_by_code(table: &RetroTable, by_code: &[usize], wanted: &str) -> Option<usize> {
-    let start = by_code.partition_point(|&i| {
-        table.row(i).and_then(RetroRowRef::code).is_some_and(|code| cmp_ascii_lower(code, wanted).is_lt())
+#[optimize(size)]
+#[inline(never)]
+fn find_matching(
+    table: &RetroTable,
+    sorted: &[usize],
+    wanted: &str,
+    by_code: bool,
+    size_filter: Option<u64>,
+) -> Option<usize> {
+    let start = sorted.partition_point(|&i| {
+        table.row(i).and_then(|row| row_field(row, by_code)).is_some_and(|val| cmp_ascii_lower(val, wanted).is_lt())
     });
     let mut fallback = None;
-    for &idx in &by_code[start..] {
-        let Some(code) = table.row(idx).and_then(RetroRowRef::code) else {
+    for &idx in &sorted[start..] {
+        let Some(row) = table.row(idx) else {
             break;
         };
-        if !code.eq_ignore_ascii_case(wanted) {
+        let Some(val) = row_field(row, by_code) else {
+            break;
+        };
+        if !val.eq_ignore_ascii_case(wanted) {
             break;
         }
-        if code == wanted {
+        if size_filter.is_some_and(|size| row.size() != Some(size)) {
+            continue;
+        }
+        if val == wanted {
             return Some(idx);
         }
         if fallback.is_none() {

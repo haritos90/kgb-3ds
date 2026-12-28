@@ -67,6 +67,7 @@ pub struct BookmarkKey {
 
 impl BookmarkKey {
     /// Validates and canonicalizes a `(platform, key)` bookmark pair.
+    #[optimize(size)]
     pub fn new(platform: &str, key: &str) -> Option<BookmarkKey> {
         if !is_safe_token(platform, MAX_PLATFORM_LEN) || !is_safe_token(key, MAX_KEY_LEN) {
             return None;
@@ -80,6 +81,7 @@ impl BookmarkKey {
     }
 
     /// Parses canonical `<platform>:<key>` or legacy 3DS Title ID lines.
+    #[optimize(size)]
     pub fn parse(line: &str) -> Option<BookmarkKey> {
         let clean = line.strip_suffix('\r').unwrap_or(line);
         if clean.is_empty() {
@@ -115,6 +117,7 @@ impl Bookmarks {
     }
 
     /// Adds `key`; returns `Ok(false)` if already present.
+    #[optimize(size)]
     pub fn add(&mut self, key: BookmarkKey) -> Result<bool, BookmarkError> {
         let canonical = canonicalize(key).ok_or(BookmarkError::InvalidKey)?;
         match self.items.binary_search(&canonical) {
@@ -130,6 +133,7 @@ impl Bookmarks {
     }
 
     /// Removes `key`; returns `true` when it was present.
+    #[optimize(size)]
     pub fn remove(&mut self, key: &BookmarkKey) -> bool {
         let Some(canonical) = BookmarkKey::new(&key.platform, &key.key) else {
             return false;
@@ -142,6 +146,7 @@ impl Bookmarks {
     }
 
     /// Whether `key` is in this bookmark set.
+    #[optimize(size)]
     pub fn contains(&self, key: &BookmarkKey) -> bool {
         let Some(canonical) = BookmarkKey::new(&key.platform, &key.key) else {
             return false;
@@ -175,6 +180,7 @@ impl Bookmarks {
     }
 
     /// Serializes bookmarks deterministically with LF line endings.
+    #[optimize(size)]
     pub fn serialize(&self) -> String {
         let cap: usize = self.items.iter().map(|item| item.platform.len() + item.key.len() + 2).sum();
         let mut out = String::with_capacity(cap);
@@ -188,6 +194,7 @@ impl Bookmarks {
     }
 
     /// Parses canonical and legacy bookmark lines, skipping invalid entries.
+    #[optimize(size)]
     pub fn parse(text: &str) -> Bookmarks {
         let body = text.strip_prefix('\u{FEFF}').unwrap_or(text);
         let mut items: Vec<BookmarkKey> = Vec::new();
@@ -231,6 +238,7 @@ fn is_safe_token(text: &str, max_len: usize) -> bool {
     bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
+#[optimize(size)]
 fn parse_legacy_tsv_line(line: &str) -> Option<BookmarkKey> {
     let mut parts = line.split('\t');
     let id_col = parts.next()?;

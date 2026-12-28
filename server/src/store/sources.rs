@@ -193,6 +193,7 @@ impl Sources {
     }
 
     /// Takes a store off, with its files and waiting installs.
+    #[optimize(size)]
     pub fn remove(&self, id: StoreId, store: &Store) -> Result<()> {
         self.forget(id);
         let _held = self.card.locked();
@@ -217,12 +218,14 @@ impl Sources {
     }
 
     /// A store's apps, from its index, else its file.
+    #[optimize(size)]
     pub fn catalogue(&self, id: StoreId) -> Result<Catalogue> {
         let _held = self.card.locked();
         self.indexed(id)
     }
 
     /// As `catalogue`, for a caller that holds `card`.
+    #[optimize(size)]
     fn indexed(&self, id: StoreId) -> Result<Catalogue> {
         let (fs, path) = (self.fs.as_ref(), id.file());
         card::put_back(fs, &path)?;
@@ -247,6 +250,7 @@ impl Sources {
     }
 
     /// Opens the app in `row` of a store's catalogue.
+    #[optimize(size)]
     pub fn open(&self, id: StoreId, catalogue: &Catalogue, row: usize) -> Result<Opened> {
         let _held = self.card.locked();
         let (fs, path) = (self.fs.as_ref(), id.file());
@@ -264,6 +268,7 @@ impl Sources {
     }
 
     /// Queues a listed store's `order` in `row`.
+    #[optimize(size)]
     pub fn install(&self, store: &Store, order: Order, row: Option<Announced>) -> Result<Arc<Follow>> {
         let origin = order.origin.clone();
         let is_listed = || self.list().iter().any(|source| source.id.origin() == origin);

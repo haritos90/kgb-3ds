@@ -3,7 +3,7 @@
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZFlush, MZStatus};
 
-use super::super::ExtrasError;
+use super::super::{ExtrasError, check_optional_sha256};
 use crate::bytes::{u16_le, u32_le};
 
 const GZIP_ID1: u8 = 0x1F;
@@ -22,6 +22,7 @@ const SCRATCH_BYTES: usize = 2048;
 pub const MAX_GZIP_MEMBERS: usize = 16;
 
 /// Inflates a gzip stream within strict packed and raw limits.
+#[optimize(size)]
 pub fn decompress_gzip_bounded(packed: &[u8], max_packed: usize, max_raw: usize) -> Result<Vec<u8>, ExtrasError> {
     if packed.len() > max_packed {
         return Err(ExtrasError::TooLarge);
@@ -61,6 +62,20 @@ pub fn decompress_gzip_bounded(packed: &[u8], max_packed: usize, max_raw: usize)
     Ok(out)
 }
 
+/// Inflates, verifies optional SHA-256, and decodes UTF-8 gzip text.
+#[optimize(size)]
+#[inline(never)]
+pub(crate) fn decompress_gzip_utf8(
+    packed: &[u8],
+    max_packed: usize,
+    max_raw: usize,
+    expected_raw_sha256: Option<&[u8; 32]>,
+) -> Result<String, ExtrasError> {
+    let raw = decompress_gzip_bounded(packed, max_packed, max_raw)?;
+    check_optional_sha256(&raw, expected_raw_sha256)?;
+    String::from_utf8(raw).map_err(|_| ExtrasError::InvalidUtf8)
+}
+
 /// Reserves capacity for `needed` bytes without exceeding `max_raw`.
 pub(crate) fn grow_bounded(out: &mut Vec<u8>, needed: usize, max_raw: usize) -> Result<(), ExtrasError> {
     if needed > max_raw {
@@ -74,6 +89,7 @@ pub(crate) fn grow_bounded(out: &mut Vec<u8>, needed: usize, max_raw: usize) -> 
 }
 
 /// Inflates one RFC 1950 zlib stream, rejecting trailing bytes.
+#[optimize(size)]
 pub(crate) fn decompress_zlib_bounded(
     packed: &[u8],
     max_packed: usize,
@@ -95,6 +111,7 @@ pub(crate) fn decompress_zlib_bounded(
     Ok(out)
 }
 
+#[optimize(size)]
 fn parse_gzip_header(packed: &[u8], start: usize) -> Result<usize, ExtrasError> {
     let head = packed.get(start..start + GZIP_HEADER_MIN).ok_or(ExtrasError::CorruptCompression)?;
     let flags = head[3];
@@ -135,6 +152,7 @@ fn skip_cstr(bytes: &[u8], start: usize) -> Result<usize, ExtrasError> {
     Ok(start + offset + 1)
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn inflate_member(
     state: &mut InflateState,

@@ -120,6 +120,7 @@ NON_THREAD_CLOSURES = (
     "<<app::plat::Plat as server::platform::threads::Threads>::spawn::",
     "<<server::install::Installer>::try_link::",
     "<<server::store::fetch::Web>::get::",
+    "<server::store::catalog::sync::loader::stop_on::",
     "<server::net::waits::never as core::ops::function::FnOnce<()>>::",
     "<app::homebrew::run::newest::",
     "<<app::homebrew::run::Bring>::run::",

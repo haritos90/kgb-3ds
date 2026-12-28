@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use super::super::{ExtrasError, parse_canon_u32, parse_canon_u64, parse_sha256_hex};
+use super::super::{ExtrasError, parse_canon_u32, parse_canon_u64, parse_sha256_hex, split_cols};
 use super::MAX_INDEX_BYTES;
 use crate::signature::Key;
 
@@ -28,6 +28,8 @@ pub struct RetroIndex {
 
 impl RetroIndex {
     /// Parses `tables/index.tsv` or `tables/ranks.index.tsv`.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse(bytes: &[u8]) -> Result<RetroIndex, ExtrasError> {
         if bytes.len() > MAX_INDEX_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -54,6 +56,7 @@ impl RetroIndex {
     }
 
     /// Verifies `signature` under `key` before parsing the manifest.
+    #[optimize(size)]
     pub fn parse_signed(bytes: &[u8], signature: &[u8], key: &Key) -> Result<RetroIndex, ExtrasError> {
         if bytes.len() > MAX_INDEX_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -95,16 +98,11 @@ impl RetroIndex {
     }
 }
 
+#[optimize(size)]
 fn parse_retro_row(line: &str) -> Result<RetroIndexEntry, ExtrasError> {
-    let mut cols = line.split('\t');
-    let table = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let rows_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let sha_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let bytes_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let packed_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 5];
+    split_cols(line, &mut cols)?;
+    let [table, rows_col, sha_col, bytes_col, packed_col] = cols;
     if !is_retro_table_name(table) {
         return Err(ExtrasError::MalformedRow);
     }

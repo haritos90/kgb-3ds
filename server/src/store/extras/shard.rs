@@ -8,7 +8,7 @@ pub use cache::{MAX_KEPT, MAX_MANIFEST_BYTES, ShardCache, ShardManifest, ShardMa
 
 use super::super::words::is_hidden;
 use super::index::decompress_zlib_bounded;
-use super::{ExtrasError, is_commit_sha, is_slug_ascii, is_title_id, parse_canon_u32};
+use super::{ExtrasError, is_commit_sha, is_slug_ascii, is_title_id, parse_canon_u32, split_cols};
 
 /// Number of deterministic shards emitted per platform.
 pub const SHARD_COUNT: usize = 256;
@@ -132,6 +132,7 @@ pub struct Shard {
 
 impl Shard {
     /// Decompresses and validates an RFC 1950 zlib shard.
+    #[optimize(size)]
     pub fn from_zlib(packed: &[u8]) -> Result<Shard, ExtrasError> {
         let inflated = decompress_zlib_bounded(packed, MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES)?;
         let raw = String::from_utf8(inflated).map_err(|_| ExtrasError::InvalidUtf8)?;
@@ -139,6 +140,8 @@ impl Shard {
     }
 
     /// Validates an already-inflated shard TSV payload.
+    #[optimize(size)]
+    #[inline(never)]
     pub fn parse_raw(mut raw: String) -> Result<Shard, ExtrasError> {
         if raw.len() > MAX_SHARD_RAW_BYTES {
             return Err(ExtrasError::TooLarge);
@@ -176,6 +179,7 @@ impl Shard {
     }
 
     /// Looks up `key` with early exit on sorted `I` rows.
+    #[optimize(size)]
     pub fn lookup(&self, key: &str) -> Option<ShardEntry> {
         let mut lines = self.raw.lines().skip(1);
         for line in lines.by_ref() {
@@ -202,6 +206,7 @@ impl Shard {
 }
 
 /// Validates all `I` and `T` rows after the shard header.
+#[optimize(size)]
 fn validate_body<'a>(lines: impl Iterator<Item = &'a str>) -> Result<(usize, usize), ExtrasError> {
     let mut seen_text = false;
     let mut prev_key: Option<&str> = None;
@@ -249,15 +254,12 @@ fn validate_key(key: &str) -> Result<(), ExtrasError> {
     if valid { Ok(()) } else { Err(ExtrasError::MalformedRow) }
 }
 
+#[optimize(size)]
+#[inline(never)]
 fn parse_index_tail(key: &str, tail: &str) -> Result<(Option<usize>, Option<ShotPointer>), ExtrasError> {
-    let mut cols = tail.split('\t');
-    let text_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let folder_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let count_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let shot_id_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 4];
+    split_cols(tail, &mut cols)?;
+    let [text_col, folder_col, count_col, shot_id_col] = cols;
 
     let text_idx = if text_col.is_empty() {
         None
@@ -286,15 +288,11 @@ fn parse_index_tail(key: &str, tail: &str) -> Result<(Option<usize>, Option<Shot
     Ok((text_idx, shots))
 }
 
+#[optimize(size)]
 fn validate_text_tail(tail: &str, expected_idx: usize) -> Result<(), ExtrasError> {
-    let mut cols = tail.split('\t');
-    let idx_col = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let source = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let lang = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let escaped = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 4];
+    split_cols(tail, &mut cols)?;
+    let [idx_col, source, lang, escaped] = cols;
     let idx = parse_canon_u32(idx_col).ok_or(ExtrasError::MalformedRow)? as usize;
     if idx != expected_idx {
         return Err(ExtrasError::OutOfBounds);
@@ -317,20 +315,17 @@ fn validate_text_tail(tail: &str, expected_idx: usize) -> Result<(), ExtrasError
     Ok(())
 }
 
+#[optimize(size)]
 fn parse_text_tail(tail: &str) -> Result<ShardText, ExtrasError> {
-    let mut cols = tail.split('\t');
-    let _idx = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let source = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let lang = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    let escaped = cols.next().ok_or(ExtrasError::MalformedRow)?;
-    if cols.next().is_some() {
-        return Err(ExtrasError::MalformedRow);
-    }
+    let mut cols = [""; 4];
+    split_cols(tail, &mut cols)?;
+    let [_idx, source, lang, escaped] = cols;
     let text = unescape_tsv_text(escaped)?;
     Ok(ShardText { source: source.into(), lang: lang.into(), text })
 }
 
 /// Unescapes `\\`, `\n`, and `\t` from a shard text field.
+#[optimize(size)]
 pub(crate) fn unescape_tsv_text(escaped: &str) -> Result<String, ExtrasError> {
     if escaped.chars().any(|ch| is_hidden(ch) || matches!(ch, '\u{2028}' | '\u{2029}')) {
         return Err(ExtrasError::InvalidText);
@@ -353,6 +348,7 @@ pub(crate) fn unescape_tsv_text(escaped: &str) -> Result<String, ExtrasError> {
 }
 
 /// Deterministic shard key computed from catalog fields.
+#[optimize(size)]
 pub fn shard_key(platform: &str, key: &str, product: Option<&str>) -> String {
     if platform.eq_ignore_ascii_case("3ds") {
         if let Some(prod) = product {

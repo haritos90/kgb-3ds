@@ -125,6 +125,7 @@ pub struct CatalogView {
 
 impl CatalogView {
     /// Joins `table` with optional `ranks` and `collections`.
+    #[optimize(size)]
     pub fn build(
         platform: StorePlatform,
         table: &RetroTable,
@@ -172,6 +173,7 @@ impl CatalogView {
     }
 
     /// Filters and ranks entry indices according to `query`.
+    #[optimize(size)]
     pub fn query(&self, query: &Query<'_>) -> Vec<usize> {
         let terms = Terms::of(query.search);
         if let ShelfKind::Collection(id) = query.shelf {
@@ -208,6 +210,7 @@ impl CatalogView {
     }
 
     /// Enumerates non-empty shelves matching `include_hacks` in this view.
+    #[optimize(size)]
     pub fn available_shelves_for(&self, include_hacks: bool) -> Vec<ShelfSummary> {
         let mut out = Vec::new();
         let mut all_count = 0usize;

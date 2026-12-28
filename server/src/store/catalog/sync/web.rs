@@ -3,7 +3,7 @@
 use std::io::{self, Read};
 use std::net::Ipv4Addr;
 
-use super::super::url::is_safe_https_url;
+use super::super::url::{is_safe_https_url, parse_safe_https};
 use super::{StoreFetcher, SyncError};
 use crate::failure::Failure;
 use crate::homebrew::fetch::FetchError;
@@ -35,6 +35,7 @@ impl<'a> WebFetcher<'a> {
 }
 
 impl StoreFetcher for WebFetcher<'_> {
+    #[optimize(size)]
     #[inline(never)]
     fn fetch_capped(&self, url: &str, max_bytes: usize, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, SyncError> {
         let own = Own { ip: self.own_ip, name: None };
@@ -59,82 +60,16 @@ enum HopOutcome {
     Body(Vec<u8>),
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn validate_hop(url: &str, own: &Own, is_redirect: bool) -> Result<Address, SyncError> {
     if !is_redirect && !is_safe_https_url(url) {
         return Err(SyncError::UnsafeUrl);
     }
-    if !url.starts_with("https://") || url.len() > MOST_HOP_BYTES || url.contains('#') {
-        return Err(SyncError::UnsafeUrl);
-    }
-    let is_safe_ascii =
-        url.bytes().all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>' | b'"' | b'\'' | b'\\'));
-    if !is_safe_ascii {
-        return Err(SyncError::UnsafeUrl);
-    }
-    let address = Address::parse(url).map_err(|_| SyncError::UnsafeUrl)?;
-    if !address.is_secure || !is_valid_host(&address.host) || is_non_public_host(&address, own) {
-        return Err(SyncError::UnsafeUrl);
-    }
-    let raw_path = address.path.split('?').next().unwrap_or(&address.path);
-    if has_path_traversal(raw_path) {
-        return Err(SyncError::UnsafeUrl);
-    }
-    Ok(address)
+    parse_safe_https(url, MOST_HOP_BYTES, own, false).ok_or(SyncError::UnsafeUrl)
 }
 
-fn is_valid_host(host: &str) -> bool {
-    !host.is_empty() && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..")
-}
-
-fn is_non_public_host(address: &Address, own: &Own) -> bool {
-    if address.is_console(own) || address.host == "local" || address.host.strip_suffix(".local").is_some() {
-        return true;
-    }
-    address.host.parse::<Ipv4Addr>().is_ok_and(is_non_public_ipv4)
-}
-
-fn is_non_public_ipv4(ip: Ipv4Addr) -> bool {
-    let octets = ip.octets();
-    let is_cgnat = octets[0] == 100 && (64..=127).contains(&octets[1]);
-    let is_bench = octets[0] == 198 && matches!(octets[1], 18 | 19);
-    let is_reserved = octets[0] >= 240;
-    ip.is_private()
-        || ip.is_loopback()
-        || ip.is_link_local()
-        || ip.is_multicast()
-        || ip.is_unspecified()
-        || ip.is_broadcast()
-        || octets[0] == 0
-        || is_cgnat
-        || is_bench
-        || is_reserved
-}
-
-fn has_path_traversal(raw_path: &str) -> bool {
-    if raw_path.split(['/', '\\']).any(|segment| segment == ".." || segment == ".") {
-        return true;
-    }
-    let bytes = raw_path.as_bytes();
-    let mut i = 0usize;
-    while i + 2 < bytes.len() {
-        if bytes[i] == b'%' {
-            let mut pos = i + 1;
-            // Skip nested `%25` layers so double-encoded dots fail too.
-            while pos + 3 < bytes.len() && bytes[pos] == b'2' && bytes[pos + 1] == b'5' {
-                pos += 2;
-            }
-            if pos + 1 < bytes.len()
-                && matches!((bytes[pos], bytes[pos + 1]), (b'2', b'e' | b'E' | b'f' | b'F') | (b'5', b'c' | b'C'))
-            {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
+#[optimize(size)]
 #[inline(never)]
 fn fetch_one_hop(
     internet: &dyn Internet,
@@ -169,6 +104,7 @@ fn fetch_one_hop(
     moved.map(HopOutcome::Moved).ok_or_else(|| SyncError::Network(Box::new(FetchError::NoLocation)))
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn read_body_capped(
     body: &mut dyn Read,
@@ -206,6 +142,7 @@ fn read_body_capped(
     Ok(out)
 }
 
+#[optimize(size)]
 fn reserve_capped(out: &mut Vec<u8>, needed: usize, max_bytes: usize) -> Result<(), SyncError> {
     if needed > max_bytes {
         return Err(SyncError::TooLarge);

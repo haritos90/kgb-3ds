@@ -114,6 +114,7 @@ fn name(text: &str) -> Option<String> {
 
 impl Script {
     /// A script line's name, and its fields by name.
+    #[optimize(size)]
     fn parse(cells: &[String]) -> Option<Script> {
         let (title, fields) = cells.split_first()?;
         // None for a value too long.
@@ -126,6 +127,7 @@ impl Script {
     }
 
     /// Adds a step; the first one refused decides.
+    #[optimize(size)]
     pub(super) fn add(&mut self, cells: &[String]) {
         let Ok(plan) = &mut self.plan else { return };
         let step = match cells.split_first() {
@@ -148,6 +150,7 @@ impl Script {
 
 impl Details {
     /// Reads `bytes`, if the signed table calls them `name`.
+    #[optimize(size)]
     pub fn read(bytes: &[u8], name: &str) -> Result<Details, Fault> {
         if bytes.len() > MOST_FILE_BYTES {
             return Err(Failure::ReplyTooLarge.into());
@@ -160,6 +163,7 @@ impl Details {
     }
 
     /// None when a known line is damaged or too long.
+    #[optimize(size)]
     fn parse(text: &str) -> Option<Details> {
         let mut details = Details::default();
         for line in text.lines() {
@@ -173,6 +177,7 @@ impl Details {
         Some(details)
     }
 
+    #[optimize(size)]
     fn add(&mut self, kind: &str, cells: &[String]) -> Option<()> {
         match kind {
             // A link no script may follow is not shown.

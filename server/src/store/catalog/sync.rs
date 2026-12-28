@@ -85,6 +85,7 @@ impl StoreSync {
     }
 
     /// Loads a verified cached `StoreIndex` without network.
+    #[optimize(size)]
     #[inline(never)]
     pub fn load_cached_index(&self, fs: &dyn Fs) -> Result<Option<StoreIndex>, SyncError> {
         let Some(pair) = read_signed_bundle(fs, &self.cache.index_path())? else {
@@ -94,6 +95,7 @@ impl StoreSync {
     }
 
     /// Downloads, verifies and caches `store.index.tsv` with rollback checks.
+    #[optimize(size)]
     #[inline(never)]
     pub fn refresh_index(
         &self,
@@ -112,12 +114,14 @@ impl StoreSync {
     }
 
     /// Reads optional `retro_index_sha256` pinned by cached verified `StoreIndex`.
+    #[optimize(size)]
     #[inline(never)]
     pub fn pinned_retro_index_sha256(&self, fs: &dyn Fs) -> Result<Option<[u8; 32]>, SyncError> {
         cached_retro_index_pin(&self.cache, fs, self.sources.extras_pubkey)
     }
 
     /// Loads a verified cached `RetroIndex` without network.
+    #[optimize(size)]
     #[inline(never)]
     pub fn load_cached_retro_index(&self, fs: &dyn Fs) -> Result<Option<RetroIndex>, SyncError> {
         let Some(pair) = read_signed_bundle(fs, &self.cache.retro_index_path())? else {
@@ -127,6 +131,7 @@ impl StoreSync {
     }
 
     /// Downloads, verifies and caches `tables/index.tsv` with optional SHA-256 pin.
+    #[optimize(size)]
     #[inline(never)]
     pub fn refresh_retro_index(
         &self,
@@ -157,6 +162,7 @@ impl StoreSync {
     }
 
     /// Refreshes `tables/index.tsv`, applying any pin from cached `StoreIndex`.
+    #[optimize(size)]
     #[inline(never)]
     pub fn refresh_retro_index_pinned(
         &self,
@@ -170,6 +176,7 @@ impl StoreSync {
     }
 
     /// Ensures a verified retro platform table from cache or network.
+    #[optimize(size)]
     #[inline(never)]
     pub fn ensure_retro_table(
         &self,
@@ -195,6 +202,7 @@ impl StoreSync {
     }
 
     /// Ensures a verified platform ranks table from cache or network.
+    #[optimize(size)]
     #[inline(never)]
     pub fn ensure_ranks(
         &self,
@@ -219,6 +227,7 @@ impl StoreSync {
     }
 
     /// Ensures verified curated collections from cache or network.
+    #[optimize(size)]
     #[inline(never)]
     pub fn ensure_collections(
         &self,
@@ -242,6 +251,7 @@ impl StoreSync {
     }
 
     /// Ensures a verified screenshot table from cache or network.
+    #[optimize(size)]
     #[inline(never)]
     pub fn ensure_shots(
         &self,
@@ -271,6 +281,7 @@ impl StoreSync {
     }
 
     /// Ensures a verified platform shard manifest from cache or network.
+    #[optimize(size)]
     #[inline(never)]
     pub fn ensure_shard_manifest(
         &self,
@@ -297,6 +308,7 @@ impl StoreSync {
 
     /// Ensures a verified description shard and looks up `key`.
     #[expect(clippy::too_many_arguments, reason = "explicit dependencies avoid hidden global state")]
+    #[optimize(size)]
     #[inline(never)]
     pub fn ensure_desc_shard(
         &self,
@@ -330,6 +342,7 @@ impl StoreSync {
     }
 
     /// Ensures a verified description shard for a resolved target.
+    #[optimize(size)]
     #[inline(never)]
     pub fn ensure_desc_target(
         &self,
@@ -356,6 +369,7 @@ impl StoreSync {
     }
 
     /// Downloads, validates and caches a custom HTTPS collection feed.
+    #[optimize(size)]
     #[inline(never)]
     pub fn fetch_custom_collection(
         &self,
@@ -378,6 +392,7 @@ impl StoreSync {
     }
 
     /// Loads a cached custom collection feed, purging corrupt files.
+    #[optimize(size)]
     #[inline(never)]
     pub fn load_cached_custom_collection(&self, fs: &dyn Fs, slug: &str) -> Result<Option<Collections>, SyncError> {
         let cache_path = self.cache.custom_collection_path(slug).ok_or(SyncError::InvalidInput)?;

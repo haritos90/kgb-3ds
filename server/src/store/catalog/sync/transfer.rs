@@ -28,6 +28,7 @@ pub(super) struct GzSpec<'a> {
 }
 
 /// Joins an HTTPS base URL with a relative path.
+#[optimize(size)]
 #[inline(never)]
 pub fn safe_join_url(base_url: &str, rel_path: &str) -> Result<String, SyncError> {
     if !is_safe_https_url(base_url) || base_url.contains('?') || !is_safe_rel_path(rel_path) {
@@ -40,10 +41,12 @@ pub fn safe_join_url(base_url: &str, rel_path: &str) -> Result<String, SyncError
     Ok(joined)
 }
 
+#[optimize(size)]
 pub(super) fn check_stop(stop: &dyn Fn() -> bool) -> Result<(), SyncError> {
     if stop() { Err(SyncError::Cancelled) } else { Ok(()) }
 }
 
+#[optimize(size)]
 pub(super) fn checked_cap(stated: u64, hard_max: usize) -> Result<usize, SyncError> {
     if stated == 0 {
         return Err(SyncError::Extras(ExtrasError::OutOfBounds));
@@ -52,6 +55,7 @@ pub(super) fn checked_cap(stated: u64, hard_max: usize) -> Result<usize, SyncErr
     if cap > hard_max { Err(SyncError::TooLarge) } else { Ok(cap) }
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn fetch_bounded(
     fetcher: &dyn StoreFetcher,
@@ -71,6 +75,7 @@ pub(super) fn fetch_bounded(
     Ok(bytes)
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn fetch_signed_pair(
     base_url: &str,
@@ -87,17 +92,15 @@ pub(super) fn fetch_signed_pair(
     Ok(SignedPair { body, sig })
 }
 
+#[optimize(size)]
 #[inline(never)]
-pub(super) fn read_cached_gz_artifact<T, F>(fs: &dyn Fs, spec: &GzSpec<'_>, parse: F) -> Result<Option<T>, SyncError>
-where
-    F: Fn(&[u8], Option<&[u8; 32]>) -> Result<T, ExtrasError>,
-{
+fn read_cached_gz_bytes(fs: &dyn Fs, spec: &GzSpec<'_>) -> Result<Option<Vec<u8>>, SyncError> {
     match read_bounded(fs, spec.cache_path, spec.packed_cap) {
         Ok(Some(cached)) => {
             let size_ok = cached.len() == spec.packed_cap;
             let packed_ok = size_ok && spec.packed_sha256.is_none_or(|want| sha256_matches(&cached, want));
-            if packed_ok && let Ok(parsed) = parse(&cached, Some(spec.raw_sha256)) {
-                return Ok(Some(parsed));
+            if packed_ok {
+                return Ok(Some(cached));
             }
             remove_if_exists(fs, spec.cache_path)?;
         }
@@ -108,6 +111,44 @@ where
     Ok(None)
 }
 
+#[optimize(size)]
+#[inline(never)]
+fn fetch_verified_gz_bytes(
+    fetcher: &dyn StoreFetcher,
+    spec: &GzSpec<'_>,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, SyncError> {
+    check_stop(stop)?;
+    let url = safe_join_url(spec.base_url, spec.rel_path)?;
+    let packed = fetch_bounded(fetcher, &url, spec.packed_cap, stop)?;
+    if packed.len() != spec.packed_cap {
+        return Err(SyncError::Extras(ExtrasError::HashMismatch));
+    }
+    if let Some(want) = spec.packed_sha256
+        && !sha256_matches(&packed, want)
+    {
+        return Err(SyncError::Extras(ExtrasError::HashMismatch));
+    }
+    Ok(packed)
+}
+
+#[optimize(size)]
+#[inline(never)]
+pub(super) fn read_cached_gz_artifact<T, F>(fs: &dyn Fs, spec: &GzSpec<'_>, parse: F) -> Result<Option<T>, SyncError>
+where
+    F: Fn(&[u8], Option<&[u8; 32]>) -> Result<T, ExtrasError>,
+{
+    let Some(cached) = read_cached_gz_bytes(fs, spec)? else {
+        return Ok(None);
+    };
+    if let Ok(parsed) = parse(&cached, Some(spec.raw_sha256)) {
+        return Ok(Some(parsed));
+    }
+    remove_if_exists(fs, spec.cache_path)?;
+    Ok(None)
+}
+
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn ensure_gz_artifact<T, F>(
     fs: &dyn Fs,
@@ -120,26 +161,20 @@ where
     F: Fn(&[u8], Option<&[u8; 32]>) -> Result<T, ExtrasError>,
 {
     check_stop(stop)?;
-    if let Some(parsed) = read_cached_gz_artifact(fs, spec, &parse)? {
-        return Ok(parsed);
+    if let Some(cached) = read_cached_gz_bytes(fs, spec)? {
+        if let Ok(parsed) = parse(&cached, Some(spec.raw_sha256)) {
+            return Ok(parsed);
+        }
+        remove_if_exists(fs, spec.cache_path)?;
     }
-    check_stop(stop)?;
-    let url = safe_join_url(spec.base_url, spec.rel_path)?;
-    let packed = fetch_bounded(fetcher, &url, spec.packed_cap, stop)?;
-    if packed.len() != spec.packed_cap {
-        return Err(SyncError::Extras(ExtrasError::HashMismatch));
-    }
-    if let Some(want) = spec.packed_sha256
-        && !sha256_matches(&packed, want)
-    {
-        return Err(SyncError::Extras(ExtrasError::HashMismatch));
-    }
+    let packed = fetch_verified_gz_bytes(fetcher, spec, stop)?;
     let parsed = parse(&packed, Some(spec.raw_sha256))?;
     check_stop(stop)?;
     write_atomic(fs, spec.cache_path, &packed)?;
     Ok(parsed)
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn ensure_manifest_cached(
     cache: &StoreCacheFs,
@@ -173,6 +208,7 @@ pub(super) fn ensure_manifest_cached(
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal helper forwards explicit coordinator inputs")]
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn ensure_shard_entry(
     cache: &StoreCacheFs,
@@ -202,6 +238,7 @@ pub(super) fn ensure_shard_entry(
     Ok(entry)
 }
 
+#[optimize(size)]
 fn is_safe_rel_path(path: &str) -> bool {
     if path.is_empty() || path.len() > MAX_REL_PATH_LEN || path.starts_with('/') || path.ends_with('/') {
         return false;

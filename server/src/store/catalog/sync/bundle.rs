@@ -13,6 +13,7 @@ use crate::signature::{Key, SIGNATURE_BYTES};
 const MAX_STORE_BUNDLE_BYTES: usize = SIGNATURE_BYTES + MAX_INDEX_BYTES;
 const RETRO_PIN_META_KEY: &str = "retro_index_sha256";
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn write_signed_bundle(fs: &dyn Fs, path: &str, pair: &SignedPair) -> Result<(), SyncError> {
     if pair.sig.len() != SIGNATURE_BYTES || pair.body.len() > MAX_INDEX_BYTES {
@@ -26,6 +27,7 @@ pub(super) fn write_signed_bundle(fs: &dyn Fs, path: &str, pair: &SignedPair) ->
     Ok(())
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn read_signed_bundle(fs: &dyn Fs, path: &str) -> Result<Option<SignedPair>, SyncError> {
     let bytes = match read_bounded(fs, path, MAX_STORE_BUNDLE_BYTES) {
@@ -42,21 +44,25 @@ pub(super) fn read_signed_bundle(fs: &dyn Fs, path: &str) -> Result<Option<Signe
     Ok(Some(SignedPair { body, sig }))
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn parse_store_index_opt(pair: &SignedPair, pubkey: [u8; 32]) -> Option<StoreIndex> {
     StoreIndex::parse_signed(&pair.body, &pair.sig, &Key(pubkey)).ok()
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn parse_retro_index_opt(pair: &SignedPair, pubkey: [u8; 32]) -> Option<RetroIndex> {
     RetroIndex::parse_signed(&pair.body, &pair.sig, &Key(pubkey)).ok()
 }
 
+#[optimize(size)]
 #[inline(never)]
 fn cached_signed_at(pair: &SignedPair, pubkey: [u8; 32]) -> Option<u64> {
     parse_store_index_opt(pair, pubkey).map(|index| index.signed_at)
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn check_index_rollback(
     cache: &StoreCacheFs,
@@ -77,6 +83,7 @@ pub(super) fn check_index_rollback(
     Ok(())
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn cached_retro_index_pin(
     cache: &StoreCacheFs,
@@ -92,6 +99,7 @@ pub(super) fn cached_retro_index_pin(
     Ok(parse_retro_index_pin(&pair.body)?)
 }
 
+#[optimize(size)]
 #[inline(never)]
 pub(super) fn parse_retro_index_pin(store_index_body: &[u8]) -> Result<Option<[u8; 32]>, ExtrasError> {
     let text = std::str::from_utf8(store_index_body).map_err(|_| ExtrasError::InvalidUtf8)?;

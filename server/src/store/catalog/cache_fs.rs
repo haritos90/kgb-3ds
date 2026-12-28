@@ -113,6 +113,7 @@ impl StoreCacheFs {
     }
 
     /// Reads bookmarks, importing `legacy_play_later_path` when absent.
+    #[optimize(size)]
     #[inline(never)]
     pub fn load_bookmarks(&self, fs: &dyn Fs, legacy_play_later_path: Option<&str>) -> io::Result<Bookmarks> {
         if let Some(legacy_path) = legacy_play_later_path
@@ -147,6 +148,7 @@ impl StoreCacheFs {
     }
 
     /// Writes `bookmarks` atomically to `<root>/bookmarks.txt`.
+    #[optimize(size)]
     #[inline(never)]
     pub fn save_bookmarks(&self, fs: &dyn Fs, bookmarks: &Bookmarks) -> io::Result<()> {
         let body = bookmarks.serialize();
@@ -181,6 +183,7 @@ impl StoreCacheFs {
     }
 
     /// Stores a compressed shard under the SD LRU budget.
+    #[optimize(size)]
     #[inline(never)]
     pub fn put_shard(
         &self,
@@ -263,6 +266,7 @@ pub fn is_valid_slug(slug: &str) -> bool {
 }
 
 /// Reads at most `max_bytes`, returning `Ok(None)` when absent.
+#[optimize(size)]
 #[inline(never)]
 pub fn read_bounded(fs: &dyn Fs, path: &str, max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
     if !is_safe_abs_path(path) {
@@ -276,6 +280,7 @@ pub fn read_bounded(fs: &dyn Fs, path: &str, max_bytes: usize) -> io::Result<Opt
 }
 
 /// Atomically writes `bytes`, creating parents and cleaning failed parts.
+#[optimize(size)]
 #[inline(never)]
 pub fn write_atomic(fs: &dyn Fs, path: &str, bytes: &[u8]) -> io::Result<()> {
     if !is_safe_abs_path(path) {
@@ -293,6 +298,7 @@ pub fn write_atomic(fs: &dyn Fs, path: &str, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Removes `path` when present, ignoring `NotFound`.
+#[optimize(size)]
 #[inline(never)]
 pub fn remove_if_exists(fs: &dyn Fs, path: &str) -> io::Result<()> {
     if !is_safe_abs_path(path) {

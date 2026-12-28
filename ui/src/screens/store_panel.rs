@@ -53,6 +53,7 @@ fn chips(language: Language, panel: &StorePanel, filters: &[StoreFilter]) -> Str
 }
 
 /// Dynamic shelf chips, slid between the arrows.
+#[optimize(size)]
 fn shelf_chips<'a>(panel: &'a StorePanel) -> Strip<'a> {
     let labels: Vec<(usize, &'a str)> = panel.shelves.iter().enumerate().map(|(i, name)| (i, name.as_str())).collect();
     Strip::slid((CARD.x, CARD.w), CHIPS_TOP, TIGHT_GAP, PADDING, &labels, panel.shift)
@@ -64,6 +65,7 @@ pub fn store_chips_rest(language: Language, (section, filter): (StoreSection, St
 }
 
 /// Where dynamic shelf chips rest for shelf `at`.
+#[optimize(size)]
 pub fn store_shelf_chips_rest(shelves: &[String], at: usize, shift: i32) -> i32 {
     let labels: Vec<(usize, &str)> = shelves.iter().enumerate().map(|(i, name)| (i, name.as_str())).collect();
     chip_run((CARD.x, CARD.w), TIGHT_GAP, PADDING, &labels).rest(at, shift)
@@ -80,6 +82,7 @@ fn rest(language: Language, filters: &[StoreFilter], filter: StoreFilter, shift:
 }
 
 /// Whether the chips alone slid between the two.
+#[optimize(size)]
 pub(super) fn is_slid(before: &StorePanel, after: &StorePanel) -> bool {
     let StorePanel { section, title, item, position, filter, shelves, shelf_at, shift, is_searched, actions } = before;
     *shift != after.shift
@@ -105,6 +108,7 @@ fn shape_of<'a>(panel: &'a StorePanel, rest: &'a str, language: Language) -> Sha
 }
 
 /// The chips of `filters`, and the header's search.
+#[optimize(size)]
 fn finders(canvas: &mut Canvas, panel: &StorePanel, filters: &[StoreFilter]) {
     if panel.shelves.is_empty() {
         chips(canvas.language, panel, filters).draw(canvas, Some(panel.filter.index(panel.section)));
@@ -115,6 +119,7 @@ fn finders(canvas: &mut Canvas, panel: &StorePanel, filters: &[StoreFilter]) {
 }
 
 /// The search, or a chip between card and controls.
+#[optimize(size)]
 fn finder_at(panel: &StorePanel, filters: &[StoreFilter], language: Language, x: i32, y: i32) -> Option<Touch> {
     let hit = if panel.shelves.is_empty() {
         chips(language, panel, filters).hit((CARD.bottom(), ROW_TOP), x, y)

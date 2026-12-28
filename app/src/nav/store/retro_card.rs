@@ -222,7 +222,12 @@ pub fn shelf_names(shelves: &[ShelfSummary]) -> Vec<String> {
     if shelves.is_empty() {
         return vec![language::string(Label::ChipAll), language::string(Label::ChipPlayLater)];
     }
-    shelves.iter().map(platforms::shelf_title).chain([language::string(Label::ChipPlayLater)]).collect()
+    let mut out = Vec::with_capacity(shelves.len() + 1);
+    for shelf in shelves {
+        out.push(platforms::shelf_title(shelf));
+    }
+    out.push(language::string(Label::ChipPlayLater));
+    out
 }
 
 /// Per-shelf counts matching `shelf_names`, respecting active search.
@@ -236,15 +241,19 @@ pub fn shelf_counts(
     later_count: usize,
 ) -> Vec<usize> {
     if search.is_empty() {
-        return shelves.iter().map(|shelf| shelf.count).chain([later_count]).collect();
+        let mut out = Vec::with_capacity(shelves.len() + 1);
+        for shelf in shelves {
+            out.push(shelf.count);
+        }
+        out.push(later_count);
+        return out;
     }
     let platform = view.platform();
-    let mut counts: Vec<usize> = shelves
-        .iter()
-        .map(|shelf| {
-            view.query(&Query { search, sort, shelf: shelf.id.as_kind(), include_hacks: false, region: None }).len()
-        })
-        .collect();
+    let mut counts = Vec::with_capacity(shelves.len() + 1);
+    for shelf in shelves {
+        let query = Query { search, sort, shelf: shelf.id.as_kind(), include_hacks: false, region: None };
+        counts.push(view.query(&query).len());
+    }
     let all_q = Query { search, sort, shelf: ShelfKind::All, include_hacks: false, region: None };
     let later = view
         .query(&all_q)
