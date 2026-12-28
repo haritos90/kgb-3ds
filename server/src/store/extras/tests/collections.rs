@@ -125,3 +125,63 @@ fn collections_rejects_html_control_chars_insecure_urls_and_bounds() {
     let oversized = vec![b'A'; MAX_CUSTOM_RAW_BYTES + 1];
     assert_eq!(Collections::parse_custom(&oversized), Err(ExtrasError::TooLarge));
 }
+
+#[test]
+fn custom_feed_rejects_url_smuggling_loopback_line_seps_blanks_and_bad_ranks() {
+    let bad_urls = [
+        "https://example.org/a#\u{202E}gpj.exe",
+        "https://example.org/a\u{009B}31m",
+        "https://example.org/a\u{2028}b",
+        "https://example.org/a\u{200B}b",
+        "https://example.org/a\"onclick=\"1",
+        "https://example.org/a'x",
+        "https://localhost/feed",
+        "https://127.0.0.1/feed",
+        "https://0.0.0.0/feed",
+        "https://[::1]/feed",
+        "https://box.local/feed",
+        "https://192.168.1.20/feed",
+    ];
+    for url in bad_urls {
+        let raw = format!(
+            "kgb-collections\t1\nC\tbad-url\t3ds\ttop\tTitle\tMaker\t{url}\t1\nM\tbad-url\t1\t0004000000010000\tOk\n"
+        );
+        assert_eq!(Collections::parse_custom(raw.as_bytes()), Err(ExtrasError::InvalidUrl), "{url:?}");
+    }
+
+    let bad_texts = [
+        ("Line1\u{2028}Line2", "Maker", "Ok"),
+        ("Title", "Maker", "Para1\u{2029}Para2"),
+        ("\u{2800}", "Maker", "Ok"),
+        ("Title", "\u{3164}", "Ok"),
+        ("Title", "Maker", "\u{009B}31m"),
+        ("Title", "Maker", "\u{2066}iso"),
+        ("Title", "Maker", "\u{2800}"),
+    ];
+    for (title, maker, note) in bad_texts {
+        let raw = format!(
+            "kgb-collections\t1\nC\tbad-txt\t3ds\ttop\t{title}\t{maker}\thttps://example.org/a\t1\nM\tbad-txt\t1\t0004000000010000\t{note}\n"
+        );
+        assert_eq!(Collections::parse_custom(raw.as_bytes()), Err(ExtrasError::InvalidText), "{title:?} {note:?}");
+    }
+
+    let bad_ranks = [
+        "kgb-collections\t1\nC\tempty-col\t3ds\ttop\tEmpty\tMaker\thttps://example.org/a\t0\n",
+        "kgb-collections\t1\nC\thuge-rank\t3ds\ttop\tHuge\tMaker\thttps://example.org/a\t0\nM\thuge-rank\t65535\t0004000000010000\tOk\n",
+        "kgb-collections\t1\nC\tskip-rank\t3ds\ttop\tSkip\tMaker\thttps://example.org/a\t0\nM\tskip-rank\t42\t0004000000010000\tOk\n",
+        "kgb-collections\t1\nC\tgap-zero\t3ds\ttop\tGap\tMaker\thttps://example.org/a\t0\nM\tgap-zero\t1\t0004000000010000\tA\nM\tgap-zero\t3\t0004000000020000\tB\n",
+    ];
+    for raw in bad_ranks {
+        assert_eq!(Collections::parse_custom(raw.as_bytes()), Err(ExtrasError::OutOfBounds), "{raw:?}");
+    }
+
+    let auto_counted = concat!(
+        "kgb-collections\t1\n",
+        "C\tauto-ok\t3ds\ttop\tAuto List\tMaker\thttps://example.org/a\t0\n",
+        "M\tauto-ok\t2\t0004000000020000\tSecond\n",
+        "M\tauto-ok\t1\t0004000000010000\tFirst\n",
+        "M\tauto-ok\tHM\t0004000000030000\t\n",
+    );
+    let parsed = Collections::parse_custom(auto_counted.as_bytes()).unwrap();
+    assert_eq!(parsed.by_id("auto-ok").unwrap().entries.len(), 3);
+}

@@ -2,11 +2,12 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::net::Ipv4Addr;
 
-use super::super::script;
-use super::super::words::is_hidden;
+use super::super::words::{drawn, is_hidden};
 use super::index::decompress_gzip_bounded;
 use super::{ExtrasError, check_optional_sha256, is_slug_ascii, parse_canon_u32};
+use crate::install::link::{Address, Own};
 
 /// Maximum compressed bytes for an official collections archive.
 pub const MAX_COLLECTIONS_PACKED_BYTES: usize = 262_144;
@@ -243,7 +244,7 @@ fn parse_with_limits(text: &str, limits: FeedLimits) -> Result<Collections, Extr
     for col in &mut items {
         finalize_collection(col, limits.strict_slots)?;
     }
-    items.sort_by(|left, right| left.id.cmp(&right.id));
+    items.sort_unstable_by(|left, right| left.id.cmp(&right.id));
     items.shrink_to_fit();
     Ok(Collections { items })
 }
@@ -309,8 +310,10 @@ fn parse_slot_rank(text: &str) -> Result<SlotRank, ExtrasError> {
         return Ok(SlotRank::HonorableMention);
     }
     let num = parse_canon_u32(text).ok_or(ExtrasError::MalformedRow)?;
-    let num = u16::try_from(num).ok().filter(|val| *val >= 1).ok_or(ExtrasError::OutOfBounds)?;
-    Ok(SlotRank::Rank(num))
+    if num == 0 || num as usize > MAX_ENTRIES_PER_COLLECTION {
+        return Err(ExtrasError::OutOfBounds);
+    }
+    Ok(SlotRank::Rank(num as u16))
 }
 
 fn validate_member_key(key: &str) -> Result<(), ExtrasError> {
@@ -321,10 +324,10 @@ fn validate_member_key(key: &str) -> Result<(), ExtrasError> {
 }
 
 fn validate_text_field(text: &str, required: bool, max_chars: usize) -> Result<(), ExtrasError> {
-    if required && text.trim().is_empty() {
+    if text.chars().any(|ch| is_hidden(ch) || matches!(ch, '\u{2028}' | '\u{2029}' | '<' | '>')) {
         return Err(ExtrasError::InvalidText);
     }
-    if text.chars().any(|ch| is_hidden(ch) || ch == '<' || ch == '>') {
+    if (required || !text.is_empty()) && drawn(text).is_empty() {
         return Err(ExtrasError::InvalidText);
     }
     if text.chars().count() > max_chars {
@@ -334,13 +337,36 @@ fn validate_text_field(text: &str, required: bool, max_chars: usize) -> Result<(
 }
 
 fn validate_https_url(url: &str) -> Result<(), ExtrasError> {
-    if url.len() > MAX_URL_LEN || url.contains('<') || url.contains('>') {
+    let is_safe_ascii =
+        url.bytes().all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>' | b'"' | b'\'' | b'\\'));
+    if url.len() > MAX_URL_LEN || !is_safe_ascii {
         return Err(ExtrasError::InvalidUrl);
     }
-    script::link(url).map(|_| ()).map_err(|_| ExtrasError::InvalidUrl)
+    let address = Address::parse(url).map_err(|_| ExtrasError::InvalidUrl)?;
+    if !address.is_secure || is_local_host(&address) {
+        return Err(ExtrasError::InvalidUrl);
+    }
+    Ok(())
+}
+
+fn is_local_host(address: &Address) -> bool {
+    if address.is_console(&Own::default()) || address.host == "local" || address.host.strip_suffix(".local").is_some() {
+        return true;
+    }
+    address.host.parse::<Ipv4Addr>().is_ok_and(|ip| {
+        ip.is_private()
+            || ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_multicast()
+            || ip.is_unspecified()
+            || ip.is_broadcast()
+    })
 }
 
 fn finalize_collection(col: &mut Collection, strict_slots: bool) -> Result<(), ExtrasError> {
+    if col.entries.is_empty() {
+        return Err(ExtrasError::OutOfBounds);
+    }
     let mut seen_keys = HashSet::with_capacity(col.entries.len());
     let mut ranked: Vec<u16> = Vec::new();
     for entry in &col.entries {
@@ -355,17 +381,15 @@ fn finalize_collection(col: &mut Collection, strict_slots: bool) -> Result<(), E
     if ranked.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(ExtrasError::DuplicateKey);
     }
-    if strict_slots || col.expected_count > 0 {
-        if ranked.len() != usize::from(col.expected_count) {
+    if (strict_slots || col.expected_count > 0) && ranked.len() != usize::from(col.expected_count) {
+        return Err(ExtrasError::OutOfBounds);
+    }
+    for (idx, slot) in ranked.iter().enumerate() {
+        if usize::from(*slot) != idx + 1 {
             return Err(ExtrasError::OutOfBounds);
         }
-        for (idx, slot) in ranked.iter().enumerate() {
-            if usize::from(*slot) != idx + 1 {
-                return Err(ExtrasError::OutOfBounds);
-            }
-        }
     }
-    col.entries.sort_by(|left, right| left.rank.cmp(&right.rank).then_with(|| left.key.cmp(&right.key)));
+    col.entries.sort_unstable_by(|left, right| left.rank.cmp(&right.rank).then_with(|| left.key.cmp(&right.key)));
     col.entries.shrink_to_fit();
     Ok(())
 }
