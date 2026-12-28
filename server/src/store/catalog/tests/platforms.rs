@@ -95,8 +95,8 @@ fn retro_table_parses_gz_verifies_hash_and_rejects_unsafe_rows() {
 
     let first = table.lookup("BPEE").unwrap();
     assert_eq!(
-        first,
-        &RetroRow {
+        first.to_owned(),
+        RetroRow {
             key: "bpee".into(),
             name: "Cobalt Drift".into(),
             region: "USA".into(),
@@ -106,10 +106,11 @@ fn retro_table_parses_gz_verifies_hash_and_rejects_unsafe_rows() {
             product: Some("AGB-BPEE".into()),
             box_url: Some("https://example.org/box/bpee.png".into()),
             snap_url: Some("https://example.org/snap/bpee.png".into()),
+            ..RetroRow::default()
         }
     );
-    assert!(table.lookup("88dab27f").unwrap().is_hack);
-    assert_eq!(table.lookup("missing"), None);
+    assert!(table.lookup("88dab27f").unwrap().is_hack());
+    assert!(table.lookup("missing").is_none());
 
     let mut bad_sha = sha;
     bad_sha[0] ^= 0xFF;

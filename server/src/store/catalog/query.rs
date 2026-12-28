@@ -7,7 +7,7 @@ use lang::search::Terms;
 use self::order::{cmp_ascii_lower, cmp_name, lookup_rank, matches_common, matches_shelf, sort_indices};
 use super::super::extras::collections::{Collection, SlotRank};
 use super::super::extras::ranks::{RanksFormat, RanksTable};
-use super::{RetroRow, RetroTable, StorePlatform};
+use super::{RetroRowRef, RetroTable, StorePlatform};
 
 /// Sort order for catalog discovery queries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -159,7 +159,7 @@ impl CatalogView {
         collections: &[Collection],
     ) -> CatalogView {
         let mut entries = Vec::with_capacity(table.len());
-        for (idx, row) in table.rows().iter().enumerate() {
+        for (idx, row) in table.iter().enumerate() {
             entries.push(build_entry(idx, row, ranks));
         }
 
@@ -284,17 +284,17 @@ pub fn available_shelves(
 }
 
 #[inline(never)]
-fn build_entry(row_index: usize, row: &RetroRow, ranks: Option<&RanksTable>) -> CatalogEntry {
-    let rank = ranks.and_then(|table| lookup_rank(table, &row.key));
+fn build_entry(row_index: usize, row: RetroRowRef<'_>, ranks: Option<&RanksTable>) -> CatalogEntry {
+    let rank = ranks.and_then(|table| lookup_rank(table, row.key()));
     CatalogEntry {
         row_index,
-        key: row.key.clone(),
-        name: row.name.clone(),
-        region: row.region.clone(),
-        year: row.year,
-        publisher: row.publisher.clone(),
-        is_hack: row.is_hack,
-        product: row.product.clone(),
+        key: row.key().into(),
+        name: row.name().into(),
+        region: row.region().into(),
+        year: row.year(),
+        publisher: row.publisher().into(),
+        is_hack: row.is_hack(),
+        product: row.product().map(Into::into),
         pop_rank: rank.as_ref().and_then(|found| found.pop_rank),
         rating_tenths: rank.as_ref().and_then(|found| found.critic_score),
         ra_pts: rank.as_ref().map_or(0, |found| found.ra_points),

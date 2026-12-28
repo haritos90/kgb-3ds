@@ -7,17 +7,7 @@ use super::super::{
 };
 
 fn row(key: &str, name: &str, region: &str, yr: Option<u16>, is_hack: bool) -> RetroRow {
-    RetroRow {
-        key: key.into(),
-        name: name.into(),
-        region: region.into(),
-        year: yr,
-        publisher: String::new(),
-        is_hack,
-        product: None,
-        box_url: None,
-        snap_url: None,
-    }
+    RetroRow { key: key.into(), name: name.into(), region: region.into(), year: yr, is_hack, ..RetroRow::default() }
 }
 
 fn sample_table() -> RetroTable {

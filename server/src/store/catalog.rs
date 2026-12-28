@@ -4,10 +4,13 @@ pub mod bookmarks;
 pub mod query;
 pub mod retro;
 pub mod shots;
+mod url;
 
 pub use bookmarks::{BookmarkError, BookmarkKey, Bookmarks, MAX_BOOKMARKS};
 pub use query::{CatalogEntry, CatalogView, Query, ShelfId, ShelfKind, ShelfSummary, StoreSort, available_shelves};
-pub use retro::{MAX_RETRO_PACKED_BYTES, MAX_RETRO_RAW_BYTES, MAX_RETRO_ROWS, RetroRow, RetroTable};
+pub use retro::{
+    MAX_RETRO_PACKED_BYTES, MAX_RETRO_RAW_BYTES, MAX_RETRO_ROWS, RetroRow, RetroRowRef, RetroTable, ThumbKinds,
+};
 pub use shots::{
     DescShardTarget, ResolvedShot, RetroMedia, ShotKind, ShotSources, expand_dsdb_url, layout_for_platform_key,
     resolve_desc_shard, resolve_desc_shard_for_key, resolve_shots, sanitize_safe_key,

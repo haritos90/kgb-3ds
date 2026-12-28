@@ -3,4 +3,5 @@
 mod bookmarks;
 mod platforms;
 mod query;
+mod retro;
 mod shots;

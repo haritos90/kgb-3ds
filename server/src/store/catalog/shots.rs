@@ -4,8 +4,8 @@ use super::super::details::{Shot, ShotLayout};
 use super::super::extras::index::{ShotsTable, StoreIndex};
 use super::super::extras::shard::{MAX_SHOTS, ShotFolder, ShotPointer, shard_bucket, shard_filename, shard_key};
 use super::super::extras::{ExtrasError, is_commit_sha};
-use super::retro::is_safe_https_url;
-use super::{RetroRow, StorePlatform};
+use super::url::is_safe_https_url;
+use super::{RetroRow, RetroRowRef, StorePlatform};
 
 const MAX_KEY_LEN: usize = 64;
 const TITLE_ID_LEN: usize = 16;
@@ -45,6 +45,11 @@ impl<'a> RetroMedia<'a> {
     /// Extracts optional media links from a `RetroRow`.
     pub fn from_row(row: &'a RetroRow) -> RetroMedia<'a> {
         RetroMedia { box_url: row.box_url.as_deref(), snap_url: row.snap_url.as_deref() }
+    }
+
+    /// Extracts optional media links from a borrowed `RetroRowRef`.
+    pub fn from_ref(row: RetroRowRef<'a>) -> RetroMedia<'a> {
+        RetroMedia { box_url: row.box_url(), snap_url: row.snap_url() }
     }
 }
 
