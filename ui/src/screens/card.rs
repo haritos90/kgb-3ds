@@ -10,7 +10,7 @@ use super::parts::{Rect, blit, rect};
 use super::writing::{below, clip, put, put_right, squeeze};
 use crate::canvas::{Canvas, Edges};
 use crate::font::Cut;
-use crate::model::{Fact, Gauge, Icon, Panel};
+use crate::model::{Fact, Gauge, Icon, Panel, Tone};
 use crate::text::Text;
 
 /// A card of readings: its width, rows and padding.
@@ -83,14 +83,25 @@ pub(super) fn gauges(canvas: &mut Canvas, x: i32, y: i32, gauge_panel: &Panel, r
     for (i, gauge) in gauge_panel.rows.iter().take(shown).enumerate() {
         let base = below(Text::Value, y + GAUGE_ROWS_TOP + i as i32 * pitch);
         let label = put(canvas, Text::Caption, left, base, GAUGE_LABEL_ROOM, &gauge.label);
-        put_right(canvas, Text::Compact, end, base, end - TEXT_GAP - label, &gauge.value);
+        put_right(
+            canvas,
+            Text::Compact.inked(colors.tone(gauge.tone)),
+            end,
+            base,
+            end - TEXT_GAP - label,
+            &gauge.value,
+        );
+        let fill = match gauge.tone {
+            Tone::Plain | Tone::Muted | Tone::Heading => colors.progress,
+            tone => colors.tone(tone),
+        };
         if let (Some(points), Some((from, to))) = (&gauge.history, track) {
             let area = rect(from, base - HISTORY_RISE, to - from, HISTORY_HEIGHT);
             canvas.rect(area.x, area.y, area.w, area.h, colors.inset);
-            super::diag::plot_history(canvas, area, points, colors.progress);
+            super::diag::plot_history(canvas, area, points, fill);
         } else if let (Some(level), Some((from, to))) = (gauge.level, track) {
             let area = rect(from, base - GAUGE_BAR_RISE, to - from, GAUGE_BAR_HEIGHT);
-            bar::progress(canvas, area, f32::from(level.min(100)) / 100.0, colors.progress);
+            bar::progress(canvas, area, f32::from(level.min(100)) / 100.0, fill);
         }
     }
 }
@@ -216,5 +227,67 @@ mod tests {
         let mid_x = span[span.len() / 2];
         assert_eq!(canvas.pixel(mid_x, top_y), inset, "midpoint must not saturate early");
         assert_eq!(canvas.pixel(mid_x, top_y + HISTORY_HEIGHT / 2), line);
+    }
+
+    #[test]
+    fn gauge_tone_tints_value_text_and_progress_bar() {
+        let toned = Panel::new(
+            "Storage and power",
+            vec![
+                Gauge::new("HOME titles", "290 of 300").with_level(97).with_tone(Tone::Warn),
+                Gauge::new("DSiWare", "40 of 40").with_level(100).with_tone(Tone::Bad),
+                Gauge::new("SD card", "76.4 GB free").with_level(36),
+                Gauge::new("NAND", "--").with_tone(Tone::Muted),
+            ],
+        );
+        let plain = Panel::new(
+            "Storage and power",
+            vec![
+                Gauge::new("HOME titles", "290 of 300").with_level(97),
+                Gauge::new("DSiWare", "40 of 40").with_level(100),
+                Gauge::new("SD card", "76.4 GB free").with_level(36),
+                Gauge::new("NAND", "--"),
+            ],
+        );
+        let mut canvas = Canvas::new(GAUGE_WIDTH + 16, 110);
+        canvas.set_palette(&DARK);
+        gauges(&mut canvas, 8, 8, &toned, 4);
+        let mut plain_canvas = Canvas::new(GAUGE_WIDTH + 16, 110);
+        plain_canvas.set_palette(&DARK);
+        gauges(&mut plain_canvas, 8, 8, &plain, 4);
+
+        let count_row = |row: usize, x_range: std::ops::Range<i32>, ink: u16| {
+            let top = 8 + GAUGE_ROWS_TOP + row as i32 * GAUGE_PITCH;
+            let mut found = 0;
+            for y in top..top + GAUGE_PITCH {
+                for x in x_range.clone() {
+                    if canvas.pixel(x, y) == ink {
+                        found += 1;
+                    }
+                }
+            }
+            found
+        };
+        let row_diff = |row: usize, x_range: std::ops::Range<i32>| {
+            let top = 8 + GAUGE_ROWS_TOP + row as i32 * GAUGE_PITCH;
+            let mut diffs = 0;
+            for y in top..top + GAUGE_PITCH {
+                for x in x_range.clone() {
+                    if canvas.pixel(x, y) != plain_canvas.pixel(x, y) {
+                        diffs += 1;
+                    }
+                }
+            }
+            diffs
+        };
+        let (warn, bad, prog) = (packed(DARK.warning), packed(DARK.error), packed(DARK.progress));
+        let bar_and_val = 8 + GAUGE_BAR_LEFT..8 + GAUGE_WIDTH - CARD_PADDING;
+        assert!(count_row(0, bar_and_val.clone(), warn) > 20);
+        assert_eq!(count_row(0, bar_and_val.clone(), prog), 0);
+        assert!(count_row(1, bar_and_val.clone(), bad) > 20);
+        assert_eq!(count_row(1, bar_and_val.clone(), prog), 0);
+        assert!(count_row(2, bar_and_val.clone(), prog) > 10);
+        assert_eq!(row_diff(2, bar_and_val), 0);
+        assert!(row_diff(3, 8 + 120..8 + GAUGE_WIDTH - CARD_PADDING) > 0);
     }
 }

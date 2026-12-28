@@ -111,11 +111,13 @@ pub struct Gauge {
     pub level: Option<u8>,
     /// Fixed 0..100 percent history, oldest first.
     pub history: Option<Vec<u8>>,
+    /// Value text and progress bar tone.
+    pub tone: Tone,
 }
 
 impl Gauge {
     pub fn new(label: &str, value: impl Into<String>) -> Gauge {
-        Gauge { label: label.into(), value: value.into(), level: None, history: None }
+        Gauge { label: label.into(), value: value.into(), level: None, history: None, tone: Tone::Plain }
     }
 
     pub fn with_level(self, percent: u8) -> Gauge {
@@ -124,5 +126,9 @@ impl Gauge {
 
     pub fn with_history(self, points: Vec<u8>) -> Gauge {
         Gauge { history: Some(points), ..self }
+    }
+
+    pub fn with_tone(self, tone: Tone) -> Gauge {
+        Gauge { tone, ..self }
     }
 }
