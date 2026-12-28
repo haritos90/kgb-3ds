@@ -14,6 +14,7 @@ mod homebrew;
 mod icons;
 mod known;
 mod marks;
+mod media;
 mod options;
 mod orders;
 mod pages;
@@ -54,6 +55,7 @@ use self::homebrew::Homebrew;
 pub use self::homebrew::{HomebrewUpdates, OutdatedApp};
 use self::icons::RowIcons;
 use self::known::state_of;
+use self::media::GameMedia;
 use self::options::{Options, Target};
 use self::pages::Choice;
 use self::retro::Retro;
@@ -146,6 +148,7 @@ pub struct State {
     options: Options,
     details: Details,
     extras: Extras,
+    media: GameMedia,
     shots: Shots,
     icons: RowIcons,
     /// The row that Options or Details belongs to.
@@ -195,6 +198,7 @@ impl State {
             options: Options::default(),
             details: Details::default(),
             extras: Extras::default(),
+            media: GameMedia::default(),
             shots: Shots::default(),
             icons: RowIcons::default(),
             opened: None,
@@ -305,6 +309,7 @@ impl State {
         self.follow_opened();
         self.follow_icons(frame.app);
         self.follow_extras(frame.app);
+        self.follow_game_media(frame.app);
         self.follow_shots(frame.app);
         self.follow_options(frame.app);
         self.fit_details(frame);
@@ -449,7 +454,7 @@ impl State {
         } else if keys.is_pressed(SHOTS.key) && self.is_retro() && (self.retro.can_download() || self.retro.can_retry())
         {
             self.retro.start_load(app, true);
-        } else if keys.is_pressed(SHOTS.key) && self.has_app() {
+        } else if keys.is_pressed(SHOTS.key) && self.has_shots_target() {
             self.open_on_row(Page::Panel);
             self.open_shots();
         }

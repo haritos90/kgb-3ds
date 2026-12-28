@@ -8,6 +8,7 @@ mod icons;
 mod kept;
 mod later;
 mod marks;
+mod media;
 mod options;
 mod placing;
 mod platforms;

@@ -192,7 +192,7 @@ impl State {
         } else if is_retro && self.retro.can_retry() {
             action(RETRY, !self.retro.is_busy())
         } else {
-            action(SHOTS, self.has_app())
+            action(SHOTS, self.has_shots_target())
         };
         let title = if self.section == StoreSection::Games && self.retro.platform() != StorePlatform::ThreeDs {
             platforms::short_name(self.retro.platform())

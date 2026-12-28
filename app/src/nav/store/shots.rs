@@ -145,12 +145,13 @@ impl State {
             self.shots.close();
             return;
         }
-        self.shots.follow(app, self.extras.shots());
+        let shots = self.active_shots().to_vec();
+        self.shots.follow(app, &shots);
     }
 
     /// The screenshot shown, once fetched.
     fn shown_shot(&self) -> Option<&Result<View, Unshown>> {
-        self.shots.view(self.extras.shots().get(self.shots.at)?)
+        self.shots.view(self.active_shots().get(self.shots.at)?)
     }
 
     /// Both its screens, while each shows on its own.
@@ -161,7 +162,7 @@ impl State {
 
     /// The pad steps, Y turns the screens, B goes back.
     pub(super) fn shots_input(&mut self, keys: &Keys, is_from_options: bool) {
-        let last = self.extras.shots().len().saturating_sub(1);
+        let last = self.active_shots().len().saturating_sub(1);
         if keys.is_pressed(BACK.key) {
             self.page = Page::behind(is_from_options);
         } else if keys.is_pressed(SCREENS.key) {
@@ -173,6 +174,9 @@ impl State {
 
     /// What stands in for a screenshot not fetched.
     fn why_no_shot(&self) -> String {
+        if self.section == StoreSection::Games {
+            return self.why_no_game_shot();
+        }
         match self.extras.found() {
             Some(Err(fault)) => language::cause(fault),
             Some(Ok(extra)) if extra.shots.is_empty() => language::string(Label::EmptyNoShots),
@@ -203,7 +207,7 @@ impl State {
         if let Some([_, bottom]) = self.split_shot() {
             return Bottom::Shot(ShotScreen { rows: bottom.clone() });
         }
-        let (at, shots) = (self.shots.at, self.extras.shots());
+        let (at, shots) = (self.shots.at, self.active_shots());
         let view = self.shown_shot().and_then(|view| view.as_ref().ok());
         let caption = shots.get(at).map_or_default(|shot| shot.caption.clone());
         let place = [at + 1, shots.len()].map(|count| language::count(count as u64));

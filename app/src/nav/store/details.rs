@@ -1,14 +1,14 @@
 //! All that is known of the selected row, scrolled.
 
 use server::store::catalog::StorePlatform;
-use ui::Language;
 use ui::model::{Bottom, FactGroup, FactRow, StoreItem, StoreSection, Top};
 use ui::screens::{PROPERTY_ROWS, PROPERTY_WINDOW, STORE_LIST_ROWS, property_rows};
+use ui::{Label, Language};
 
 use super::options::Target;
 use super::{Page, State, card, game_card};
 use crate::language;
-use crate::nav::fact_page::{self, Head, moved, scrolled};
+use crate::nav::fact_page::{self, Head, group, moved, scrolled};
 use crate::nav::{Frame, Keys};
 
 /// The open row's facts, long values wrapped.
@@ -147,7 +147,7 @@ impl State {
     /// The facts of the row under the cursor.
     fn groups(&self, frame: &Frame) -> Option<Vec<FactGroup>> {
         if let Some(Target::Retro(_, key)) = &self.opened {
-            return self.retro.groups_for(key, !frame.app.plat.is_new_3ds(), None);
+            return self.retro.groups_for(key, !frame.app.plat.is_new_3ds(), self.game_about_lines());
         }
         Some(match self.detail_item(frame)? {
             StoreItem::App(mut app) => {
@@ -162,7 +162,15 @@ impl State {
                     card::groups(&app, made, self.told_more())
                 }
             }
-            StoreItem::Game(game) => game_card::groups(self.acted_game()?, &game),
+            StoreItem::Game(game) => {
+                let mut groups = game_card::groups(self.acted_game()?, &game);
+                if let Some(lines) = self.game_about_lines() {
+                    let about = FactGroup { lines, ..group(Label::GroupAbout, Vec::new()) };
+                    let at = usize::from(groups.len() > 1);
+                    groups.insert(at, about);
+                }
+                groups
+            }
         })
     }
 

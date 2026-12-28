@@ -157,7 +157,7 @@ impl State {
     /// What Options offers on its row.
     fn offers(&self, app: &App) -> Vec<Act> {
         let own = match self.section {
-            StoreSection::Games => vec![(Act::Later, self.opened.is_some())],
+            StoreSection::Games => vec![(Act::Later, self.opened.is_some()), (Act::Shots, self.opened.is_some())],
             StoreSection::Homebrew => {
                 let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
                 let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.origin, &wanted.app));
@@ -299,7 +299,7 @@ impl State {
     fn can(&self, app: &App, act: Act) -> bool {
         match act {
             Act::Run => self.runnable(app).is_some(),
-            Act::Shots => !self.extras.shots().is_empty(),
+            Act::Shots => self.section == StoreSection::Games || !self.extras.shots().is_empty(),
             Act::Remove => self.free_app(app).is_some(),
             Act::UpdateAll => self.has_free_update(app),
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
@@ -402,6 +402,9 @@ impl State {
 
     /// How many screenshots the app has, once told.
     fn shots_count(&self) -> String {
+        if self.section == StoreSection::Games {
+            return String::new();
+        }
         match self.extras.found() {
             None => language::PENDING.into(),
             Some(Ok(extra)) if extra.shots.is_empty() => language::string(Label::ValueNone),
