@@ -168,7 +168,7 @@ fn outlasts<T>(
     changed: &Condvar,
     state: MutexGuard<'_, T>,
     patience: Duration,
-    change: fn(&mut T) -> &mut Change,
+    change: impl Fn(&mut T) -> &mut Change,
 ) -> bool {
     let mut state = changed.wait_timeout_while_locked(state, patience, |state| change(state).is_awaited());
     let change = change(&mut state);
