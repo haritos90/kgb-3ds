@@ -9,7 +9,7 @@ use server::lock::LockExt;
 use server::music::playlists::Playlists;
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
 use server::storage::PLAYLISTS_FILE;
-use ui::model::Key;
+use ui::model::{Key, Touch};
 
 use super::super::playlists::Io;
 use super::music;
@@ -144,4 +144,39 @@ fn playlists_work_begun_while_start_waits_is_not_cut_off() {
     assert!(matches!(bench.nav.ask, Some(Ask::Hold { .. })), "asked, as START does while work runs");
     writing.end(JobEnd::Done);
     bench.app.music.quit();
+}
+
+#[test]
+fn playlists_an_open_early_list_keeps_the_refusal_toast_at_closing() {
+    // The load may finish before START or while START waits.
+    for is_loaded_first in [false, true] {
+        let mut bench = read(&format!("music-closing-open-early-{is_loaded_first}"));
+        let lists = (1..64).map(|at| format!("p\tu-{at}\tu\tList {at}\n")).collect::<Vec<_>>().concat();
+        bench.app.sd.mkdirs(dirs::APP).unwrap();
+        let full = format!("playlists\t1\np\tfavorites\ts\t\n{lists}");
+        bench.app.sd.write_all(PLAYLISTS_FILE, full.as_bytes()).unwrap();
+        (bench.nav.music.playlists, bench.nav.music.playlist_io) = (Arc::default(), Io::default());
+        let held = bench.fake.lane_pause.hold();
+        bench.tap(Touch::Filter(3));
+        bench.nav.music.finish_new_playlist(&bench.app, "Road", Some(SONG), false);
+        bench.screens();
+        // Open the early list so the load must close it.
+        bench.press(Key::A);
+        bench.screens();
+        if is_loaded_first {
+            drop(held);
+            bench.fake.workers.settle();
+            assert!(!start(&mut bench));
+        } else {
+            assert!(!start(&mut bench) && !is_leaving(&mut bench));
+            drop(held);
+            bench.fake.workers.settle();
+            assert!(!is_leaving(&mut bench));
+        }
+        // Drawing the frame keeps the refusal toast.
+        bench.screens();
+        assert_eq!(bench.toast().as_deref(), Some("Not created: no room for another playlist"));
+        assert!(start(&mut bench));
+        bench.app.music.quit();
+    }
 }

@@ -7,7 +7,7 @@ use crate::period::CLOSE_WAIT;
 impl State {
     /// Whether START waits: a save or its word comes first.
     pub fn holds_closing(&mut self, app: &App) -> bool {
-        if self.tell_refused(app) {
+        if self.follow_load(app, false) || self.tell_refused(app) {
             return true;
         }
         // A failure told before keeps the next START from waiting.
@@ -24,7 +24,7 @@ impl State {
         let Some(since) = self.playlist_io.closing_since else { return false };
         self.playlist_io.loading.take();
         self.playlist_io.saving.take();
-        if self.tell_refused(app) {
+        if self.follow_load(app, false) || self.tell_refused(app) {
             return false;
         }
         let is_over = app.state.now().saturating_duration_since(since) >= CLOSE_WAIT;

@@ -20,10 +20,10 @@ fn lasting_source(source: &ResumeSource, playlists: &Playlists) -> Option<Resume
 }
 
 impl State {
-    /// Follows the load, once.
-    pub(in crate::nav::music) fn follow_load(&mut self, app: &App, is_shown: bool) {
+    /// Follows the load, once; true when a refusal was told.
+    pub(in crate::nav::music) fn follow_load(&mut self, app: &App, is_shown: bool) -> bool {
         if self.playlist_io.knows_saved || !self.playlists.is_loaded() {
-            return;
+            return false;
         }
         self.playlist_io.knows_saved = true;
         self.follow_resume_source();
@@ -38,6 +38,7 @@ impl State {
             self.resort_library_keeping_cursor();
         }
         self.playlist_io.has_undrawn = self.music_view == MusicView::Playlists || is_picking;
+        is_told
     }
 
     /// Tells what could not be kept; START no longer counts.
