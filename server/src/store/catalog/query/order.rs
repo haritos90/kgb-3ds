@@ -110,11 +110,11 @@ fn cmp_entries(lhs: &CatalogEntry, rhs: &CatalogEntry, sort: StoreSort) -> Order
     }
 }
 
-fn cmp_opt_asc<T: Ord>(lhs: Option<T>, rhs: Option<T>) -> Ordering {
+fn cmp_opt_asc<T: Copy + Ord>(lhs: Option<T>, rhs: Option<T>) -> Ordering {
     lhs.is_none().cmp(&rhs.is_none()).then_with(|| lhs.cmp(&rhs))
 }
 
-fn cmp_opt_desc<T: Ord>(lhs: Option<T>, rhs: Option<T>) -> Ordering {
+fn cmp_opt_desc<T: Copy + Ord>(lhs: Option<T>, rhs: Option<T>) -> Ordering {
     lhs.is_none().cmp(&rhs.is_none()).then_with(|| rhs.cmp(&lhs))
 }
 

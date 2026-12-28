@@ -73,6 +73,8 @@ fn bookmarks_set_adds_removes_counts_and_serializes_deterministically() {
 
     let ordered: Vec<String> = set.iter().map(ToString::to_string).collect();
     assert_eq!(ordered, ["3ds:0004000000055d00", "gba:bpee", "nds:amce", "psx:slus-00594"]);
+    let borrowed: Vec<&BookmarkKey> = (&set).into_iter().collect();
+    assert_eq!(borrowed.len(), 4);
 
     assert!(set.remove(&gba));
     assert!(!set.remove(&gba));

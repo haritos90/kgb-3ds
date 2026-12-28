@@ -97,7 +97,7 @@ impl Bookmarks {
 
     /// Adds `key`; returns `Ok(false)` if already present.
     pub fn add(&mut self, key: BookmarkKey) -> Result<bool, BookmarkError> {
-        let canonical = BookmarkKey::new(&key.platform, &key.key).ok_or(BookmarkError::InvalidKey)?;
+        let canonical = canonicalize(key).ok_or(BookmarkError::InvalidKey)?;
         match self.items.binary_search(&canonical) {
             Ok(_) => Ok(false),
             Err(pos) => {
@@ -186,6 +186,24 @@ impl Bookmarks {
         items.shrink_to_fit();
         Bookmarks { items }
     }
+}
+
+impl<'a> IntoIterator for &'a Bookmarks {
+    type Item = &'a BookmarkKey;
+    type IntoIter = std::slice::Iter<'a, BookmarkKey>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+fn canonicalize(mut key: BookmarkKey) -> Option<BookmarkKey> {
+    if !is_safe_token(&key.platform, MAX_PLATFORM_LEN) || !is_safe_token(&key.key, MAX_KEY_LEN) {
+        return None;
+    }
+    key.platform.make_ascii_lowercase();
+    key.key.make_ascii_lowercase();
+    Some(key)
 }
 
 fn is_safe_token(text: &str, max_len: usize) -> bool {
