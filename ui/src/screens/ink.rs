@@ -92,6 +92,12 @@ pub(super) const SYSTEM: &[Shape] = &[
     Ring((10.5, 5.0), 1.7),
     Ring((5.5, 11.0), 1.7),
 ];
+/// A brew flask for the Homebrew tab.
+pub(super) const HOMEBREW: &[Shape] = &[
+    Open(&[(5.5, 3.2), (10.5, 3.2)]),
+    Closed(&[(6.5, 3.2), (9.5, 3.2), (9.5, 6.5), (13.0, 12.3), (12.2, 13.5), (3.8, 13.5), (3.0, 12.3), (6.5, 6.5)]),
+    Open(&[(4.8, 10.3), (11.2, 10.3)]),
+];
 /// A shopping bag.
 pub(super) const STORE: &[Shape] = &[
     Closed(&[(3.0, 6.0), (13.0, 6.0), (12.0, 13.5), (4.0, 13.5)]),

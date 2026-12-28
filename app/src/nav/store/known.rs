@@ -24,14 +24,14 @@ impl State {
     /// The section's filters; nothing notes an added store's new apps.
     pub(super) fn filters(&self) -> &'static [Filter] {
         let all = Filter::of(self.listed());
-        if self.added.id().is_some() { &all[..StoreFilter::ADDED.len()] } else { all }
+        if self.added_id().is_some() { &all[..StoreFilter::ADDED.len()] } else { all }
     }
 
     /// Rows each of the section's filters shows; empty while unread.
     pub(super) fn counts(&self) -> Vec<usize> {
         let counts = match self.section {
             // A store that never came has none.
-            StoreSection::Homebrew if self.added.source().is_some_and(|source| source.is_new) => {
+            StoreSection::Homebrew if self.added_id().is_some() && self.added.source().is_some_and(|s| s.is_new) => {
                 Some(Counts::default())
             }
             StoreSection::Homebrew => self.apps().counts(),
@@ -48,7 +48,7 @@ impl State {
     pub(super) fn has_table(&self) -> bool {
         match self.section {
             // An added store may have no app for this console.
-            StoreSection::Homebrew if self.added.shelf().is_some() => true,
+            StoreSection::Homebrew if self.added_id().is_some() && self.added.shelf().is_some() => true,
             StoreSection::Homebrew => self.apps().has_table().unwrap_or_default(),
             StoreSection::Games => self.games.has_table(),
         }

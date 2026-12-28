@@ -19,7 +19,7 @@ const fn touched(top: &'static str, bottom: &'static str, tab: Tab, name: &'stat
     Pair { top, bottom, held: Held::Tab(tab), name }
 }
 
-const HELD: [Pair; 29] = [
+const HELD: [Pair; 30] = [
     held("browse", "browse-panel", Key::A, "browse-held-a"),
     held("browse", "browse-panel", Key::B, "browse-held-b"),
     held("browse", "browse-panel", Key::X, "browse-held-x"),
@@ -47,6 +47,7 @@ const HELD: [Pair; 29] = [
     held("home", "home", Key::L, "home-held-l"),
     held("home", "home", Key::R, "home-held-r"),
     touched("home", "home", Tab::Titles, "home-touched-titles"),
+    touched("home", "home", Tab::Homebrew, "home-touched-homebrew"),
     touched("home", "home", Tab::Store, "home-touched-store"),
     held("store-list", "store-panel", Key::L, "store-held-l"),
     held("store-list", "store-panel", Key::R, "store-held-r"),

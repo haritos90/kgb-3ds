@@ -44,6 +44,7 @@ pub fn tab_name(tab: Tab) -> &'static str {
         Tab::Titles => "titles",
         Tab::Files => "files",
         Tab::Music => "music",
+        Tab::Homebrew => "homebrew",
         Tab::Store => "store",
         Tab::System => "system",
     }

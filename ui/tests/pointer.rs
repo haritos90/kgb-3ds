@@ -104,7 +104,8 @@ fn a_mark_tops_the_open_tab_alone() {
             ("browse-panel", 2),
             ("music-list", 3),
             ("store-panel", 4),
-            ("settings", 5),
+            ("store-games-card", 5),
+            ("settings", 6),
         ] {
             let canvas = drawn(&Selected { name, row: (0, 0, 0, 0), is_top: false }, theme);
             let middle = TAB_MIDDLES[open];

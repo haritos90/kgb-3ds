@@ -11,7 +11,7 @@ fn latest(bench: &mut Bench) -> (String, Vec<String>) {
     bench.tap(Touch::Tab(Tab::Home));
     bench.press(Key::Down);
     let Bottom::Home(home) = bench.screens().1.body else { panic!("not the first tab") };
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     let open =
         home.jobs.lines.into_iter().find_map(|line| if let JobLine::Open(job) = line { Some(job) } else { None });
     let job = open.expect("the job, open");

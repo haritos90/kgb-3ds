@@ -55,6 +55,8 @@ pub struct Answer {
     /// The place of the window's first row.
     pub first: usize,
     pub window: Vec<Line>,
+    /// Where a sought game stood among `rows`, if found.
+    pub found: Option<usize>,
     /// The table waits for its index.
     pub is_unindexed: bool,
     /// Why no row tells whether it is on Play later.
@@ -92,20 +94,21 @@ impl Source {
         listed.err().map(|error| Unread { file: PLAY_LATER_FILE, error })
     }
 
-    /// Browses `view` unless `known`, then reads around `at`.
+    /// Browses `view` unless `known`, then reads around `at` or `seek`.
     pub fn read(
         &self,
         view: &View,
         (known, older): (Option<Rows>, Option<&Rows>),
         at: usize,
         count: usize,
+        seek: Option<u64>,
     ) -> std::result::Result<Answer, Unread> {
         let mut unlisted = self.unlisted(view, known.is_some());
         if let Some(unread) = unlisted.take_if(|_| view.filter == Filter::PlayLater) {
             return Err(unread);
         }
         let answer =
-            self.browse(view, (known, older), at, count).map_err(|error| Unread { file: GAMES_FILE, error })?;
+            self.browse(view, (known, older), at, count, seek).map_err(|error| Unread { file: GAMES_FILE, error })?;
         Ok(Answer { unlisted, ..answer })
     }
 
@@ -115,14 +118,19 @@ impl Source {
         (known, older): (Option<Rows>, Option<&Rows>),
         at: usize,
         count: usize,
+        seek: Option<u64>,
     ) -> io::Result<Answer> {
         let fs = self.fs.as_ref();
         let ask = || games::browse_from(&self.shelf, fs, view, &self.installed(), older);
         let rows = known.map_or_else(ask, Ok)?;
-        let first = start(at, count, rows.len());
+        let found = match seek {
+            Some(id) => rows.place_of(&self.shelf, fs, id)?,
+            None => None,
+        };
+        let first = start(found.unwrap_or(at), count, rows.len());
         let window = self.dated(rows.window_on(&self.shelf, fs, first, count)?);
         let is_unindexed = !rows.has_table() && matches!(self.shelf.games(fs), Ok(Found::Unindexed));
-        Ok(Answer { rows, first, window, is_unindexed, unlisted: None })
+        Ok(Answer { rows, first, window, found, is_unindexed, unlisted: None })
     }
 
     /// Gives each listed row the time it was listed.

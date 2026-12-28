@@ -143,7 +143,7 @@ impl Nav {
             Tab::Titles => Some(Searched::Titles(&mut self.titles)),
             Tab::Files => Some(Searched::Files(&mut self.files)),
             Tab::Music => Some(Searched::Music(&mut self.music)),
-            Tab::Store => Some(Searched::Store(&mut self.store)),
+            Tab::Homebrew | Tab::Store => Some(Searched::Store(&mut self.store)),
             Tab::Home | Tab::System => None,
         }
     }

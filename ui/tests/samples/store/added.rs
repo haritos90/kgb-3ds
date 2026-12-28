@@ -3,7 +3,7 @@
 use ui::lang::{Label, capitalized};
 use ui::model::{
     AddedList, AddedPanel, AddedStore, Bottom, BottomScreen, Focus, Found, MenuRow, Opens, Standing, StoreCheck,
-    StoreDetail, StoreFilter, StoreItem, StoreList, StoreRow, StoreSection, Tone, Top, TopScreen,
+    StoreDetail, StoreFilter, StoreItem, StoreList, StoreRow, StoreSection, Tab, Tone, Top, TopScreen,
 };
 use ui::screens::added_pills_rest;
 
@@ -11,7 +11,7 @@ use super::super::title_menus::row as menu_row;
 use super::super::title_pages::{group, properties_bottom, properties_top};
 use super::super::{dates, fill, language, own, text};
 use super::pages::{cell, fact, list_options, menu, opener, view_page};
-use super::{Listing, at, on_store, searched, summary};
+use super::{Listing, at, on_homebrew, searched, summary};
 
 pub const STORE: &str = "Harbor Shelf";
 pub const ADDRESS: &str = "apps.example.com/shelf.unistore";
@@ -133,7 +133,7 @@ fn panel(
 ) -> BottomScreen {
     let screen = super::panel((StoreSection::Homebrew, filter), card.map(StoreItem::App), position);
     let Bottom::StorePanel(panel) = screen.body else { panic!("not the Store") };
-    on_store(Bottom::AddedStore(Box::new(AddedPanel { panel, twin: own(twin), store })))
+    on_homebrew(Bottom::AddedStore(Box::new(AddedPanel { panel, twin: own(twin), store })))
 }
 
 fn detail(app: &Sample, version: &str, day: &str, description: &str) -> StoreDetail {
@@ -185,9 +185,9 @@ fn section_row(name: String, value: Option<(Label, Tone)>, is_used: bool) -> Men
     MenuRow { name, value, note: String::new(), tone, opens: Opens::Value(is_used), is_enabled: true }
 }
 
-/// The Section page over `stores`, the `used` one checked.
+/// The Store page over `stores`, the `used` one checked.
 fn sections(stores: &[&str], states: &[(usize, Label, Tone)], used: usize, view: (usize, usize)) -> BottomScreen {
-    let kept = StoreSection::ALL.map(|section| text(section.label()));
+    let kept = [text(Label::StoreUniversalDb)];
     let row = |(at, name)| {
         let state = states.iter().find(|(place, ..)| *place == at).map(|(_, label, tone)| (*label, *tone));
         section_row(name, state, at == used)
@@ -200,7 +200,7 @@ fn sections(stores: &[&str], states: &[(usize, Label, Tone)], used: usize, view:
         menu_row(Label::StoreAdd, "", Tone::Plain, true, true)
     });
     let (cursor, first) = view;
-    let mut screen = menu(text(Label::ViewSection), Label::HeadView, rows, cursor);
+    let mut screen = menu(Tab::Homebrew, text(Label::ViewStore), Label::HeadView, rows, cursor);
     if let Bottom::Menu(menu) = &mut screen.body {
         // The app hands over the rows in sight alone.
         let end = menu.rows.rows.len().min(first + ui::screens::MENU_ROWS);
@@ -211,16 +211,16 @@ fn sections(stores: &[&str], states: &[(usize, Label, Tone)], used: usize, view:
     screen
 }
 
-/// The Section page on its last row, `count` stores added.
+/// The Store page on its last row, `count` stores added.
 pub fn sections_adding(count: usize) -> BottomScreen {
-    sections(&STORES[..count], &[], 0, (StoreSection::ALL.len() + count, 0))
+    sections(&STORES[..count], &[], 0, (1 + count, 0))
 }
 
 /// The app's rows, the list's, then the store's.
 fn options(name: &str, app: &[Label]) -> BottomScreen {
     let rows = [Label::StoreDetails].iter().chain(app).chain([&Label::StoreShots, &Label::StoreUpdateAll]);
     let rows = rows.map(|label| menu_row(*label, "", Tone::Plain, true, true)).collect();
-    let mut screen = list_options(own(name), rows, "");
+    let mut screen = list_options(Tab::Homebrew, own(name), rows, "");
     if let Bottom::Menu(menu) = &mut screen.body {
         menu.rows.rows.push(menu_row(Label::StoreForget, "", Tone::Plain, true, true));
         menu.rows.total += 1;
@@ -241,9 +241,10 @@ fn scrolled(mut screen: BottomScreen) -> BottomScreen {
 
 /// Sorts by what a store's file always tells.
 fn view() -> BottomScreen {
-    let section = ui::model::Cell { value: own(STORE), ..opener(Label::ViewSection, Label::StripHomebrew) };
+    let store = ui::model::Cell { value: own(STORE), ..opener(Label::ViewStore, Label::StoreUniversalDb) };
     let category = ui::model::Cell { opens_more: true, ..cell(Label::ViewCategory, &text(Label::ChipAll)) };
-    view_page(section, &[Label::ViewKeyName, Label::ViewKeyNewest], 0, Label::ViewAscending, vec![category], 0)
+    let sorts = &[Label::ViewKeyName, Label::ViewKeyNewest];
+    view_page(Tab::Homebrew, Some(store), sorts, 0, Label::ViewAscending, vec![category], 0)
 }
 
 /// The store's facts, then every fact of the card.
@@ -271,7 +272,7 @@ fn details(app: &StoreDetail, twin: &str, first: usize) -> (TopScreen, BottomScr
     if let Bottom::Pager(pager) = &mut screen.body {
         pager.first = first.min(pager.total - pager.shown);
     }
-    (properties_top(&groups, first), BottomScreen { tab: ui::model::Tab::Store, ..screen })
+    (properties_top(&groups, first), BottomScreen { tab: Tab::Homebrew, ..screen })
 }
 
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
@@ -312,14 +313,14 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-added-panel-empty", bare(StoreCheck::Current, None)),
         ("store-added-panel-none", searched(bare(StoreCheck::Current, None))),
         ("store-added-sections-none", sections(&[], &[], 0, (0, 0))),
-        ("store-added-sections-two", sections(&STORES[..2], &[], 2, (2, 0))),
-        ("store-added-sections-full", sections(&STORES, &[], 2, (2, 0))),
-        ("store-added-sections-full-end", sections(&STORES, &[], 2, (9, 5))),
+        ("store-added-sections-two", sections(&STORES[..2], &[], 1, (1, 0))),
+        ("store-added-sections-full", sections(&STORES, &[], 1, (1, 0))),
+        ("store-added-sections-full-end", sections(&STORES, &[], 1, (9, 4))),
         (
             "store-added-sections-checking",
-            sections(&[STORE, LINKED], &[(3, Label::StoreChecking, Tone::Muted)], 0, (3, 0)),
+            sections(&[STORE, LINKED], &[(2, Label::StoreChecking, Tone::Muted)], 0, (2, 0)),
         ),
-        ("store-added-sections-failed", sections(&STORES[..2], &[(3, Label::StoreCheckFailed, Tone::Warn)], 0, (0, 0))),
+        ("store-added-sections-failed", sections(&STORES[..2], &[(2, Label::StoreCheckFailed, Tone::Warn)], 0, (0, 0))),
         ("store-added-options", options(TWIN, &[Label::StoreInstall])),
         ("store-added-options-update-end", scrolled(options("Moth Radio", &[Label::StoreUpdate, Label::StoreRemove]))),
         ("store-added-view", view()),

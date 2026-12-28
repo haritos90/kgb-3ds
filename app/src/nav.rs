@@ -46,7 +46,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use server::config::{Settings, Theme};
-use server::state::UpdateNote;
 use server::time::Formats;
 use ui::model::controls::{self, EXIT};
 use ui::model::{BottomScreen, Key, Prompt, Tab, TopScreen, Touch};
@@ -260,7 +259,10 @@ impl Nav {
         match tab {
             Tab::Home => self.home.enter(),
             Tab::Files => self.files.enter(),
-            Tab::Titles | Tab::Store => self.titles.visit(),
+            Tab::Titles | Tab::Homebrew | Tab::Store => {
+                self.titles.visit();
+                self.store.enter_tab(tab);
+            }
             Tab::System => {
                 self.system.refresh_pending();
                 if self.system.needs_meter() {
@@ -376,7 +378,7 @@ impl Nav {
             Tab::Titles => self.titles.input(frame, keys),
             Tab::Files => self.files.input(frame, keys),
             Tab::Music => self.music.input(frame, keys),
-            Tab::Store => self.store.input(frame, keys),
+            Tab::Homebrew | Tab::Store => self.store.input(frame, keys),
             Tab::System => self.system.input(frame, keys),
         }
     }
@@ -403,7 +405,8 @@ impl Nav {
             Effect::DropRestart => app.cancel_restart(),
             Effect::FilesChanged => self.files.reload(),
             Effect::ShowFile(path) => self.show_file(app, &path),
-            Effect::ShowInStore(name) => self.show_in_store(app, name),
+            Effect::ShowInHomebrew(name) => self.show_in_homebrew(app, name),
+            Effect::ShowInStore(id) => self.show_in_store(app, id),
             Effect::PlayAudio { folder, files, first } => self.play_audio(app, &folder, &files, first),
             Effect::Screenshot => return Flow::Screenshot,
             Effect::ScreensOff => return Flow::Dark,
@@ -419,24 +422,9 @@ impl Nav {
         place(self.tab)
     }
 
-    /// The open tab, as an update's note names it.
-    pub fn tab_name(&self) -> &'static str {
-        update::tab_name(self.tab)
-    }
-
     /// The change of tab since last asked, for the slide.
     pub fn take_turn(&mut self) -> Option<Turn> {
         self.turn.take()
-    }
-
-    /// Opens the tab an update's note was left on.
-    pub fn restore(&mut self, note: &UpdateNote) {
-        self.tab = update::noted_tab(note);
-    }
-
-    /// Shows after a restart what changed since `from`.
-    pub fn updated(&mut self, from: &str, settings: &Settings) {
-        self.notes = Some(notes::Notes::after_update(from, reader::size(settings)));
     }
 
     /// Whether a column on screen follows held keys every frame.

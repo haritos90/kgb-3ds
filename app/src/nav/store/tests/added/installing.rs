@@ -110,7 +110,6 @@ fn a_twin_is_asked_about_by_name_and_each_store_keeps_its_own() {
     publish(&mut bench);
     assert_eq!(names(&mut bench)[0].1, Standing::Update);
     bench.press(Key::Select);
-    bench.press(Key::Select);
     assert_eq!(stands(&mut bench)[0].1, Standing::Installed, "an update of Homebrew's is none of the store's");
     renew(&mut bench, 2, &[newer(&twin)]);
     assert_eq!(stands(&mut bench)[0].1, Standing::Update);
@@ -173,7 +172,6 @@ fn a_file_of_a_homebrew_app_is_named_before_it_is_replaced() {
     finish(&mut bench);
     assert_eq!(on_card(&bench, LANTERN).as_deref(), Some(&b"homebrew's"[..]));
     bench.press(Key::Select);
-    bench.press(Key::Select);
     settle(&mut bench);
     option(&mut bench, "Install");
     let sheet = prompt(&mut bench);
@@ -199,7 +197,6 @@ fn update_all_leaves_out_what_would_replace_a_file_of_homebrews() {
     bench.press(Key::Select);
     run(&mut bench, "Install");
     finish(&mut bench);
-    bench.press(Key::Select);
     bench.press(Key::Select);
     settle(&mut bench);
     for app in &apps {

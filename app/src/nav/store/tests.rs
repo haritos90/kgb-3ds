@@ -103,10 +103,10 @@ fn settle(bench: &mut Bench) {
     }
 }
 
-/// The Store open on `bench` after its first readings.
+/// Homebrew open on `bench` after its first readings.
 fn opened(mut bench: Bench) -> Bench {
     settle(&mut bench);
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     bench
 }
 

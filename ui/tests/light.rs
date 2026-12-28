@@ -34,14 +34,15 @@ const JOB_OPTIONS: Area = (8, 168, 64, 28);
 const WHEN_DONE: Area = (78, 168, 86, 28);
 /// The editor's `j` key on the letters page.
 const J_KEY: Area = (210, 80, 28, 36);
-/// The tabs: Home, Titles, Files, Music, Store, System.
-const TABS: [Area; 6] = [
-    (0, 202, 54, 38),
-    (54, 202, 54, 38),
-    (108, 202, 53, 38),
-    (161, 202, 53, 38),
-    (214, 202, 53, 38),
-    (267, 202, 53, 38),
+/// The tabs: Home, Titles, Files, Music, Homebrew, Store, System.
+const TABS: [Area; 7] = [
+    (0, 202, 44, 38),
+    (44, 202, 44, 38),
+    (88, 202, 43, 38),
+    (131, 202, 43, 38),
+    (174, 202, 60, 38),
+    (234, 202, 43, 38),
+    (277, 202, 43, 38),
 ];
 
 /// A held sample, and where each screen may change.
@@ -51,7 +52,7 @@ struct Lit {
     bottom: &'static [Area],
 }
 
-const LIT: [Lit; 31] = [
+const LIT: [Lit; 32] = [
     Lit { name: "browse-held-a", top: &[FILE_ROW], bottom: &[INSTALL] },
     Lit { name: "browse-held-b", top: &[], bottom: &[BACK] },
     Lit { name: "browse-held-x", top: &[], bottom: &[OPTIONS] },
@@ -65,11 +66,12 @@ const LIT: [Lit; 31] = [
     Lit { name: "home-held-b", top: &[], bottom: &[STOP] },
     // L and R light the tab they open.
     Lit { name: "browse-held-r", top: &[], bottom: &[TABS[3]] },
-    Lit { name: "settings-held-l", top: &[], bottom: &[TABS[4]] },
+    Lit { name: "settings-held-l", top: &[], bottom: &[TABS[5]] },
     Lit { name: "store-held-l", top: &[], bottom: &[TABS[3]] },
     Lit { name: "store-held-r", top: &[], bottom: &[TABS[5]] },
-    Lit { name: "home-touched-store", top: &[], bottom: &[TABS[4]] },
-    Lit { name: "home-held-l", top: &[], bottom: &[TABS[5]] },
+    Lit { name: "home-touched-homebrew", top: &[], bottom: &[TABS[4]] },
+    Lit { name: "home-touched-store", top: &[], bottom: &[TABS[5]] },
+    Lit { name: "home-held-l", top: &[], bottom: &[TABS[6]] },
     Lit { name: "home-held-r", top: &[], bottom: &[TABS[1]] },
     Lit { name: "home-touched-titles", top: &[], bottom: &[TABS[1]] },
     Lit { name: "titles-flow-held-l", top: &[], bottom: &[TABS[0]] },

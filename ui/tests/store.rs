@@ -33,7 +33,7 @@ const MENU_TOP: i32 = 32;
 const MENU_PITCH: i32 = 28;
 
 fn store_bottoms() -> Vec<(&'static str, BottomScreen)> {
-    samples::bottoms().into_iter().filter(|(_, screen)| screen.tab == Tab::Store).collect()
+    samples::bottoms().into_iter().filter(|(_, screen)| matches!(screen.tab, Tab::Homebrew | Tab::Store)).collect()
 }
 
 fn store_tops() -> Vec<(&'static str, TopScreen)> {
@@ -41,11 +41,11 @@ fn store_tops() -> Vec<(&'static str, TopScreen)> {
 }
 
 #[test]
-fn six_tabs_take_slots_of_54_and_53_px() {
+fn seven_tabs_take_adaptive_slots() {
     let screen = sample("store-panel");
     let found: Vec<Touch> = (0..BOTTOM.0).map(|x| touch(&screen, x, BAR_ROW).unwrap()).collect();
     let widths = Tab::ALL.map(|tab| found.iter().filter(|each| **each == Touch::Tab(tab)).count());
-    assert_eq!(widths, [54, 54, 53, 53, 53, 53]);
+    assert_eq!(widths, [44, 44, 43, 43, 60, 43, 43]);
     assert_eq!(widths.iter().sum::<usize>(), found.len());
     assert_ne!(touch(&screen, 10, 201), Some(Touch::Tab(Tab::Home)));
     assert_eq!(touch(&screen, 10, 202), Some(Touch::Tab(Tab::Home)));
@@ -84,10 +84,18 @@ fn no_tab_name_is_cut_or_shrunk_in_any_theme() {
         }
     }
     samples::texts::set_language(Language::DEFAULT);
-    // At full size: a longer name takes a smaller face.
-    let names = [Label::TabHome, Label::TabTitles, Label::TabFiles, Label::TabMusic, Label::TabStore, Label::TabSystem];
-    for name in names {
-        assert!(SMALL.width(Language::DEFAULT.text(name)) <= 53 - 2, "{name:?}");
+    // At full size: each tab's name fits its adaptive slot.
+    let names = [
+        (Label::TabHome, 44),
+        (Label::TabTitles, 44),
+        (Label::TabFiles, 43),
+        (Label::TabMusic, 43),
+        (Label::TabHomebrew, 60),
+        (Label::TabStore, 43),
+        (Label::TabSystem, 43),
+    ];
+    for (name, width) in names {
+        assert!(SMALL.width(Language::DEFAULT.text(name)) <= width - 2, "{name:?}");
     }
 }
 
@@ -350,8 +358,8 @@ fn checked(name: &str) -> Vec<usize> {
 #[test]
 fn a_page_of_values_checks_the_one_in_use() {
     for (name, used) in [
-        ("store-section-page", 1),
-        ("store-added-sections-two", 2),
+        ("store-section-page", 0),
+        ("store-added-sections-two", 1),
         ("store-games-types", 0),
         ("store-games-types-end", 5),
         ("store-games-genres", 2),
@@ -477,7 +485,7 @@ fn a_slide_draws_the_chips_alone() {
 
 #[test]
 fn the_open_tab_lights_when_touched() {
-    let held = BottomScreen { held: Some(Held::Tab(Tab::Store)), ..sample("store-panel") };
-    let lit = inked(&bottom(&held), (214, 202, 53, 38), DARK.warning);
-    assert!(lit > inked(&bottom(&sample("store-panel")), (214, 202, 53, 38), DARK.warning));
+    let held = BottomScreen { held: Some(Held::Tab(Tab::Homebrew)), ..sample("store-panel") };
+    let lit = inked(&bottom(&held), (174, 202, 60, 38), DARK.warning);
+    assert!(lit > inked(&bottom(&sample("store-panel")), (174, 202, 60, 38), DARK.warning));
 }

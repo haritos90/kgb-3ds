@@ -38,7 +38,6 @@ fn the_store_left_open_opens_again_in_its_own_order() {
     let mut bench = again(bench);
     assert_eq!(shown(list(&mut bench)), homebrew, "the section left last opens");
     bench.press(Key::Select);
-    bench.press(Key::Select);
     assert_eq!(stands(&mut bench), left);
 }
 
@@ -73,7 +72,7 @@ fn stores_that_do_not_read_yet_keep_their_views() {
     settle(&mut bench);
     assert_eq!(sd.read_all(VIEWS_FILE).unwrap(), kept);
     *sd.broken.lock().unwrap() = None;
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     (0..10).for_each(|_| settle(&mut bench));
     assert_eq!(stands(&mut bench), left, "it opens once they read");
 }

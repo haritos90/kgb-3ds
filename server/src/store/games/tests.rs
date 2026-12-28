@@ -169,3 +169,15 @@ fn a_view_holds_two_bytes_a_row_kept_and_three_bits_of_each() {
     assert_eq!(matches.bytes(), rows.len() * size_of::<u16>() + RowMarks::bytes_for(catalogue.rows()) / 2);
     assert_eq!(marks.bytes(), RowMarks::bytes_for(catalogue.rows()));
 }
+
+#[test]
+fn place_of_finds_a_listed_game_by_title_id() {
+    let (fs, _, _) = indexed("store-place-of", fixture::table().as_bytes());
+    let shelf = Shelf::default();
+    let rows = browse(&shelf, &fs, &View::default(), &TitleIds::default()).unwrap();
+    let shown = rows.window(&fs, 0, rows.len()).unwrap();
+    for (at, row) in shown.iter().enumerate() {
+        assert_eq!(rows.place_of(&shelf, &fs, row.id()).unwrap(), Some(at));
+    }
+    assert_eq!(rows.place_of(&shelf, &fs, 0xDEAD_BEEF).unwrap(), None);
+}

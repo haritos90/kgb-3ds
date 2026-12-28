@@ -163,7 +163,7 @@ fn undo_with_nothing_to_undo_says_so() {
 #[test]
 fn a_workers_notice_asks_for_a_frame_on_every_tab() {
     let (mut bench, mut still) = (files("notice-frame", &["a.txt"]), 0);
-    for tab in [Tab::Home, Tab::Files, Tab::Titles, Tab::Store, Tab::Music, Tab::System] {
+    for tab in [Tab::Home, Tab::Files, Tab::Titles, Tab::Homebrew, Tab::Store, Tab::Music, Tab::System] {
         bench.tap(Touch::Tab(tab));
         bench.screens();
         let paces = loop {

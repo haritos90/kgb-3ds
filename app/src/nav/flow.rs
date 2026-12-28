@@ -69,8 +69,10 @@ pub(super) enum Effect {
     FilesChanged,
     /// Open the Files tab on this file.
     ShowFile(String),
-    /// Open the Store on this app of its table.
-    ShowInStore(String),
+    /// Open Homebrew on this app of its table.
+    ShowInHomebrew(String),
+    /// Open Store on this game of its table.
+    ShowInStore(u64),
     /// Queue playable siblings from Files and open Music Now Playing.
     PlayAudio {
         folder: String,

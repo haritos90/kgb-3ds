@@ -50,7 +50,7 @@ fn filters_sorts_and_search_work_and_come_back() {
     bench.press(Key::Y);
     let page = grid(&mut bench);
     let labels: Vec<&str> = page.cells.iter().map(|cell| cell.label.as_str()).collect();
-    assert_eq!(labels, ["Section", "Name", "Newest", "Order", "Category"]);
+    assert_eq!(labels, ["Store", "Name", "Newest", "Order", "Category"]);
     assert_eq!(page.cells[0].value, SHELF);
     bench.press(Key::B);
     option(&mut bench, "Search");
@@ -59,7 +59,6 @@ fn filters_sorts_and_search_work_and_come_back() {
     assert_eq!((found.search.as_str(), found.rows.rows.len()), ("ferry", 1));
     bench.press(Key::Select);
     assert_eq!(list(&mut bench).search, "", "Homebrew keeps its own search");
-    bench.press(Key::Select);
     bench.press(Key::Select);
     let back = added(&mut bench).list;
     assert_eq!((back.search.as_str(), back.rows.rows[0].name.as_str()), ("ferry", "Night Ferry"));
@@ -75,7 +74,7 @@ fn filters_sorts_and_search_work_and_come_back() {
 fn a_store_left_and_opened_again_stands_on_the_same_app() {
     let mut bench = shop("added-place", &[sold("Moth Radio"), sold("Glass Tides"), sold("Night Ferry")]);
     go_to(&mut bench, "Night Ferry");
-    for _ in 0..3 {
+    for _ in 0..2 {
         bench.press(Key::Select);
         settle(&mut bench);
     }
@@ -108,7 +107,7 @@ fn a_first_fetch_that_fails_says_why_and_check_now_mends_it() {
     );
     assert_eq!((store.address.as_str(), store.checked.as_str()), ("apps.example.com/shelf.unistore", ""));
     let page = sections(&mut bench);
-    assert_eq!((page.rows.rows[2].name.as_str(), page.rows.rows[2].value.as_str()), ("shelf.unistore", "Check failed"));
+    assert_eq!((page.rows.rows[1].name.as_str(), page.rows.rows[1].value.as_str()), ("shelf.unistore", "Check failed"));
     bench.press(Key::B);
     bench.press(Key::B);
     serve(&bench, LINK, shelf(SHELF, 1, &[sold("Moth Radio")]));
@@ -134,7 +133,7 @@ fn a_later_check_that_fails_keeps_the_list_and_warns() {
     assert_eq!(told(&facts), [Some("Not a store file (byte 0)".into()), Some("Check the link".into())]);
     bench.press(Key::B);
     let page = sections(&mut bench);
-    assert_eq!(page.rows.rows[2].value, "Check failed");
+    assert_eq!(page.rows.rows[1].value, "Check failed");
     bench.press(Key::B);
     bench.press(Key::B);
     serve(&bench, LINK, shelf(SHELF, 2, &[sold("Moth Radio")]));
@@ -167,7 +166,7 @@ fn stores_of_one_title_are_told_apart_by_address() {
     let page = sections(&mut bench);
     let names: Vec<&str> = page.rows.rows.iter().map(|row| row.name.as_str()).collect();
     let both = ["apps.example.com/shelf.unistore", "mirror.example.com/shelf.unistore"];
-    assert_eq!(names, ["Homebrew", "Games", both[0], both[1], "Add a store"]);
+    assert_eq!(names, ["Universal-DB", both[0], both[1], "Add a store"]);
 }
 
 #[test]

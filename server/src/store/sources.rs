@@ -107,7 +107,7 @@ fn put(sources: &mut Vec<Source>, id: StoreId, source: Option<Source>) {
 /// Whether `source` draws like another store, or as KGB's own.
 fn has_namesake(sources: &[Source], source: &Source, language: Language) -> bool {
     let name = drawn(&source.title);
-    let sections = [Label::StripHomebrew, Label::StripGames];
+    let sections = [Label::StripHomebrew, Label::StripGames, Label::StoreUniversalDb];
     let own = sections.into_iter().flat_map(|label| [Language::DEFAULT, language].map(|spoken| spoken.text(label)));
     let is_other = |other: &Source| other.id != source.id && drawn(&other.title) == name;
     own.chain([lang::app::NAME]).any(|own| drawn(own) == name) || sources.iter().any(is_other)

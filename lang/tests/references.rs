@@ -194,6 +194,12 @@ const SHARED: &[(&[&str], &str)] = &[
     (&["store_standing_no_files", "title_files_unread"], "an app's own files"),
     (&["when_done_control_server"], "the settings the server applies"),
     (&["group_store"], "the official shop's record of a title, not the tab"),
+    (&["hint_store", "view_store"], "a homebrew store, not the Store tab"),
+    (
+        &["chip_homebrew", "pill_homebrew", "section_homebrew", "type_homebrew", "title_type_homebrew"],
+        "the Homebrew type of title",
+    ),
+    (&["prompt_launch_homebrew", "error_launcher_missing"], "the Homebrew Launcher app"),
 ];
 
 #[test]

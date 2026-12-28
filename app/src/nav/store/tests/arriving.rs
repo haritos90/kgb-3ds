@@ -1,5 +1,6 @@
 //! Titles' menu leads to the row's app in the Store.
 
+use super::games::{DUSK, gamed};
 use super::*;
 
 /// Homebrew's place among the filters of Titles.
@@ -54,8 +55,9 @@ fn a_current_title_is_shown_past_a_filter_and_a_search() {
     search(&mut bench, "anvil");
     on_title(&mut bench, EMBER);
     bench.press(Key::A);
-    assert_eq!(way(&mut bench), ("Show in Store".into(), String::new()));
+    assert_eq!(way(&mut bench), ("Show in Homebrew".into(), String::new()));
     bench.tap(Touch::Row(1));
+    assert_eq!(bench.nav.tab, Tab::Homebrew);
     assert_eq!(detailed(&mut bench), "Ember Player");
     bench.press(Key::B);
     let shown = list(&mut bench);
@@ -92,7 +94,30 @@ fn a_title_the_store_lacks_says_so_once_a_table_is_kept() {
     bench.nav.titles.reload_homebrew();
     settle(&mut bench);
     on_title(&mut bench, lone);
-    assert_eq!(told(&mut bench, "Latest").as_deref(), Some("Not in the Store"));
+    assert_eq!(told(&mut bench, "Latest").as_deref(), Some("Not in Homebrew"));
     on_title(&mut bench, ANVIL);
     assert_eq!(told(&mut bench, "Latest").as_deref(), Some("2.4.1"));
+}
+
+#[test]
+fn a_listed_game_jumps_from_titles_to_store_details() {
+    let mut bench = gamed("arriving-game");
+    bench.read_titles(&[app(DUSK, "1.0.0")]);
+    settle(&mut bench);
+    show(&mut bench, StoreFilter::NotInstalled);
+    search(&mut bench, "amber");
+    list(&mut bench);
+    bench.tap(Touch::Tab(Tab::Titles));
+    settle(&mut bench);
+    bench.press(Key::A);
+    assert_eq!(way(&mut bench), ("Show in Store".into(), String::new()));
+    bench.tap(Touch::Row(1));
+    assert_eq!(bench.nav.tab, Tab::Store);
+    crate::tests::wait_until(
+        || matches!(bench.screens().1.body, Bottom::Pager(page) if page.name == "Dusk Ferry"),
+        "game details",
+    );
+    bench.press(Key::B);
+    assert_eq!(card(&mut bench).name(), "Dusk Ferry");
+    assert_eq!(list(&mut bench).search, "");
 }

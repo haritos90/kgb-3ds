@@ -70,7 +70,7 @@ fn an_install_shows_on_every_screen_before_a_worker_queues_it() {
         assert_eq!(doing(bench), Some(queued()));
         let row = jobs(bench).lines.iter().find_map(JobLine::job).cloned().expect("a row");
         assert_eq!((row.kind, row.name.as_str()), (JobKind::Queued, "Lantern Sync"));
-        bench.tap(Touch::Tab(Tab::Store));
+        bench.tap(Touch::Tab(Tab::Homebrew));
     });
     // By its first download the waiting row has gone.
     wait_until(|| bench.fake.host.sites.asked().contains(&link), "the download");

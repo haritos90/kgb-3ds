@@ -207,6 +207,14 @@ impl Rows {
         self.counts
     }
 
+    /// Where game `id` stands in these rows, if kept.
+    pub fn place_of(&self, shelf: &Shelf, fs: &dyn Fs, id: u64) -> io::Result<Option<usize>> {
+        match &self.source {
+            Source::Table { matches, .. } => matches.place_of(fs, shelf.loaded(&matches.catalogue()).as_ref(), id),
+            Source::List(marked) => Ok(marked.iter().position(|row| row.entry.id == id)),
+        }
+    }
+
     /// Up to `count` rows from place `first`; none past it.
     pub fn window(&self, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Vec<Row>> {
         self.read(fs, first, count)?.collect()

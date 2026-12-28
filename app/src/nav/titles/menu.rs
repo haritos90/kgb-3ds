@@ -25,7 +25,9 @@ use crate::nav::{Ask, Effect, Frame, Keys, RowCursor};
 /// The menu's rows, top to bottom.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Row {
-    /// Opens the Store on the app, there to be updated.
+    /// Opens Homebrew on the app, there to be updated.
+    ShowInHomebrew,
+    /// Opens Store on the game of its table.
     ShowInStore,
     /// Opens Files at the file, or at an icon's game.
     ShowInFiles,
@@ -124,10 +126,25 @@ impl State {
         self.selected_family().and_then(|family| self.tickets.of(family)).map(<[_]>::len)
     }
 
+    /// The game's title ID when listed in Store, not Homebrew.
+    fn listed_game(&self) -> Option<u64> {
+        if self.published().is_some() {
+            return None;
+        }
+        let family = self.current()?;
+        family.table.as_ref().is_some_and(|fact| server::store::games::KINDS.contains(&fact.kind)).then_some(family.id)
+    }
+
     /// The rows that apply to the row under the cursor.
     fn menu_rows(&self) -> Vec<Row> {
         let (launch, rest) = self.kind_rows().split_at(1);
-        let listed: &[Row] = if self.published().is_some() { &[Row::ShowInStore] } else { &[] };
+        let listed: &[Row] = if self.published().is_some() {
+            &[Row::ShowInHomebrew]
+        } else if self.listed_game().is_some() {
+            &[Row::ShowInStore]
+        } else {
+            &[]
+        };
         // An icon shows its game file, and its loss.
         let game: &[Row] = match self.current().and_then(Family::starts).filter(|starts| starts.card_path().is_some()) {
             Some(starts) if starts.is_there == Some(false) => &[Row::ShowInFiles, Row::GameFile],
@@ -178,7 +195,7 @@ impl State {
         let offers = self.offers(app);
         match row {
             Row::ShowInFiles => !self.is_game_gone(),
-            Row::ShowInStore | Row::Properties | Row::GameFile => true,
+            Row::ShowInHomebrew | Row::ShowInStore | Row::Properties | Row::GameFile => true,
             Row::GamePatching => patching::is_idle(self),
             Row::Launch | Row::LaunchRetroArch => offers.launch,
             Row::Export => self.can_export(app),
@@ -255,10 +272,15 @@ impl State {
             return Effect::None;
         }
         match row {
-            Row::ShowInStore => {
+            Row::ShowInHomebrew => {
                 let app = self.published().map(|(release, _)| release.name.clone());
                 self.page = Page::Panel;
-                return app.map_or(Effect::None, Effect::ShowInStore);
+                return app.map_or(Effect::None, Effect::ShowInHomebrew);
+            }
+            Row::ShowInStore => {
+                let id = self.listed_game();
+                self.page = Page::Panel;
+                return id.map_or(Effect::None, Effect::ShowInStore);
             }
             Row::ShowInFiles => {
                 self.page = Page::Panel;
@@ -298,12 +320,12 @@ impl State {
         Effect::None
     }
 
-    /// Update with the newer version, else Show in Store.
-    fn store_row(&self) -> MenuRow {
+    /// Update with the newer version, else Show in Homebrew.
+    fn homebrew_row(&self) -> MenuRow {
         let newer = self.published().filter(|(_, standing)| *standing == Standing::Outdated);
         let (name, value) = match newer {
             Some((release, _)) => (Label::StoreUpdate, latest(release).unwrap_or_default()),
-            None => (Label::TitleShowInStore, String::new()),
+            None => (Label::TitleShowInHomebrew, String::new()),
         };
         let name = language::string(name);
         MenuRow { name, value, note: String::new(), tone: Tone::Good, opens: Opens::Page, is_enabled: true }
@@ -313,7 +335,8 @@ impl State {
         let tickets = self.ticket_count().map_or_else(|| PENDING.to_string(), |count| language::count(count as u64));
         let row = |row: Row| {
             let (name, value, tone) = match row {
-                Row::ShowInStore => return self.store_row(),
+                Row::ShowInHomebrew => return self.homebrew_row(),
+                Row::ShowInStore => (Label::TitleShowInStore, String::new(), Tone::Plain),
                 Row::ShowInFiles => (Label::TitleShowInFiles, String::new(), Tone::Plain),
                 Row::Properties => (Label::TitleProperties, String::new(), Tone::Plain),
                 Row::GamePatching => return patching::menu_row(self, self.can(frame.app, row)),

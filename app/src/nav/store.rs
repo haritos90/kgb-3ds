@@ -35,9 +35,10 @@ use server::config::Check;
 use server::games::play_later;
 use server::region::CODES;
 use server::store::shelf::Share;
+use server::store::sources::identity::StoreId;
 use server::store::{Filter, Section, Sort};
-use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
-use ui::model::{Key, Line, LineField, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection};
+use ui::model::controls::store::{OPTIONS, SHOTS, STORE, VIEW};
+use ui::model::{Key, Line, LineField, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection, Tab};
 use ui::pace::{Glide, Stamp};
 use ui::screens::{self, STORE_LIST_ROWS};
 
@@ -99,6 +100,27 @@ struct Chosen {
     cursor: RowCursor,
 }
 
+/// Per-tab navigation state kept for the inactive store tab.
+struct SectionUi {
+    page: Page,
+    place: Place,
+    opened: Option<Target>,
+    pills: Glide,
+    chips: Glide,
+}
+
+impl SectionUi {
+    fn new() -> SectionUi {
+        SectionUi {
+            page: Page::Panel,
+            place: Place::default(),
+            opened: None,
+            pills: Glide::new(SLIDE, SLIDE_STEP),
+            chips: Glide::new(SLIDE, SLIDE_STEP),
+        }
+    }
+}
+
 pub struct State {
     section: StoreSection,
     page: Page,
@@ -121,6 +143,8 @@ pub struct State {
     /// The filter pills above and the chips below, sliding.
     pills: Glide,
     chips: Glide,
+    /// Navigation state kept for the other tab (Homebrew or Store).
+    other: SectionUi,
     /// The console's region was told; games are read by it.
     has_published: bool,
 }
@@ -162,13 +186,48 @@ impl State {
             work: Work::default(),
             pills: Glide::new(SLIDE, SLIDE_STEP),
             chips: Glide::new(SLIDE, SLIDE_STEP),
+            other: SectionUi::new(),
             has_published: false,
         })
     }
 
+    /// Switches to `tab`'s section, if a store tab.
+    pub fn enter_tab(&mut self, tab: Tab) {
+        match tab {
+            Tab::Homebrew => self.enter(StoreSection::Homebrew),
+            Tab::Store => self.enter(StoreSection::Games),
+            _ => {}
+        }
+    }
+
+    /// Switches between Homebrew and Store, keeping each tab's own page.
+    pub fn enter(&mut self, section: StoreSection) {
+        if self.section == section {
+            return;
+        }
+        if section != StoreSection::Games {
+            self.games.close_search();
+        }
+        std::mem::swap(&mut self.page, &mut self.other.page);
+        std::mem::swap(&mut self.place, &mut self.other.place);
+        std::mem::swap(&mut self.opened, &mut self.other.opened);
+        std::mem::swap(&mut self.pills, &mut self.other.pills);
+        std::mem::swap(&mut self.chips, &mut self.other.chips);
+        self.section = section;
+    }
+
+    /// The open added store when the Homebrew tab is showing.
+    pub(super) fn added_id(&self) -> Option<StoreId> {
+        (self.section == StoreSection::Homebrew).then(|| self.added.id()).flatten()
+    }
+
     /// When a slide steps, or something is read.
     pub fn until(&self) -> Option<Instant> {
-        [self.pills.until(), self.chips.until(), self.games.until(), self.added.until()].into_iter().flatten().min()
+        let reading = match self.section {
+            StoreSection::Homebrew => self.added.until(),
+            StoreSection::Games => self.games.until(),
+        };
+        [self.pills.until(), self.chips.until(), reading].into_iter().flatten().min()
     }
 
     /// Reads the games again, after another table or index.
@@ -220,7 +279,8 @@ impl State {
         self.work.follow(frame.app);
         self.follow_stores(frame.app);
         self.follow(frame.app, titles);
-        self.added.follow(frame, titles, self.work.turn(), matches!(self.page, Page::Details { .. }));
+        let is_detail = self.section == StoreSection::Homebrew && matches!(self.page, Page::Details { .. });
+        self.added.follow(frame, titles, self.work.turn(), is_detail);
         self.slide_filters(frame.now);
         self.follow_opened();
         self.follow_icons(frame.app);
@@ -310,7 +370,7 @@ impl State {
         let (locale, chosen, counts) = (language::locale(), filter(self.chosen().filter), self.counts());
         let (search, was) = (self.chosen().search.text(), self.pills.target());
         let slid = self.chips.target();
-        let (pills, chips) = if self.added.id().is_some() {
+        let (pills, chips) = if self.added_id().is_some() {
             let pills = screens::added_pills_rest(locale, (&self.added.name(), chosen), &counts, search, was);
             (pills, screens::added_chips_rest(locale.language, chosen, slid))
         } else {
@@ -335,7 +395,10 @@ impl State {
             Page::Options => return self.options_input(frame.app, keys),
             Page::View { at } => self.view_input(keys, at),
             Page::Values { of, at } => return self.values_input(frame.app, keys, of, at),
-            Page::Details { is_from_options } if keys.is_pressed(Key::B) => self.page = Page::behind(is_from_options),
+            Page::Details { is_from_options } if keys.is_pressed(Key::B) => {
+                self.games.clear_seek();
+                self.page = Page::behind(is_from_options);
+            }
             Page::Details { .. } if keys.is_pressed(Key::A) => return self.run_sheet(frame.app),
             Page::Details { .. } => self.details.input(keys),
             Page::Shots { is_from_options } => self.shots_input(keys, is_from_options),
@@ -359,7 +422,7 @@ impl State {
             return self.search_touched();
         } else if keys.is_chord {
             return Effect::Search;
-        } else if keys.is_pressed(SECTION.key) {
+        } else if keys.is_pressed(STORE.key) && self.section == StoreSection::Homebrew && self.sections() > 1 {
             self.show_at((self.section_at() + 1) % self.sections());
         } else if keys.is_pressed(VIEW.key) {
             self.page = Page::View { at: RowCursor::default() };

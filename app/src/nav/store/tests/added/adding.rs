@@ -170,20 +170,20 @@ fn a_ninth_store_is_not_offered_and_the_row_says_why() {
     let page = menu(&mut bench);
     let last = page.rows.rows.last().unwrap();
     assert_eq!((last.name.as_str(), last.value.as_str()), ("Add a store", "Remove a store first"));
-    assert_eq!((last.opens, last.is_enabled, page.rows.total), (Opens::Nothing, false, MOST_STORES + 3));
+    assert_eq!((last.opens, last.is_enabled, page.rows.total), (Opens::Nothing, false, MOST_STORES + 2));
     bench.press(Key::B);
     bench.press(Key::B);
     let mut seen = Vec::new();
-    for _ in 0..MOST_STORES + 2 {
+    for _ in 0..MOST_STORES + 1 {
         bench.press(Key::Select);
         bench.screens();
         seen.push(match bench.screens().0.body {
             Top::Store(list) => format!("{:?}", list.section),
             Top::AddedStore(shown) => shown.store,
-            _ => panic!("not the Store"),
+            _ => panic!("not Homebrew"),
         });
     }
     let own = (0..MOST_STORES - 1).map(|at| format!("Store {at}")).chain(["Store 7".into()]);
-    let wanted: Vec<String> = ["Homebrew".into(), "Games".into()].into_iter().chain(own).collect();
+    let wanted: Vec<String> = ["Homebrew".into()].into_iter().chain(own).collect();
     assert_eq!(seen, wanted, "SELECT goes round all of them");
 }

@@ -96,7 +96,7 @@ fn an_added_store_never_blocks_the_main_thread() {
     bench.app.should_serve = false;
     bench.fake.guard.arm();
     bench.list_titles([0x0004_0000_0000_0100], Media::Sd);
-    open_tab(&mut bench, Tab::Store);
+    open_tab(&mut bench, Tab::Homebrew);
     // A scanned code first, then the same link typed.
     for is_scanned in [true, false] {
         open_chooser(&mut bench);

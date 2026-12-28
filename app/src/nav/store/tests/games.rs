@@ -57,9 +57,9 @@ pub fn gamed(name: &str) -> Bench {
     games_of(opened(bench))
 }
 
-/// `bench` with its open Store on the Games section.
+/// `bench` with the Store tab open on Games.
 pub fn games_of(mut bench: Bench) -> Bench {
-    bench.press(Key::Select);
+    bench.tap(Touch::Tab(Tab::Store));
     assert_eq!(list(&mut bench).section, StoreSection::Games);
     bench
 }
@@ -114,11 +114,9 @@ fn the_games_show_their_counts_standings_and_regions() {
 #[test]
 fn the_sort_type_and_genre_change_the_rows_and_their_facts() {
     let mut bench = gamed("games-view");
-    choose_view(&mut bench, "Section");
-    bench.press(Key::B);
+    bench.press(Key::Y);
     let labels: Vec<String> = grid(&mut bench).cells.into_iter().map(|cell| cell.label).collect();
-    let wanted =
-        ["Section", "Name", "Publisher", "Released", "Order", "Type", "Genre", "One row per game", "Region first"];
+    let wanted = ["Name", "Publisher", "Released", "Order", "Type", "Genre", "One row per game", "Region first"];
     assert_eq!(labels, wanted);
     bench.press(Key::B);
     view(&mut bench, "Released");

@@ -2,7 +2,7 @@
 
 use server::store::words::named;
 use ui::Label;
-use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
+use ui::model::controls::store::{OPTIONS, SHOTS, STORE, VIEW};
 use ui::model::{
     Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, Line, StoreList, StorePanel, StoreRow, StoreSection,
     Top,
@@ -20,10 +20,11 @@ impl State {
         let choose = Control::hint(&[Key::A], language::text(Label::HintChoose));
         match self.page {
             Page::Panel => {
-                let section = Control::listed(&[SECTION.key], SECTION.label);
+                let store = (self.section == StoreSection::Homebrew && self.sections() > 1)
+                    .then(|| Control::listed(&[STORE.key], STORE.label));
                 let is_searched = self.chosen().search.is_active();
                 let clear = is_searched.then(|| Control::named(&[Key::B], Label::ControlClearSearch));
-                [Control::bound(&OPTIONS), section].into_iter().chain(clear).collect()
+                [Control::bound(&OPTIONS)].into_iter().chain(store).chain(clear).collect()
             }
             Page::Options => self.ready_act().map(|_| choose).into_iter().chain([back]).collect(),
             Page::View { .. } | Page::Values { .. } => vec![choose, back],
@@ -88,7 +89,7 @@ impl State {
             counts: self.counts(),
             rows: chosen.cursor.list(self.total(), STORE_LIST_ROWS, |at| self.row(at, frame)),
         };
-        match self.added.source() {
+        match self.added_id().and_then(|_| self.added.source()) {
             Some(_) => Top::AddedStore(AddedList { store: self.added.name(), list }),
             None => Top::Store(list),
         }

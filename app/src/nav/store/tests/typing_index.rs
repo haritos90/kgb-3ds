@@ -100,13 +100,13 @@ fn opening_an_added_store_never_leaves_the_games_index_pinned() {
     bench.nav.store.open_added(id);
     assert_eq!(shelf.index_bytes(), 0, "open_added drops held index");
 
-    bench.nav.store.show_at(1);
+    bench.nav.store.enter(StoreSection::Games);
     assert_eq!(bench.nav.store.section, StoreSection::Games);
     bench.nav.store.games.open_search();
     list(&mut bench);
     assert!(shelf.index_bytes() > 0);
-    bench.nav.store.show_at(0);
-    assert_eq!(shelf.index_bytes(), 0, "show_at leaving Games drops held index");
+    bench.nav.store.enter(StoreSection::Homebrew);
+    assert_eq!(shelf.index_bytes(), 0, "leaving Store drops held index");
 }
 
 #[test]

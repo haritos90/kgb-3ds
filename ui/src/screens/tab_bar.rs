@@ -127,6 +127,7 @@ fn face(tab: Tab) -> (&'static [ink::Shape], Label) {
         Tab::Titles => (ink::TITLES, Label::TabTitles),
         Tab::Files => (ink::FOLDER, Label::TabFiles),
         Tab::Music => (ink::NOTES, Label::TabMusic),
+        Tab::Homebrew => (ink::HOMEBREW, Label::TabHomebrew),
         Tab::Store => (ink::STORE, Label::TabStore),
         Tab::System => (ink::SYSTEM, Label::TabSystem),
     }
@@ -256,9 +257,10 @@ mod tests {
     }
 
     #[test]
-    fn slots_fill_the_bar_the_first_two_a_pixel_wider() {
-        let (_, slots) = layout(Language::DEFAULT);
-        assert_eq!(slots.map(|slot| slot.w), [54, 54, 53, 53, 53, 53]);
+    fn slots_fill_the_bar_with_adaptive_widths() {
+        let (face, slots) = layout(Language::DEFAULT);
+        assert_eq!(face, Text::Detail);
+        assert_eq!(slots.map(|slot| slot.w), [44, 44, 43, 43, 60, 43, 43]);
         assert_eq!((slots[0].x, slots[Tab::ALL.len() - 1].right()), (TABS.x, TABS.right()));
         assert!(slots.windows(2).all(|pair| pair[0].right() == pair[1].x));
     }
@@ -302,7 +304,7 @@ mod tests {
         assert_eq!(TAB_LABEL_TOP, TAB_LABEL_BASELINE - i32::from(Text::Detail.face().glyph('A').top));
         let slot = default_slot(Tab::Home);
         let at = flow_box(slot);
-        assert_eq!((at.x, at.y, at.w, at.h), (19, 207, 16, 16));
+        assert_eq!((at.x, at.y, at.w, at.h), (14, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
         assert!(slot.x < at.x && at.right() < slot.right());
@@ -348,7 +350,7 @@ mod tests {
     fn the_music_note_dances_between_the_border_and_the_label() {
         let slot = default_slot(Tab::Music);
         let at = flow_box(slot);
-        assert_eq!((at.x, at.y, at.w, at.h), (179, 207, 16, 16));
+        assert_eq!((at.x, at.y, at.w, at.h), (144, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
         assert!(slot.x < at.x && at.right() < slot.right());

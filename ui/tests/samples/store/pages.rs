@@ -3,8 +3,7 @@
 use ui::lang::Label;
 use ui::model::{
     Bottom, BottomScreen, Cell, Command, FactGroup, Focus, Found, Grid, Key, Line, List, Menu, MenuRow, Notice, Opens,
-    Pair, PictureControls, PictureSwitch, Place, ShotScreen, Standing, StoreDetail, StoreSection, Switch, Tab, Tone,
-    Top, TopScreen,
+    Pair, PictureControls, PictureSwitch, Place, ShotScreen, Standing, StoreDetail, Switch, Tab, Tone, Top, TopScreen,
 };
 use ui::screens::MENU_WINDOW;
 
@@ -16,7 +15,7 @@ use super::super::{hints, language, own, text};
 use super::apps::{self, Sort, long_card};
 use super::games::{self, GAMES};
 use super::types::TYPES;
-use super::{later, on_store};
+use super::{later, on_homebrew, on_store};
 
 /// Apps in a category, as the picker counts them.
 const CATEGORIES: [(&str, usize); 6] =
@@ -25,7 +24,7 @@ const CATEGORIES: [(&str, usize); 6] =
 const QUERY: &str = "em";
 
 /// A menu headed `title`, its note naming where it opened.
-pub(super) fn menu(title: String, note: Label, rows: Vec<MenuRow>, cursor: usize) -> BottomScreen {
+pub(super) fn menu(tab: Tab, title: String, note: Label, rows: Vec<MenuRow>, cursor: usize) -> BottomScreen {
     let menu = Menu {
         title,
         note: text(note),
@@ -36,7 +35,7 @@ pub(super) fn menu(title: String, note: Label, rows: Vec<MenuRow>, cursor: usize
         header: None,
         picker: None,
     };
-    on_store(Bottom::Menu(menu))
+    BottomScreen { tab, body: Bottom::Menu(menu), prompt: None, flow: None, held: None }
 }
 
 /// What Options offers on the selected game.
@@ -73,21 +72,22 @@ fn app_options(name: &str, acts: &[Label], why: &str) -> BottomScreen {
     let row = |label: &Label| menu_row(*label, why, Tone::Muted, true, why.is_empty());
     let shots = menu_row(Label::StoreShots, "4", Tone::Muted, true, true);
     let every = menu_row(Label::StoreUpdateAll, "", Tone::Plain, true, true);
-    list_options(own(name), [details_row()].into_iter().chain(acts.iter().map(row)).chain([shots, every]).collect(), "")
+    let rows = [details_row()].into_iter().chain(acts.iter().map(row)).chain([shots, every]).collect();
+    list_options(Tab::Homebrew, own(name), rows, "")
 }
 
 /// Options on `game`, its mark's row over the list's.
 fn game_options(game: &games::Sample, mark: Mark, query: &str) -> BottomScreen {
-    list_options(own(game.name), vec![details_row(), mark_row(mark)], query)
+    list_options(Tab::Store, own(game.name), vec![details_row(), mark_row(mark)], query)
 }
 
 /// Options on no row: the list's own alone.
 fn options(query: &str) -> BottomScreen {
-    list_options(text(Label::HeadStore), Vec::new(), query)
+    list_options(Tab::Homebrew, text(Label::HeadHomebrew), Vec::new(), query)
 }
 
 /// `own`, then Search, Clear search and Check now.
-pub(super) fn list_options(name: String, own: Vec<MenuRow>, query: &str) -> BottomScreen {
+pub(super) fn list_options(tab: Tab, name: String, own: Vec<MenuRow>, query: &str) -> BottomScreen {
     let searched = if query.is_empty() { String::new() } else { format!("“{query}”") };
     let rows = [
         menu_row(Label::StoreSearch, &searched, Tone::Muted, true, true),
@@ -95,11 +95,11 @@ pub(super) fn list_options(name: String, own: Vec<MenuRow>, query: &str) -> Bott
         menu_row(Label::StoreCheckNow, "", Tone::Plain, true, true),
     ];
     let rows = own.into_iter().chain(rows).collect();
-    menu(name, Label::HeadOptions, rows, 0)
+    menu(tab, name, Label::HeadOptions, rows, 0)
 }
 
 /// Rows of values under View, `used` marked.
-fn values(title: Label, names: impl IntoIterator<Item = String>, used: usize, cursor: usize) -> BottomScreen {
+fn values(tab: Tab, title: Label, names: impl IntoIterator<Item = String>, used: usize, cursor: usize) -> BottomScreen {
     let row = |(at, name)| MenuRow {
         name,
         value: String::new(),
@@ -108,7 +108,7 @@ fn values(title: Label, names: impl IntoIterator<Item = String>, used: usize, cu
         opens: Opens::Value(at == used),
         is_enabled: true,
     };
-    menu(text(title), Label::HeadView, names.into_iter().enumerate().map(row).collect(), cursor)
+    menu(tab, text(title), Label::HeadView, names.into_iter().enumerate().map(row).collect(), cursor)
 }
 
 /// The categories and their counts, the one in use accented.
@@ -121,12 +121,19 @@ fn categories(current: usize) -> BottomScreen {
         opens: Opens::Page,
         is_enabled: true,
     };
-    menu(text(Label::ViewCategory), Label::HeadView, CATEGORIES.iter().enumerate().map(row).collect(), current)
+    menu(
+        Tab::Homebrew,
+        text(Label::ViewCategory),
+        Label::HeadView,
+        CATEGORIES.iter().enumerate().map(row).collect(),
+        current,
+    )
 }
 
 /// Named values with All first, such as the genres.
 fn named(title: Label, labels: &[Label], used: usize, cursor: usize) -> BottomScreen {
-    let mut screen = values(title, [Label::ChipAll].iter().chain(labels).map(|label| text(*label)), used, cursor);
+    let mut screen =
+        values(Tab::Store, title, [Label::ChipAll].iter().chain(labels).map(|label| text(*label)), used, cursor);
     if let Bottom::Menu(menu) = &mut screen.body {
         // The app hands over the rows in sight alone.
         let rows = std::mem::take(&mut menu.rows.rows);
@@ -138,9 +145,19 @@ fn named(title: Label, labels: &[Label], used: usize, cursor: usize) -> BottomSc
     screen
 }
 
-fn sections(used: StoreSection) -> BottomScreen {
-    let at = StoreSection::ALL.iter().position(|section| *section == used).unwrap();
-    values(Label::ViewSection, StoreSection::ALL.map(|section| text(section.label())), at, at)
+fn stores() -> BottomScreen {
+    let rows = vec![
+        MenuRow {
+            name: text(Label::StoreUniversalDb),
+            value: String::new(),
+            note: String::new(),
+            tone: Tone::Muted,
+            opens: Opens::Value(true),
+            is_enabled: true,
+        },
+        menu_row(Label::StoreAdd, "", Tone::Plain, true, true),
+    ];
+    menu(Tab::Homebrew, text(Label::ViewStore), Label::HeadView, rows, 0)
 }
 
 pub(super) fn cell(label: Label, value: &str) -> Cell {
@@ -152,21 +169,10 @@ pub(super) fn opener(label: Label, value: Label) -> Cell {
     Cell { opens_more: true, ..cell(label, &text(value)) }
 }
 
-/// The View page: Section, the sorts, Order, then `rest`.
-fn view(
-    section: StoreSection,
-    sorts: &[Label],
-    on: usize,
-    order: Label,
-    rest: Vec<Cell>,
-    cursor: usize,
-) -> BottomScreen {
-    view_page(opener(Label::ViewSection, section.label()), sorts, on, order, rest, cursor)
-}
-
-/// The same page under the row `first`.
+/// The View page: optional first row, sorts, Order, then `rest`.
 pub(super) fn view_page(
-    first: Cell,
+    tab: Tab,
+    first: Option<Cell>,
     sorts: &[Label],
     on: usize,
     order: Label,
@@ -174,15 +180,17 @@ pub(super) fn view_page(
     cursor: usize,
 ) -> BottomScreen {
     let sorts = sorts.iter().enumerate().map(|(at, sort)| Cell { is_current: at == on, ..cell(*sort, "") });
-    let cells = [first].into_iter().chain(sorts).chain([cell(Label::ViewOrder, &text(order))]).chain(rest).collect();
-    on_store(Bottom::Grid(Grid { title: text(Label::HeadView), note: String::new(), columns: 1, cells, cursor }))
+    let cells = first.into_iter().chain(sorts).chain([cell(Label::ViewOrder, &text(order))]).chain(rest).collect();
+    let body = Bottom::Grid(Grid { title: text(Label::HeadView), note: String::new(), columns: 1, cells, cursor });
+    if tab == Tab::Store { on_store(body) } else { on_homebrew(body) }
 }
 
 /// Homebrew's View with the sort at `on` in use.
 fn homebrew_view(on: usize, order: Label, category: &str, cursor: usize) -> BottomScreen {
     let sorts = [Label::ViewKeyStars, Label::ViewKeyName, Label::ViewKeyNewest];
     let category = Cell { opens_more: true, ..cell(Label::ViewCategory, category) };
-    view(StoreSection::Homebrew, &sorts, on, order, vec![category], cursor)
+    let first = Some(opener(Label::ViewStore, Label::StoreUniversalDb));
+    view_page(Tab::Homebrew, first, &sorts, on, order, vec![category], cursor)
 }
 
 /// The region whose copy shows first, as View names it.
@@ -201,18 +209,18 @@ fn games_view(is_one_per_game: bool, region: usize, cursor: usize) -> BottomScre
         Cell { switch, ..cell(Label::ViewOnePerGame, "") },
         Cell { opens_more: true, is_enabled: is_one_per_game, ..first },
     ];
-    view(StoreSection::Games, &sorts, 0, Label::ViewAscending, rest, cursor)
+    view_page(Tab::Store, None, &sorts, 0, Label::ViewAscending, rest, cursor)
 }
 
 fn region_page(used: usize, cursor: usize) -> BottomScreen {
-    values(Label::ViewRegionFirst, regions(), used, cursor)
+    values(Tab::Store, Label::ViewRegionFirst, regions(), used, cursor)
 }
 
 /// View under Play later, where every marked copy shows.
 fn later_view(kind: Label, genre: Label) -> BottomScreen {
     let sorts = [Label::ViewKeyAdded, Label::ViewKeyName, Label::ViewKeyPublisher, Label::ViewKeyReleased];
     let rest = vec![opener(Label::ViewType, kind), opener(Label::ViewGenre, genre)];
-    view(StoreSection::Games, &sorts, 0, Label::ViewDescending, rest, 1)
+    view_page(Tab::Store, None, &sorts, 0, Label::ViewDescending, rest, 0)
 }
 
 const GENRES: [Label; 5] =
@@ -294,7 +302,7 @@ fn details_of(standing: Standing, is_recorded: bool, first: usize) -> (TopScreen
     let app = StoreDetail { is_recorded, is_standing_recorded: is_recorded, ..card };
     let groups = groups(&app);
     let screen = properties_bottom(&app.name, &app.author, None, &groups);
-    (properties_top(&groups, first), BottomScreen { tab: Tab::Store, ..screen })
+    (properties_top(&groups, first), BottomScreen { tab: Tab::Homebrew, ..screen })
 }
 
 /// Details with the app's action in the pager's header.
@@ -321,7 +329,7 @@ fn shot_controls(view: Option<PictureSwitch>) -> BottomScreen {
 /// A screenshot's caption and place; empty without one.
 fn shot_place(caption: &str, position: &str, view: Option<PictureSwitch>) -> BottomScreen {
     let has_shots = !position.is_empty();
-    on_store(Bottom::Picture(PictureControls {
+    on_homebrew(Bottom::Picture(PictureControls {
         name: own(caption),
         position: own(position),
         facts: view.map(|_| own("400 × 480")).into_iter().collect(),
@@ -376,15 +384,15 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-options-update", app_options("Gearbox Saves", &[Label::StoreUpdate, Label::StoreRemove], "")),
         ("store-options-installed", app_options("Ember Player", &[Label::StoreInstallAgain, Label::StoreRemove], "")),
         ("store-options-queued", app_options("Harbor Sync", &[Label::StoreInstall], &text(Label::JobQueued))),
-        ("store-options-unlisted", list_options(own("Harbor Sync"), vec![details_row(), unknown], "")),
+        ("store-options-unlisted", list_options(Tab::Homebrew, own("Harbor Sync"), vec![details_row(), unknown], "")),
         ("store-options-searched", options(QUERY)),
         ("store-view", homebrew_view(0, Label::ViewDescending, &all, 1)),
         ("store-view-name", homebrew_view(1, Label::ViewAscending, "Utility", 2)),
         ("store-categories", categories(5)),
-        ("store-section-page", sections(StoreSection::Games)),
+        ("store-section-page", stores()),
         ("store-games-view", games_view(true, 0, 0)),
-        ("store-games-view-region", games_view(true, 2, 8)),
-        ("store-games-view-every-copy", games_view(false, 0, 7)),
+        ("store-games-view-region", games_view(true, 2, 7)),
+        ("store-games-view-every-copy", games_view(false, 0, 6)),
         ("store-games-region-page", region_page(0, 0)),
         ("store-games-region-page-moved", region_page(2, 1)),
         ("store-games-options", game_options(&GAMES[2], Mark::Add, "")),
@@ -400,7 +408,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-later-options", game_options(&GAMES[1], Mark::Remove, "")),
         ("store-details-panel", details().1),
         ("store-details-action", details_action()),
-        ("store-shots", on_store(Bottom::Shot(ShotScreen { rows: shot().bottom.clone() }))),
+        ("store-shots", on_homebrew(Bottom::Shot(ShotScreen { rows: shot().bottom.clone() }))),
         ("store-shots-whole", shot_controls(Some(PictureSwitch::Screens))),
         ("store-shots-loading", shot_controls(None)),
         ("store-shots-none", shot_place("", "", None)),

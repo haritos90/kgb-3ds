@@ -65,7 +65,7 @@ fn in_titles(bench: &mut Bench) -> (TitleRow, TitleDetail, Vec<(String, String)>
     bench.press(Key::X);
     let facts = every_fact(bench);
     bench.press(Key::B);
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     (row, panel.item.unwrap(), facts)
 }
 

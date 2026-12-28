@@ -299,6 +299,28 @@ impl Matches {
         self.catalogue
     }
 
+    /// Where game `id` stands among these rows, if kept.
+    pub fn place_of(&self, fs: &dyn Fs, loaded: Option<&Arc<Loaded>>, id: u64) -> io::Result<Option<usize>> {
+        if self.rows.is_empty() {
+            return Ok(None);
+        }
+        let mut found = None;
+        let mut chunk = vec![0; CHUNK_BYTES];
+        let mut scan = |source: &mut Source<'_>| {
+            let at = self.catalogue.head.places_at();
+            section(source, at, self.catalogue.rows(), PLACE_BYTES, &mut chunk, |row, record| {
+                if found.is_none() && Place::of_bytes(record).is_some_and(|place| place.id == id) {
+                    found = u16::try_from(row).ok();
+                }
+            })
+        };
+        match loaded.filter(|loaded| loaded.catalogue() == self.catalogue) {
+            Some(loaded) => scan(&mut loaded.source())?,
+            None => scan(&mut Source::File(self.catalogue.open(fs)?.as_mut()))?,
+        }
+        Ok(found.and_then(|row| self.rows.iter().position(|each| *each == row)))
+    }
+
     /// Up to `count` games from place `first`; none past it.
     pub fn window(&self, fs: &dyn Fs, marks: &RowMarks, first: usize, count: usize) -> io::Result<Vec<Shown>> {
         self.read(fs, marks, first, count)?.collect()

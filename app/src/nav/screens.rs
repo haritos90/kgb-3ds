@@ -201,7 +201,8 @@ impl Nav {
         self.take_launch(frame.app);
         let patching_ask = self.titles.finish_game_patching(frame.app);
         match self.tab {
-            Tab::Store => {
+            Tab::Homebrew | Tab::Store => {
+                self.store.enter_tab(self.tab);
                 self.titles.prepare_homebrew(frame.app);
                 self.titles.follow(frame.app);
                 self.store.prepare(frame, &self.titles);
@@ -282,7 +283,7 @@ impl Nav {
             Tab::Titles => self.titles.controls(frame),
             Tab::Files => self.files.controls(frame),
             Tab::Music => self.music.controls(frame),
-            Tab::Store => self.store.controls(frame),
+            Tab::Homebrew | Tab::Store => self.store.controls(frame),
             Tab::System => self.system.controls(frame),
         }
     }
@@ -323,7 +324,7 @@ impl Nav {
             Tab::Titles => self.titles.top(frame),
             Tab::Files => self.files.top(frame),
             Tab::Music => self.music.top(frame),
-            Tab::Store => self.store.top(frame),
+            Tab::Homebrew | Tab::Store => self.store.top(frame),
             Tab::System => self.system.top(frame, &self.meter),
         }
     }
@@ -354,7 +355,7 @@ impl Nav {
             Tab::Titles => self.titles.bottom(frame),
             Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),
             Tab::Music => self.music.bottom(frame),
-            Tab::Store => self.store.bottom(frame),
+            Tab::Homebrew | Tab::Store => self.store.bottom(frame),
             Tab::System => self.system.bottom(frame, &self.meter, self.titles.outdated_homebrew()),
         };
         BottomScreen { tab: self.tab, body, prompt, flow: self.flow(frame), held: None }

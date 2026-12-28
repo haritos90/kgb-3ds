@@ -121,7 +121,6 @@ fn options_opened_on_no_row_gain_none() {
     let mut bench = Bench::new("games-options-unread", Some(&unchecked()));
     place(&bench);
     bench.tap(Touch::Tab(Tab::Store));
-    bench.press(Key::Select);
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
     assert_eq!(shown.check, StoreCheck::Reading);
     bench.press(Key::A);

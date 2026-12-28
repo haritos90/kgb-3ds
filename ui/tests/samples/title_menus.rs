@@ -66,11 +66,25 @@ fn actions(title: &str, can: bool, tickets: &str) -> BottomScreen {
     menu_screen(title, rows)
 }
 
-/// A homebrew's menu, with its way to the Store.
+/// A listed game's menu, with its way to Store.
+fn game_actions(title: &str, tickets: &str) -> BottomScreen {
+    let on = |name| row(name, "", Tone::Plain, true, true);
+    let rows = vec![
+        on(Label::TitleLaunch),
+        on(Label::TitleShowInStore),
+        on(Label::TitleProperties),
+        on(Label::TitleExport),
+        on(Label::TitleUninstall),
+        row(Label::TitleTickets, tickets, Tone::Muted, true, true),
+    ];
+    menu_at(title, rows, 1)
+}
+
+/// A homebrew's menu, with its way to Homebrew.
 fn homebrew_actions(newer: Option<&str>) -> BottomScreen {
     let store = match newer {
         Some(version) => row(Label::StoreUpdate, version, Tone::Good, true, true),
-        None => row(Label::TitleShowInStore, "", Tone::Plain, true, true),
+        None => row(Label::TitleShowInHomebrew, "", Tone::Plain, true, true),
     };
     let on = |name| row(name, "", Tone::Plain, true, true);
     let rest = [Label::TitleProperties, Label::TitleExport, Label::TitleUninstall].map(on);
@@ -79,7 +93,7 @@ fn homebrew_actions(newer: Option<&str>) -> BottomScreen {
 
 /// A DS-type app whose files are missing: Launch dimmed.
 fn no_files_actions() -> BottomScreen {
-    let names = [Label::TitleShowInStore, Label::TitleProperties, Label::TitleExport, Label::TitleUninstall];
+    let names = [Label::TitleShowInHomebrew, Label::TitleProperties, Label::TitleExport, Label::TitleUninstall];
     let rows = names.map(|name| row(name, "", Tone::Plain, true, true));
     menu_screen("TWiLight Menu++", [launch_off(Label::StoreStandingNoFiles)].into_iter().chain(rows).collect())
 }
@@ -128,6 +142,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("titles-actions-file", file_actions()),
         ("titles-actions-file-own", own_file_actions()),
         ("titles-actions-card", card_actions()),
+        ("titles-actions-game", game_actions(MONSTER, "3")),
         ("titles-actions-homebrew", homebrew_actions(None)),
         ("titles-actions-homebrew-update", homebrew_actions(Some("2.4.1"))),
     ]

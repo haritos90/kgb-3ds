@@ -67,7 +67,7 @@ fn choose_row(bench: &mut Bench, at: usize) {
 
 /// Browses both sections, marks a game, and reads its Details.
 fn tour_store(bench: &mut Bench) {
-    open_tab(bench, Tab::Store);
+    open_tab(bench, Tab::Homebrew);
     wait_until(|| lists_games(bench, 3), "homebrew table");
     choose_row(bench, 0);
     bench.press(Key::B);
@@ -76,7 +76,7 @@ fn tour_store(bench: &mut Bench) {
     bench.screens();
     bench.press(Key::B);
     tour_sheets(bench);
-    bench.press(Key::Select);
+    open_tab(bench, Tab::Store);
     wait_until(
         || {
             bench.app.tick_homebrew(false, Instant::now());

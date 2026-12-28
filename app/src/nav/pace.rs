@@ -52,7 +52,7 @@ impl Nav {
             Tab::Home => home::stamp(app, shown),
             Tab::System => self.system.stamp(app, shown, self.titles.outdated_homebrew()),
             Tab::Music => self.music.stamp(shown),
-            Tab::Store => store::stamp(app, shown),
+            Tab::Homebrew | Tab::Store => store::stamp(app, shown),
             Tab::Titles | Tab::Files => shown,
         };
         let until = match self.tab {
@@ -60,7 +60,7 @@ impl Nav {
             Tab::Files => self.files.until(),
             Tab::Music => self.music.until(),
             Tab::System => self.system.until(),
-            Tab::Store => self.store.until(),
+            Tab::Homebrew | Tab::Store => self.store.until(),
             Tab::Home => None,
         };
         Pace::Still { stamp, until }
@@ -121,7 +121,7 @@ impl Nav {
             || (matches!(&self.ask, Some(Ask::Install { counts, .. }) if counts.waits_for_titles())
                 && app.plat.has_titles())
             || app.state.transfer_count() > 0
-            || (matches!(self.tab, Tab::Titles | Tab::Files | Tab::Store) && self.titles.is_behind(app))
+            || (matches!(self.tab, Tab::Titles | Tab::Files | Tab::Homebrew | Tab::Store) && self.titles.is_behind(app))
             || (self.tab == Tab::Files && self.files.is_moving())
             || (self.tab == Tab::Music && self.music.is_moving())
             || (self.tab == Tab::System && self.system.is_moving())

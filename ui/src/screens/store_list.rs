@@ -259,7 +259,8 @@ fn drawn(canvas: &mut Canvas, (list, columns): (&StoreList, Columns), title: &st
     let pills: Vec<Pill> =
         labels.iter().zip(filters).map(|(label, filter)| Pill { label, is_on: *filter == list.filter }).collect();
     let note = note(canvas, list);
-    strip(canvas, ink::STORE, title, &Pills { list: &pills, shift: list.shift }, &note, list.focus);
+    let icon = if columns == Columns::Games { ink::STORE } else { ink::HOMEBREW };
+    strip(canvas, icon, title, &Pills { list: &pills, shift: list.shift }, &note, list.focus);
     let shown = &list.rows.rows[..list.rows.rows.len().min(STORE_LIST_ROWS)];
     backdrop(canvas, LIST_ROW_HEIGHT, STORE_LIST_ROWS, list.focus);
     if shown.is_empty() {

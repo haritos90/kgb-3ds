@@ -143,6 +143,6 @@ pub mod store {
     pub const OPTIONS: Binding = Binding::new(Key::A, Label::ControlOptions);
     pub const SHOTS: Binding = Binding::new(Key::X, Label::ControlShots);
     pub const VIEW: Binding = Binding::new(Key::Y, Label::ControlView);
-    /// Steps to the next section; the key line names it.
-    pub const SECTION: Binding = Binding::new(Key::Select, Label::HintSection);
+    /// Steps to the next store; the key line names it.
+    pub const STORE: Binding = Binding::new(Key::Select, Label::HintStore);
 }

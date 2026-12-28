@@ -286,13 +286,22 @@ impl Added {
 }
 
 impl State {
-    /// Follows the stores; without the open one, back to Homebrew.
+    /// Follows the stores; without the open one, back to Universal-DB.
     pub(super) fn follow_stores(&mut self, app: &App) {
         if !self.added.follow_list(app) {
-            (self.page, self.opened) = (Page::Panel, None);
-            self.rest_filters();
+            if self.section == StoreSection::Homebrew {
+                (self.page, self.opened) = (Page::Panel, None);
+                self.rest_filters();
+            } else {
+                (self.other.page, self.other.opened) = (Page::Panel, None);
+                self.other = super::SectionUi::new();
+            }
         }
-        if self.page == Page::Panel
+        let homebrew_panel = match self.section {
+            StoreSection::Homebrew => self.page == Page::Panel,
+            StoreSection::Games => self.other.page == Page::Panel,
+        };
+        if homebrew_panel
             && !self.games.is_searching()
             && let Some(id) = self.added.awaited.take_if(|id| self.added.sources.iter().any(|source| source.id == *id))
         {
@@ -300,46 +309,44 @@ impl State {
         }
     }
 
-    /// How many sections: the tab's own, then each added store.
+    /// How many Homebrew stores: Universal-DB, then each added store.
     pub(super) fn sections(&self) -> usize {
-        StoreSection::ALL.len() + self.added.sources().len()
+        1 + self.added.sources().len()
     }
 
-    /// The place of the open section among them.
+    /// The place of the open Homebrew store among them.
     pub(super) fn section_at(&self) -> usize {
-        let own = || StoreSection::ALL.iter().position(|section| *section == self.section);
         let added = |id: StoreId| self.added.sources().iter().position(|source| source.id == id);
-        let added = self.added.id().and_then(added).map(|at| StoreSection::ALL.len() + at);
-        added.or_else(own).unwrap_or_default()
+        self.added.id().and_then(added).map_or(0, |at| 1 + at)
     }
 
-    /// Shows the section at `at` as it was left.
+    /// Shows the Homebrew store at `at` as it was left.
     pub(super) fn show_at(&mut self, at: usize) {
-        let own = StoreSection::ALL.get(at).copied();
-        let added = at.checked_sub(StoreSection::ALL.len()).and_then(|at| self.added.sources().get(at));
-        let added = added.map(|source| source.id);
-        if at == self.section_at() || (own.is_none() && added.is_none()) {
+        let added = at.checked_sub(1).and_then(|at| self.added.sources().get(at)).map(|source| source.id);
+        if at == self.section_at() || (at > 0 && added.is_none()) {
             return;
         }
-        self.section = own.unwrap_or_default();
-        if self.section != StoreSection::Games {
-            self.games.close_search();
-        }
         self.added.open(added);
-        self.rest_filters();
+        if self.section == StoreSection::Homebrew {
+            self.rest_filters();
+        }
     }
 
     /// Shows the section of a store that just joined.
     pub(super) fn open_added(&mut self, id: StoreId) {
-        (self.section, self.page) = (StoreSection::Homebrew, Page::Panel);
         self.games.close_search();
         self.added.open(Some(id));
-        self.rest_filters();
+        if self.section == StoreSection::Homebrew {
+            self.page = Page::Panel;
+            self.rest_filters();
+        } else {
+            self.other = super::SectionUi::new();
+        }
     }
 
-    /// The name of the open section.
-    pub(super) fn section_name(&self) -> String {
-        if self.added.id().is_some() { self.added.name() } else { language::string(self.section.label()) }
+    /// The name of the open Homebrew store.
+    pub(super) fn store_name(&self) -> String {
+        if self.added_id().is_some() { self.added.name() } else { language::string(Label::StoreUniversalDb) }
     }
 
     /// The section's app list: Homebrew's, or an added store's.
@@ -353,12 +360,12 @@ impl State {
 
     /// Where the apps of the list come from.
     pub(super) fn origin(&self) -> Origin {
-        self.added.id().map_or(Origin::Table, StoreId::origin)
+        self.added_id().map_or(Origin::Table, StoreId::origin)
     }
 
     /// How the open added store's list came; none without one.
     pub(super) fn added_check(&self) -> Option<StoreCheck> {
-        self.added.id()?;
+        self.added_id()?;
         Some(self.added.check(self.chosen().filter.tells_installed()))
     }
 
@@ -371,6 +378,7 @@ impl State {
 
     /// The open store's facts; `frame` adds the check.
     pub(super) fn store_group(&self, frame: Option<&Frame>) -> Option<FactGroup> {
+        self.added_id()?;
         let source = self.added.source()?;
         let author = (!source.author.is_empty()).then(|| fact(Label::FactAuthor, source.author.as_str()));
         let checked = frame.and_then(|frame| self.checked(frame)).map(|at| fact(Label::FactChecked, at));
@@ -414,6 +422,7 @@ impl State {
 
     /// What the card tells of the open added store.
     pub(super) fn added_store(&self, frame: &Frame) -> Option<AddedStore> {
+        self.added_id()?;
         let source = self.added.source()?;
         let (check, checked) = (self.added_check()?, self.checked(frame));
         let fault = self.added_fault();
@@ -430,12 +439,13 @@ impl State {
 
     /// The Homebrew app beside the one in row `at`.
     pub(super) fn twin(&self, at: usize) -> Option<&str> {
+        self.added_id()?;
         self.added.shelf()?.twin(self.apps().table_row(at)?)
     }
 
     /// `app` with the words its added store has for it.
     pub(super) fn described(&self, app: StoreDetail) -> StoreDetail {
-        let words = || self.added.open.as_ref()?.words(self.apps().selected_row()?);
+        let words = || self.added_id().and_then(|_| self.added.open.as_ref()?.words(self.apps().selected_row()?));
         match words() {
             Some(words) => StoreDetail { description: words.into(), ..app },
             None => app,

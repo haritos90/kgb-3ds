@@ -51,6 +51,8 @@ pub struct Games {
     shown: Option<Shown>,
     /// The game under the cursor, once read.
     selected: Option<u64>,
+    /// The game sought by a cross-tab jump from Titles.
+    seeking: Option<u64>,
     /// The row to go back to once its view reads.
     back: Option<(View, RowCursor)>,
     /// The view that cannot be read, and its tries.
@@ -79,6 +81,7 @@ impl Default for Games {
             marks: Marks::default(),
             shown: None,
             selected: None,
+            seeking: None,
             back: None,
             failed: None,
             told: None,
@@ -205,7 +208,7 @@ impl Games {
         let key = Key { view, installed: installed.clone(), later: play_later::turn(), table: self.table };
         let shown = self.shown.as_ref().filter(|shown| shown.key == key);
         let is_settled = shown.is_some_and(Shown::is_whole);
-        if (is_settled && !self.is_near_edge()) || !self.lane.is_free() {
+        if (is_settled && !self.is_near_edge() && self.seeking.is_none()) || !self.lane.is_free() {
             return;
         }
         // Rows without Play later's marks are asked for anew.
@@ -217,8 +220,9 @@ impl Games {
         let asked_view = key.view.clone();
         let source = Source::of(app, installed).until(overtaken.clone());
         let older = self.shown.as_ref().map(|shown| shown.answer.rows.clone());
+        let seek = self.seeking;
         let job = move || {
-            let answer = source.read(&key.view, (known, older.as_ref()), at, WINDOW_ROWS);
+            let answer = source.read(&key.view, (known, older.as_ref()), at, WINDOW_ROWS, seek);
             (key, answer)
         };
         if self.lane.start(app, job) {
@@ -264,6 +268,7 @@ impl Games {
                 let tries = self.failed.take().map_or(1, |(_, tries)| tries.saturating_add(1));
                 self.failed = Some((key.view, tries));
                 if self.has_failed() {
+                    self.seeking = None;
                     self.pause = Some(Instant::now() + RETRY_PAUSE);
                     self.tell(app, Some(&unread));
                 }
@@ -275,16 +280,68 @@ impl Games {
         if answer.is_unindexed && key.table == self.table && !app.homebrew.is_running() {
             app.homebrew.library().want_index();
         }
+        let sought = if is_asked && self.seeking.is_some() {
+            match answer.found {
+                Some(at) => {
+                    self.seeking = None;
+                    Some(at)
+                }
+                None => {
+                    if !self.widen_for_seek() {
+                        self.seeking = None;
+                    }
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view && shown.is_whole());
         let back = self.back.take_if(|_| is_asked).filter(|(view, _)| *view == key.view).map(|(_, cursor)| cursor);
         self.shown = Some(Shown::new(key, answer));
         self.show_marks();
-        if !is_same_view {
+        if let Some(at) = sought {
+            self.chosen.cursor.jump(at, self.total(), STORE_LIST_ROWS);
+        } else if !is_same_view {
             self.chosen.cursor = back.unwrap_or_default();
         } else if let Some(at) = self.selected.and_then(|id| self.place(id)) {
             self.chosen.cursor.follow(at, self.total(), STORE_LIST_ROWS);
         }
         self.select();
+    }
+
+    /// Jumps to `id` once read, widening filters if it hides.
+    pub fn show(&mut self, id: u64) {
+        self.chosen.search.clear();
+        if matches!(self.chosen.filter, Filter::NotInstalled | Filter::PlayLater) {
+            self.chosen.filter = Filter::All;
+        }
+        if self.shown.as_ref().is_some_and(|shown| shown.key.view == self.view())
+            && let Some(at) = self.place(id)
+        {
+            self.chosen.cursor.jump(at, self.total(), STORE_LIST_ROWS);
+            self.select();
+            self.seeking = None;
+        } else {
+            self.seeking = Some(id);
+        }
+    }
+
+    pub fn is_seeking(&self, id: u64) -> bool {
+        self.seeking == Some(id)
+    }
+
+    pub fn clear_seek(&mut self) {
+        self.seeking = None;
+    }
+
+    fn widen_for_seek(&mut self) -> bool {
+        let was_narrowed =
+            self.chosen.filter != Filter::All || self.kind.is_some() || self.genre.is_some() || self.is_one_per_game;
+        if was_narrowed {
+            (self.chosen.filter, self.kind, self.genre, self.is_one_per_game) = (Filter::All, None, None, false);
+        }
+        was_narrowed
     }
 
     /// Whether the rows shown lie nearer `view` than `other`.

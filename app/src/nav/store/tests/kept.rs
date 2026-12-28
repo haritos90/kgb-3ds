@@ -65,9 +65,34 @@ fn games_open_with_every_choice_and_play_later_with_its_own_order() {
     pick(&mut bench, "Type", "3DS game");
     let (left, rows) = (choices(&mut bench), names(&mut bench));
     let mut bench = again(bench);
+    bench.tap(Touch::Tab(Tab::Store));
     let shown = list(&mut bench);
     assert_eq!((shown.section, shown.filter), (StoreSection::Games, StoreFilter::NotInstalled));
     assert_eq!((choices(&mut bench), names(&mut bench)), (left, rows));
+    show(&mut bench, StoreFilter::PlayLater);
+    assert_eq!(list(&mut bench).summary, "Publisher ↑");
+}
+
+#[test]
+fn old_views_file_with_games_section_still_loads_both_tabs() {
+    let bench = Bench::new("store-kept-compat", Some(&unchecked()));
+    stock(&bench, &ROWS);
+    place(&bench);
+    let old = "store\tsection=games\nhomebrew\tfilter=installed\tsort=name\torder=ascending\n\
+        games\tfilter=not_installed\tsort=released\torder=descending\tcopies=all\nlater\tsort=publisher\torder=ascending\n";
+    bench.app.sd.write_all(VIEWS_FILE, old.as_bytes()).unwrap();
+    let mut bench = again(bench);
+    let shown = list(&mut bench);
+    assert_eq!(
+        (shown.section, shown.filter, shown.summary.as_str()),
+        (StoreSection::Homebrew, StoreFilter::Installed, "Name ↑")
+    );
+    bench.tap(Touch::Tab(Tab::Store));
+    let shown = list(&mut bench);
+    assert_eq!(
+        (shown.section, shown.filter, shown.summary.as_str()),
+        (StoreSection::Games, StoreFilter::NotInstalled, "Released ↓")
+    );
     show(&mut bench, StoreFilter::PlayLater);
     assert_eq!(list(&mut bench).summary, "Publisher ↑");
 }
@@ -78,7 +103,7 @@ fn a_change_is_written_as_the_tab_closes_and_a_look_writes_nothing() {
     bench.tap(Touch::Tab(Tab::Home));
     settle(&mut bench);
     assert_eq!(kept_file(&bench), "", "nothing was chosen");
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     view(&mut bench, "Newest");
     bench.tap(Touch::Tab(Tab::Home));
     settle(&mut bench);
@@ -100,7 +125,7 @@ fn words_it_does_not_know_and_a_category_that_went_show_every_app() {
         (StoreSection::Homebrew, StoreFilter::All, "Popularity ↓")
     );
     assert_eq!(names(&mut bench).len(), ROWS.len());
-    bench.press(Key::Select);
+    bench.tap(Touch::Tab(Tab::Store));
     let shown = list(&mut bench);
     assert_eq!((shown.filter, shown.summary.as_str()), (StoreFilter::All, "Name ↑"));
     assert_eq!(names(&mut bench).len(), games::ALL.min(names(&mut bench).len()));
@@ -112,7 +137,7 @@ fn an_app_shown_from_titles_leaves_the_filters_that_show_it() {
     show(&mut bench, StoreFilter::Installed);
     view(&mut bench, "Popularity (stars)");
     for (name, filter) in [("Ember Player", StoreFilter::Installed), ("Gem Quest", StoreFilter::All)] {
-        bench.nav.show_in_store(&mut bench.app, name.into());
+        bench.nav.show_in_homebrew(&mut bench.app, name.into());
         bench.press(Key::B);
         assert_eq!(card(&mut bench).name(), name);
         let shown = list(&mut bench);

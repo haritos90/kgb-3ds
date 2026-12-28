@@ -35,7 +35,7 @@ fn change(bench: &mut Bench, has_title: bool, has_program: bool) {
 fn title_card(bench: &mut Bench) -> TitleDetail {
     bench.tap(Touch::Tab(Tab::Titles));
     let Bottom::TitlePanel(panel) = bench.screens().1.body else { panic!("not the title's card") };
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     panel.item.expect("a title")
 }
 

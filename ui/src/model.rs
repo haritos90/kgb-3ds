@@ -80,12 +80,13 @@ pub enum Tab {
     Titles,
     Files,
     Music,
+    Homebrew,
     Store,
     System,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [Tab::Home, Tab::Titles, Tab::Files, Tab::Music, Tab::Store, Tab::System];
+    pub const ALL: [Tab; 7] = [Tab::Home, Tab::Titles, Tab::Files, Tab::Music, Tab::Homebrew, Tab::Store, Tab::System];
 }
 
 /// Buttons shown as badges and returned by taps.

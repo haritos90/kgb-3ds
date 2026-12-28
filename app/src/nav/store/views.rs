@@ -5,7 +5,6 @@ use server::games::GameType;
 use server::store::sources::identity::StoreId;
 use server::store::{Filter, Section, Sort, SortKey};
 use server::views::{self, Line, direction, line_of};
-use ui::model::StoreSection;
 
 use super::State;
 use super::added::first_sort;
@@ -95,17 +94,13 @@ impl State {
         state.added.left = views::lines(views).filter_map(added).collect();
         let open = line_of(views, TAB).word(SECTION).unwrap_or_default();
         state.added.awaited = StoreId::parse(open);
-        if open == GAMES {
-            state.section = StoreSection::Games;
-        }
         state
     }
 
     /// Adds a line for the tab and each section.
     pub fn tell_views(&self, views: &mut String) {
         let store = self.added.id().or(self.added.awaited).map(|id| id.to_string());
-        let own = if self.section == StoreSection::Games { GAMES } else { HOMEBREW };
-        views::push(views, TAB, &[(SECTION, store.as_deref().unwrap_or(own))]);
+        views::push(views, TAB, &[(SECTION, store.as_deref().unwrap_or(HOMEBREW))]);
         self.homebrew.tell_view(views, HOMEBREW);
         self.games.tell_view(views);
         let open = self.added.id().zip(self.added.list());

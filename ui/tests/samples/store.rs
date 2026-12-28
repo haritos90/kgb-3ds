@@ -1,7 +1,7 @@
 //! The Store tab: its two sections, their cards and pages.
 
 use ui::lang::Label;
-use ui::model::controls::store::{OPTIONS, SECTION, SHOTS, VIEW};
+use ui::model::controls::store::{OPTIONS, SHOTS, STORE, VIEW};
 use ui::model::{
     Action, Bottom, BottomScreen, Focus, Hint, Key, List, StoreCheck, StoreFilter, StoreItem, StoreList, StorePanel,
     StoreRow, StoreSection, Tab, Top, TopScreen,
@@ -64,7 +64,7 @@ impl Listing {
     fn top(self) -> TopScreen {
         let chosen = (self.section, self.filter);
         let shift = store_pills_rest(language().locale(), chosen, &self.counts, &self.search, 0);
-        let hints = list_hints(!self.search.is_empty());
+        let hints = list_hints(self.section, !self.search.is_empty());
         let body = StoreList {
             section: self.section,
             summary: self.summary,
@@ -87,16 +87,22 @@ impl Listing {
     }
 }
 
-/// The key line: Options, Section, and Clear search while searched.
-fn list_hints(is_searched: bool) -> Vec<Hint> {
+/// The key line: Options, Store (in Homebrew), and Clear search.
+fn list_hints(section: StoreSection, is_searched: bool) -> Vec<Hint> {
     let hint = |key: Key, label: Label| Hint::new(vec![key], text(label));
+    let store = (section == StoreSection::Homebrew).then(|| hint(STORE.key, STORE.label));
     let clear = is_searched.then(|| hint(Key::B, Label::ControlClearSearch));
-    [OPTIONS, SECTION].map(|own| hint(own.key, own.label)).into_iter().chain(clear).collect()
+    [hint(OPTIONS.key, OPTIONS.label)].into_iter().chain(store).chain(clear).collect()
 }
 
 /// The bottom line while a menu or View is open.
 fn choose_back() -> Vec<Hint> {
     hints(&[(&[Key::A], &text(Label::HintChoose)), (&[Key::B], &text(Label::HintBack))])
+}
+
+/// A page of the Homebrew tab.
+fn on_homebrew(body: Bottom) -> BottomScreen {
+    BottomScreen { tab: Tab::Homebrew, body, prompt: None, flow: None, held: None }
 }
 
 /// A page of the Store tab.
@@ -112,7 +118,8 @@ fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>
     let actions = vec![action(OPTIONS, true, true), action(SHOTS, false, has_app), action(VIEW, false, true)];
     let position = own(position);
     let is_searched = false;
-    on_store(Bottom::StorePanel(StorePanel { section, item, position, filter, shift, is_searched, actions }))
+    let body = Bottom::StorePanel(StorePanel { section, item, position, filter, shift, is_searched, actions });
+    if section == StoreSection::Games { on_store(body) } else { on_homebrew(body) }
 }
 
 /// `screen` during a search, which the header's cross clears.

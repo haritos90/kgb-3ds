@@ -77,9 +77,9 @@ fn serve(bench: &Bench, link: &str, bytes: impl Into<Vec<u8>>) {
     bench.fake.host.sites.serve(link, server::host::Site::Body { bytes, length });
 }
 
-/// Opens the Section page on its last row.
+/// Opens the Store picker on its last row.
 fn sections(bench: &mut Bench) -> Menu {
-    choose_view(bench, "Section");
+    choose_view(bench, "Store");
     menu(bench)
 }
 

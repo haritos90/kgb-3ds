@@ -10,7 +10,7 @@ const STORE: &str = "https://apps.example.com/shelf.unistore";
 /// The chooser of Add a store, past its guard.
 fn store_chooser(name: &str) -> Bench {
     let mut bench = Bench::new(name, Some(&answered()));
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     bench.nav.open(Ask::AddStore(Adding::From));
     unguarded(&mut bench);
     bench

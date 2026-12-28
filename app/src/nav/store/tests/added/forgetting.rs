@@ -55,7 +55,7 @@ fn it_asks_says_what_stays_and_leaves_the_apps_on_the_card() {
     let written = String::from_utf8(bench.app.sd.read_all(STORES_FILE).unwrap()).unwrap();
     assert!(!written.contains("example"), "{written}");
     let page = sections(&mut bench);
-    assert_eq!(page.rows.total, 3, "Homebrew, Games and Add a store");
+    assert_eq!(page.rows.total, 2, "Universal-DB and Add a store");
     bench.press(Key::B);
     bench.press(Key::B);
     // The same link brings the apps back under it.

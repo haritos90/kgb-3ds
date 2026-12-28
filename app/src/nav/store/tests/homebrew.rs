@@ -147,7 +147,7 @@ fn a_search_finds_names_and_authors_and_b_clears_it() {
     assert_eq!((shown.search.as_str(), shown.counts), ("em", vec![2, 1, 0, 0, 0]));
     assert_eq!(names(&mut bench), named(&[("Ember Player", Standing::Installed), absent("Gem Quest")]));
     let hints: Vec<String> = bench.screens().0.hints.into_iter().map(|hint| hint.label.into_owned()).collect();
-    assert_eq!(hints, ["Options", "Section", "Clear search"]);
+    assert_eq!(hints, ["Options", "Clear search"]);
     search(&mut bench, " QUILL ");
     assert_eq!(names(&mut bench), named(&[("Anvil Backup", Standing::Update)]));
     search(&mut bench, "émber");
@@ -269,10 +269,10 @@ fn check_now_waits_only_for_its_own_tables_check() {
 #[test]
 fn before_the_first_reading_the_list_says_it_loads() {
     let mut bench = Bench::new("store-reading", Some(&unchecked()));
-    bench.tap(Touch::Tab(Tab::Store));
-    let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    let Top::Store(shown) = bench.screens().0.body else { panic!("not Homebrew") };
     assert_eq!((shown.check, shown.has_table, shown.counts), (StoreCheck::Reading, false, Vec::new()));
-    bench.press(Key::Select);
+    bench.tap(Touch::Tab(Tab::Store));
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
     assert_eq!((shown.check, shown.has_table, shown.counts), (StoreCheck::Reading, false, Vec::new()));
 }
@@ -366,6 +366,6 @@ fn titles_still_mark_the_tables_apps() {
     let homebrew =
         server::config::Filter::ALL.iter().position(|filter| *filter == server::config::Filter::Homebrew).unwrap();
     assert_eq!(titles.counts[homebrew], 2, "both apps are homebrew");
-    bench.tap(Touch::Tab(Tab::Store));
-    assert_eq!(list(&mut bench).counts, [7, 3, 1, 1, 0], "the Store reads what Titles read");
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    assert_eq!(list(&mut bench).counts, [7, 3, 1, 1, 0], "Homebrew reads what Titles read");
 }

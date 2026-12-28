@@ -46,7 +46,7 @@ fn marked_games_show_the_last_added_first_and_sort_apart() {
     assert_eq!(list(&mut bench).summary, "Name ↓");
     bench.press(Key::Y);
     let labels: Vec<String> = grid(&mut bench).cells.into_iter().map(|cell| cell.label).collect();
-    assert_eq!(labels, ["Section", "Added", "Name", "Publisher", "Released", "Order", "Type", "Genre"]);
+    assert_eq!(labels, ["Added", "Name", "Publisher", "Released", "Order", "Type", "Genre"]);
 }
 
 #[test]

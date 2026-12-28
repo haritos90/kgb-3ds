@@ -98,12 +98,21 @@ impl State {
         self.page = page;
     }
 
-    /// Opens Details on the table's app called `name`.
-    pub fn show(&mut self, name: String) {
+    /// Opens Details on the table's homebrew app called `name`.
+    pub fn show_homebrew(&mut self, name: String) {
+        self.enter(StoreSection::Homebrew);
         self.show_at(0);
         self.homebrew.show(name.clone());
         self.details.open();
         (self.page, self.opened) = (Page::Details { is_from_options: false }, Some(Target::App(name)));
+    }
+
+    /// Opens Details on the games table's title `id`.
+    pub fn show_game(&mut self, id: u64) {
+        self.enter(StoreSection::Games);
+        self.games.show(id);
+        self.details.open();
+        (self.page, self.opened) = (Page::Details { is_from_options: false }, Some(Target::Game(id)));
     }
 
     /// Keeps the cursor on the page's row; closes without it.
@@ -114,7 +123,12 @@ impl State {
         let place = match &self.opened {
             None => return,
             Some(Target::App(name)) => self.apps().place(name),
-            Some(Target::Game(id)) => self.games.place(*id),
+            Some(Target::Game(id)) => {
+                if self.games.is_seeking(*id) {
+                    return;
+                }
+                self.games.place(*id)
+            }
         };
         let total = self.total();
         match place {
@@ -141,7 +155,10 @@ impl State {
         match (self.acted(), self.acted_game()) {
             (Some(app), _) => app.release.name.clone(),
             (None, Some(line)) => line.row.name().to_string(),
-            (None, None) => language::string(Label::HeadStore),
+            (None, None) => {
+                let label = if self.section == StoreSection::Homebrew { Label::HeadHomebrew } else { Label::HeadStore };
+                language::string(label)
+            }
         }
     }
 
@@ -186,7 +203,7 @@ impl State {
                 ]
             }
         };
-        let forget = self.added.id().map(|_| Act::Forget);
+        let forget = self.added_id().map(|_| Act::Forget);
         let details = (Act::Details, self.opened.is_some());
         [details]
             .into_iter()
@@ -210,7 +227,8 @@ impl State {
 
     /// `old` as its store lists it now; none once gone.
     pub(super) fn relisted(&self, app: &App, old: &Wanted) -> Option<Wanted> {
-        if self.origin() != old.origin {
+        let open_origin = self.added.id().map_or(server::store::note::Origin::Table, |id| id.origin());
+        if open_origin != old.origin {
             return Some(old.clone());
         }
         self.apps().find(&old.app).map(|listed| self.wanted(listed, Running::of(app)))
@@ -317,7 +335,7 @@ impl State {
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
             Act::Details | Act::Search | Act::Forget => true,
             Act::ClearSearch => self.chosen().search.is_active(),
-            Act::CheckNow => match self.added.id() {
+            Act::CheckNow => match self.added_id() {
                 Some(id) => !self.added.is_fetching(id),
                 None => !app.homebrew.is_busy(self.table_check()),
             },
@@ -392,7 +410,7 @@ impl State {
                 self.chosen_mut().search.clear();
             }
             Act::Forget => return self.forget_sheet(app),
-            Act::CheckNow if self.added.id().is_some() => self.check_added(app),
+            Act::CheckNow if self.added_id().is_some() => self.check_added(app),
             Act::CheckNow => {
                 let wanted = self.table_check();
                 if let Some(checks) = Checks::of(|check| check == wanted) {

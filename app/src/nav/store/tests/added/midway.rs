@@ -15,9 +15,9 @@ use crate::tests::SlowFs;
 /// What a sheet says over a failing card.
 const FAILED: [&str; 2] = ["Operation failed", "Try again"];
 
-/// Leaves the section, past the others, and opens it again.
+/// Leaves the store, past Universal-DB, and opens it again.
 fn reopen(bench: &mut Bench) {
-    for _ in 0..3 {
+    for _ in 0..2 {
         bench.press(Key::Select);
         settle(bench);
     }

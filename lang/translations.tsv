@@ -3,6 +3,7 @@ tab_home	SMALL	42	7	Home
 tab_activity	SMALL	42	7	Activity
 tab_titles	SMALL	42	7	Titles
 tab_files	SMALL	42	7	Files
+tab_homebrew	SMALL	58	9	Homebrew
 tab_store	SMALL	42	7	Store
 tab_system	SMALL	42	7	System
 page_settings	TITLE	140	15	Settings
@@ -10,7 +11,7 @@ head_activity	TITLE	120	13	{tab_activity}
 head_titles	TITLE	120	13	{tab_titles}
 head_files	TITLE	120	13	{tab_files}
 head_store	TITLE	120	13	{tab_store}
-head_homebrew	TITLE	120	13	{strip_homebrew}
+head_homebrew	TITLE	120	13	{tab_homebrew}
 head_games	TITLE	120	13	{strip_games}
 head_log	TITLE	120	13	Log
 head_properties	TITLE	120	13	Details
@@ -19,7 +20,7 @@ head_text	TITLE	140	15	Text
 head_crash_dump	TITLE	140	15	Crash dump
 head_button_test	TITLE	200	22	Button test
 strip_titles	BOLD	80	11	{tab_titles}
-strip_homebrew	BOLD	80	11	Homebrew
+strip_homebrew	BOLD	80	11	{tab_homebrew}
 strip_games	BOLD	80	11	Games
 control_up	FINE	56	10	Up
 control_down	FINE	56	10	Down
@@ -163,6 +164,7 @@ home_and_more	SMALL	120	20	… and {} more
 hint_tabs	SMALL	60	10	Tabs
 hint_screenshot	SMALL	80	13	Screenshot
 hint_section	SMALL	100	16	Section
+hint_store	SMALL	100	16	Store
 pad_depth	SMALL	60	10	3D
 pad_volume	SMALL	60	10	Volume
 picture_unsupported	BODY	260	37	Not a picture
@@ -472,6 +474,7 @@ log_nand_access_off	SMALL	316	53	NAND access disabled
 log_nand_open_failed	SMALL	316	53	OPEN {storage}: {cause}
 log_nand_change_refused	SMALL	316	53	CHANGE {change}: NAND access off
 title_show_in_files	BODY	240	34	Show in {tab_files}
+title_show_in_homebrew	BODY	240	34	Show in {tab_homebrew}
 title_show_in_store	BODY	240	34	Show in {tab_store}
 title_game_file	BODY	240	34	Game file
 title_properties	BODY	240	34	Details
@@ -934,7 +937,7 @@ job_save_backup_kept	SMALL	110	18	Backup kept
 job_cancelled	LABEL	110	18	Cancelled
 job_available	SMALL	110	18	{} available
 job_ready	LABEL	110	18	Ready to install
-job_check	TITLE	260	29	Homebrew updates
+job_check	TITLE	260	29	{tab_homebrew} updates
 job_check_app	TITLE	260	29	KGB updates
 job_games	TITLE	260	29	Games updates
 job_titles	TITLE	260	29	Installed titles
@@ -1017,7 +1020,7 @@ release_system	SMALL	50	8	System
 release_date	SMALL	50	8	Date
 release_latest	SMALL	50	8	Latest
 release_released	SMALL	50	8	Released
-release_unlisted	BOLD	240	33	Not in the {tab_store}
+release_unlisted	BOLD	240	33	Not in {tab_homebrew}
 card_form	SMALL	64	10	Form
 card_via	SMALL	64	10	Via
 card_runs	SMALL	64	10	Runs
@@ -1145,7 +1148,7 @@ group_title	FINE	200	36	Title
 group_package	FINE	200	36	Package
 group_play	FINE	200	36	Play
 group_store	FINE	200	36	Store data
-group_homebrew	FINE	200	36	Homebrew
+group_homebrew	FINE	200	36	{tab_homebrew}
 group_started	FINE	200	36	Started from KGB
 value_region_free	BOLD	170	23	Region free
 value_all_ages	BOLD	170	23	All ages
@@ -1301,6 +1304,8 @@ view_short_stars	SMALL	60	10	Popularity
 view_key_newest	BOLD	170	23	Newest
 view_category	BODY	170	24	Category
 view_section	BODY	170	24	{hint_section}
+view_store	BODY	170	24	Store
+store_universal_db	BODY	170	24	Universal-DB
 view_key_publisher	BOLD	170	23	{fact_publisher}
 view_key_released	BOLD	170	23	{fact_released}
 view_key_added	BOLD	170	23	{fact_added}
@@ -2237,7 +2242,7 @@ error_store_too_many_apps	SMALL	316	53	too many apps in the store
 error_store_listed	SMALL	316	53	store already added
 error_stores_full	SMALL	316	53	no room for another store
 fix_remove_store	SMALL	316	53	remove a store first
-fix_signed_store	SMALL	316	53	look for the app under {strip_homebrew}
+fix_signed_store	SMALL	316	53	look for the app under {tab_homebrew}
 fix_other_song	SMALL	316	53	choose another song
 fix_update_app	SMALL	316	53	update KGB
 fix_delete_playlist	SMALL	316	53	delete a playlist first
@@ -2278,7 +2283,7 @@ luma_cause_key_missing	SMALL	316	53	enable_game_patching missing
 luma_cause_key_twice	SMALL	316	53	game patching is set twice
 luma_cause_value_invalid	SMALL	316	53	the saved value is not 0 or 1
 luma_cause_file_broken	SMALL	316	53	config.ini has a broken line
-menu_check_homebrew	BODY	240	34	{fact_homebrew}
+menu_check_homebrew	BODY	240	34	{tab_homebrew}
 menu_check_games	BODY	240	34	{fact_games}
 menu_updates	BODY	240	34	Updates
 head_updates	TITLE	140	15	Updates
@@ -2291,7 +2296,7 @@ value_ready	SMALL	120	20	{} ready
 toast_not_checked	BODY	300	43	{name} not checked: {cause}
 toast_update_found	BODY	300	43	KGB {} found, downloading
 toast_update_not_downloaded	BODY	300	43	KGB {version} not downloaded: {cause}
-fact_homebrew	SMALL	150	25	Homebrew
+fact_homebrew	SMALL	150	25	{tab_homebrew}
 fact_games	SMALL	150	25	Game library
 value_homebrew_found	BOLD	200	27	{count} update · {time}|{count} updates · {time}
 value_games_checked	BOLD	200	27	{count} game · {time}|{count} games · {time}
@@ -2490,11 +2495,11 @@ prompt_cannot_add	TITLE	260	29	Cannot add this store
 prompt_forget_store	TITLE	260	29	Remove this store?
 add_store_author	BODY	520	74	An added store's apps come from its author. KGB does not vouch for them.
 button_add	BOLD	98	13	Add
-error_store_covered	SMALL	316	53	its apps are under {strip_homebrew} already
+error_store_covered	SMALL	316	53	its apps are under {tab_homebrew} already
 fix_use_https	SMALL	316	53	use a link that starts with https://
-plan_twin	BODY	260	37	Also in {strip_homebrew}: {}
+plan_twin	BODY	260	37	Also in {tab_homebrew}: {}
 plan_updates_from	BODY	260	37	Updates come from {}
 forget_list	BODY	260	37	Its list and update checks go
 forget_installs	BODY	260	37	{} waiting install is cancelled|{} waiting installs are cancelled
 forget_apps	BODY	260	37	{} installed app stays|{} installed apps stay
-fact_twin	SMALL	133	22	Also in {strip_homebrew}
+fact_twin	SMALL	133	22	Also in {tab_homebrew}

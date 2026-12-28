@@ -1,7 +1,11 @@
-//! How the lists are viewed, kept across starts.
+//! How the lists and tab are kept across starts.
 
-use super::Nav;
+use server::config::Settings;
+use server::state::UpdateNote;
+
+use super::{Nav, notes, reader};
 use crate::app::App;
+use crate::update;
 
 impl Nav {
     /// The views that the settings do not hold.
@@ -17,5 +21,21 @@ impl Nav {
         let (files, titles) = (self.files.layout(), self.titles.view());
         app.update_settings(|settings| (settings.files, settings.titles) = (files, titles));
         app.keep_views(self.views());
+    }
+
+    /// The open tab, as an update's note names it.
+    pub fn tab_name(&self) -> &'static str {
+        update::tab_name(self.tab)
+    }
+
+    /// Opens the tab an update's note was left on.
+    pub fn restore(&mut self, note: &UpdateNote) {
+        self.tab = update::noted_tab(note);
+        self.store.enter_tab(self.tab);
+    }
+
+    /// Shows after a restart what changed since `from`.
+    pub fn updated(&mut self, from: &str, settings: &Settings) {
+        self.notes = Some(notes::Notes::after_update(from, reader::size(settings)));
     }
 }

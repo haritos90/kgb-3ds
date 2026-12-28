@@ -33,7 +33,6 @@ fn wait_for_checks(bench: &mut Bench) {
 /// Opens the first added store.
 fn open_first(bench: &mut Bench) {
     bench.press(Key::Select);
-    bench.press(Key::Select);
     settle(bench);
 }
 

@@ -56,7 +56,7 @@ fn a_titles_search_changes_nothing_the_store_or_the_pages_see() {
     settle(&mut bench);
     assert_eq!(told(&bench), [7, 3, 1, 1, 0]);
     assert_eq!(bench.app.state.shelf().share().homebrew, CheckState::Never);
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     assert_eq!(list(&mut bench).counts, [7, 3, 1, 1, 0]);
 }
 
@@ -79,7 +79,6 @@ fn the_games_are_read_before_the_tab_opens_and_not_by_opening_it() {
     settle(&mut bench);
     let begun = Begun::from_now(&bench);
     bench.nav.tab = Tab::Store;
-    bench.nav.store.show_at(1);
     let Top::Store(shown) = bench.screens().0.body else { panic!("not the Store") };
     assert_eq!(shown.rows.rows[0].name, "Amber Hollow", "its first frame has the rows");
     assert!(begun.is(&bench, 0), "a visit reads");
@@ -108,7 +107,7 @@ fn tables_as_long_as_the_published_ones_hold_little() {
     bench.list_versioned([(ANVIL, 0)], Media::Sd);
     let mut bench = opened(bench);
     assert_eq!(list(&mut bench).rows.total, APPS);
-    bench.press(Key::Select);
+    bench.tap(Touch::Tab(Tab::Store));
     assert_eq!(list(&mut bench).rows.total, GAMES);
     let [homebrew, games] = bench.nav.store.bytes();
     assert!(homebrew < HOMEBREW_BYTES && games < GAMES_BYTES, "homebrew {homebrew}, games {games}");

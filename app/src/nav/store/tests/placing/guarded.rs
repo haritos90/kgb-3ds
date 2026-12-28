@@ -45,7 +45,7 @@ fn armed(test: &str, made: Made, bodies: &[(&str, &[u8])]) -> (Bench, Arc<dyn Fs
     let app = App::trusting(fake.clone(), GuardedFs::wrapping(sd.clone(), fake.guard.clone()), trusted());
     let mut bench = Bench::with(app, fake);
     bench.read_titles(&[]);
-    bench.tap(Touch::Tab(Tab::Store));
+    bench.tap(Touch::Tab(Tab::Homebrew));
     bench.fake.guard.arm();
     let has_row = |bench: &mut Bench| matches!(bench.screens().0.body, Top::Store(list) if list.rows.total == 1);
     frames_until(&mut bench, "the table", has_row);

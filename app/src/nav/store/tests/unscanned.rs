@@ -36,7 +36,7 @@ fn is_listed(bench: &mut Bench) -> bool {
 
 #[test]
 fn a_visit_reads_again_what_a_cancelled_scan_left() {
-    for tab in [Tab::Store, Tab::Titles] {
+    for tab in [Tab::Homebrew, Tab::Titles] {
         let mut bench = Bench::new(&format!("store-cancelled-{tab:?}"), Some(&unchecked()));
         stock(&bench, &ROWS);
         cancel_scan(&mut bench);
@@ -45,7 +45,7 @@ fn a_visit_reads_again_what_a_cancelled_scan_left() {
         bench.tap(Touch::Tab(tab));
         settle(&mut bench);
         assert_eq!(bench.nav.titles.outdated_homebrew(), Some(1));
-        bench.tap(Touch::Tab(Tab::Store));
+        bench.tap(Touch::Tab(Tab::Homebrew));
         assert!(is_listed(&mut bench));
         assert_eq!(list(&mut bench).counts, [7, 3, 1, 1, 0]);
     }
@@ -54,8 +54,8 @@ fn a_visit_reads_again_what_a_cancelled_scan_left() {
 #[test]
 fn check_now_reads_again_what_a_cancelled_scan_left() {
     let mut bench = checked("store-cancelled-check");
-    // A page cancels it while the Store is open.
-    bench.nav.tab = Tab::Store;
+    // A page cancels it while Homebrew is open.
+    bench.nav.tab = Tab::Homebrew;
     cancel_scan(&mut bench);
     assert!(!is_listed(&mut bench));
     bench.app.tick_homebrew(true, Instant::now());

@@ -45,7 +45,7 @@ fn a_note_this_version_leaves_reopens_each_tab() {
 
 #[test]
 fn every_tab_keeps_the_name_a_note_gives_it() {
-    let names = ["home", "titles", "files", "music", "store", "system"];
+    let names = ["home", "titles", "files", "music", "homebrew", "store", "system"];
     assert_eq!(Tab::ALL.map(update::tab_name), names);
 }
 
