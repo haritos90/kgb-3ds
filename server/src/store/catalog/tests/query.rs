@@ -70,6 +70,11 @@ fn sort_keys_round_trip_and_joins_expose_discovery_badges() {
     assert_eq!(view.platform(), StorePlatform::Gba);
     assert_eq!(view.len(), 5);
 
+    let amber_ref = view.entry_ref(1).unwrap();
+    assert_eq!(amber_ref.key(), "gba-a");
+    assert_eq!(amber_ref.pop_rank(), Some(2));
+    assert_eq!(amber_ref.collection_tags().collect::<Vec<_>>(), ["gba-gems"]);
+
     let amber = view.entry(1).unwrap();
     assert_eq!(amber.pop_rank, Some(2));
     assert_eq!(amber.rating_tenths, Some(92));
@@ -93,9 +98,8 @@ fn sorting_tie_breakers_and_shelves_are_deterministic_and_keep_collection_slots(
     let cols = sample_collections();
     let view = CatalogView::build(StorePlatform::Gba, &table, Some(&ranks), cols.all());
 
-    let keys = |query: Query<'_>| -> Vec<&str> {
-        view.query_entries(&query).into_iter().map(|entry| entry.key.as_str()).collect()
-    };
+    let keys =
+        |query: Query<'_>| -> Vec<String> { view.query_entries(&query).into_iter().map(|entry| entry.key).collect() };
 
     // Popular: pop_rank asc, unranked last (hacks excluded by default).
     assert_eq!(keys(Query { sort: StoreSort::Popular, ..Query::default() }), ["gba-b", "gba-a", "gba-c", "gba-d"]);
@@ -143,9 +147,9 @@ fn sorting_tie_breakers_and_shelves_are_deterministic_and_keep_collection_slots(
 fn search_matches_folded_multi_tokens_across_name_region_year_and_key() {
     let table = sample_table();
     let view = CatalogView::build(StorePlatform::Gba, &table, None, &[]);
-    let keys = |query: Query<'_>| -> Vec<&str> {
-        view.query_entries(&query).into_iter().map(|entry| entry.key.as_str()).collect()
-    };
+    assert_eq!(view.extra_ram_bytes(), 0);
+    let keys =
+        |query: Query<'_>| -> Vec<String> { view.query_entries(&query).into_iter().map(|entry| entry.key).collect() };
 
     // Missing ranks still keep all games.
     assert_eq!(keys(Query { sort: StoreSort::Popular, ..Query::default() }), ["gba-a", "gba-b", "gba-c", "gba-d"]);
@@ -194,12 +198,106 @@ fn available_shelves_omits_empty_shelves_and_foreign_collections() {
     assert_eq!(full[4].title, "Cobalt Gems");
     assert_eq!(full[4].count, 4);
 
-    // Loaded view counts exact matches and drops empty shelves.
+    // Loaded view counts official matches by default.
     let table = sample_table();
     let view = CatalogView::build(StorePlatform::Gba, &table, Some(&retro_ranks), cols.all());
     let loaded = view.available_shelves();
     assert_eq!(
         loaded.iter().map(|shelf| (&shelf.id, shelf.count)).collect::<Vec<_>>(),
-        vec![(&ShelfId::All, 5), (&ShelfId::Achievements, 1), (&ShelfId::Collection("gba-gems".into()), 4)]
+        vec![(&ShelfId::All, 4), (&ShelfId::Achievements, 1), (&ShelfId::Collection("gba-gems".into()), 4)]
+    );
+}
+
+#[test]
+fn multiword_regions_search_fields_case_joins_and_code_crc_size_work() {
+    use super::super::super::extras::collections::{Collection, CollectionEntry, SlotRank};
+
+    // Multi-word region filtering and publisher/product/code search.
+    let table = RetroTable::from_rows(
+        "sg1000",
+        vec![RetroRow {
+            key: "01932df9".into(),
+            name: "Amber Voyage".into(),
+            region: "Japan,Europe,Australia,New Zealand".into(),
+            year: Some(1983),
+            publisher: "Harbor Soft".into(),
+            product: Some("SG-1000".into()),
+            code: Some("AMBR".into()),
+            size: Some(32_768),
+            ..RetroRow::default()
+        }],
+    );
+    let view = CatalogView::build(StorePlatform::Sg1000, &table, None, &[]);
+    assert_eq!(view.query(&Query { region: Some("New Zealand"), ..Query::default() }), vec![0]);
+    assert!(view.query(&Query { region: Some("New"), ..Query::default() }).is_empty());
+    assert_eq!(view.query(&Query { search: "Harbor Soft", ..Query::default() }), vec![0]);
+    assert_eq!(view.query(&Query { search: "SG-1000", ..Query::default() }), vec![0]);
+    assert_eq!(view.query(&Query { search: "ambr", ..Query::default() }), vec![0]);
+
+    // Case-duplicate collection entries deduplicate to the top slot.
+    let cols = Collections::parse_tsv(concat!(
+        "kgb-collections\t1\n",
+        "C\tsg-dup\tsg1000\ttop\tDup Case\tCurator\thttps://example.org/c\t1\n",
+        "M\tsg-dup\t1\t01932df9\tFirst\n",
+        "M\tsg-dup\tHM\t01932DF9\tDuplicate case\n",
+        "C\tsg-alt\tsg1000\thidden_gems\tAlt Keys\tCurator\thttps://example.org/a\t2\n",
+        "M\tsg-alt\t1\t01932df9:32768\tBy crc and size\n",
+        "M\tsg-alt\t2\tAMBR\tBy four-char code\n",
+    ))
+    .unwrap();
+    let v_cols = CatalogView::build(StorePlatform::Sg1000, &table, None, cols.all());
+    assert_eq!(v_cols.query(&Query { shelf: ShelfKind::Collection("sg-dup"), ..Query::default() }), vec![0]);
+    assert_eq!(v_cols.query(&Query { shelf: ShelfKind::Collection("sg-alt"), ..Query::default() }), vec![0]);
+
+    // Mixed-case PSX multi-disc rank key matches cleanly.
+    let ranks = RanksTable::parse_tsv(concat!(
+        "key\tra_game_id\tplayers\tachievements\tpoints\ttrue_ratio\thardcore_players\n",
+        "SLES-01234-d2\t5001\t1000\t20\t200\t1.50\t500\n",
+    ))
+    .unwrap();
+    let psx = RetroTable::from_rows(
+        "psx",
+        vec![RetroRow { key: "SLES-01234-D2".into(), name: "Harbor Disc".into(), ..RetroRow::default() }],
+    );
+    let v_psx = CatalogView::build(StorePlatform::PlayStation, &psx, Some(&ranks), &[]);
+    assert!(v_psx.entry(0).unwrap().has_achievements());
+
+    // Duplicate Collection IDs are shadowed cleanly without unreachable shelves.
+    let c1 = Collection {
+        id: "same".into(),
+        platform: "sg1000".into(),
+        category: "top".into(),
+        title: "First".into(),
+        creator: "Maker".into(),
+        source_url: "https://example.org/1".into(),
+        expected_count: 1,
+        entries: vec![CollectionEntry { rank: SlotRank::Rank(1), key: "01932df9".into(), note: String::new() }],
+    };
+    let c2 = Collection { title: "Second".into(), ..c1.clone() };
+    let v_dup = CatalogView::build(StorePlatform::Sg1000, &table, None, &[c1.clone(), c2.clone()]);
+    assert_eq!(v_dup.available_shelves().iter().filter(|shelf| matches!(shelf.id, ShelfId::Collection(_))).count(), 1);
+    assert_eq!(
+        available_shelves(StorePlatform::Sg1000, None, &[c1, c2])
+            .iter()
+            .filter(|shelf| matches!(shelf.id, ShelfId::Collection(_)))
+            .count(),
+        1
+    );
+
+    // Modified-only view hides shelves unless hacks are enabled.
+    let hack_only = RetroTable::from_rows(
+        "gba",
+        vec![RetroRow { key: "h1".into(), name: "Mod One".into(), is_hack: true, ..RetroRow::default() }],
+    );
+    let r_hack = RanksTable::parse_tsv(concat!(
+        "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n",
+        "h1\t1\t\t\t0\t0\t\t0\n",
+    ))
+    .unwrap();
+    let v_hack = CatalogView::build(StorePlatform::Gba, &hack_only, Some(&r_hack), &[]);
+    assert!(v_hack.available_shelves().is_empty());
+    assert_eq!(
+        v_hack.available_shelves_for(true).iter().map(|shelf| (&shelf.id, shelf.count)).collect::<Vec<_>>(),
+        vec![(&ShelfId::All, 1), (&ShelfId::MostPopular, 1)]
     );
 }

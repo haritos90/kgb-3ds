@@ -1,13 +1,19 @@
 //! Discovery shelves, ranking joins, search and unstable sorting.
 
+mod entry;
+mod join;
 mod order;
+
+use std::mem::size_of;
 
 use lang::search::Terms;
 
-use self::order::{cmp_ascii_lower, cmp_name, lookup_rank, matches_common, matches_shelf, sort_indices};
-use super::super::extras::collections::{Collection, SlotRank};
+pub use self::entry::{CatalogEntry, CatalogEntryRef};
+use self::join::{JoinedCollection, join_collections};
+use self::order::{PackedJoinRank, lookup_rank_for_row, matches_common, matches_shelf, sort_indices};
+use super::super::extras::collections::Collection;
 use super::super::extras::ranks::{RanksFormat, RanksTable};
-use super::{RetroRowRef, RetroTable, StorePlatform};
+use super::{RetroTable, StorePlatform};
 
 /// Sort order for catalog discovery queries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,47 +113,14 @@ pub struct Query<'a> {
     pub region: Option<&'a str>,
 }
 
-/// One catalog entry joined with optional rank and collection badges.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CatalogEntry {
-    pub row_index: usize,
-    pub key: String,
-    pub name: String,
-    pub region: String,
-    pub year: Option<u16>,
-    pub publisher: String,
-    pub is_hack: bool,
-    pub product: Option<String>,
-    pub pop_rank: Option<u32>,
-    pub rating_tenths: Option<u16>,
-    pub ra_pts: u32,
-    pub ra_users: Option<u32>,
-    pub ra_achievements: u16,
-    pub badges_mask: u32,
-    pub collection_tags: Vec<String>,
-}
-
-impl CatalogEntry {
-    /// Whether this game exposes any RetroAchievements signal.
-    pub fn has_achievements(&self) -> bool {
-        self.ra_pts > 0 || self.ra_achievements > 0 || self.ra_users.is_some_and(|users| users > 0)
-    }
-}
-
-#[derive(Clone, Debug)]
-struct JoinedCollection {
-    id: String,
-    title: String,
-    category: String,
-    slots: Vec<(SlotRank, usize, usize)>,
-}
-
-/// Joined platform catalog ready for fast filtering and ranking.
+/// Compact joined platform catalog ready for filtering and ranking.
 #[derive(Clone, Debug)]
 pub struct CatalogView {
     platform: StorePlatform,
-    entries: Vec<CatalogEntry>,
+    table: RetroTable,
+    ranks: Box<[PackedJoinRank]>,
     collections: Vec<JoinedCollection>,
+    tag_pairs: Box<[(u32, u16)]>,
 }
 
 impl CatalogView {
@@ -158,13 +131,9 @@ impl CatalogView {
         ranks: Option<&RanksTable>,
         collections: &[Collection],
     ) -> CatalogView {
-        let mut entries = Vec::with_capacity(table.len());
-        for (idx, row) in table.iter().enumerate() {
-            entries.push(build_entry(idx, row, ranks));
-        }
-
-        let joined = join_collections(platform, &mut entries, collections);
-        CatalogView { platform, entries, collections: joined }
+        let packed_ranks = build_ranks(table, ranks);
+        let (joined, tag_pairs) = join_collections(platform, table, collections);
+        CatalogView { platform, table: table.clone(), ranks: packed_ranks, collections: joined, tag_pairs }
     }
 
     /// Platform this view represents.
@@ -172,24 +141,34 @@ impl CatalogView {
         self.platform
     }
 
+    /// Underlying shared compact retro catalog table.
+    pub fn table(&self) -> &RetroTable {
+        &self.table
+    }
+
     /// Number of joined catalog entries.
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.table.len()
     }
 
     /// Whether this view holds no entries.
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.table.is_empty()
     }
 
-    /// All joined entries in table order.
-    pub fn entries(&self) -> &[CatalogEntry] {
-        &self.entries
+    /// Returns one zero-copy joined entry view by index.
+    pub fn entry_ref(&self, index: usize) -> Option<CatalogEntryRef<'_>> {
+        self.table.row(index).map(|row| CatalogEntryRef::new(self, index, row))
     }
 
-    /// Returns one joined entry by index.
-    pub fn entry(&self, index: usize) -> Option<&CatalogEntry> {
-        self.entries.get(index)
+    /// Iterates zero-copy joined entries in table order.
+    pub fn iter(&self) -> impl Iterator<Item = CatalogEntryRef<'_>> {
+        self.table.iter().enumerate().map(|(index, row)| CatalogEntryRef::new(self, index, row))
+    }
+
+    /// Materializes one joined entry by index.
+    pub fn entry(&self, index: usize) -> Option<CatalogEntry> {
+        self.entry_ref(index).map(CatalogEntryRef::to_owned)
     }
 
     /// Filters and ranks entry indices according to `query`.
@@ -202,56 +181,114 @@ impl CatalogView {
             return col
                 .slots
                 .iter()
-                .map(|(_, _, entry_idx)| *entry_idx)
-                .filter(|idx| matches_common(&self.entries[*idx], query, &terms))
+                .map(|&idx| idx as usize)
+                .filter(|&idx| self.table.row(idx).is_some_and(|row| matches_common(row, query, &terms)))
                 .collect();
         }
 
         let mut matched: Vec<usize> = self
-            .entries
+            .table
             .iter()
             .enumerate()
-            .filter(|(_, entry)| matches_shelf(entry, query.shelf) && matches_common(entry, query, &terms))
+            .filter(|&(idx, row)| matches_shelf(self.rank(idx), query.shelf) && matches_common(row, query, &terms))
             .map(|(idx, _)| idx)
             .collect();
-        sort_indices(&self.entries, &mut matched, query.sort);
+        sort_indices(&self.table, &self.ranks, &mut matched, query.sort);
         matched
     }
 
-    /// Filters and ranks entry references according to `query`.
-    pub fn query_entries(&self, query: &Query<'_>) -> Vec<&CatalogEntry> {
-        self.query(query).into_iter().filter_map(|idx| self.entries.get(idx)).collect()
+    /// Filters, ranks and materializes entries according to `query`.
+    pub fn query_entries(&self, query: &Query<'_>) -> Vec<CatalogEntry> {
+        self.query(query).into_iter().filter_map(|idx| self.entry(idx)).collect()
     }
 
-    /// Enumerates non-empty shelves matching this loaded view.
+    /// Enumerates non-empty default shelves matching this loaded view.
     pub fn available_shelves(&self) -> Vec<ShelfSummary> {
+        self.available_shelves_for(false)
+    }
+
+    /// Enumerates non-empty shelves matching `include_hacks` in this view.
+    pub fn available_shelves_for(&self, include_hacks: bool) -> Vec<ShelfSummary> {
         let mut out = Vec::new();
-        if !self.entries.is_empty() {
-            out.push(ShelfSummary::built_in(ShelfId::All, self.entries.len()));
+        let mut all_count = 0usize;
+        let mut pop_count = 0usize;
+        let mut rating_count = 0usize;
+        let mut ra_count = 0usize;
+        for (idx, row) in self.table.iter().enumerate() {
+            if !include_hacks && row.is_hack() {
+                continue;
+            }
+            all_count += 1;
+            let rank = self.rank(idx);
+            if rank.pop_rank().is_some() {
+                pop_count += 1;
+            }
+            if rank.rating_tenths().is_some() {
+                rating_count += 1;
+            }
+            if rank.has_achievements() {
+                ra_count += 1;
+            }
         }
-        let pop_count = self.entries.iter().filter(|entry| entry.pop_rank.is_some()).count();
+        if all_count > 0 {
+            out.push(ShelfSummary::built_in(ShelfId::All, all_count));
+        }
         if pop_count > 0 {
             out.push(ShelfSummary::built_in(ShelfId::MostPopular, pop_count));
         }
-        let rating_count = self.entries.iter().filter(|entry| entry.rating_tenths.is_some()).count();
         if rating_count > 0 {
             out.push(ShelfSummary::built_in(ShelfId::TopRated, rating_count));
         }
-        let ra_count = self.entries.iter().filter(|entry| entry.has_achievements()).count();
         if ra_count > 0 {
             out.push(ShelfSummary::built_in(ShelfId::Achievements, ra_count));
         }
         for col in &self.collections {
-            if !col.slots.is_empty() {
+            let count = col
+                .slots
+                .iter()
+                .filter(|&&idx| self.table.row(idx as usize).is_some_and(|row| include_hacks || !row.is_hack()))
+                .count();
+            if count > 0 {
                 out.push(ShelfSummary {
                     id: ShelfId::Collection(col.id.clone()),
                     title: col.title.clone(),
                     category: col.category.clone(),
-                    count: col.slots.len(),
+                    count,
                 });
             }
         }
         out
+    }
+
+    /// Heap bytes added by this view beyond its shared table.
+    pub fn extra_ram_bytes(&self) -> usize {
+        let cols: usize = self
+            .collections
+            .iter()
+            .map(|col| col.id.len() + col.title.len() + col.category.len() + col.slots.len() * size_of::<u32>())
+            .sum();
+        self.ranks.len() * size_of::<PackedJoinRank>()
+            + self.tag_pairs.len() * size_of::<(u32, u16)>()
+            + self.collections.len() * size_of::<JoinedCollection>()
+            + cols
+    }
+
+    fn rank(&self, index: usize) -> PackedJoinRank {
+        self.ranks.get(index).copied().unwrap_or_default()
+    }
+
+    fn tag_slice(&self, index: usize) -> &[(u32, u16)] {
+        let Ok(target) = u32::try_from(index) else {
+            return &[];
+        };
+        let start = self.tag_pairs.partition_point(|&(idx, _)| idx < target);
+        let rest = &self.tag_pairs[start..];
+        let len = rest.partition_point(|&(idx, _)| idx == target);
+        &rest[..len]
+    }
+
+    fn collection_id(&self, col_idx: u16) -> &str {
+        self.collections[col_idx as usize].id.as_str()
     }
 }
 
@@ -271,81 +308,32 @@ pub fn available_shelves(
         out.push(ShelfSummary::built_in(ShelfId::Achievements, count));
     }
     for col in collections {
-        if !col.entries.is_empty() && platform.matches_platform_key(&col.platform) {
-            out.push(ShelfSummary {
-                id: ShelfId::Collection(col.id.clone()),
-                title: col.title.clone(),
-                category: col.category.clone(),
-                count: col.entries.len(),
-            });
+        if col.entries.is_empty() || !platform.matches_platform_key(&col.platform) {
+            continue;
         }
+        if out.iter().any(|existing| matches!(&existing.id, ShelfId::Collection(id) if id == &col.id)) {
+            continue;
+        }
+        out.push(ShelfSummary {
+            id: ShelfId::Collection(col.id.clone()),
+            title: col.title.clone(),
+            category: col.category.clone(),
+            count: col.entries.len(),
+        });
     }
     out
 }
 
 #[inline(never)]
-fn build_entry(row_index: usize, row: RetroRowRef<'_>, ranks: Option<&RanksTable>) -> CatalogEntry {
-    let rank = ranks.and_then(|table| lookup_rank(table, row.key()));
-    CatalogEntry {
-        row_index,
-        key: row.key().into(),
-        name: row.name().into(),
-        region: row.region().into(),
-        year: row.year(),
-        publisher: row.publisher().into(),
-        is_hack: row.is_hack(),
-        product: row.product().map(Into::into),
-        pop_rank: rank.as_ref().and_then(|found| found.pop_rank),
-        rating_tenths: rank.as_ref().and_then(|found| found.critic_score),
-        ra_pts: rank.as_ref().map_or(0, |found| found.ra_points),
-        ra_users: rank.as_ref().and_then(|found| found.ra_players),
-        ra_achievements: rank.as_ref().map_or(0, |found| found.ra_achievements),
-        badges_mask: rank.as_ref().map_or(0, |found| found.badges_mask),
-        collection_tags: Vec::new(),
+fn build_ranks(table: &RetroTable, ranks: Option<&RanksTable>) -> Box<[PackedJoinRank]> {
+    let Some(rank_table) = ranks.filter(|rank_table| !rank_table.is_empty()) else {
+        return Box::default();
+    };
+    let mut out = Vec::with_capacity(table.len());
+    for row in table.iter() {
+        let packed = lookup_rank_for_row(rank_table, row)
+            .map_or(PackedJoinRank::default(), |entry| PackedJoinRank::from_entry(&entry));
+        out.push(packed);
     }
-}
-
-#[inline(never)]
-fn join_collections(
-    platform: StorePlatform,
-    entries: &mut [CatalogEntry],
-    collections: &[Collection],
-) -> Vec<JoinedCollection> {
-    if collections.is_empty() || entries.is_empty() {
-        return Vec::new();
-    }
-    let mut index: Vec<usize> = (0..entries.len()).collect();
-    index.sort_unstable_by(|lhs, rhs| cmp_ascii_lower(&entries[*lhs].key, &entries[*rhs].key));
-
-    let mut joined = Vec::new();
-    for col in collections {
-        if col.entries.is_empty() || !platform.matches_platform_key(&col.platform) {
-            continue;
-        }
-        let mut slots = Vec::new();
-        for (order, member) in col.entries.iter().enumerate() {
-            let found = index.binary_search_by(|idx| cmp_ascii_lower(&entries[*idx].key, &member.key));
-            if let Ok(pos) = found {
-                let entry_idx = index[pos];
-                slots.push((member.rank, order, entry_idx));
-                entries[entry_idx].collection_tags.push(col.id.clone());
-            }
-        }
-        slots.sort_unstable_by(|lhs, rhs| {
-            lhs.0.cmp(&rhs.0).then_with(|| lhs.1.cmp(&rhs.1)).then_with(|| cmp_name(&entries[lhs.2], &entries[rhs.2]))
-        });
-        joined.push(JoinedCollection {
-            id: col.id.clone(),
-            title: col.title.clone(),
-            category: col.category.clone(),
-            slots,
-        });
-    }
-    for entry in entries.iter_mut() {
-        if entry.collection_tags.len() > 1 {
-            entry.collection_tags.sort_unstable();
-            entry.collection_tags.dedup();
-        }
-    }
-    joined
+    out.into_boxed_slice()
 }
