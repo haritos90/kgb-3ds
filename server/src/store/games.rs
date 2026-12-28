@@ -317,7 +317,7 @@ fn rows(
     let is_list = view.filter == Filter::PlayLater;
     let answer = match answer(shelf, fs, view, installed, find) {
         // The list shows whatever is wrong with the table.
-        Err(_) if is_list => None,
+        Err(error) if is_list && error.kind() != io::ErrorKind::Interrupted => None,
         found => found?,
     };
     let table = answer.as_ref().map(|answer| answer.catalogue.rows());
@@ -332,7 +332,12 @@ fn rows(
         return Ok(Rows { source: Source::List(Arc::new(marked)), counts, table });
     }
     // The games show without a list that cannot be read.
-    let counts = counts(shelf.listed(fs).map_or(0, |listed| listed.len()));
+    let listed = match shelf.listed(fs) {
+        Ok(listed) => listed.len(),
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
+        Err(_) => 0,
+    };
+    let counts = counts(listed);
     let source = answer
         .map_or_else(|| Source::List(Arc::default()), |Answer { marks, matches, .. }| Source::Table { matches, marks });
     Ok(Rows { source, counts, table })

@@ -48,7 +48,7 @@ struct Slot {
 struct HeldIndex {
     /// Open holds wanting the index in memory.
     holds: u32,
-    /// Moves on each hold, release or table change.
+    /// Moves when holds begin, drop to zero, or forget.
     turn: u32,
     loaded: Option<Arc<Loaded>>,
 }
@@ -56,6 +56,8 @@ struct HeldIndex {
 /// What is known of the games table on the card.
 #[derive(Default)]
 struct Kept {
+    /// Moves on every table change or forget.
+    generation: u32,
     /// None until first looked for.
     found: Option<Found>,
     /// Play later, and the turn it was read at.
@@ -128,8 +130,9 @@ impl Shelf {
     /// Forgets the games after a new table or index.
     pub fn forget_games(&self) {
         let mut kept = self.kept.locked();
+        let generation = kept.generation.wrapping_add(1);
         let index = HeldIndex { holds: kept.index.holds, turn: kept.index.turn.wrapping_add(1), loaded: None };
-        let dropped = std::mem::replace(&mut *kept, Kept { index, ..Kept::default() });
+        let dropped = std::mem::replace(&mut *kept, Kept { generation, index, ..Kept::default() });
         drop(kept);
         drop(dropped);
         self.moved();
@@ -137,9 +140,9 @@ impl Shelf {
 
     /// The games table, looked for again only once changed.
     pub fn games(&self, fs: &dyn Fs) -> io::Result<Found> {
-        let (kept, loaded) = {
+        let (generation, kept, loaded) = {
             let held = self.kept.locked();
-            (held.found, held.index.loaded.clone())
+            (held.generation, held.found, held.index.loaded.clone())
         };
         if let Some(loaded) = loaded
             && loaded.is_table_fresh(fs)?
@@ -152,18 +155,21 @@ impl Shelf {
             return Ok(Found::Ready(catalogue));
         }
         let found = games::find(fs)?;
-        if kept != Some(found) {
+        let mut moved = false;
+        let dropped = {
             let mut held = self.kept.locked();
-            let index = if kept.is_some() {
-                HeldIndex { holds: held.index.holds, turn: held.index.turn.wrapping_add(1), loaded: None }
+            if held.generation == generation && held.found != Some(found) {
+                moved = held.found.is_some();
+                let next_gen = held.generation.wrapping_add(1);
+                let index = HeldIndex { holds: held.index.holds, turn: held.index.turn, loaded: None };
+                let next = Kept { generation: next_gen, found: Some(found), index, ..Kept::default() };
+                Some(std::mem::replace(&mut *held, next))
             } else {
-                std::mem::take(&mut held.index)
-            };
-            let dropped = std::mem::replace(&mut *held, Kept { found: Some(found), index, ..Kept::default() });
-            drop(held);
-            drop(dropped);
-        }
-        if kept.is_some_and(|kept| kept != found) {
+                None
+            }
+        };
+        drop(dropped);
+        if moved {
             self.moved();
         }
         Ok(found)
@@ -185,7 +191,11 @@ impl Shelf {
 
     /// Marks rows by `installed`, and by Play later if readable.
     pub fn marks(&self, fs: &dyn Fs, catalogue: &Catalogue, installed: &TitleIds) -> io::Result<Arc<RowMarks>> {
-        let listed = self.listed(fs).unwrap_or_default();
+        let listed = match self.listed(fs) {
+            Ok(listed) => listed,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
+            Err(_) => Arc::default(),
+        };
         if let Some(kept) = &self.kept.locked().marks
             && Arc::ptr_eq(&kept.listed, &listed)
             && kept.catalogue == *catalogue
@@ -249,8 +259,10 @@ impl Shelf {
     /// Holds the games index in memory until dropped.
     pub fn hold_index(self: &Arc<Shelf>) -> IndexHold {
         let mut kept = self.kept.locked();
+        if kept.index.holds == 0 {
+            kept.index.turn = kept.index.turn.wrapping_add(1);
+        }
         kept.index.holds = kept.index.holds.saturating_add(1);
-        kept.index.turn = kept.index.turn.wrapping_add(1);
         let turn = kept.index.turn;
         drop(kept);
         IndexHold { shelf: self.clone(), turn }
@@ -259,8 +271,12 @@ impl Shelf {
     fn release_index(&self) {
         let mut kept = self.kept.locked();
         kept.index.holds = kept.index.holds.saturating_sub(1);
-        kept.index.turn = kept.index.turn.wrapping_add(1);
-        let dropped = (kept.index.holds == 0).then(|| kept.index.loaded.take()).flatten();
+        let dropped = if kept.index.holds == 0 {
+            kept.index.turn = kept.index.turn.wrapping_add(1);
+            kept.index.loaded.take()
+        } else {
+            None
+        };
         drop(kept);
         drop(dropped);
     }
@@ -279,12 +295,22 @@ impl Shelf {
             }
         }
         let Found::Ready(catalogue) = self.games(fs)? else { return Ok(false) };
-        if self.loaded(&catalogue).is_some() {
-            return Ok(true);
-        }
+        let generation = {
+            let kept = self.kept.locked();
+            if kept.index.holds == 0 || kept.index.turn != turn || kept.found != Some(Found::Ready(catalogue)) {
+                return Ok(false);
+            }
+            if kept.index.loaded.as_ref().is_some_and(|loaded| loaded.catalogue() == catalogue) {
+                return Ok(true);
+            }
+            kept.generation
+        };
         let loaded = Arc::new(catalogue.load_within(fs, limit)?);
         let mut kept = self.kept.locked();
-        let is_wanted = kept.index.holds > 0 && kept.index.turn == turn && kept.found == Some(Found::Ready(catalogue));
+        let is_wanted = kept.index.holds > 0
+            && kept.index.turn == turn
+            && kept.generation == generation
+            && kept.found == Some(Found::Ready(catalogue));
         let dropped = if is_wanted { kept.index.loaded.replace(loaded) } else { Some(loaded) };
         drop(kept);
         drop(dropped);

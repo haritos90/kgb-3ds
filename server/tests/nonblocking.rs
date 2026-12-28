@@ -168,6 +168,8 @@ const FS_PATTERNS: &[&str] = &[
     "shelf.games(",
     "shelf.marks(",
     "shelf.listed(",
+    ".shelf().load_index(",
+    ".shelf().load_index_within(",
     "shelf.load_index(",
     "shelf.load_index_within(",
     "seed_from_cache(",
