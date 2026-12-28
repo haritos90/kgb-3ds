@@ -108,7 +108,7 @@ impl CoreUpdatePlan {
 
 /// Streams an open file to verify exact length and SHA-256.
 #[inline(never)]
-pub(crate) fn hash_file_exact(
+fn hash_file_exact(
     file: &mut dyn FileRead,
     expected_bytes: u64,
     expected_sha256: &[u8; 32],

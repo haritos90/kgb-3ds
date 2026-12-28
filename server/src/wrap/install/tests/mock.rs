@@ -114,13 +114,14 @@ impl Installs for MockInstalls {
     }
 }
 
-pub(super) struct FlipOnSecondPass {
+pub(super) struct FlipOnPass {
     pub bytes: Vec<u8>,
     pub code_end: u64,
-    pub flipped: bool,
+    pub passes_done: usize,
+    pub target_pass: usize,
 }
 
-impl FileRead for FlipOnSecondPass {
+impl FileRead for FlipOnPass {
     fn size(&self) -> u64 {
         self.bytes.len() as u64
     }
@@ -130,11 +131,11 @@ impl FileRead for FlipOnSecondPass {
         let rest = self.bytes.get(start..).unwrap_or_default();
         let take = rest.len().min(buffer.len());
         buffer[..take].copy_from_slice(&rest[..take]);
-        if self.flipped && start + take == self.bytes.len() && take > 0 {
+        if self.passes_done + 1 == self.target_pass && start + take == self.bytes.len() && take > 0 {
             buffer[take - 1] ^= 0xAA;
         }
         if offset + take as u64 >= self.code_end {
-            self.flipped = true;
+            self.passes_done += 1;
         }
         Ok(take)
     }

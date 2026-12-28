@@ -1,11 +1,12 @@
 mod batch;
+mod hardening;
 mod mock;
 
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use mock::{FlipOnSecondPass, MockInstalls, large_kct_bytes, temp_fs};
+use mock::{FlipOnPass, MockInstalls, large_kct_bytes, temp_fs};
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -238,25 +239,30 @@ fn cancels_and_never_finishes_sink_on_toctou_write_error_or_mid_stream_stop() {
     // Pass-2 TOCTOU hash mismatch cancels sink after partial writes.
     let valid = large_kct_bytes(2, 0);
     let end = valid.len() as u64;
-    let mut flakey = FlipOnSecondPass { bytes: valid.clone(), code_end: end, flipped: false };
-    let kct = Kct::read_from(&mut flakey).unwrap();
-    flakey.flipped = false;
+    let kct = Kct::read_from(&mut MemFile(valid.clone())).unwrap();
+    let mut flakey_p2 = FlipOnPass { bytes: valid.clone(), code_end: end, passes_done: 0, target_pass: 3 };
     let mock_toctou = MockInstalls::default();
-    assert_eq!(install_wrapped(&fs, &mock_toctou, &kct, &mut flakey, &req, &|| false), Err(Failure::HashMismatch));
+    assert_eq!(install_wrapped(&fs, &mock_toctou, &kct, &mut flakey_p2, &req, &|| false), Err(Failure::HashMismatch));
     let calls = mock_toctou.snapshot();
     assert_eq!(calls.len(), 1);
     assert!(calls[0].cancelled && !calls[0].finished && !calls[0].writes.is_empty());
 
-    // Pass-1 corrupted code cancels sink with zero bytes written.
-    let mut bad_pass1 = valid.clone();
-    *bad_pass1.last_mut().unwrap() ^= 0x55;
-    let mut file_p1 = MemFile(bad_pass1);
-    let kct_p1 = Kct::read_from(&mut file_p1).unwrap();
+    // Pass-1 TOCTOU after pre-verify cancels sink with zero writes.
+    let mut flakey_p1 = FlipOnPass { bytes: valid.clone(), code_end: end, passes_done: 0, target_pass: 2 };
     let mock_p1 = MockInstalls::default();
-    assert_eq!(install_wrapped(&fs, &mock_p1, &kct_p1, &mut file_p1, &req, &|| false), Err(Failure::HashMismatch));
+    assert_eq!(install_wrapped(&fs, &mock_p1, &kct, &mut flakey_p1, &req, &|| false), Err(Failure::HashMismatch));
     let calls = mock_p1.snapshot();
     assert_eq!(calls.len(), 1);
     assert!(calls[0].cancelled && !calls[0].finished && calls[0].writes.is_empty());
+
+    // Pre-corrupted code fails closed before opening AM.
+    let mut bad_pre = valid.clone();
+    *bad_pre.last_mut().unwrap() ^= 0x55;
+    let mut file_pre = MemFile(bad_pre);
+    let kct_pre = Kct::read_from(&mut file_pre).unwrap();
+    let mock_pre = MockInstalls::default();
+    assert_eq!(install_wrapped(&fs, &mock_pre, &kct_pre, &mut file_pre, &req, &|| false), Err(Failure::HashMismatch));
+    assert!(mock_pre.snapshot().is_empty());
 
     // Sink write error cancels sink and never calls finish.
     let mut file_err = MemFile(valid.clone());
