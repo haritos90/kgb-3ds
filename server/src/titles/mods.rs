@@ -6,7 +6,7 @@ mod tests;
 use std::io;
 use std::sync::Arc;
 
-use super::uninstall::{Removal, uninstall};
+use super::uninstall::{self, Removal};
 use super::unused::Uses;
 use crate::card;
 use crate::failure::Fault;
@@ -116,14 +116,34 @@ pub fn uninstall_with(
     parts: &[Removal],
     mods: Option<&str>,
 ) -> io::Result<()> {
-    if !parts.is_empty() {
-        uninstall(system, state, name, parts)?;
-    }
+    let running = if parts.is_empty() { None } else { Some(uninstall::run(system, state, name, parts)?) };
+    let is_cancelled = running.as_ref().is_some_and(|(job, _)| job.transfer.is_cancelled());
+    let has_failed = running.as_ref().is_some_and(|(_, outcome)| outcome.failure.is_some());
     let is_gone = |part: &Removal| system.installed_version(part.id, part.media).is_none();
     let is_there = |path: &&str| fs.stat(path).is_ok_and(|entry| entry.is_folder);
-    if let Some(path) = mods.filter(|path| is_mods_path(path) && is_there(path) && parts.iter().all(is_gone)) {
+    let mods = mods.filter(|path| {
+        !is_cancelled
+            && !has_failed
+            && !state.is_closing()
+            && is_mods_path(path)
+            && is_there(path)
+            && parts.iter().all(is_gone)
+    });
+    // List the delete first so writing stays true.
+    let delete = mods.map(|path| {
         let sources = [path.to_string()];
-        files::delete_kept(files::begin(state, FileJob::Delete, &sources, Reach::Anywhere), fs, state, &sources);
+        (files::begin(state, FileJob::Delete, &sources, Reach::Anywhere), sources)
+    });
+    let was_stopped = running.as_ref().is_some_and(|(job, _)| job.transfer.is_cancelled()) || state.is_closing();
+    if let Some((job, outcome)) = running {
+        uninstall::finish(state, job, name, parts.len(), outcome)?;
+    }
+    if let Some((delete, sources)) = delete {
+        if was_stopped {
+            delete.hand_over();
+        } else {
+            files::delete_kept(delete, fs, state, &sources);
+        }
     }
     Ok(())
 }

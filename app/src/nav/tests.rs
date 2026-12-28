@@ -413,3 +413,34 @@ fn an_uninstall_holds_leaving_and_cancels_when_leaving_now() {
     assert!(now.app.state.is_closing() && uninstall.transfer.is_cancelled());
     drop(uninstall);
 }
+
+#[test]
+fn an_uninstall_holds_patching_reboot_and_warns_an_open_power_prompt() {
+    use server::platform::Power;
+    use server::state::{Job, Kind, Leave, Reach, Subject};
+    use ui::Label;
+
+    use crate::nav::confirm::Ask;
+
+    let mut bench = on("uninstall-patching", Tab::Home);
+    let uninstall = bench.app.state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+    bench.nav.open(Ask::GamePatchingDone { is_on: true });
+    assert!(matches!(answer(&mut bench, Key::Y), Flow::Stay));
+    assert!(matches!(bench.nav.ask, Some(Ask::Hold { leave: Leave::Restart, .. })) && !bench.app.plat.has_power());
+    drop(uninstall);
+    bench.nav.open(Ask::GamePatchingDone { is_on: true });
+    assert!(matches!(answer(&mut bench, Key::Y), Flow::Stay));
+    assert!(bench.nav.ask.is_none() && bench.app.plat.has_power());
+    let mut open = on("uninstall-open-power", Tab::Home);
+    open.nav.open(Ask::Power(Power::Reboot));
+    let prompt = |bench: &mut Bench| bench.screens().1.prompt.expect("power prompt");
+    let before = prompt(&mut open);
+    assert!(!before.is_dangerous && before.lines.is_empty());
+    let uninstall = open.app.state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+    let busy = prompt(&mut open);
+    let warn = language::string(Label::PromptInstallRunning);
+    assert!(busy.is_dangerous && busy.lines.iter().any(|line| line.text == warn));
+    drop(uninstall);
+    let after = prompt(&mut open);
+    assert!(!after.is_dangerous && after.lines.is_empty());
+}

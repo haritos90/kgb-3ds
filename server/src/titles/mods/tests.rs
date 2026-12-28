@@ -232,3 +232,108 @@ fn a_folder_that_cannot_move_into_the_undo_space_stays() {
     assert!(is_there("0004000000055D00") && is_there("0004000000194F00"));
     assert!(matches!(ends(&state, &Subject::UnusedMods)[..], [(JobEnd::Failed(_), None)]));
 }
+
+/// A console that cancels work right after removing a title.
+struct Stopping {
+    inner: HostSystem,
+    state: Arc<State>,
+    is_closing: bool,
+}
+
+impl Titles for Stopping {
+    fn own_title(&self) -> Option<(u64, Media)> {
+        self.inner.own_title()
+    }
+    fn titles(&self, reads_names: bool) -> io::Result<Vec<Title>> {
+        self.inner.titles(reads_names)
+    }
+    fn delete_title(&self, id: u64, media: Media) -> io::Result<()> {
+        self.inner.delete_title(id, media)?;
+        if self.is_closing {
+            self.state.begin_closing();
+        }
+        self.state.cancel_all();
+        Ok(())
+    }
+}
+
+/// Records whether work stays writing while checking mods.
+struct Watching {
+    inner: HostFs,
+    state: Arc<State>,
+    saw_writing: std::sync::atomic::AtomicBool,
+}
+
+impl Fs for Watching {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        if path == "/luma/titles/0004000000055D00" && self.state.is_writing() {
+            self.saw_writing.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.inner.stat(path)
+    }
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        self.inner.list(path, each)
+    }
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
+        self.inner.open(path)
+    }
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.create(path, size)
+    }
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.append(path, size)
+    }
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.inner.mkdir(path)
+    }
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn space(&self) -> io::Result<Space> {
+        self.inner.space()
+    }
+}
+
+#[test]
+fn a_cancelled_or_closing_uninstall_leaves_the_mods_folder_alone() {
+    let mods = Some("/luma/titles/0004000000055D00");
+    let part = || Removal { id: GONE, media: Media::Sd, size: 0, name: "Game".into() };
+    let rows = |state: &State| -> Vec<(Kind, JobEnd)> {
+        state
+            .finished()
+            .into_iter()
+            .filter_map(|item| match item {
+                Finished::Job(ended) => Some((ended.job.kind, ended.end)),
+                Finished::Install(_) => None,
+            })
+            .collect()
+    };
+    for (name, is_closing) in [("cancel-only", false), ("cancel-closing", true)] {
+        let (root, fs) = card(name, &["0004000000055D00"]);
+        let state = State::new(Settings::default());
+        let system = Stopping { inner: console(&[GONE]), state: state.clone(), is_closing };
+        uninstall_with(&system, &fs, &state, "Game", &[part()], mods).unwrap();
+        assert!(root.join("luma/titles/0004000000055D00/code.ips").exists(), "{name}: mods deleted");
+        assert_eq!(rows(&state), [(Kind::Uninstall, JobEnd::Cancelled)], "{name}");
+    }
+    // Closing alone skips a mods-only removal too.
+    let (root, fs) = card("closing-mods-only", &["0004000000055D00"]);
+    let (system, state) = (console(&[]), State::new(Settings::default()));
+    state.begin_closing();
+    uninstall_with(&system, &fs, &state, "Game", &[], mods).unwrap();
+    assert!(root.join("luma/titles/0004000000055D00/code.ips").exists() && state.finished().is_empty());
+    // Uncancelled, writing stays true across the handoff into mods delete.
+    let (root, fs) = card("mods-handoff", &["0004000000055D00"]);
+    let (system, state) = (console(&[GONE]), State::new(Settings::default()));
+    let watched = Watching { inner: fs, state: state.clone(), saw_writing: std::sync::atomic::AtomicBool::new(false) };
+    uninstall_with(&system, &watched, &state, "Game", &[part()], mods).unwrap();
+    assert!(!root.join("luma/titles/0004000000055D00").exists());
+    assert!(watched.saw_writing.load(std::sync::atomic::Ordering::Relaxed), "writing dropped before mods delete");
+    assert_eq!(rows(&state), [(Kind::Uninstall, JobEnd::Done), (Kind::Delete, JobEnd::Done)]);
+}

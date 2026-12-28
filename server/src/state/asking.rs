@@ -49,6 +49,8 @@ mod tests {
         assert!(state.is_writing() && state.is_only_asking());
         let uninstall = state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
         assert!(state.is_writing() && !state.is_only_asking());
+        uninstall.transfer.cancel();
+        assert!(state.is_writing() && !state.is_only_asking());
         drop(uninstall);
         assert!(state.is_writing() && state.is_only_asking());
         drop(install);

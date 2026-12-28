@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::failure::{Failure, Fault};
 use crate::platform::{Media, Titles};
 use crate::state::Note;
-use crate::state::{Job, JobEnd, Kind, Reach, State, Subject};
+use crate::state::{Active, Job, JobEnd, Kind, Reach, State, Subject};
 
 /// One installed part an uninstall removes.
 #[derive(Clone, Debug)]
@@ -18,9 +18,26 @@ pub struct Removal {
     pub name: String,
 }
 
+/// Result of removing a title's parts before ending its job.
+pub(super) struct Outcome {
+    pub(super) failure: Option<io::Error>,
+    removed: usize,
+}
+
 /// One job `name` removes `parts`; the first failure comes back.
-#[optimize(size)]
 pub fn uninstall(system: &dyn Titles, state: &Arc<State>, name: &str, parts: &[Removal]) -> io::Result<()> {
+    let (job, outcome) = run(system, state, name, parts)?;
+    finish(state, job, name, parts.len(), outcome)
+}
+
+/// Removes `parts` as one job; end with `finish`.
+#[optimize(size)]
+pub(super) fn run(
+    system: &dyn Titles,
+    state: &Arc<State>,
+    name: &str,
+    parts: &[Removal],
+) -> io::Result<(Active, Outcome)> {
     let total = parts.iter().map(|part| part.size).sum();
     let job = Job::new(Kind::Uninstall, Subject::Title(name.into()));
     let Some(job) = state.begin_unless(job, total, Reach::Anywhere, Job::removes_tickets) else {
@@ -43,16 +60,21 @@ pub fn uninstall(system: &dyn Titles, state: &Arc<State>, name: &str, parts: &[R
             }
         }
     }
-    let end = match &failure {
+    Ok((job, Outcome { failure, removed }))
+}
+
+/// Logs any cancellation, ends `job`, and returns any failure.
+pub(super) fn finish(state: &State, job: Active, name: &str, parts: usize, outcome: Outcome) -> io::Result<()> {
+    let end = match &outcome.failure {
         Some(error) => JobEnd::Failed(Fault::of_io(error)),
         None if job.transfer.is_cancelled() => {
-            state.log(Note::title_uninstall_cancelled(name, removed as u64, parts.len() as u64));
+            state.log(Note::title_uninstall_cancelled(name, outcome.removed as u64, parts as u64));
             JobEnd::Cancelled
         }
         None => JobEnd::Done,
     };
     job.end(end);
-    failure.map_or(Ok(()), Err)
+    outcome.failure.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
