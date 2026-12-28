@@ -9,7 +9,7 @@ use super::ink;
 use super::measure::{COLUMN_GAP, MARK_SIDE};
 use super::page::{Head, Layer, Page, Shape};
 use super::parts::{Rect, rect};
-use super::pill::{self, CHIP_PADDING, TAG_HEIGHT, VALUE_HEIGHT};
+use super::pill::{self, CHIP_PADDING, TAG_HEIGHT, TAG_PADDING, VALUE_HEIGHT};
 use super::rows::{MENU_LIST, Rows, Scroller};
 use super::select::{self, Lit};
 use super::writing::{clip, middle_baseline, path_ending, put_right};
@@ -234,7 +234,9 @@ fn row_inside(canvas: &mut Canvas, rect: Rect, row: &MenuRow, is_selected: bool)
         _ if row.value.is_empty() => right,
         (Opens::Page, _) => {
             // Beside a chevron the value is a tag.
-            let value = clip(Text::Caption, &row.value, TAG_ROOM, Cut::End);
+            let named = (right - NAME_LEFT - Text::Body.width(&row.name) - COLUMN_GAP - TAG_PADDING).max(0);
+            let room = if row.is_enabled { named.max(TAG_ROOM) } else { named };
+            let value = clip(Text::Caption, &row.value, room, Cut::End);
             let left = right - pill::tag_w(&value);
             let fill = if is_selected { colors.selected_tag } else { colors.tag };
             pill::tag(canvas, left, rect.y + (rect.h - TAG_HEIGHT) / 2, &value, ink, fade(fill));

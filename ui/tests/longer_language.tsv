@@ -95,13 +95,13 @@ size_megabytes	setup-undo	value of a question line, dropped
 store_check_failed	store-list-failed	note beside the pills
 store_checking	store-list-checking-kept	note beside the pills
 store_read_failed	store-added-list-unread	note beside the pills
-store_standing_unknown	store-options-unlisted	reason beside the row
 switch_default_off	settings-status-marks-on	default mark after a long switch name
 switch_default_on	updates-homebrew	default mark after a long switch name
 time_pm	titles-panel-restore-widest	backup date and time
 title_type_virtual_console	titles-panel-game-boy	value in the title card's table
 uninstall_base_with_saves	titles-panel-uninstall-mods	tick row of the uninstall question
 value_all_content	titles-ticket	ticket fact value
+value_homebrew_found	updates-outdated-old	updates tag beside a check's row
 value_launches	titles-ticket-widest	ticket fact value
 value_stereo	music-playing	format readout beside state
 view_sections_stay	titles-view	note on the View page
