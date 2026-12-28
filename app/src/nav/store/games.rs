@@ -281,17 +281,14 @@ impl Games {
             app.homebrew.library().want_index();
         }
         let sought = if is_asked && self.seeking.is_some() {
-            match answer.found {
-                Some(at) => {
+            if let Some(at) = answer.found {
+                self.seeking = None;
+                Some(at)
+            } else {
+                if !self.widen_for_seek() {
                     self.seeking = None;
-                    Some(at)
                 }
-                None => {
-                    if !self.widen_for_seek() {
-                        self.seeking = None;
-                    }
-                    None
-                }
+                None
             }
         } else {
             None

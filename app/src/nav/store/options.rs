@@ -227,7 +227,10 @@ impl State {
 
     /// `old` as its store lists it now; none once gone.
     pub(super) fn relisted(&self, app: &App, old: &Wanted) -> Option<Wanted> {
-        let open_origin = self.added.id().map_or(server::store::note::Origin::Table, |id| id.origin());
+        let open_origin = self
+            .added
+            .id()
+            .map_or(server::store::note::Origin::Table, server::store::sources::identity::StoreId::origin);
         if open_origin != old.origin {
             return Some(old.clone());
         }

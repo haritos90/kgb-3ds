@@ -240,11 +240,12 @@ impl State {
         let mut found: Vec<crate::nav::store::OutdatedApp> = Vec::new();
         for row in &self.every {
             let (news, version) = match row {
-                Row::Title { family, news } => {
-                    (news, server::titles::title_type::told_version(family, self.release(news)).map(|v| v.to_string()))
-                }
+                Row::Title { family, news } => (
+                    news,
+                    server::titles::title_type::told_version(family, self.release(news)).map(|ver| ver.to_string()),
+                ),
                 Row::File { news, .. } => (news, None),
-                Row::Firm { firm, news } => (news, firm.version().map(|v| v.to_string())),
+                Row::Firm { firm, news } => (news, firm.version().map(|ver| ver.to_string())),
                 Row::Rom { .. } | Row::Section { .. } => continue,
             };
             let Some(release) =
@@ -259,7 +260,7 @@ impl State {
             let latest = super::release::latest(release).unwrap_or_default();
             found.push(crate::nav::store::OutdatedApp { name: release.name.clone(), installed, latest });
         }
-        found.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        found.sort_by_key(|app| app.name.to_ascii_lowercase());
         found
     }
 

@@ -31,7 +31,9 @@ impl State {
     pub(super) fn counts(&self) -> Vec<usize> {
         let counts = match self.section {
             // A store that never came has none.
-            StoreSection::Homebrew if self.added_id().is_some() && self.added.source().is_some_and(|s| s.is_new) => {
+            StoreSection::Homebrew
+                if self.added_id().is_some() && self.added.source().is_some_and(|src| src.is_new) =>
+            {
                 Some(Counts::default())
             }
             StoreSection::Homebrew => self.apps().counts(),

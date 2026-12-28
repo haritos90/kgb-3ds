@@ -248,7 +248,7 @@ impl Homebrew {
                 latest: latest(app.release).unwrap_or_default(),
             })
             .collect();
-        apps.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        apps.sort_by_key(|app| app.name.to_ascii_lowercase());
         apps
     }
 

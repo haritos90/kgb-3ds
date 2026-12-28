@@ -174,7 +174,7 @@ fn a_ninth_store_is_not_offered_and_the_row_says_why() {
     bench.press(Key::B);
     bench.press(Key::B);
     let mut seen = Vec::new();
-    for _ in 0..MOST_STORES + 1 {
+    for _ in 0..=MOST_STORES {
         bench.press(Key::Select);
         bench.screens();
         seen.push(match bench.screens().0.body {
