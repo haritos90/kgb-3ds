@@ -84,10 +84,14 @@ fn hardware_defaults_match_old_and_new_3ds_matrix() {
         assert_eq!(plan.required_bios, &["disksys.rom"]);
     }
 
-    // Sega 8/16-bit systems switch from Genesis Plus GX to PicoDrive.
-    for sys in ["md", "sms", "gg", "sg", "sg1000", "megacd"] {
+    // Sega 8/16-bit systems switch cores on Old 3DS.
+    for sys in ["md", "sms", "gg", "megacd"] {
         assert_eq!(new_home(sys).core_key(), Some("genesis_plus_gx"), "{sys}");
         assert_eq!(old_home(sys).core_key(), Some("picodrive"), "{sys}");
+    }
+    for sys in ["sg", "sg1000"] {
+        assert_eq!(new_home(sys).core_key(), Some("genesis_plus_gx"), "{sys}");
+        assert_eq!(old_home(sys).core_key(), Some("gearsystem"), "{sys}");
     }
     assert!(!new_home("megacd").required_bios.is_empty());
 
@@ -170,20 +174,21 @@ fn global_mode_applies_to_retroarch_defaults_but_preserves_hardware_standalones(
 #[test]
 fn every_retroarch_table_system_has_a_default_plan() {
     for system in System::ALL {
-        assert!(
-            default_plan(system.key(), ConsoleModel::New3ds, GlobalDefault::HomeIcon).is_some(),
-            "{}",
-            system.key()
-        );
-        assert!(
-            default_plan(system.key(), ConsoleModel::Old3ds, GlobalDefault::HomeIcon).is_some(),
-            "{}",
-            system.key()
-        );
+        for model in [ConsoleModel::New3ds, ConsoleModel::Old3ds] {
+            let plan = default_plan(system.key(), model, GlobalDefault::HomeIcon).unwrap();
+            if let Some(core) = plan.core_key() {
+                assert!(
+                    system.cores().iter().any(|entry| entry.key == core),
+                    "{} on {model:?} chose {core} outside systems.tsv",
+                    system.key()
+                );
+            }
+        }
     }
     assert_eq!(ConsoleModel::from_is_new(false), ConsoleModel::Old3ds);
     assert_eq!(ConsoleModel::from_is_new(true), ConsoleModel::New3ds);
     assert_eq!(fallback_retroarch_core("snes", ConsoleModel::Old3ds), Some("snes9x2005"));
+    assert_eq!(fallback_retroarch_core("sg", ConsoleModel::Old3ds), Some("gearsystem"));
     assert_eq!(fallback_retroarch_core("vb", ConsoleModel::New3ds), Some("mednafen_vb"));
     assert_eq!(fallback_retroarch_core("n64", ConsoleModel::New3ds), None);
 }

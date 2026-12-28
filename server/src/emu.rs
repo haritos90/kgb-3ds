@@ -182,7 +182,8 @@ pub fn fallback_retroarch_core(system_key: &str, model: ConsoleModel) -> Option<
         ("nes", ConsoleModel::New3ds) | ("fds", _) => Some("fceumm"),
         ("nes", ConsoleModel::Old3ds) => Some("quicknes"),
         ("md" | "sms" | "gg" | "sg" | "megacd", ConsoleModel::New3ds) => Some("genesis_plus_gx"),
-        ("md" | "sms" | "gg" | "sg" | "megacd" | "32x" | "pico", _) => Some("picodrive"),
+        ("sg", ConsoleModel::Old3ds) => Some("gearsystem"),
+        ("md" | "sms" | "gg" | "megacd" | "32x" | "pico", _) => Some("picodrive"),
         ("psx", _) => Some("pcsx_rearmed"),
         ("ngp" | "ngpc", _) => Some("mednafen_ngp"),
         ("ws" | "wsc", _) => Some("mednafen_wswan"),
@@ -212,7 +213,8 @@ pub fn default_plan(system_key: &str, model: ConsoleModel, global: GlobalDefault
         ("md" | "sms" | "gg" | "sg", ConsoleModel::New3ds) => {
             retroarch_plan(mode, "genesis_plus_gx", Support::Recommended, &[])
         }
-        ("md" | "sms" | "gg" | "sg", ConsoleModel::Old3ds) | ("32x", ConsoleModel::New3ds) | ("pico", _) => {
+        ("sg", ConsoleModel::Old3ds) => retroarch_plan(mode, "gearsystem", Support::Recommended, &[]),
+        ("md" | "sms" | "gg", ConsoleModel::Old3ds) | ("32x", ConsoleModel::New3ds) | ("pico", _) => {
             retroarch_plan(mode, "picodrive", Support::Recommended, &[])
         }
         ("megacd", ConsoleModel::New3ds) => retroarch_plan(mode, "genesis_plus_gx", Support::Recommended, MEGACD_BIOS),
