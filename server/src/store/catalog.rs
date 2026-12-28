@@ -1,6 +1,7 @@
 //! Multi-platform Store catalog directory and discovery helpers.
 
 pub mod bookmarks;
+pub mod cache_fs;
 pub mod query;
 pub mod retro;
 pub mod shots;
