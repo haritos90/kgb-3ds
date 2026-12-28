@@ -1,6 +1,7 @@
 //! On-console Way A core template reader and CIA assembler.
 
 pub mod kct;
+pub mod manifest;
 
 use std::collections::HashSet;
 use std::hash::BuildHasher;

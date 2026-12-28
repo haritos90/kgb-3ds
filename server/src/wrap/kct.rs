@@ -110,6 +110,23 @@ pub(crate) fn parse_systems(text: &str) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
+/// Parses a 64-character lowercase hex SHA-256 digest.
+pub(crate) fn parse_hex32(text: &str) -> io::Result<[u8; 32]> {
+    if text.len() != 64 {
+        return Err(invalid());
+    }
+    let nibble = |byte: u8| match byte {
+        b'0'..=b'9' => Ok(byte - b'0'),
+        b'a'..=b'f' => Ok(byte - b'a' + 10),
+        _ => Err(invalid()),
+    };
+    let mut out = [0u8; 32];
+    for (i, pair) in text.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        out[i] = (nibble(pair[0])? << 4) | nibble(pair[1])?;
+    }
+    Ok(out)
+}
+
 fn parse_header(raw: &[u8; HEADER_BYTES]) -> io::Result<Header> {
     if &raw[0..4] != MAGIC {
         return Err(invalid());
@@ -349,4 +366,4 @@ impl Kct {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
