@@ -13,7 +13,7 @@ fn row(key: &str, name: &str, region: &str, yr: Option<u16>, is_hack: bool) -> R
 fn sample_table() -> RetroTable {
     RetroTable::from_rows(
         "gba",
-        vec![
+        &[
             row("gba-b", "Cobalt Drift", "USA", Some(2004), false),
             row("gba-a", "Amber Ridge", "EUR", Some(2001), false),
             row("gba-c", "Écrelune Quest", "JPN", Some(2005), false),
@@ -215,7 +215,7 @@ fn multiword_regions_search_fields_case_joins_and_code_crc_size_work() {
     // Multi-word region filtering and publisher/product/code search.
     let table = RetroTable::from_rows(
         "sg1000",
-        vec![RetroRow {
+        &[RetroRow {
             key: "01932df9".into(),
             name: "Amber Voyage".into(),
             region: "Japan,Europe,Australia,New Zealand".into(),
@@ -257,7 +257,7 @@ fn multiword_regions_search_fields_case_joins_and_code_crc_size_work() {
     .unwrap();
     let psx = RetroTable::from_rows(
         "psx",
-        vec![RetroRow { key: "SLES-01234-D2".into(), name: "Harbor Disc".into(), ..RetroRow::default() }],
+        &[RetroRow { key: "SLES-01234-D2".into(), name: "Harbor Disc".into(), ..RetroRow::default() }],
     );
     let v_psx = CatalogView::build(StorePlatform::PlayStation, &psx, Some(&ranks), &[]);
     assert!(v_psx.entry(0).unwrap().has_achievements());
@@ -287,7 +287,7 @@ fn multiword_regions_search_fields_case_joins_and_code_crc_size_work() {
     // Modified-only view hides shelves unless hacks are enabled.
     let hack_only = RetroTable::from_rows(
         "gba",
-        vec![RetroRow { key: "h1".into(), name: "Mod One".into(), is_hack: true, ..RetroRow::default() }],
+        &[RetroRow { key: "h1".into(), name: "Mod One".into(), is_hack: true, ..RetroRow::default() }],
     );
     let r_hack = RanksTable::parse_tsv(concat!(
         "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n",

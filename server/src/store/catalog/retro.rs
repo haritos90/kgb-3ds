@@ -51,10 +51,10 @@ pub struct RetroTable {
 
 impl RetroTable {
     /// Builds a compact table directly from owned rows.
-    pub fn from_rows(platform: impl Into<String>, rows: Vec<RetroRow>) -> RetroTable {
+    pub fn from_rows(platform: impl Into<String>, rows: &[RetroRow]) -> RetroTable {
         let mut arena = String::new();
         let mut packed = Vec::with_capacity(rows.len());
-        for row in &rows {
+        for row in rows {
             let fields = [
                 row.key.as_str(),
                 row.name.as_str(),
