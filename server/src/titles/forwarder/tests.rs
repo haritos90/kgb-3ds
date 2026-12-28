@@ -73,6 +73,10 @@ fn a_3ds_forwarder_names_its_game_in_its_romfs() {
     assert_eq!(from_romfs(memory_file(elsewhere)), Ok(None));
     assert_eq!(from_romfs(memory_file(romfs_image(&[], &[("code.bin", 0, b"x")]))), Ok(None));
     assert_eq!(from_romfs(memory_file(vec![0; 16])), Ok(None));
+    let max_sd = format!("roms/{}/{}/{}.gb", "a".repeat(200), "b".repeat(200), "c".repeat(95));
+    let max_line = format!("sdmc:/{max_sd}\r\n");
+    assert_eq!(max_line.len(), 513);
+    assert_eq!(read(max_line.as_bytes()), card(&format!("/{max_sd}")));
     let long = [b"sd:/".as_slice(), &[b'a'; PATH_BYTES_MAX]].concat();
     assert_eq!(read(&long), Err(Failure::PathTooLong));
 }
@@ -104,8 +108,11 @@ fn kgb_core_metadata_identifies_own_and_shared_core_icons_safely() {
         b"schema=2\ncore=gambatte\nmode=own\n",
         b"core=gambatte\nmode=own\n",
         b"schema=1\ncore=gambatte\nmode=other\n",
+        b"schema=1\ncore=gambatte\ncore_ver=0\nmode=own\n",
         b"schema=1\ncore=gambatte\ncore_ver=bad\nmode=own\n",
         b"schema=1\ncore=gambatte\ncore_ver=70000\nmode=own\n",
+        b"schema=1\ncore=Gambatte\nmode=own\n",
+        b"schema=1\ncore=bad-key\nmode=own\n",
         b"schema=1\ncore=../evil\nmode=own\n",
         b"schema=1\ncore=\nmode=own\n",
         b"garbage without equals\n",
@@ -133,6 +140,8 @@ fn red_viper_forwarders_require_their_bundled_rom_in_romfs() {
     assert_eq!(from_romfs(memory_file(folder)), Ok(None));
     let escape = romfs_image(&[], &[("filename.txt", 0, b"../Star.vb")]);
     assert_eq!(from_romfs(memory_file(escape)), Ok(None));
+    let lone_cr = romfs_image(&[], &[("filename.txt", 0, b"Star Volley.vb\r"), ("Star Volley.vb", 0, b"rom")]);
+    assert_eq!(from_romfs(memory_file(lone_cr)), Ok(None));
 }
 
 #[test]
@@ -356,15 +365,24 @@ fn target_resolves_systems_from_runner_and_rom_path() {
     let of = |path: &str, runner: Runner| target(&Starts { path: path.into(), runner, ..Starts::default() });
     let own = |key: &str| Runner::Core(CoreInfo { key: key.into(), version: Some(1), mode: CoreMode::Own });
     assert_eq!(of("/roms/nds/Star Racer.nds", Runner::Card), Target::Ds);
+    assert_eq!(of("/roms/nds/Star Racer.dsi", Runner::Card), Target::Ds);
+    assert_eq!(of("/roms/nds/Star Racer.ids", Runner::Card), Target::Ds);
     assert_eq!(of("/gba/Green Gem.gba", Runner::Card), Target::Gba);
     assert_eq!(of("/gba/Green Gem.gba", own("mgba")), Target::Gba);
+    assert_eq!(of("/roms/gba/Green Gem.zip", own("mgba")), Target::Gba);
+    assert_eq!(of("/gba/Green Gem.zip", Runner::Card), Target::Gba);
     assert_eq!(of("/roms/gb/Pocket Lantern.gb", own("gambatte")), Target::Retro(System::Gb));
     assert_eq!(of("/roms/gb/Pocket Lantern.gbc", own("gambatte")), Target::Retro(System::Gbc));
     assert_eq!(of("/roms/snes/Sky Racer.sfc", own("snes9x2010")), Target::Retro(System::Snes));
+    assert_eq!(of("/roms/snes/Super.zip", Runner::Card), Target::Retro(System::Snes));
     assert_eq!(of("/custom/Blast.md", Runner::Card), Target::Retro(System::Md));
     assert_eq!(of("/custom/Pocket.dmg", own("gambatte")), Target::Retro(System::Gb));
     assert_eq!(of("/custom/Break.bin", own("stella2014")), Target::Retro(System::A26));
     assert_eq!(of("/roms/psx/Disc.chd", own("pcsx_rearmed")), Target::RetroOther);
+    assert_eq!(of("/roms/psx/Disc.chd", Runner::Card), Target::RetroOther);
+    assert_eq!(of("/roms/psx/Game.pbp", Runner::Card), Target::RetroOther);
+    assert_eq!(of("/roms/psx/Game.cue", Runner::Card), Target::RetroOther);
+    assert_eq!(of("/games/Archive.zip", Runner::Card), Target::RetroOther);
     assert_eq!(of("/custom/Game.bin", Runner::Card), Target::RetroOther);
     assert_eq!(of("", Runner::RedViper), Target::Retro(System::Vb));
 }

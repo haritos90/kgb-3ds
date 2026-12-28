@@ -143,6 +143,32 @@ fn a_packed_file_reads_back_the_same() {
 }
 
 #[test]
+fn h3t3_rejects_inconsistent_probed_runner_states() {
+    let build = Build { id: 0x0004_0000_0931_0000, media: Media::Sd, version: 1, size: 1 << 20 };
+    let bad = [
+        Probed { path: String::new(), runner: Runner::Card },
+        Probed {
+            path: String::new(),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(1), mode: CoreMode::Own }),
+        },
+        Probed {
+            path: "/roms/gb/Game.gb".into(),
+            runner: Runner::Core(CoreInfo { key: String::new(), version: None, mode: CoreMode::Own }),
+        },
+        Probed {
+            path: "/roms/gb/Game.gb".into(),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(0), mode: CoreMode::Own }),
+        },
+        Probed { path: "/roms/vb/Game.vb".into(), runner: Runner::RedViper },
+    ];
+    for starts in bad {
+        let reading = Arc::new(Reading { name: "Bad".into(), starts: Some(starts.clone()), ..Reading::default() });
+        let bytes = pack(LANGUAGE, &[(build, reading)]);
+        assert_eq!(unpack(LANGUAGE, &bytes), None, "{starts:?}");
+    }
+}
+
+#[test]
 fn an_older_h3t2_cache_upgrades_quietly_on_restore() {
     let fs = fresh("upgrade-h3t2").unwrap();
     let mut old = b"H3T2".to_vec();

@@ -32,13 +32,17 @@ const SD_PREFIX: &str = "sd:/";
 const SD_PREFIXES: [&str; 2] = [SD_PREFIX, "sdmc:/"];
 const BYTE_ORDER_MARK: char = '\u{FEFF}';
 /// Far above any card path; longer text is refused.
-const PATH_BYTES_MAX: usize = 512;
+const PATH_BYTES_MAX: usize = 514;
 /// Far above a `kgb-core.txt`; longer files are ignored.
 const CORE_BYTES_MAX: u64 = 1024;
 const CORE_KEY_MAX: usize = 64;
 const CORE_SCHEMA: &str = "1";
 /// ROM endings accepted in Red Viper's `filename.txt`.
 const RED_VIPER_ENDINGS: [&str; 2] = ["vb", "vboy"];
+/// Extra DS ROM ending beyond the file-type table.
+const DS_EXTRA_ENDINGS: [&str; 1] = ["ids"];
+/// Folders holding GBA ROMs when an ending is archived.
+const GBA_FOLDERS: [&str; 2] = ["/gba", "/roms/gba"];
 /// RomFS metadata table cap during forwarder probing.
 const PROBE_TABLES_MAX: u64 = 256 << 10;
 /// DSiWare templates' path fields: the shipped one, then the built-in.
@@ -111,7 +115,7 @@ pub fn from_line(bytes: &[u8]) -> Result<String, Failure> {
 fn is_core_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= CORE_KEY_MAX
-        && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+        && key.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
 /// Parses optional `/kgb-core.txt`; malformed text yields none.
@@ -133,7 +137,7 @@ pub fn parse_core(bytes: &[u8]) -> Option<CoreInfo> {
                 }
                 core = Some(value);
             }
-            "core_ver" => version = Some(value.parse::<u16>().ok()?),
+            "core_ver" => version = Some(value.parse::<u16>().ok().filter(|ver| *ver > 0)?),
             "mode" => {
                 mode = Some(match value {
                     "own" => CoreMode::Own,
@@ -154,7 +158,7 @@ pub fn parse_core(bytes: &[u8]) -> Option<CoreInfo> {
 fn from_red_viper(romfs: &RomFs) -> Option<Probed> {
     let bytes = card::read_capped(romfs, FILENAME_FILE, PATH_BYTES_MAX as u64).ok()?;
     let text = str::from_utf8(&bytes).ok()?;
-    let line = text.trim_start_matches(BYTE_ORDER_MARK).lines().next()?.trim();
+    let line = text.trim_start_matches(BYTE_ORDER_MARK).lines().next()?;
     let rom = paths::normalize(line).filter(|path| path != "/")?;
     if !paths::has_extension(paths::name(&rom), &RED_VIPER_ENDINGS) {
         return None;
@@ -277,7 +281,7 @@ pub fn target(starts: &Starts) -> Target {
         return Target::Retro(System::Vb);
     }
     let name = paths::name(&starts.path);
-    if RomKind::Ds.holds(name) {
+    if RomKind::Ds.holds(name) || paths::has_extension(name, &DS_EXTRA_ENDINGS) {
         return Target::Ds;
     }
     if RomKind::Gba.holds(name) {
@@ -286,18 +290,27 @@ pub fn target(starts: &Starts) -> Target {
     if let Some(system) = System::of(&starts.path) {
         return Target::Retro(system);
     }
+    let in_gba = GBA_FOLDERS.iter().any(|folder| paths::is_inside(folder, &starts.path));
     if let Runner::Core(info) = &starts.runner {
+        if info.key == "mgba" && in_gba {
+            return Target::Gba;
+        }
         let by_core = |system: &System| system.cores().iter().any(|core| core.key == info.key);
         let exact = unique_system(System::ALL.into_iter().filter(|sys| by_core(sys) && sys.holds(name)));
-        let only = exact.or_else(|| unique_system(System::ALL.into_iter().filter(by_core)));
+        let folder = unique_system(
+            System::ALL.into_iter().filter(|sys| by_core(sys) && paths::is_inside(sys.folder(), &starts.path)),
+        );
+        let only = exact.or(folder).or_else(|| unique_system(System::ALL.into_iter().filter(by_core)));
         return only.map_or(Target::RetroOther, Target::Retro);
     }
-    let mut holding = System::ALL.into_iter().filter(|system| system.holds(name));
-    match (holding.next(), holding.next()) {
-        (Some(system), None) => Target::Retro(system),
-        (Some(_), Some(_)) => Target::RetroOther,
-        (None, _) => Target::Ds,
+    if let Some(system) = unique_system(System::ALL.into_iter().filter(|system| system.holds(name))) {
+        return Target::Retro(system);
     }
+    if in_gba {
+        return Target::Gba;
+    }
+    let folder = unique_system(System::ALL.into_iter().filter(|sys| paths::is_inside(sys.folder(), &starts.path)));
+    folder.map_or(Target::RetroOther, Target::Retro)
 }
 
 /// Whether `game` is `path` or inside it, in any case.

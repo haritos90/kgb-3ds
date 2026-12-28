@@ -236,16 +236,18 @@ impl<'a> Cursor<'a> {
     fn starts(&mut self) -> Option<Probed> {
         let path = self.text()?;
         let runner = match self.u8()? {
-            RUNNER_CARD => Runner::Card,
-            RUNNER_RED_VIPER => Runner::RedViper,
+            RUNNER_CARD => (!path.is_empty()).then_some(Runner::Card)?,
+            RUNNER_RED_VIPER => path.is_empty().then_some(Runner::RedViper)?,
             RUNNER_CORE => {
                 let bits = self.u8()?;
-                if bits & !(CORE_SHARED | CORE_HAS_VERSION) != 0 {
+                if path.is_empty() || bits & !(CORE_SHARED | CORE_HAS_VERSION) != 0 {
                     return None;
                 }
                 let mode = if bits & CORE_SHARED == 0 { CoreMode::Own } else { CoreMode::Shared };
-                let version = if bits & CORE_HAS_VERSION != 0 { Some(self.u16()?) } else { None };
-                Runner::Core(CoreInfo { key: self.text()?, version, mode })
+                let version =
+                    if bits & CORE_HAS_VERSION != 0 { Some(self.u16().filter(|ver| *ver > 0)?) } else { None };
+                let key = self.text().filter(|key| !key.is_empty())?;
+                Runner::Core(CoreInfo { key, version, mode })
             }
             _ => return None,
         };
