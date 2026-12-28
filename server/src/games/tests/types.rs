@@ -179,13 +179,16 @@ fn an_index_of_facts_told_otherwise_is_made_again() {
         [bytes, sum.to_vec()].concat()
     };
     let mark_at = index::HEAD_BYTES - 1;
+    assert_eq!(&made[..4], b"KGG5");
     assert_eq!(summed(made.clone()), made);
     let mut other = made.clone();
     other[mark_at] ^= 1;
-    // One from before the mark is a byte shorter.
-    let mut unmarked = made.clone();
-    unmarked.remove(mark_at);
-    for older in [other, unmarked] {
+    let mut kgg4 = made.clone();
+    kgg4[..4].copy_from_slice(b"KGG4");
+    // A KGG4 index lacked the trailing facts mark byte.
+    let mut prior = kgg4.clone();
+    prior.remove(mark_at);
+    for older in [other, kgg4, prior] {
         std::fs::write(&path, summed(older)).unwrap();
         assert_eq!([find(&fs).unwrap(), glance(&fs).unwrap()], [Found::Unindexed; 2]);
         assert!(!catalogue.is_fresh(&fs).unwrap());
