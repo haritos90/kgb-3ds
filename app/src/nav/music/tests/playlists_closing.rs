@@ -9,13 +9,17 @@ use server::lock::LockExt;
 use server::music::playlists::Playlists;
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
 use server::storage::PLAYLISTS_FILE;
+use server::toast::Toast;
 use ui::model::{Key, Touch};
 
 use super::super::playlists::Io;
 use super::music;
-use crate::nav::Flow;
+use crate::buttons::Buttons;
 use crate::nav::confirm::Ask;
+use crate::nav::files::edit::tests::editing;
+use crate::nav::{Flow, Keys};
 use crate::period::CLOSE_WAIT;
+use crate::remote::Source;
 use crate::tests::{Bench, SlowFs};
 use crate::whole::FsExt;
 
@@ -130,7 +134,7 @@ fn playlists_work_begun_while_start_waits_is_not_cut_off() {
     assert!(!start(&mut bench));
     // A name being typed: START no longer counts.
     let typing = bench.nav.music.ask_new_playlist(None, false);
-    bench.nav.act_on(&mut bench.app, typing);
+    bench.nav.act_on(&mut bench.app, typing, Source::Console);
     assert!(bench.nav.holds_text() && !is_leaving(&mut bench));
     bench.press(Key::B);
     assert!(!bench.nav.holds_text());
@@ -179,4 +183,40 @@ fn playlists_an_open_early_list_keeps_the_refusal_toast_at_closing() {
         assert!(start(&mut bench));
         bench.app.music.quit();
     }
+}
+
+#[test]
+fn playlists_a_watching_page_cannot_exit_via_start() {
+    let page_start = |bench: &mut Bench| {
+        let bit = Buttons::from(Key::Start);
+        bench.keys(&Keys::new(bit, bit, bit, (Buttons::empty(), 0), None).by(Source::Page))
+    };
+    let refused =
+        |bench: &Bench| bench.app.refusals.take_toast().is_some_and(|raised| raised.toast == Toast::ConsoleOnly);
+    for is_editor in [false, true] {
+        let mut bench = if is_editor {
+            let mut bench = editing("music-closing-page-editor");
+            bench.screens_at_rest();
+            bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+            bench
+        } else {
+            read("music-closing-page-home")
+        };
+        let held = bench.fake.lane_pause.hold();
+        bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+        assert!(matches!(page_start(&mut bench), Flow::Stay), "editor={is_editor}");
+        assert!(refused(&bench), "page START refused with ConsoleOnly, editor={is_editor}");
+        drop(held);
+        bench.fake.workers.settle();
+        assert!(!is_leaving(&mut bench), "page START never leaves after save, editor={is_editor}");
+        bench.app.music.quit();
+    }
+    let mut bench = read("music-closing-page-work");
+    let upload = Job::new(Kind::Upload, Subject::Path("/other/x.bin".into()));
+    let writing = bench.app.state.begin(upload, 1, Reach::Anywhere);
+    assert!(matches!(page_start(&mut bench), Flow::Stay));
+    assert!(refused(&bench), "page START refused while work runs");
+    assert!(bench.nav.ask.is_none(), "page START opens no Hold prompt");
+    writing.end(JobEnd::Done);
+    bench.app.music.quit();
 }

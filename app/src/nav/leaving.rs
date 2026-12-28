@@ -8,6 +8,7 @@ use super::when_done::{Leave, Words};
 use super::{Ask, Flow, Nav, confirm};
 use crate::app::App;
 use crate::platform::UpdateStage;
+use crate::remote::Source;
 
 /// What waits until the editor's text is saved or dropped.
 #[derive(Default)]
@@ -60,7 +61,7 @@ impl Nav {
     /// Whether a planned exit is due; asks for due power.
     pub fn is_leaving(&mut self, app: &App) -> bool {
         app.state.show_unsaved_text(self.holds_text());
-        if self.files.take_exit_due() && matches!(self.exit(app), Flow::Exit) {
+        if self.files.take_exit_due() && matches!(self.exit(app, Source::Console), Flow::Exit) {
             return true;
         }
         self.plan.follow(&app.state);

@@ -71,6 +71,7 @@ pub use self::withheld::{Judged, starred};
 use crate::app::App;
 use crate::meter::Meter;
 use crate::platform::{PadReading, UpdateStage};
+use crate::remote::Source;
 use crate::update;
 use crate::view::View;
 
@@ -335,18 +336,18 @@ impl Nav {
         if self.tab == Tab::Home
             && let Some(effect) = self.plan.input(keys, app.restart_waits())
         {
-            return self.act_on(app, effect);
+            return self.act_on(app, effect, keys.source);
         }
         // The editor's START steps keyboards, or asks before leaving.
         if keys.is_pressed(EXIT.key) && !self.is_editing() {
-            return self.exit(app);
+            return self.exit(app, keys.source);
         }
         if self.tab == Tab::Home && !self.home.has_options() {
             if keys.is_pressed(controls::home::SCREENS_OFF.key) {
                 return Flow::Dark;
             }
             if keys.is_when_done() && app.state.transfer_count() > 0 {
-                return self.act_on(app, Effect::WhenDone);
+                return self.act_on(app, Effect::WhenDone, keys.source);
             }
         }
         let is_filled = self.is_in_reader() || self.is_editing();
@@ -362,7 +363,7 @@ impl Nav {
             return Flow::Stay;
         }
         let effect = self.tab_input(&Frame::new(app, view), keys);
-        self.act_on(app, effect)
+        self.act_on(app, effect, keys.source)
     }
 
     /// Hands the input to the page on screen.
@@ -377,7 +378,7 @@ impl Nav {
         }
     }
 
-    fn act_on(&mut self, app: &mut App, effect: Effect) -> Flow {
+    fn act_on(&mut self, app: &mut App, effect: Effect, source: Source) -> Flow {
         match effect {
             Effect::None => {}
             Effect::Ask(ask) => self.open(confirm::guard(app, ask)),
@@ -405,7 +406,7 @@ impl Nav {
             Effect::ScreensOff => return Flow::Dark,
             Effect::Notes => self.notes = Some(notes::Notes::carried(reader::size(&app.state.settings()))),
             Effect::Still => return Flow::Still,
-            Effect::Exit => return self.exit(app),
+            Effect::Exit => return self.exit(app, source),
         }
         Flow::Stay
     }

@@ -17,6 +17,7 @@ use crate::nav::store::adding::Adding;
 use crate::nav::system::{Sweep, test_crash};
 use crate::nav::when_done::{Leave, Words};
 use crate::nav::{Flow, Nav, link};
+use crate::remote::Source;
 
 impl Nav {
     /// Makes a file change, or opens what it waits for.
@@ -67,7 +68,10 @@ impl Nav {
     }
 
     /// Leaves the app, unless work runs or playlists are unsaved.
-    pub(in crate::nav) fn exit(&mut self, app: &App) -> Flow {
+    pub(in crate::nav) fn exit(&mut self, app: &App, source: Source) -> Flow {
+        if source != Source::Console {
+            return Flow::Exit;
+        }
         if let Some(hold) = held(app, Leave::Exit) {
             self.open(hold);
             return Flow::Stay;
@@ -233,7 +237,7 @@ impl Nav {
                 self.files.leave_edit();
                 match unsaved.then() {
                     Then::Close => Flow::Stay,
-                    Then::Exit => self.exit(app),
+                    Then::Exit => self.exit(app, Source::Console),
                 }
             }
             // X keeps the purchases; the other tickets go.
