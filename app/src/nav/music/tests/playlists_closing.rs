@@ -323,3 +323,30 @@ fn playlists_a_valid_full_file_stays_clean_after_an_early_refusal() {
     assert_eq!(bench.toast(), None);
     bench.app.music.quit();
 }
+
+#[test]
+fn playlists_outgrown_behind_an_early_refusal_tells_too_large_without_stalling() {
+    let mut bench = read("music-closing-outgrown-held");
+    let saved = Playlists::with_max_bytes(96);
+    saved.load(bench.app.sd.as_ref(), &bench.app.state);
+    saved.toggle_favorite("/m/a.mp3").unwrap();
+    saved.create("Road", &[]).unwrap();
+    saved.flush(bench.app.sd.as_ref(), &bench.app.state).unwrap();
+    (bench.nav.music.playlists, bench.nav.music.playlist_io) = (Arc::new(Playlists::with_max_bytes(96)), Io::default());
+    let held = bench.fake.lane_pause.hold();
+    bench.nav.music.playlists.create("Road", &[]).unwrap();
+    bench.nav.music.playlists.remap_prefix("/m", "/music with a much longer path than the limit");
+    bench.app.state.hold_clock(Some(bench.app.state.now()));
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(!is_leaving(&mut bench));
+    assert_eq!(bench.toast().as_deref(), Some("Not created: exists already"));
+    // Second START triggers the retry and tells TooLarge at once.
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    bench.fake.workers.settle();
+    assert!(!is_leaving(&mut bench));
+    assert_eq!(bench.toast().as_deref(), Some("Playlists not saved: file too large"));
+    assert!(start(&mut bench), "third START closes once both words are told");
+    bench.app.music.quit();
+}

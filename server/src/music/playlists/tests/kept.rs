@@ -255,3 +255,26 @@ fn an_early_edit_without_room_is_told_before_the_save_that_fails() {
     }
     assert_eq!(logged(&card.state), [format!("SAVE {PLAYLISTS_FILE}: access denied (permission denied)")]);
 }
+
+#[test]
+fn an_outgrown_save_behind_an_early_refusal_stays_flushable_until_told() {
+    let fs = card("playlists-outgrown-held");
+    let saved = Playlists::with_max_bytes(96);
+    saved.load(&fs, &state());
+    saved.toggle_favorite("/m/a.mp3").unwrap();
+    saved.create("Road", &[]).unwrap();
+    saved.flush(&fs, &state()).unwrap();
+
+    let run = state();
+    let store = Playlists::with_max_bytes(96);
+    store.create("Road", &[]).unwrap();
+    store.remap_prefix("/m", "/music with a much longer path than the limit");
+    assert!(store.flush(&fs, &run).is_err() && store.is_loaded());
+    assert_eq!(store.take_refused(), Some(Refused::Create(PlaylistError::DuplicateName)));
+    assert!(store.needs_flush(), "outgrown save still waits to be told");
+
+    assert!(store.flush(&fs, &run).is_err());
+    assert_eq!(store.take_refused(), Some(Refused::Save(Failure::TooLarge)));
+    assert!(!store.needs_flush(), "told once, no more retries");
+    assert_eq!(logged(&run), [format!("SAVE {PLAYLISTS_FILE}: file too large")]);
+}

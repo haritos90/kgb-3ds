@@ -123,7 +123,7 @@ impl Playlists {
     /// Whether unsaved edits await an off-thread flush.
     pub fn needs_flush(&self) -> bool {
         let inner = self.inner.locked();
-        let is_outgrown = inner.outgrown == Some(inner.generation);
+        let is_outgrown = inner.outgrown == Some(inner.generation) && inner.unsaved.contains(&Failure::TooLarge);
         (inner.is_dirty && !is_outgrown) || !inner.pending.is_empty()
     }
 
