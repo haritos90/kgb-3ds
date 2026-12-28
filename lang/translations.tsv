@@ -1218,11 +1218,11 @@ platform_game_boy_color	BOLD	170	23	Game Boy Color
 platform_game_boy_advance	BOLD	170	23	Game Boy Advance
 platform_game_gear	BOLD	170	23	Game Gear
 platform_pc_engine	BOLD	170	23	PC Engine
-platform_3ds	BOLD	170	23	3DS
-platform_new_3ds	BOLD	170	23	{flag_new_3ds}
+platform_3ds	SMALL	170	28	3DS
+platform_new_3ds	LABEL	140	22	{flag_new_3ds}
 tag_new_3ds	SMALL	50	8	New 3DS
 tag_dsiware	SMALL	50	8	{title_type_dsiware}
-tag_demo	SMALL	50	8	{title_type_demo}
+tag_demo	SMALL	50	8	Demo
 tag_nes	SMALL	50	8	{form_nes}
 tag_snes	SMALL	50	8	{form_snes}
 tag_gb	SMALL	50	8	{form_gb}

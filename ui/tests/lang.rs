@@ -102,3 +102,12 @@ fn status_marks_texts_fit_and_have_no_missing_translation() {
         }
     }
 }
+
+#[test]
+fn platform_labels_and_demo_tag_keep_their_own_faces_and_rooms() {
+    assert_eq!((Label::Platform3ds.face_name(), Label::Platform3ds.px()), (FaceName::Small, 170));
+    assert_eq!((Label::PlatformNew3ds.face_name(), Label::PlatformNew3ds.px()), (FaceName::Label, 140));
+    let (_, rows) = tsv::read(TABLES[0]);
+    let demo = rows.iter().find(|row| row.cells[0] == "tag_demo").unwrap();
+    assert!(!demo.cells[4].contains('{'), "tag_demo must stand alone: {:?}", demo.cells[4]);
+}
