@@ -13,6 +13,7 @@ use super::{fill, own};
 mod access;
 mod cards;
 mod chooser;
+mod games;
 mod lists;
 mod number_format;
 
@@ -343,6 +344,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     .into_iter()
     .chain(access::tops())
     .chain(chooser::tops())
+    .chain(games::tops())
     .chain(number_format::tops())
     .collect()
 }
@@ -442,6 +444,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     .into_iter()
     .chain(access::bottoms())
     .chain(chooser::bottoms())
+    .chain(games::bottoms())
     .chain(number_format::bottoms())
     .collect()
 }

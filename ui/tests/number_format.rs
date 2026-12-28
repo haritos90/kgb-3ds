@@ -8,8 +8,10 @@ use ui::model::{Bottom, BottomScreen, Picker};
 use ui::palette::DARK;
 use ui::screens::{BOTTOM, PICKER_WINDOW};
 
-/// The lists that write a sample beside an option.
+/// The number format lists that write a sample beside an option.
 const SAMPLED: [&str; 2] = ["settings-number-format-list", "settings-number-format-space-list"];
+/// Other pickers that intentionally show right-aligned status notes.
+const NOTED_PICKERS: [&str; 1] = ["settings-games-picker"];
 
 fn picker_of(bottom_screen: &BottomScreen) -> Option<&Picker> {
     let Bottom::Menu(menu) = &bottom_screen.body else { return None };
@@ -66,7 +68,7 @@ fn the_sample_sits_before_the_tick_in_the_quiet_ink_over_nothing() {
 #[test]
 fn only_by_language_carries_a_sample() {
     let bottoms = samples::bottoms();
-    let pickers = bottoms.iter().filter(|(name, _)| !SAMPLED.contains(name));
+    let pickers = bottoms.iter().filter(|(name, _)| !SAMPLED.contains(name) && !NOTED_PICKERS.contains(name));
     for (name, picker) in pickers.filter_map(|(name, screen)| Some((name, picker_of(screen)?))) {
         assert!(picker.samples.is_empty(), "{name}");
     }

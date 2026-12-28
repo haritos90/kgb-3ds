@@ -18,6 +18,7 @@ control_screen_off	home-widest	label in the row of values beside two warnings
 control_use_folder	chooser-empty	touch button
 control_when_done	home-options	option button
 count_folders	sweep-mods	note in the page header
+emu_note_unsupported_old	settings-games-old-unsupported	disabled row reason beside system name
 error_site_answered	updates-games-failed	cause beside the name of a check's row
 fact_launches	titles-panel	label in the title card's table
 fact_nand_free	home	label over a fact on the server's card
@@ -45,6 +46,7 @@ job_ready	update-ready	job end in the list
 key_delete_to_end	editor-move	key on the Move page
 key_file_start	editor-move	key on the Move page
 key_line_start	editor-move	key on the Move page
+menu_home_limits	system-limits-near	menu row beside its slot summary tag
 menu_unused_mods	sweep-system	menu row beside its count
 menu_unused_tickets	sweep-tickets-waiting	page title beside its note
 month_apr	titles-list-firms	date column
@@ -91,12 +93,14 @@ setting_status_marks_note	settings-status-marks-off	note's padding word is wider
 setup_greeting	setup-lid	greeting line
 setup_undo_full	setup-undo	question lines, dropped
 setup_undo_large	setup-undo	question lines, dropped
+size_log_gigabytes	settings-games-old-unsupported	menu row beside its auto runner
 size_megabytes	setup-undo	value of a question line, dropped
 store_check_failed	store-list-failed	note beside the pills
 store_checking	store-list-checking-kept	note beside the pills
 store_read_failed	store-added-list-unread	note beside the pills
 switch_default_off	settings-status-marks-on	default mark after a long switch name
 switch_default_on	updates-homebrew	default mark after a long switch name
+system_snes	settings-games-old	menu row beside its selected auto pill
 time_pm	titles-panel-restore-widest	backup date and time
 title_type_virtual_console	titles-panel-game-boy	value in the title card's table
 uninstall_base_with_saves	titles-panel-uninstall-mods	tick row of the uninstall question

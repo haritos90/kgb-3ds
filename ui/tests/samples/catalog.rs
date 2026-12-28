@@ -8,9 +8,9 @@ use super::{
     browse, browse_bottom, clocks, convert, dates, debug, diag, ds_launch, dump, editor, firms, font_test, forwarders,
     game_card, game_patching, held, home, job_options, lists, log, long_names, motion, music, nand, notes, notice,
     pager, paste, picking, picture, qr, reader, refusals, restart, retro_games, roms, save_storage, scan, search,
-    settings, settings_top, setup, status_marks, store, sweep, system_bottom, system_old_top, system_top, tickets,
-    title_describe, title_game_file, title_menus, title_more, title_pages, title_reading, title_remove, title_saves,
-    title_table, titles, top, undo, updates, with_status,
+    settings, settings_top, setup, status_marks, store, sweep, system, system_bottom, system_old_top, system_top,
+    tickets, title_describe, title_game_file, title_menus, title_more, title_pages, title_reading, title_remove,
+    title_saves, title_table, titles, top, undo, updates, with_status,
 };
 
 type TopGroup = fn() -> Vec<(&'static str, TopScreen)>;
@@ -79,6 +79,7 @@ const TOP_GROUPS: &[TopGroup] = &[
     status_marks::tops,
     store::tops,
     settings::tops,
+    system::tops,
     clocks::tops,
     setup::tops,
 ];
@@ -117,6 +118,7 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
     save_storage::bottoms,
     game_card::card_refusal_bottoms,
     settings::bottoms,
+    system::bottoms,
     status_marks::bottoms,
     store::bottoms,
     clocks::bottoms,

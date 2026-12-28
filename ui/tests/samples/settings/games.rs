@@ -9,8 +9,15 @@ use super::super::texts::{fill, text};
 use super::super::{own, picking};
 use super::card;
 
-fn row_list(name: String, value: String, note: String, is_enabled: bool) -> MenuRow {
-    MenuRow { name, value, note, tone: Tone::Accent, opens: Opens::List, is_enabled }
+fn row_list(name: String, value: String, is_enabled: bool) -> MenuRow {
+    MenuRow {
+        name,
+        value,
+        note: String::new(),
+        tone: if is_enabled { Tone::Accent } else { Tone::Muted },
+        opens: if is_enabled { Opens::List } else { Opens::Nothing },
+        is_enabled,
+    }
 }
 
 fn menu_screen(
@@ -59,7 +66,7 @@ fn section_top() -> TopScreen {
 fn section_bottom() -> BottomScreen {
     let rows = vec![
         MenuRow::heading(text(Label::SettingGroupGames), String::new()),
-        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), String::new(), true),
+        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), true),
         MenuRow {
             name: text(Label::SettingGamesSystems),
             value: text(Label::SettingGamesAutoTag),
@@ -70,7 +77,7 @@ fn section_bottom() -> BottomScreen {
         },
         MenuRow::heading(text(Label::SettingGroupDebug), String::new()),
         MenuRow {
-            name: text(Label::SettingDebug),
+            name: text(Label::SettingDebugOptions),
             value: String::new(),
             note: String::new(),
             tone: Tone::Accent,
@@ -106,12 +113,12 @@ fn new_3ds_top() -> TopScreen {
 fn new_3ds_bottom() -> BottomScreen {
     let auto = |runner: &str| fill(Label::EmuValueAutoTag, &[runner]);
     let rows = vec![
-        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), String::new(), true),
+        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), true),
         MenuRow::heading(text(Label::SettingGamesHeadingSystems), text(Label::SettingGamesModelNew)),
-        row_list(text(Label::EmuSysGbGbc), auto("Gambatte"), String::new(), true),
-        row_list(text(Label::EmuSysNes), auto("FCeumm"), String::new(), true),
-        row_list(text(Label::EmuSysSnes), auto("Snes9x 2010"), String::new(), true),
-        row_list(text(Label::EmuSysMd), auto("GenPlus GX"), String::new(), true),
+        row_list(text(Label::EmuSysGbGbc), auto("Gambatte"), true),
+        row_list(text(Label::EmuSysNes), auto("FCeumm"), true),
+        row_list(text(Label::EmuSysSnes), auto("Snes9x 2010"), true),
+        row_list(text(Label::EmuSysMd), auto("GenPlus GX"), true),
     ];
     menu_screen(text(Label::HeadGames), rows, 4, 0, 12, None)
 }
@@ -135,12 +142,12 @@ fn old_3ds_top() -> TopScreen {
 fn old_3ds_bottom() -> BottomScreen {
     let auto = |runner: &str| fill(Label::EmuValueAutoTag, &[runner]);
     let rows = vec![
-        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), String::new(), true),
+        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), true),
         MenuRow::heading(text(Label::SettingGamesHeadingSystems), text(Label::SettingGamesModelOld)),
-        row_list(text(Label::EmuSysGbGbc), auto("Gambatte"), String::new(), true),
-        row_list(text(Label::EmuSysNes), auto("QuickNES"), String::new(), true),
-        row_list(text(Label::EmuSysSnes), auto(&text(Label::EmuAppSnes9x3ds)), String::new(), true),
-        row_list(text(Label::EmuSysMd), auto("Picodrive"), String::new(), true),
+        row_list(text(Label::EmuSysGbGbc), auto("Gambatte"), true),
+        row_list(text(Label::EmuSysNes), auto("QuickNES"), true),
+        row_list(text(Label::EmuSysSnes), auto(&text(Label::EmuAppSnes9x3ds)), true),
+        row_list(text(Label::EmuSysMd), auto("Picodrive"), true),
     ];
     menu_screen(text(Label::HeadGames), rows, 4, 0, 12, None)
 }
@@ -165,12 +172,12 @@ fn old_3ds_unsupported_bottom() -> BottomScreen {
     let sms_gg = fill(Label::EmuSysPair, &[&text(Label::SystemSms), &text(Label::FormGg)]);
     let unsupported = text(Label::EmuNoteUnsupportedOld);
     let rows = vec![
-        row_list(sms_gg, auto("Picodrive"), String::new(), true),
-        row_list(text(Label::EmuSysPce), auto(&text(Label::EmuAppTemperPce)), String::new(), true),
-        row_list(text(Label::EmuSysVb), auto(&text(Label::EmuAppRedViper)), String::new(), true),
-        row_list(text(Label::EmuSysPsx), String::new(), unsupported.clone(), false),
-        row_list(text(Label::EmuSysN64), String::new(), unsupported.clone(), false),
-        row_list(text(Label::EmuSysArcade), String::new(), unsupported, false),
+        row_list(sms_gg, auto("Picodrive"), true),
+        row_list(text(Label::EmuSysPce), auto(&text(Label::EmuAppTemperPce)), true),
+        row_list(text(Label::EmuSysVb), auto(&text(Label::EmuAppRedViper)), true),
+        row_list(text(Label::EmuSysPsx), unsupported.clone(), false),
+        row_list(text(Label::EmuSysN64), unsupported.clone(), false),
+        row_list(text(Label::EmuSysArcade), unsupported, false),
     ];
     menu_screen(text(Label::HeadGames), rows, 3, 6, 12, None)
 }
@@ -202,12 +209,12 @@ fn picker_bottom() -> BottomScreen {
     };
     let auto = |runner: &str| fill(Label::EmuValueAutoTag, &[runner]);
     let rows = vec![
-        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), String::new(), true),
+        row_list(text(Label::SettingGamesDefaultMode), text(Label::EmuModeHomeIconsRow), true),
         MenuRow::heading(text(Label::SettingGamesHeadingSystems), text(Label::SettingGamesModelOld)),
-        row_list(text(Label::EmuSysGbGbc), auto("Gambatte"), String::new(), true),
-        row_list(text(Label::EmuSysNes), auto("QuickNES"), String::new(), true),
-        row_list(text(Label::EmuSysSnes), auto(&text(Label::EmuAppSnes9x3ds)), String::new(), true),
-        row_list(text(Label::EmuSysMd), auto("Picodrive"), String::new(), true),
+        row_list(text(Label::EmuSysGbGbc), auto("Gambatte"), true),
+        row_list(text(Label::EmuSysNes), auto("QuickNES"), true),
+        row_list(text(Label::EmuSysSnes), auto(&text(Label::EmuAppSnes9x3ds)), true),
+        row_list(text(Label::EmuSysMd), auto("Picodrive"), true),
     ];
     menu_screen(text(Label::HeadGames), rows, 4, 0, 12, Some(picker))
 }
