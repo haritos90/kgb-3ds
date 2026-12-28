@@ -2,9 +2,12 @@
 
 use std::io;
 
-use super::super::super::extras::shard::{MAX_SHARD_COMPRESSED_BYTES, Shard, ShardCache};
+use sha2::{Digest, Sha256};
+
+use super::super::super::extras::shard::{MAX_SHARD_COMPRESSED_BYTES, Shard, ShardCache, ShardManifest};
 use super::super::super::extras::{parse_canon_u32, sha256_matches};
 use super::{StoreCacheFs, is_valid_platform_key, parse_bucket_hex, read_bounded, remove_if_exists, write_atomic};
+use crate::card::{self, FOLDER_ENTRIES_MAX};
 use crate::failure::Failure;
 use crate::platform::Fs;
 
@@ -37,13 +40,26 @@ pub(super) fn store_verified_shard(
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut entries = load_lru(cache, fs)?;
-    entries.retain(|entry| !(entry.bucket == bucket && entry.platform == platform));
-    if evict_for_incoming(cache, fs, &mut entries, raw_zlib_bytes.len())? {
-        save_lru(cache, fs, &entries)?;
+    let had_existing = entries.iter().any(|entry| entry.bucket == bucket && entry.platform == platform);
+    if evict_other_entries(cache, fs, &mut entries, platform, bucket, raw_zlib_bytes.len())?
+        && let Err(err) = save_lru(cache, fs, &entries)
+    {
+        card::discard(fs, &cache.shard_lru_path());
+        return Err(err);
     }
     write_atomic(fs, &target, raw_zlib_bytes)?;
+    entries.retain(|entry| !(entry.bucket == bucket && entry.platform == platform));
     entries.push(LruEntry { platform: platform.into(), bucket, bytes: raw_zlib_bytes.len() });
-    save_lru(cache, fs, &entries)?;
+    if let Err(err) = save_lru(cache, fs, &entries) {
+        if had_existing {
+            card::discard(fs, &cache.shard_lru_path());
+        } else {
+            card::discard(fs, &target);
+        }
+        return Err(err);
+    }
+    let digest: [u8; 32] = Sha256::digest(raw_zlib_bytes).into();
+    cache.record_ram_digest(platform, bucket, digest, &shard);
     shard_cache.insert(bucket, shard);
     Ok(())
 }
@@ -53,14 +69,26 @@ pub(super) fn load_verified_shard<'a>(
     cache: &StoreCacheFs,
     fs: &dyn Fs,
     shard_cache: &'a mut ShardCache,
+    manifest: Option<&ShardManifest>,
     platform: &str,
     bucket: u8,
     expected_sha256: &[u8; 32],
 ) -> io::Result<Option<&'a Shard>> {
     let path = cache.shard_bucket_path(platform, bucket).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-    if shard_cache.lookup(platform, bucket).is_some() {
+    let ram_ok = shard_cache.lookup(platform, bucket).is_some_and(|shard| {
+        let digest_ok = cache.matches_ram_digest(platform, bucket, expected_sha256, shard);
+        let row_ok = manifest.is_none_or(|man| {
+            let row = man.entry(bucket);
+            shard.raw_bytes() == row.raw_bytes as usize
+                && shard.key_count() == row.keys as usize
+                && shard.text_count() == row.texts as usize
+        });
+        digest_ok && row_ok
+    });
+    if ram_ok {
         return Ok(shard_cache.lookup(platform, bucket));
     }
+    cache.forget_ram_digest(platform, bucket);
     let bytes = match read_bounded(fs, &path, MAX_SHARD_COMPRESSED_BYTES) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return Ok(None),
@@ -70,19 +98,16 @@ pub(super) fn load_verified_shard<'a>(
         }
         Err(err) => return Err(err),
     };
-    if !sha256_matches(&bytes, expected_sha256) {
-        drop_corrupt_shard(cache, fs, platform, bucket, &path)?;
-        return Ok(None);
-    }
-    let Ok(shard) = Shard::from_zlib(&bytes) else {
+    let Some(shard) = verify_sd_shard(manifest, platform, bucket, expected_sha256, &bytes) else {
         drop_corrupt_shard(cache, fs, platform, bucket, &path)?;
         return Ok(None);
     };
-    if shard.platform() != platform {
+    if bytes.len() > cache.shard_budget() {
         drop_corrupt_shard(cache, fs, platform, bucket, &path)?;
         return Ok(None);
     }
     touch_lru(cache, fs, platform, bucket, bytes.len())?;
+    cache.record_ram_digest(platform, bucket, *expected_sha256, &shard);
     shard_cache.insert(bucket, shard);
     Ok(shard_cache.lookup(platform, bucket))
 }
@@ -93,20 +118,67 @@ pub(super) fn tracked_bytes(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<usi
     Ok(entries.iter().map(|entry| entry.bytes).sum())
 }
 
+fn verify_sd_shard(
+    manifest: Option<&ShardManifest>,
+    platform: &str,
+    bucket: u8,
+    expected_sha256: &[u8; 32],
+    bytes: &[u8],
+) -> Option<Shard> {
+    if let Some(man) = manifest {
+        return man.open_shard(bucket, platform, bytes).ok();
+    }
+    if !sha256_matches(bytes, expected_sha256) {
+        return None;
+    }
+    let shard = Shard::from_zlib(bytes).ok()?;
+    (shard.platform() == platform).then_some(shard)
+}
+
 #[inline(never)]
-fn evict_for_incoming(
+fn evict_other_entries(
     cache: &StoreCacheFs,
     fs: &dyn Fs,
     entries: &mut Vec<LruEntry>,
+    keep_platform: &str,
+    keep_bucket: u8,
     incoming: usize,
 ) -> io::Result<bool> {
-    let mut total: usize = entries.iter().map(|entry| entry.bytes).sum();
+    let mut other_bytes: usize = 0;
+    let mut other_count: usize = 0;
+    for entry in entries.iter() {
+        if !(entry.bucket == keep_bucket && entry.platform == keep_platform) {
+            other_bytes = other_bytes.saturating_add(entry.bytes);
+            other_count += 1;
+        }
+    }
     let mut evicted = false;
-    while (total.saturating_add(incoming) > cache.shard_budget() || entries.len() >= MAX_LRU_ENTRIES)
-        && !entries.is_empty()
-    {
+    while other_bytes.saturating_add(incoming) > cache.shard_budget() || other_count >= MAX_LRU_ENTRIES {
+        let Some(pos) =
+            entries.iter().position(|entry| !(entry.bucket == keep_bucket && entry.platform == keep_platform))
+        else {
+            break;
+        };
+        let victim = entries.remove(pos);
+        other_bytes = other_bytes.saturating_sub(victim.bytes);
+        other_count -= 1;
+        cache.forget_ram_digest(&victim.platform, victim.bucket);
+        if let Some(path) = cache.shard_bucket_path(&victim.platform, victim.bucket) {
+            remove_if_exists(fs, &path)?;
+        }
+        evicted = true;
+    }
+    Ok(evicted)
+}
+
+#[inline(never)]
+fn evict_to_budget(cache: &StoreCacheFs, fs: &dyn Fs, entries: &mut Vec<LruEntry>) -> io::Result<bool> {
+    let mut total: usize = entries.iter().fold(0usize, |acc, entry| acc.saturating_add(entry.bytes));
+    let mut evicted = false;
+    while (total > cache.shard_budget() || entries.len() > MAX_LRU_ENTRIES) && !entries.is_empty() {
         let victim = entries.remove(0);
         total = total.saturating_sub(victim.bytes);
+        cache.forget_ram_digest(&victim.platform, victim.bucket);
         if let Some(path) = cache.shard_bucket_path(&victim.platform, victim.bucket) {
             remove_if_exists(fs, &path)?;
         }
@@ -117,6 +189,7 @@ fn evict_for_incoming(
 
 #[inline(never)]
 fn drop_corrupt_shard(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, path: &str) -> io::Result<()> {
+    cache.forget_ram_digest(platform, bucket);
     remove_if_exists(fs, path)?;
     let mut entries = load_lru(cache, fs)?;
     let before = entries.len();
@@ -130,10 +203,14 @@ fn drop_corrupt_shard(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket:
 #[inline(never)]
 fn touch_lru(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, bytes: usize) -> io::Result<()> {
     let mut entries = load_lru(cache, fs)?;
-    if entries.last().is_some_and(|last| last.bucket == bucket && last.platform == platform && last.bytes == bytes) {
+    let total: usize = entries.iter().fold(0usize, |acc, entry| acc.saturating_add(entry.bytes));
+    let at_tail =
+        entries.last().is_some_and(|last| last.bucket == bucket && last.platform == platform && last.bytes == bytes);
+    if at_tail && total <= cache.shard_budget() && entries.len() <= MAX_LRU_ENTRIES {
         return Ok(());
     }
     entries.retain(|entry| !(entry.bucket == bucket && entry.platform == platform));
+    evict_other_entries(cache, fs, &mut entries, platform, bucket, bytes)?;
     entries.push(LruEntry { platform: platform.into(), bucket, bytes });
     save_lru(cache, fs, &entries)
 }
@@ -142,14 +219,33 @@ fn touch_lru(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, byte
 fn load_lru(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntry>> {
     let path = cache.shard_lru_path();
     match read_bounded(fs, &path, MAX_LRU_INDEX_BYTES) {
-        Ok(Some(bytes)) => Ok(parse_lru(&String::from_utf8_lossy(&bytes))),
-        Ok(None) => scan_desc_shards(cache, fs),
+        Ok(Some(bytes)) => match parse_lru(&String::from_utf8_lossy(&bytes)) {
+            Some(mut entries) if !entries.is_empty() => {
+                if evict_to_budget(cache, fs, &mut entries)? {
+                    save_lru(cache, fs, &entries)?;
+                }
+                Ok(entries)
+            }
+            Some(_) => reconcile_from_disk(cache, fs, false),
+            None => reconcile_from_disk(cache, fs, true),
+        },
+        Ok(None) => reconcile_from_disk(cache, fs, false),
         Err(err) if err.kind() == io::ErrorKind::FileTooLarge => {
             remove_if_exists(fs, &path)?;
-            scan_desc_shards(cache, fs)
+            reconcile_from_disk(cache, fs, true)
         }
         Err(err) => Err(err),
     }
+}
+
+#[inline(never)]
+fn reconcile_from_disk(cache: &StoreCacheFs, fs: &dyn Fs, had_lru_file: bool) -> io::Result<Vec<LruEntry>> {
+    let mut entries = scan_desc_shards(cache, fs)?;
+    let evicted = evict_to_budget(cache, fs, &mut entries)?;
+    if evicted || !entries.is_empty() || had_lru_file {
+        save_lru(cache, fs, &entries)?;
+    }
+    Ok(entries)
 }
 
 #[inline(never)]
@@ -174,7 +270,7 @@ fn scan_desc_shards(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntr
         if entry.is_folder && is_valid_platform_key(&entry.name) {
             platforms.push(entry.name);
         }
-        platforms.len() < MAX_LRU_ENTRIES
+        platforms.len() < FOLDER_ENTRIES_MAX
     }) {
         Ok(()) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -189,9 +285,10 @@ fn scan_desc_shards(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntr
                 && let Some(stem) = entry.name.strip_suffix(".z")
                 && let Some(bucket) = parse_bucket_hex(stem)
             {
-                sub_entries.push((entry.mtime.unwrap_or(0), bucket, entry.size as usize));
+                let size = usize::try_from(entry.size).unwrap_or(usize::MAX);
+                sub_entries.push((entry.mtime.unwrap_or(0), bucket, size));
             }
-            found.len() + sub_entries.len() < MAX_LRU_ENTRIES
+            sub_entries.len() < FOLDER_ENTRIES_MAX
         }) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
@@ -217,25 +314,27 @@ fn push_hex_byte(out: &mut String, byte: u8) {
 }
 
 #[inline(never)]
-fn parse_lru(text: &str) -> Vec<LruEntry> {
+fn parse_lru(text: &str) -> Option<Vec<LruEntry>> {
     let mut entries: Vec<LruEntry> = Vec::new();
     for line in text.lines() {
         let mut cols = line.split('\t');
         let (Some(platform), Some(bucket_col), Some(bytes_col), None) =
             (cols.next(), cols.next(), cols.next(), cols.next())
         else {
-            continue;
+            return None;
         };
         if !is_valid_platform_key(platform) {
-            continue;
+            return None;
         }
-        let Some(bucket) = parse_bucket_hex(bucket_col) else { continue };
-        let Some(bytes) = parse_canon_u32(bytes_col) else { continue };
-        entries.retain(|kept| !(kept.bucket == bucket && kept.platform == platform));
-        if entries.len() >= MAX_LRU_ENTRIES {
-            entries.remove(0);
+        let bucket = parse_bucket_hex(bucket_col)?;
+        let bytes = parse_canon_u32(bytes_col)?;
+        if bytes == 0 {
+            return None;
+        }
+        if entries.iter().any(|kept| kept.bucket == bucket && kept.platform == platform) {
+            return None;
         }
         entries.push(LruEntry { platform: platform.into(), bucket, bytes: bytes as usize });
     }
-    entries
+    Some(entries)
 }

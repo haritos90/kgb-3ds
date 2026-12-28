@@ -74,6 +74,10 @@ impl MockFs {
         self.state.lock().unwrap().files.keys().cloned().collect()
     }
 
+    pub(super) fn stat_size(&self, path: &str) -> usize {
+        self.state.lock().unwrap().files.get(path).map_or(0, Vec::len)
+    }
+
     pub(super) fn read_count(&self) -> usize {
         self.reads.load(Ordering::Relaxed)
     }

@@ -2,6 +2,7 @@
 
 mod bookmarks;
 mod cache_fs;
+mod cache_fs_lru;
 mod mock;
 mod platforms;
 mod query;

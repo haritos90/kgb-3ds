@@ -215,7 +215,7 @@ pub(super) fn ensure_shard_entry(
     stop: &dyn Fn() -> bool,
 ) -> Result<Option<ShardEntry>, SyncError> {
     let row = manifest.entry(bucket);
-    if let Some(shard) = cache.load_shard(fs, shard_cache, shard_platform, bucket, &row.sha256)? {
+    if let Some(shard) = cache.load_manifest_shard(fs, shard_cache, manifest, shard_platform, bucket)? {
         return Ok(shard.lookup(lookup_key));
     }
     check_stop(stop)?;
