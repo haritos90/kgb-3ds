@@ -1,0 +1,151 @@
+//! Strict public HTTPS URL validation for core template sync.
+
+use std::net::Ipv4Addr;
+
+use crate::install::link::{Address, Own};
+use crate::wrap::cache_fs::SyncError;
+
+/// Maximum length of a base or core download URL.
+pub const MAX_CORE_URL_BYTES: usize = 512;
+/// Maximum length of a redirected HTTPS download hop.
+pub const MAX_REDIRECT_URL_BYTES: usize = 4096;
+
+/// Whether `url` is a strict public HTTPS core URL.
+pub fn is_safe_core_url(url: &str) -> bool {
+    validate_core_url(url, &Own::default()).is_ok()
+}
+
+/// Validates an HTTPS URL without query or fragment.
+#[inline(never)]
+pub(super) fn validate_core_url(url: &str, own: &Own) -> Result<Address, SyncError> {
+    validate_https_url(url, own, MAX_CORE_URL_BYTES, false)
+}
+
+/// Validates a redirected HTTPS hop, permitting signed CDN queries.
+#[inline(never)]
+pub(super) fn validate_redirect_url(url: &str, own: &Own) -> Result<Address, SyncError> {
+    validate_https_url(url, own, MAX_REDIRECT_URL_BYTES, true)
+}
+
+/// Normalizes a single trailing slash and validates a base URL.
+#[inline(never)]
+pub(super) fn normalize_base_url(raw: &str) -> Result<String, SyncError> {
+    if raw.ends_with("//") {
+        return Err(SyncError::InvalidUrl);
+    }
+    let trimmed = raw.strip_suffix('/').unwrap_or(raw);
+    validate_core_url(trimmed, &Own::default())?;
+    Ok(trimmed.to_string())
+}
+
+/// Joins a validated base URL and single safe file name.
+#[inline(never)]
+pub(super) fn join_core_url(base_url: &str, file_name: &str) -> Result<String, SyncError> {
+    if !is_safe_file_segment(file_name) {
+        return Err(SyncError::InvalidUrl);
+    }
+    let url = format!("{base_url}/{file_name}");
+    validate_core_url(&url, &Own::default())?;
+    Ok(url)
+}
+
+fn is_safe_file_segment(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes[0].is_ascii_alphanumeric()
+        && !name.contains("..")
+        && bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+#[inline(never)]
+fn validate_https_url(url: &str, own: &Own, max_len: usize, allow_query: bool) -> Result<Address, SyncError> {
+    if !url.starts_with("https://") || url.len() > max_len || url.contains('#') {
+        return Err(SyncError::InvalidUrl);
+    }
+    if !allow_query && url.contains('?') {
+        return Err(SyncError::InvalidUrl);
+    }
+    let is_safe_ascii =
+        url.bytes().all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'<' | b'>' | b'"' | b'\'' | b'\\'));
+    if !is_safe_ascii {
+        return Err(SyncError::InvalidUrl);
+    }
+    let address = Address::parse(url).map_err(|_| SyncError::InvalidUrl)?;
+    if !address.is_secure || !is_valid_host(&address.host) || is_non_public_host(&address, own) {
+        return Err(SyncError::InvalidUrl);
+    }
+    if has_path_traversal(&address.path, allow_query) {
+        return Err(SyncError::InvalidUrl);
+    }
+    Ok(address)
+}
+
+fn is_valid_host(host: &str) -> bool {
+    !host.is_empty() && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..")
+}
+
+fn is_non_public_host(address: &Address, own: &Own) -> bool {
+    let host = address.host.as_str();
+    let is_local_name = matches!(host, "localhost" | "local" | "localdomain" | "internal")
+        || host.strip_suffix(".localhost").is_some()
+        || host.strip_suffix(".local").is_some()
+        || host.strip_suffix(".localdomain").is_some()
+        || host.strip_suffix(".internal").is_some();
+    address.is_console(own) || is_local_name || host.parse::<Ipv4Addr>().is_ok_and(is_non_public_ipv4)
+}
+
+fn is_non_public_ipv4(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    let is_cgnat = octets[0] == 100 && (64..=127).contains(&octets[1]);
+    let is_bench = octets[0] == 198 && matches!(octets[1], 18 | 19);
+    let is_reserved = octets[0] >= 240;
+    ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_multicast()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || octets[0] == 0
+        || is_cgnat
+        || is_bench
+        || is_reserved
+}
+
+fn has_path_traversal(path_and_query: &str, allow_query: bool) -> bool {
+    let (raw_path, query) = match path_and_query.split_once('?') {
+        Some((path, query)) if allow_query => (path, Some(query)),
+        Some(_) => return true,
+        None => (path_and_query, None),
+    };
+    if raw_path.split(['/', '\\']).any(|segment| segment == ".." || segment == ".") {
+        return true;
+    }
+    if has_encoded_traversal(raw_path, true) {
+        return true;
+    }
+    query.is_some_and(|rest| has_encoded_traversal(rest, false))
+}
+
+fn has_encoded_traversal(text: &str, block_path_chars: bool) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b'%' {
+            let mut pos = i + 1;
+            // Skip nested `%25` layers so double-encoded dots fail too.
+            while pos + 3 < bytes.len() && bytes[pos] == b'2' && bytes[pos + 1] == b'5' {
+                pos += 2;
+            }
+            if pos + 1 < bytes.len() {
+                let pair = (bytes[pos], bytes[pos + 1]);
+                let is_nul = pair == (b'0', b'0');
+                let is_path = matches!(pair, (b'2', b'e' | b'E' | b'f' | b'F') | (b'5', b'c' | b'C'));
+                if is_nul || (block_path_chars && is_path) {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}

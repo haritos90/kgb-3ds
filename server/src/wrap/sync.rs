@@ -1,0 +1,349 @@
+//! Verified streaming core manifest and `.kct` template sync.
+
+mod url;
+mod web;
+
+use std::io;
+
+use sha2::{Digest, Sha256};
+
+pub use super::cache_fs::{
+    CoreCacheFs, DEFAULT_CACHE_ROOT, MANIFEST_FILE, MANIFEST_SIG_BYTES, MANIFEST_SIG_FILE, MAX_MANIFEST_BYTES,
+    SyncError,
+};
+use super::cache_fs::{io_err, io_fail};
+pub use super::install::StopCheck;
+use super::kct::Kct;
+use super::manifest::{CoreEntry, Manifest};
+use super::updates;
+use crate::card;
+use crate::failure::Failure;
+use crate::files::FREE_RESERVE_BYTES;
+use crate::platform::{FileRead, FileWrite, Fs};
+use crate::signature;
+use crate::state::State;
+use crate::undo::{self, Room};
+pub use url::{MAX_CORE_URL_BYTES, MAX_REDIRECT_URL_BYTES, is_safe_core_url};
+pub use web::{STREAM_CHUNK_BYTES, WebCoreFetcher};
+
+/// Streaming HTTPS transport for core manifests and `.kct` templates.
+pub trait CoreFetcher {
+    /// Downloads a small file into RAM, capped at `max_bytes`.
+    fn fetch_small(&self, url: &str, max_bytes: usize, stop: StopCheck<'_>) -> Result<Vec<u8>, SyncError>;
+
+    /// Streams a response body into `writer`, capped at `max_bytes`.
+    fn stream_to_writer(
+        &self,
+        url: &str,
+        max_bytes: u64,
+        writer: &mut dyn io::Write,
+        stop: StopCheck<'_>,
+    ) -> Result<u64, SyncError>;
+}
+
+/// Target core selection and hardware flag for template sync.
+#[derive(Clone, Copy, Debug)]
+pub struct CoreRequest<'a> {
+    pub manifest: &'a Manifest,
+    pub core_key: &'a str,
+    pub is_new_3ds: bool,
+}
+
+/// Verified core template manifest and `.kct` cache coordinator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoreSync {
+    base_url: String,
+    pubkey: [u8; 32],
+    cache: CoreCacheFs,
+}
+
+fn check_stop(stop: StopCheck<'_>) -> Result<(), SyncError> {
+    if stop() { Err(SyncError::Cancelled) } else { Ok(()) }
+}
+
+/// Streaming writer that enforces cap, stop checks, and SHA-256.
+struct HashingPartWriter<'a> {
+    file: Box<dyn FileWrite + 'a>,
+    sha: Box<Sha256>,
+    written: u64,
+    max_bytes: u64,
+    stop: StopCheck<'a>,
+}
+
+impl<'a> HashingPartWriter<'a> {
+    #[inline(never)]
+    fn new(file: Box<dyn FileWrite + 'a>, max_bytes: u64, stop: StopCheck<'a>) -> HashingPartWriter<'a> {
+        HashingPartWriter { file, sha: Box::new(Sha256::new()), written: 0, max_bytes, stop }
+    }
+
+    #[inline(never)]
+    fn finish(self) -> Result<(u64, [u8; 32]), SyncError> {
+        let written = self.written;
+        let digest: [u8; 32] = self.sha.finalize().into();
+        io_fail(self.file.finish())?;
+        Ok((written, digest))
+    }
+}
+
+impl io::Write for HashingPartWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if (self.stop)() {
+            // Use ErrorKind::Other so write_all never retries Interrupted.
+            return Err(Failure::Cancelled.io(io::ErrorKind::Other));
+        }
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let next = self.written.checked_add(buf.len() as u64);
+        if next.is_none_or(|total| total > self.max_bytes) {
+            return Err(Failure::ReplyTooLarge.io(io::ErrorKind::FileTooLarge));
+        }
+        self.file.write(buf)?;
+        self.sha.update(buf);
+        self.written += buf.len() as u64;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if (self.stop)() { Err(Failure::Cancelled.io(io::ErrorKind::Other)) } else { Ok(()) }
+    }
+}
+
+#[inline(never)]
+fn cached_signed_at(cache: &CoreCacheFs, fs: &dyn Fs, pubkey: &[u8; 32]) -> Result<Option<u64>, SyncError> {
+    match cache.load_cached_manifest(fs, pubkey) {
+        Ok(Some(manifest)) => Ok(Some(manifest.signed_at)),
+        Ok(None) | Err(SyncError::BadSignature | SyncError::InvalidManifest | SyncError::TooLarge) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+#[inline(never)]
+fn fetch_signed_manifest(
+    base_url: &str,
+    pubkey: &[u8; 32],
+    fetcher: &dyn CoreFetcher,
+    stop: StopCheck<'_>,
+) -> Result<(Vec<u8>, Vec<u8>, Manifest), SyncError> {
+    check_stop(stop)?;
+    let tsv_url = url::join_core_url(base_url, MANIFEST_FILE)?;
+    let sig_url = url::join_core_url(base_url, MANIFEST_SIG_FILE)?;
+    let raw_tsv = fetcher.fetch_small(&tsv_url, MAX_MANIFEST_BYTES, stop)?;
+    if raw_tsv.len() > MAX_MANIFEST_BYTES {
+        return Err(SyncError::TooLarge);
+    }
+    check_stop(stop)?;
+    let sig_bytes = fetcher.fetch_small(&sig_url, MANIFEST_SIG_BYTES, stop)?;
+    if sig_bytes.len() > MANIFEST_SIG_BYTES {
+        return Err(SyncError::TooLarge);
+    }
+    if sig_bytes.len() != MANIFEST_SIG_BYTES {
+        return Err(SyncError::BadSignature);
+    }
+    let key = signature::Key(*pubkey);
+    let manifest = match Manifest::parse_signed(&key, &raw_tsv, &sig_bytes) {
+        Ok(manifest) => manifest,
+        Err(err) if Failure::carried(&err) == Some(Failure::PublishedSignatureWrong) => {
+            return Err(SyncError::BadSignature);
+        }
+        Err(_) => return Err(SyncError::InvalidManifest),
+    };
+    Ok((raw_tsv, sig_bytes, manifest))
+}
+
+struct PartEnv<'a> {
+    fs: &'a dyn Fs,
+    room: &'a Room<'a>,
+    fetcher: &'a dyn CoreFetcher,
+    stop: StopCheck<'a>,
+}
+
+#[inline(never)]
+fn stream_to_part(env: &PartEnv<'_>, url: &str, part: &str, expected_bytes: u64) -> Result<[u8; 32], SyncError> {
+    check_stop(env.stop)?;
+    let file = io_fail(env.room.open(env.fs, part, 0, expected_bytes).map_err(undo::sd_full))?;
+    let mut writer = HashingPartWriter::new(file, expected_bytes, env.stop);
+    let reported = match env.fetcher.stream_to_writer(url, expected_bytes, &mut writer, env.stop) {
+        Ok(reported) => reported,
+        Err(err) => {
+            drop(writer);
+            return Err(if (env.stop)() { SyncError::Cancelled } else { err });
+        }
+    };
+    let (written, digest) = writer.finish()?;
+    check_stop(env.stop)?;
+    if written > expected_bytes || reported > expected_bytes {
+        return Err(SyncError::TooLarge);
+    }
+    if written != expected_bytes || reported != written {
+        return Err(SyncError::HashMismatch);
+    }
+    Ok(digest)
+}
+
+#[inline(never)]
+fn read_boxed_kct(file: &mut dyn FileRead) -> Result<Box<Kct>, SyncError> {
+    match Kct::read_from(file) {
+        Ok(kct) => Ok(Box::new(kct)),
+        Err(err) => match Failure::of_io(&err) {
+            Failure::Cancelled => Err(SyncError::Cancelled),
+            Failure::InvalidData | Failure::HashMismatch => Err(SyncError::KctMismatch),
+            _ if err.kind() == io::ErrorKind::UnexpectedEof => Err(SyncError::KctMismatch),
+            fail => Err(SyncError::Io(fail)),
+        },
+    }
+}
+
+#[inline(never)]
+fn verify_part_code_sha256(kct: &Kct, file: &mut dyn FileRead, stop: StopCheck<'_>) -> Result<(), SyncError> {
+    check_stop(stop)?;
+    if file.size() != kct.total_bytes() {
+        return Err(SyncError::KctMismatch);
+    }
+    let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
+    let mut sha = Box::new(Sha256::new());
+    let mut offset = kct.code_offset();
+    let mut remaining = u64::from(kct.header.code_blz_size);
+    while remaining > 0 {
+        check_stop(stop)?;
+        let want = usize::try_from(remaining).map_or(buf.len(), |left| left.min(buf.len()));
+        let count = match io_fail(file.read_at(offset, &mut buf[..want]))? {
+            0 => return Err(SyncError::KctMismatch),
+            count if count > want => return Err(SyncError::KctMismatch),
+            count => count,
+        };
+        sha.update(&buf[..count]);
+        offset += count as u64;
+        remaining -= count as u64;
+    }
+    check_stop(stop)?;
+    if sha.finalize().as_slice() != kct.header.code_sha256 {
+        return Err(SyncError::KctMismatch);
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn verify_part_kct(
+    fs: &dyn Fs,
+    part: &str,
+    entry: &CoreEntry,
+    digest: &[u8; 32],
+    is_new_3ds: bool,
+    stop: StopCheck<'_>,
+) -> Result<(), SyncError> {
+    check_stop(stop)?;
+    let mut file = io_fail(fs.open(part))?;
+    let kct = read_boxed_kct(file.as_mut())?;
+    if kct.is_new_3ds_only() && !is_new_3ds {
+        return Err(SyncError::NeedsNewConsole);
+    }
+    if entry.verify_kct(&kct, digest).is_err() {
+        return Err(SyncError::KctMismatch);
+    }
+    verify_part_code_sha256(&kct, file.as_mut(), stop)
+}
+
+#[inline(never)]
+fn download_and_verify_part(
+    env: &PartEnv<'_>,
+    url: &str,
+    part: &str,
+    entry: &CoreEntry,
+    is_new_3ds: bool,
+) -> Result<(), SyncError> {
+    let digest = stream_to_part(env, url, part, entry.packed_bytes)?;
+    if digest != entry.kct_sha256 {
+        return Err(SyncError::HashMismatch);
+    }
+    verify_part_kct(env.fs, part, entry, &digest, is_new_3ds, env.stop)
+}
+
+impl CoreSync {
+    /// Validates `base_url` and creates a core sync coordinator.
+    pub fn new(base_url: impl Into<String>, pubkey: [u8; 32], cache: CoreCacheFs) -> Result<CoreSync, SyncError> {
+        let base_url = url::normalize_base_url(&base_url.into())?;
+        Ok(CoreSync { base_url, pubkey, cache })
+    }
+
+    /// Validated HTTPS base URL without a trailing slash.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    /// Ed25519 public key verifying `cores.index.tsv`.
+    pub fn pubkey(&self) -> &[u8; 32] {
+        &self.pubkey
+    }
+
+    /// SD card cache root helper.
+    pub fn cache(&self) -> &CoreCacheFs {
+        &self.cache
+    }
+
+    /// Downloads, verifies, rollback-checks, and atomically caches the manifest.
+    #[inline(never)]
+    pub fn refresh_manifest(
+        &self,
+        fs: &dyn Fs,
+        fetcher: &dyn CoreFetcher,
+        stop: StopCheck<'_>,
+    ) -> Result<Manifest, SyncError> {
+        check_stop(stop)?;
+        let prev_signed = cached_signed_at(&self.cache, fs, &self.pubkey)?;
+        let (raw_tsv, sig_bytes, manifest) = fetch_signed_manifest(&self.base_url, &self.pubkey, fetcher, stop)?;
+        if prev_signed.is_some_and(|prev| manifest.signed_at < prev) {
+            return Err(SyncError::Rollback);
+        }
+        check_stop(stop)?;
+        self.cache.save_manifest(fs, &raw_tsv, &sig_bytes)?;
+        Ok(manifest)
+    }
+
+    /// Ensures a verified `.kct` template sits on SD cache.
+    #[inline(never)]
+    pub fn ensure_core_kct(
+        &self,
+        fs: &dyn Fs,
+        state: &State,
+        fetcher: &dyn CoreFetcher,
+        request: &CoreRequest<'_>,
+        stop: StopCheck<'_>,
+    ) -> Result<String, SyncError> {
+        check_stop(stop)?;
+        let kct_path = self.cache.kct_path(request.core_key)?;
+        let entry = request.manifest.core(request.core_key).ok_or(SyncError::CoreMissing)?;
+        if !entry.o3ds_ok && !request.is_new_3ds {
+            return Err(SyncError::NeedsNewConsole);
+        }
+        let check = || stop();
+        match updates::verify_cached_kct(fs, &kct_path, entry, &check) {
+            Ok(true) => return Ok(kct_path),
+            Ok(false) => {}
+            Err(Failure::Cancelled) => return Err(SyncError::Cancelled),
+            Err(fail) => return Err(SyncError::Io(fail)),
+        }
+        let download_url = url::join_core_url(&self.base_url, &entry.path)?;
+        let room = io_fail(Room::plan(fs, state, entry.packed_bytes, FREE_RESERVE_BYTES).map_err(undo::sd_full))?;
+        io_fail(card::ensure_dirs(fs, self.cache.root()))?;
+        let part = card::part_path(&kct_path);
+        card::discard(fs, &part);
+        let env = PartEnv { fs, room: &room, fetcher, stop };
+        if let Err(err) = download_and_verify_part(&env, &download_url, &part, entry, request.is_new_3ds) {
+            card::discard(fs, &part);
+            return Err(err);
+        }
+        if stop() {
+            card::discard(fs, &part);
+            return Err(SyncError::Cancelled);
+        }
+        if let Err(err) = card::replace_with(fs, &part, &kct_path) {
+            card::discard(fs, &part);
+            return Err(io_err(&err));
+        }
+        Ok(kct_path)
+    }
+}
+
+#[cfg(test)]
+mod tests;

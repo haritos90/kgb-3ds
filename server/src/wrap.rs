@@ -8,6 +8,7 @@ pub mod kct;
 pub mod manifest;
 pub mod romfs;
 pub mod smdh;
+pub mod sync;
 pub mod updates;
 
 use std::collections::HashSet;

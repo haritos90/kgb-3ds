@@ -92,6 +92,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "titles::taken",
             "undo",
             "wifi",
+            "wrap::sync",
         ],
     ),
     (
