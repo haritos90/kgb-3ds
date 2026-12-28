@@ -2501,3 +2501,36 @@ forget_list	BODY	260	37	Its list and update checks go
 forget_installs	BODY	260	37	{} waiting install is cancelled|{} waiting installs are cancelled
 forget_apps	BODY	260	37	{} installed app stays|{} installed apps stay
 fact_twin	SMALL	133	22	Also in {tab_homebrew}
+gauge_home_titles	SMALL	80	13	HOME titles
+gauge_dsiware	SMALL	80	13	DSiWare
+menu_home_limits	BODY	240	34	HOME Menu limits
+head_home_limits	TITLE	220	24	HOME Menu limits
+panel_home_limits	SMALL	200	33	HOME Menu limits
+limits_ratio	SMALL	60	10	{now}/{limit}
+limits_summary	SMALL	120	20	{home} · {dsiware}
+limits_home_titles	SMALL	150	25	HOME Menu titles
+limits_dsiware_titles	SMALL	150	25	DSiWare titles
+limits_free_home	SMALL	150	25	Free HOME slots
+limits_free_dsiware	SMALL	150	25	Free DSiWare slots
+limits_thresholds	SMALL	150	25	Warning thresholds
+limits_can_move	SMALL	150	25	Can move off HOME
+limits_of_plain	BOLD	150	20	{now} of {limit}
+limits_of_status	BOLD	220	30	{now} of {limit} · {state}
+limits_pair_of	BOLD	220	30	{first} · {second}
+limits_state_near	BOLD	100	14	Nearly full
+limits_state_full	BOLD	80	11	Full
+limits_state_over	BOLD	100	14	Over limit
+limits_not_read	BOLD	140	19	Not read yet
+limits_movable_count	BOLD	140	19	{} game|{} games
+limits_note_can_move	SMALL	120	20	{} can move
+limits_group_offload	FINE	220	38	Safe to move off HOME Menu
+limits_group_guidance	FINE	200	36	Guidance
+limits_tag_rom_icon	SMALL	120	20	ROM icon
+limits_tag_forwarder	SMALL	120	20	Forwarder
+limits_tag_dsiware	SMALL	140	23	DSiWare forwarder
+limits_unread_open	BODY	280	40	Open {tab_titles} to read titles
+limits_unread_no_scan	BODY	280	40	No scan runs from this page
+limits_none_movable	BODY	280	40	No games can move off HOME safely
+limits_guide_roms	BODY	280	40	ROM files and saves stay on SD
+limits_guide_keep	BODY	280	40	Retail, VC, and emulators stay put
+limits_guide_folders	BODY	280	40	Use ROM folders to save HOME slots

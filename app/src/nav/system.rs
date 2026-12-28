@@ -4,6 +4,7 @@ mod clocks;
 mod debug;
 mod draft;
 mod folder;
+mod limits;
 mod log;
 mod log_reader;
 mod menu;
@@ -41,6 +42,7 @@ enum Page {
     Clocks,
     Tickets,
     Mods,
+    Limits,
 }
 
 pub struct State {
@@ -73,6 +75,7 @@ pub struct State {
     pending: pending::Pending,
     tickets: sweep::Tickets,
     mods: sweep::Mods,
+    limits: limits::Limits,
     updates: updates::Updates,
 }
 
@@ -99,6 +102,7 @@ impl State {
             pending: pending::Pending::default(),
             tickets: sweep::Tickets::default(),
             mods: sweep::Mods::default(),
+            limits: limits::Limits::default(),
             updates: updates::Updates::default(),
         })
     }
@@ -161,9 +165,14 @@ impl State {
         match self.page {
             Page::Menu => true,
             Page::Diag => self.diag.is_monitoring(),
-            Page::Updates | Page::Settings | Page::Log | Page::Debug | Page::Clocks | Page::Tickets | Page::Mods => {
-                false
-            }
+            Page::Updates
+            | Page::Settings
+            | Page::Log
+            | Page::Debug
+            | Page::Clocks
+            | Page::Tickets
+            | Page::Mods
+            | Page::Limits => false,
         }
     }
 
@@ -191,7 +200,9 @@ impl State {
             Page::Menu => shown
                 .with(app.state.uptime().as_secs())
                 .with(app.state.device_count() as u64)
-                .with(u64::from(app.homebrew.stamp())),
+                .with(u64::from(app.homebrew.stamp()))
+                .with(u64::from(app.plat.titles_stamp())),
+            Page::Limits => shown.with(u64::from(app.plat.titles_stamp())),
             Page::Updates => shown.with(u64::from(app.homebrew.stamp())).with_hashed(&updates),
             Page::Settings | Page::Log | Page::Debug | Page::Diag | Page::Clocks | Page::Tickets | Page::Mods => shown,
         }
@@ -245,6 +256,12 @@ impl State {
             }
             Page::Tickets => self.tickets.input(frame.app, keys),
             Page::Mods => self.mods.input(frame, keys),
+            Page::Limits => {
+                if !self.limits.input(keys) {
+                    self.page = Page::Menu;
+                }
+                Effect::None
+            }
         }
     }
 
@@ -253,11 +270,12 @@ impl State {
         self.pending.prepare(frame.app);
         self.tickets.prepare(frame.app, self.page == Page::Tickets);
         self.mods.prepare(frame.app, self.page == Page::Mods);
+        self.limits.prepare(frame.app);
         match self.page {
             Page::Menu => self.menu.fit(items(frame).len(), MENU_WINDOW),
             Page::Updates => self.updates.prepare(frame.app),
             Page::Settings => return self.take_shrink(frame).or_else(|| self.chooser_prepare(frame)),
-            Page::Log | Page::Debug | Page::Tickets | Page::Mods => {}
+            Page::Log | Page::Debug | Page::Tickets | Page::Mods | Page::Limits => {}
             Page::Diag => self.diag.prepare(frame),
             Page::Clocks => self.clocks.prepare(frame),
         }
@@ -275,6 +293,7 @@ impl State {
             Page::Clocks => self.clocks.controls(),
             Page::Tickets => self.tickets.controls(),
             Page::Mods => self.mods.controls(),
+            Page::Limits => limits::Limits::controls(),
         }
     }
 
@@ -286,13 +305,14 @@ impl State {
         outdated_apps: impl FnOnce() -> Vec<crate::nav::store::OutdatedApp>,
     ) -> Top {
         match self.page {
-            Page::Menu | Page::Tickets | Page::Mods => Self::menu_top(frame, meter),
+            Page::Menu | Page::Tickets | Page::Mods => self.menu_top(frame, meter),
             Page::Updates => self.updates.top(frame, self.defaults, updates, outdated_apps),
             Page::Settings => self.setting_top(frame),
             Page::Log => self.log_top(frame),
             Page::Debug => debug::top(frame),
             Page::Diag => self.diag.top(frame, meter),
             Page::Clocks => self.clocks.top(frame),
+            Page::Limits => self.limits.top(),
         }
     }
 
@@ -307,6 +327,7 @@ impl State {
             Page::Clocks => self.clocks.bottom(frame),
             Page::Tickets => self.tickets.bottom(),
             Page::Mods => self.mods.bottom(),
+            Page::Limits => self.limits.bottom(),
         }
     }
 

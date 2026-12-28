@@ -20,13 +20,14 @@ pub(super) enum Item {
     Pending,
     Tickets,
     Mods,
+    Limits,
     Reboot,
     Off,
     Debug,
 }
 
 /// Every menu row: Updates first, debug last.
-const ITEMS: [Item; 10] = [
+const ITEMS: [Item; 11] = [
     Item::Updates,
     Item::Settings,
     Item::Log,
@@ -34,6 +35,7 @@ const ITEMS: [Item; 10] = [
     Item::Pending,
     Item::Tickets,
     Item::Mods,
+    Item::Limits,
     Item::Reboot,
     Item::Off,
     Item::Debug,
@@ -89,6 +91,10 @@ impl State {
                 self.mods.open();
                 self.page = Page::Mods;
             }
+            Item::Limits => {
+                self.limits.open();
+                self.page = Page::Limits;
+            }
             Item::Notes => return Effect::Notes,
             Item::Debug => self.page = Page::Debug,
         }
@@ -99,9 +105,14 @@ impl State {
     pub(super) fn menu_controls(&self, frame: &Frame) -> Vec<Control> {
         let items = items(frame);
         let label = match items[self.menu.cursor().min(items.len() - 1)] {
-            Item::Updates | Item::Settings | Item::Log | Item::Notes | Item::Tickets | Item::Mods | Item::Debug => {
-                Some(Label::ControlOpen)
-            }
+            Item::Updates
+            | Item::Settings
+            | Item::Log
+            | Item::Notes
+            | Item::Tickets
+            | Item::Mods
+            | Item::Limits
+            | Item::Debug => Some(Label::ControlOpen),
             Item::Pending => self.pending.count().is_some_and(|count| count > 0).then_some(Label::ControlRemove),
             Item::Reboot => Some(Label::ControlReboot),
             Item::Off => Some(Label::ControlPowerOff),
@@ -110,7 +121,7 @@ impl State {
     }
 
     #[optimize(speed)]
-    pub(super) fn menu_top(frame: &Frame, meter: &Meter) -> Top {
+    pub(super) fn menu_top(&self, frame: &Frame, meter: &Meter) -> Top {
         let live = meter.live.as_ref();
         let console = vec![
             Gauge::new(language::text(Label::GaugeModel), frame.status.model.as_str()),
@@ -160,7 +171,8 @@ impl State {
             Some(readings) => meter::power(readings.battery, readings.is_charging, readings.heat),
             None => meter::power(frame.status.battery, frame.status.is_charging, None),
         };
-        let storage = sd.into_iter().chain(nand).chain([power]).collect();
+        let [home, dsiware] = self.limits.gauges();
+        let storage = sd.into_iter().chain(nand).chain([home, dsiware, power]).collect();
         let panels = vec![
             Panel::new(language::text(Label::PanelConsole), console),
             Panel::new(language::text(Label::PanelLoad), load).with_note(clock),
@@ -216,6 +228,10 @@ impl State {
                 ),
                 Item::Mods => {
                     row(language::text(Label::MenuUnusedMods), counted(self.mods.count()), Tone::Muted, Opens::Page)
+                }
+                Item::Limits => {
+                    let (value, tone) = self.limits.menu_row();
+                    row(language::text(Label::MenuHomeLimits), value, tone, Opens::Page)
                 }
                 Item::Reboot => row(language::text(Label::MenuReboot), String::new(), Tone::Muted, Opens::Nothing),
                 Item::Off => row(language::text(Label::MenuPowerOff), String::new(), Tone::Muted, Opens::Nothing),
