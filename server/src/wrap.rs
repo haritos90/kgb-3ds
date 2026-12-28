@@ -6,6 +6,7 @@ pub mod kct;
 pub mod manifest;
 pub mod romfs;
 pub mod smdh;
+pub mod updates;
 
 use std::collections::HashSet;
 use std::hash::BuildHasher;
