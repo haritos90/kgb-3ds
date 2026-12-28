@@ -39,20 +39,18 @@ impl LaunchTarget {
     /// Parses one INI target value, rejecting invalid core keys.
     pub fn parse(value: &str) -> Option<LaunchTarget> {
         let (head, rest) = value.split_once(':').map_or((value, None), |(head, tail)| (head, Some(tail)));
-        match (head, rest) {
-            ("home_icon", None) => Some(LaunchTarget::HomeIcon { core: None }),
-            ("home_icon", Some(core)) if is_valid_core_key(core) => {
-                Some(LaunchTarget::HomeIcon { core: Some(core.into()) })
-            }
-            ("shared_core", None) => Some(LaunchTarget::SharedCoreIcon { core: None }),
-            ("shared_core", Some(core)) if is_valid_core_key(core) => {
-                Some(LaunchTarget::SharedCoreIcon { core: Some(core.into()) })
-            }
-            ("rom_folder", None) => Some(LaunchTarget::RomFolder { core: None }),
-            ("rom_folder", Some(core)) if is_valid_core_key(core) => {
-                Some(LaunchTarget::RomFolder { core: Some(core.into()) })
-            }
-            ("standalone", Some(name)) => StandaloneEmu::parse(name).map(LaunchTarget::Standalone),
+        if head == "standalone" {
+            return StandaloneEmu::parse(rest?).map(LaunchTarget::Standalone);
+        }
+        let core = match rest {
+            None => None,
+            Some(name) if is_valid_core_key(name) => Some(name.into()),
+            Some(_) => return None,
+        };
+        match head {
+            "home_icon" => Some(LaunchTarget::HomeIcon { core }),
+            "shared_core" => Some(LaunchTarget::SharedCoreIcon { core }),
+            "rom_folder" => Some(LaunchTarget::RomFolder { core }),
             _ => None,
         }
     }
@@ -145,10 +143,10 @@ impl Prefs {
         let mut section = Section::None;
         let body = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text);
         for line in body.lines().take(MAX_PARSE_LINES) {
-            if line.chars().any(char::is_control) {
+            if line.chars().any(is_forbidden_line_char) {
                 continue;
             }
-            let trimmed = line.trim();
+            let trimmed = trim_ascii_ws(line);
             if trimmed.is_empty() || trimmed.starts_with(['#', ';']) {
                 continue;
             }
@@ -165,23 +163,23 @@ impl Prefs {
         match section {
             Section::General => {
                 let Some((key, value)) = line.split_once('=') else { return };
-                if key.trim() == "global"
-                    && let Some(mode) = GlobalDefault::parse(value.trim())
+                if trim_ascii_ws(key) == "global"
+                    && let Some(mode) = GlobalDefault::parse(trim_ascii_ws(value))
                 {
                     self.global = mode;
                 }
             }
             Section::Systems => {
                 let Some((key, value)) = line.split_once('=') else { return };
-                if let Some(setting) = SystemOverride::parse(value.trim()) {
-                    self.set_system(key.trim(), setting);
+                if let Some(setting) = SystemOverride::parse(trim_ascii_ws(value)) {
+                    self.set_system(trim_ascii_ws(key), setting);
                 }
             }
             Section::Games => {
                 // Split on last `=` so ROM names may contain `=`.
                 let Some((key, value)) = line.rsplit_once('=') else { return };
-                if let Some(target) = LaunchTarget::parse(value.trim()) {
-                    self.set_game(key.trim(), target);
+                if let Some(target) = LaunchTarget::parse(trim_ascii_ws(value)) {
+                    self.set_game(trim_ascii_ws(key), target);
                 }
             }
             Section::None | Section::Unknown => {}
@@ -196,10 +194,7 @@ impl Prefs {
         out.push('\n');
         if !self.systems.is_empty() {
             out.push_str("\n[systems]\n");
-            let mut entries: Vec<(&str, &SystemOverride)> =
-                self.systems.iter().map(|(key, val)| (key.as_str(), val)).collect();
-            entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
-            for (key, setting) in entries {
+            for (key, setting) in &self.systems {
                 out.push_str(key);
                 out.push_str(" = ");
                 setting.write_to(&mut out);
@@ -208,10 +203,7 @@ impl Prefs {
         }
         if !self.games.is_empty() {
             out.push_str("\n[games]\n");
-            let mut entries: Vec<(&str, &LaunchTarget)> =
-                self.games.iter().map(|(key, val)| (key.as_str(), val)).collect();
-            entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
-            for (key, target) in entries {
+            for (key, target) in &self.games {
                 out.push_str(key);
                 out.push_str(" = ");
                 target.write_to(&mut out);
@@ -226,7 +218,8 @@ impl Prefs {
     }
 
     fn find_system(&self, system_key: &str) -> Option<&SystemOverride> {
-        let at = self.systems.binary_search_by(|(key, _)| key.as_str().cmp(system_key)).ok()?;
+        let key = normalized_system_key(system_key);
+        let at = self.systems.binary_search_by(|(existing, _)| existing.as_str().cmp(key)).ok()?;
         Some(&self.systems[at].1)
     }
 
@@ -234,11 +227,13 @@ impl Prefs {
         if !is_valid_system_key(system_key) || !setting.is_valid() {
             return false;
         }
-        insert_capped(&mut self.systems, system_key.to_string(), setting, MAX_SYSTEM_OVERRIDES)
+        let key = normalized_system_key(system_key);
+        insert_capped(&mut self.systems, key.to_string(), setting, MAX_SYSTEM_OVERRIDES)
     }
 
     pub fn clear_system(&mut self, system_key: &str) -> bool {
-        match self.systems.binary_search_by(|(key, _)| key.as_str().cmp(system_key)) {
+        let key = normalized_system_key(system_key);
+        match self.systems.binary_search_by(|(existing, _)| existing.as_str().cmp(key)) {
             Ok(at) => {
                 self.systems.remove(at);
                 true
@@ -286,10 +281,7 @@ impl Prefs {
         if let Some(target) = rom_path.and_then(|path| self.game(path)) {
             return Some(apply_target(system_key, model, &base, target));
         }
-        let sys_override = self
-            .find_system(system_key)
-            .or_else(|| canonical_system_key(system_key).and_then(|canonical| self.find_system(canonical)));
-        match sys_override {
+        match self.find_system(system_key) {
             Some(SystemOverride::Off) => Some(Plan {
                 mode: InstallMode::Off,
                 core: None,
@@ -327,37 +319,20 @@ fn insert_capped<Value>(entries: &mut Vec<(String, Value)>, key: String, value: 
 }
 
 fn apply_target(system_key: &str, model: ConsoleModel, base: &Plan, target: &LaunchTarget) -> Plan {
-    match target {
-        LaunchTarget::Standalone(emu) => Plan {
-            mode: InstallMode::Standalone(*emu),
-            core: None,
-            achievements: emu.achievements(),
-            support: base.support,
-            required_bios: base.required_bios,
-        },
+    let (mode, core, achievements) = match target {
+        LaunchTarget::Standalone(emu) => (InstallMode::Standalone(*emu), None, emu.achievements()),
         LaunchTarget::HomeIcon { core } | LaunchTarget::SharedCoreIcon { core } | LaunchTarget::RomFolder { core } => {
-            let resolved_core = core
+            let resolved = core
                 .as_ref()
                 .map(|name| Cow::Owned(name.clone()))
                 .or_else(|| fallback_retroarch_core(system_key, model).map(Cow::Borrowed));
-            match resolved_core {
-                Some(core_name) => Plan {
-                    mode: target.install_mode(),
-                    core: Some(core_name),
-                    achievements: Achievements::HardcoreAndSoftcore,
-                    support: base.support,
-                    required_bios: base.required_bios,
-                },
-                None => Plan {
-                    mode: InstallMode::Off,
-                    core: None,
-                    achievements: Achievements::None,
-                    support: base.support,
-                    required_bios: base.required_bios,
-                },
+            match resolved {
+                Some(name) => (target.install_mode(), Some(name), Achievements::HardcoreAndSoftcore),
+                None => (InstallMode::Off, None, Achievements::None),
             }
         }
-    }
+    };
+    Plan { mode, core, achievements, support: base.support, required_bios: base.required_bios }
 }
 
 /// Validates a lowercase ASCII system key.
@@ -378,9 +353,36 @@ pub fn is_valid_core_key(core: &str) -> bool {
         && bytes.iter().all(|&byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
+fn trim_ascii_ws(text: &str) -> &str {
+    text.trim_matches([' ', '\t'])
+}
+
+fn normalized_system_key(key: &str) -> &str {
+    canonical_system_key(key).unwrap_or(key)
+}
+
+fn is_forbidden_format(letter: char) -> bool {
+    matches!(
+        letter,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn is_forbidden_line_char(letter: char) -> bool {
+    (letter.is_control() && letter != '\t') || is_forbidden_format(letter)
+}
+
 /// Normalizes and case-folds a ROM path as a game key.
 pub fn fold_rom_key(rom_path: &str) -> Option<String> {
-    if rom_path.len() > MAX_ROM_KEY_BYTES || rom_path.chars().any(char::is_control) {
+    if rom_path.len() > MAX_ROM_KEY_BYTES
+        || rom_path.chars().any(|letter| letter.is_control() || is_forbidden_format(letter))
+    {
         return None;
     }
     let normalized = paths::normalize(rom_path).filter(|path| path != "/")?;

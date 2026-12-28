@@ -132,3 +132,69 @@ fn resolve_follows_per_game_then_per_system_then_hardware_default() {
     assert_eq!(restored.achievements, Achievements::SoftcoreOnly);
     assert_eq!(prefs.resolve("unknown", None, ConsoleModel::New3ds), None);
 }
+
+#[test]
+fn canonicalizes_system_key_aliases_consistently() {
+    let mut prefs = Prefs::default();
+    assert!(prefs.set_system("a26", SystemOverride::Off));
+    assert_eq!(prefs.system_count(), 1);
+    assert_eq!(prefs.system("a26"), SystemOverride::Off);
+    assert_eq!(prefs.system("a2600"), SystemOverride::Off);
+    assert_eq!(prefs.resolve("a2600", None, ConsoleModel::New3ds).unwrap().mode, InstallMode::Off);
+    assert_eq!(prefs.resolve("a26", None, ConsoleModel::New3ds).unwrap().mode, InstallMode::Off);
+
+    // Updating via canonical key replaces the same single entry.
+    let target = LaunchTarget::HomeIcon { core: Some("stella".into()) };
+    assert!(prefs.set_system("a2600", SystemOverride::Concrete(target.clone())));
+    assert_eq!(prefs.system_count(), 1);
+    assert_eq!(prefs.system("a26"), SystemOverride::Concrete(target));
+    assert!(prefs.clear_system("a26"));
+    assert_eq!(prefs.system_count(), 0);
+    assert_eq!(prefs.resolve("a2600", None, ConsoleModel::New3ds).unwrap().mode, InstallMode::HomeIcon);
+
+    // Parse deduplicates aliases and preserves unknown future keys.
+    let parsed =
+        Prefs::parse("[systems]\na78 = off\na7800 = auto\nmin = off\nsg1000 = off\nfbneo = off\ncoleco = off\n");
+    assert_eq!(parsed.system_count(), 5);
+    assert_eq!(parsed.system("a78"), SystemOverride::Auto);
+    assert_eq!(parsed.system("pokemini"), SystemOverride::Off);
+    assert_eq!(parsed.system("sg"), SystemOverride::Off);
+    assert_eq!(parsed.system("arcade"), SystemOverride::Off);
+    assert_eq!(parsed.system("coleco"), SystemOverride::Off);
+    assert_eq!(Prefs::parse(&parsed.format()), parsed);
+}
+
+#[test]
+fn round_trips_trailing_unicode_whitespace_and_handles_tabs() {
+    let mut prefs = Prefs::default();
+    assert!(prefs.set_game("/roms/gb/Pebble\u{3000}", LaunchTarget::HomeIcon { core: None }));
+    assert!(prefs.set_game("/roms/gb/Lantern\u{00A0}", LaunchTarget::RomFolder { core: Some("gambatte".into()) }));
+    let formatted = prefs.format();
+    assert_eq!(Prefs::parse(&formatted), prefs);
+
+    let tabbed = "\t[general]\t\n\tglobal\t=\trom_folder\t\n\t[systems]\t\n\ta26\t=\toff\t\n\t[games]\t\n\t/roms/gb/Pebble Quest.gb\t=\thome_icon:gambatte\t\n";
+    let parsed = Prefs::parse(tabbed);
+    assert_eq!(parsed.global, GlobalDefault::RomFolder);
+    assert_eq!(parsed.system("a2600"), SystemOverride::Off);
+    assert_eq!(
+        parsed.game("/roms/gb/pebble quest.gb"),
+        Some(&LaunchTarget::HomeIcon { core: Some("gambatte".into()) })
+    );
+    assert_eq!(fold_rom_key("/roms/gb/bad\tname.gb"), None);
+}
+
+#[test]
+fn rejects_unicode_bidi_invisible_format_and_line_separators() {
+    let forbidden = [
+        '\u{061C}', '\u{200B}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{2028}', '\u{2029}', '\u{202A}', '\u{202E}',
+        '\u{2060}', '\u{2066}', '\u{2069}', '\u{00AD}', '\u{FEFF}',
+    ];
+    let mut prefs = Prefs::default();
+    for bad in forbidden {
+        let path = format!("/roms/gb/Pebble{bad}Quest.gb");
+        assert_eq!(fold_rom_key(&path), None, "{bad:?}");
+        assert!(!prefs.set_game(&path, LaunchTarget::HomeIcon { core: None }), "{bad:?}");
+        let ini = format!("[games]\n{path} = home_icon\n");
+        assert_eq!(Prefs::parse(&ini).game_count(), 0, "{bad:?}");
+    }
+}
