@@ -302,10 +302,10 @@ fn a_forwarders_game_code_comes_from_its_files_header_and_goes_with_it() {
 
 #[test]
 fn retro_and_red_viper_titles_cache_runners_and_skip_fake_ds_codes() {
-    let root = fresh("retro-scan");
-    let console = Console::default();
     const OWN: u64 = 0x0004_0000_0931_0100;
     const VB: u64 = 0x0004_0000_0931_0200;
+    let root = fresh("retro-scan");
+    let console = Console::default();
     *console.builds.locked() = vec![build(OWN, Media::Sd, 1), build(VB, Media::Sd, 0)];
     let gb_rom = "/roms/gb/Pocket Lantern.gbc";
     let own_romfs = romfs_image(

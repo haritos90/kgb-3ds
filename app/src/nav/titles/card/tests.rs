@@ -370,6 +370,7 @@ fn a_retro_game_card_shows_its_core_or_a_dash_and_emulated() {
 #[test]
 fn retro_gba_and_red_viper_home_icons_show_their_true_system_and_runner() {
     use server::platform::{CoreInfo, CoreMode, Runner};
+    const GAMBATTE: u64 = 0x0004_0000_0BAC_0100;
     let icon_title = |product: &str, starts: Starts| Title {
         product: product.into(),
         starts: Some(Arc::new(starts)),
@@ -438,7 +439,6 @@ fn retro_gba_and_red_viper_home_icons_show_their_true_system_and_runner() {
     assert_eq!((value(&bare_gba, Attribute::Via), value(&bare_gba, Attribute::Runs)), (dash(), dash()));
 
     // Unmarked GB icon uses an installed core when present.
-    const GAMBATTE: u64 = 0x0004_0000_0BAC_0100;
     let bench = Bench::on_console("card-unmarked-gb", &answered(), Fake::new());
     let gb = icon_title(
         "CTR-H-GB0001",
