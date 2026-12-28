@@ -98,9 +98,11 @@ class After:
         for addr, called in self.direct.items():
             for to in called:
                 callers.setdefault(to, set()).add(addr)
+        # The unwinder comes after the hook, not before it.
+        stops = (*stack_rules.ENDS, *stack_rules.UNWINDER)
         while todo:
             addr = todo.pop()
-            if addr not in found and not self.names[addr].startswith(stack_rules.ENDS):
+            if addr not in found and not self.names[addr].startswith(stops):
                 found.add(addr)
                 todo += callers.get(addr, ())
         return found

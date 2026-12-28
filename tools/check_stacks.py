@@ -277,8 +277,7 @@ def analyze(
         library = libraries.Libraries(funcs, addr_to_name, elf, data)
         followed, both = library.calls, library.calls | library.more
         errors += library.errors
-        # The unwinder comes after the hook, so no way to a panic leads through it.
-        direct = direct_only | {addr: direct_only[addr] | to for addr, to in both.items() if not addr_to_name[addr].startswith(stack_rules.UNWINDER)}
+        direct = direct_only | {addr: direct_only[addr] | to for addr, to in both.items()}
         calls.update({addr: (direct_only if addr in followed else calls)[addr] | to for addr, to in both.items()})
 
     src_main = budgets["Main"]

@@ -224,6 +224,21 @@ class AfterPanic(unittest.TestCase):
     def test_no_way_to_a_panic_leads_through_the_unwinder(self):
         errors, _ = self.verdict(eh=(*BODIES["eh"], f"bl {to('fmt')}"))
         self.assertEqual((errors, self.message), ([], ENTRY + MESSAGE))
+        # Direct calls from the unwinder count after the panic.
+        names = {"other": "unwind_phase2", "debug": "abort", "display": "_exit", "again": "__appExit", "files": "aptExit", "cleanup": "app::plat::power::on_apt"}
+        chain = {
+            "other": ("sub sp, sp, #16", f"bl {to('debug')}"), "debug": ("sub sp, sp, #8", f"bl {to('display')}"),
+            "display": ("sub sp, sp, #8", f"bl {to('again')}"), "again": ("sub sp, sp, #8", f"bl {to('files')}"),
+            "files": ("sub sp, sp, #88", f"bl {to('cleanup')}"), "cleanup": ("sub sp, sp, #900", f"bl {to('fmt')}"),
+            "raise": ("sub sp, sp, #504", f"bl {to('other')}", "blx r3"),
+        }
+        abort_path = 16 + 8 + 8 + 8 + 88 + 900
+        tables, plain = {OTHER_TABLE: ("type_id",), DEBUG: ("type_id",)}, ("type_id",)
+        for resume_frame, expected_std in ((52, ENTRY + 40 + 504 + abort_path), (800, 800 + abort_path)):
+            errors, figures = self.verdict(
+                names, tables=tables, plain=plain, resume=(f"sub sp, sp, #{resume_frame}", f"bl {to('other')}", "blx r3"), **chain,
+            )
+            self.assertEqual((errors, self.message, figures), ([], ENTRY + MESSAGE, (ENTRY + HOOK, expected_std, ENTRY + SCREEN)), resume_frame)
 
     def test_a_name_that_is_gone_or_a_hook_that_is_new_is_told(self):
         for key in ("hub", "hook", "keep", "is_screen", "ctru", "default", "eh", "pr0", "pr1", "pr2", "escaped"):
