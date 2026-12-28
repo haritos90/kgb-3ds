@@ -285,6 +285,7 @@ impl Fs for PausedIndexFs {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
 fn a_stale_concurrent_games_scan_never_wipes_a_fresh_loaded_index() {
     for (name, hide_index) in [("shelf-race-ready", false), ("shelf-race-unindexed", true)] {
         let (fs, root) = card(name);
