@@ -1,5 +1,6 @@
 //! Hardware-aware emulator launch policy and default plans.
 
+pub mod detect;
 mod standalone;
 
 use std::borrow::Cow;

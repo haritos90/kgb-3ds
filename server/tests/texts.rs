@@ -47,6 +47,7 @@ const WIRE_WORDS: &[(&str, &str, &str)] = &[
     ("server/src/titles/launcher.rs", "Homebrew Menu", "a launcher's own name, as its file states it"),
     ("server/src/titles/launcher.rs", "The Pirate Launcher", "an app's own name, as the table writes it"),
     ("server/src/storage/game_card.rs", "Save data", "a folder name in the card's file system"),
+    ("server/src/emu/detect.rs", "/retroarch/cores/savefiles/", "RetroArch core save folder names"),
     ("server/src/install/slot.rs", "only a direct install", "a debug assertion"),
     ("server/src/host/system.rs", "Host", "the computer stand-in's model"),
     ("server/src/x509/handshake.rs", "TLS 1.3", "the context a TLS 1.3 server signs"),
