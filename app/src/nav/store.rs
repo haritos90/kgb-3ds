@@ -106,6 +106,8 @@ struct SectionUi {
     page: Page,
     place: Place,
     opened: Option<Target>,
+    options: Options,
+    details: Details,
     pills: Glide,
     chips: Glide,
 }
@@ -116,6 +118,8 @@ impl SectionUi {
             page: Page::Panel,
             place: Place::default(),
             opened: None,
+            options: Options::default(),
+            details: Details::default(),
             pills: Glide::new(SLIDE, SLIDE_STEP),
             chips: Glide::new(SLIDE, SLIDE_STEP),
         }
@@ -212,6 +216,8 @@ impl State {
         std::mem::swap(&mut self.page, &mut self.other.page);
         std::mem::swap(&mut self.place, &mut self.other.place);
         std::mem::swap(&mut self.opened, &mut self.other.opened);
+        std::mem::swap(&mut self.options, &mut self.other.options);
+        std::mem::swap(&mut self.details, &mut self.other.details);
         std::mem::swap(&mut self.pills, &mut self.other.pills);
         std::mem::swap(&mut self.chips, &mut self.other.chips);
         self.section = section;

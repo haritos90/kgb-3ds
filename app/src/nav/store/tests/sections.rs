@@ -121,3 +121,43 @@ fn both_tabs_keep_their_own_open_pages_independently() {
     bench.tap(Touch::Tab(Tab::Homebrew));
     assert_eq!(grid(&mut bench).cells[0].label, "Store");
 }
+
+#[test]
+fn options_and_details_stay_isolated_across_homebrew_and_store_tabs() {
+    let mut bench = gamed("store-isolated");
+    stock(&bench, &ROWS);
+    relist(&bench, &[app(ANVIL, "2.3.0"), app(EMBER, "4.0.0")]);
+    bench.nav.titles.reload_homebrew();
+    settle(&mut bench);
+    let names = |bench: &mut Bench| -> Vec<String> { menu(bench).rows.rows.into_iter().map(|row| row.name).collect() };
+    // Open Options on both tabs and switch back.
+    bench.press(Key::A);
+    let game_opts = names(&mut bench);
+    assert!(game_opts.iter().any(|name| name == "Add to Play later"));
+    assert!(!game_opts.iter().any(|name| name == "Update all"));
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    list(&mut bench);
+    bench.press(Key::A);
+    let hb_opts = names(&mut bench);
+    assert!(hb_opts.iter().any(|name| name == "Update all"), "{hb_opts:?}");
+    assert!(!hb_opts.iter().any(|name| name == "Add to Play later"));
+    bench.tap(Touch::Tab(Tab::Store));
+    assert_eq!(names(&mut bench), game_opts, "Store Options keeps game actions");
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    assert_eq!(names(&mut bench), hb_opts, "Homebrew Options keeps homebrew actions");
+    // Open Details on both tabs and check scroll.
+    bench.tap(Touch::Tab(Tab::Store));
+    bench.press(Key::A);
+    bench.screens();
+    bench.press(Key::Down);
+    bench.press(Key::Down);
+    let Bottom::Pager(before) = bench.screens().1.body else { panic!("not Store Details") };
+    assert!((before.first, before.shift) > (0, 0), "Store Details scrolled");
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    bench.press(Key::A);
+    let Bottom::Pager(hb_page) = bench.screens().1.body else { panic!("not Homebrew Details") };
+    assert_eq!((hb_page.first, hb_page.shift), (0, 0));
+    bench.tap(Touch::Tab(Tab::Store));
+    let Bottom::Pager(after) = bench.screens().1.body else { panic!("not Store Details") };
+    assert_eq!((after.first, after.shift), (before.first, before.shift), "Store Details keeps scroll");
+}

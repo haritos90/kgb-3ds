@@ -293,7 +293,6 @@ impl State {
                 (self.page, self.opened) = (Page::Panel, None);
                 self.rest_filters();
             } else {
-                (self.other.page, self.other.opened) = (Page::Panel, None);
                 self.other = super::SectionUi::new();
             }
         }
