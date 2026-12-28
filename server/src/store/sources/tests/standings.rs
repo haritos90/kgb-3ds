@@ -386,7 +386,7 @@ fn an_app_one_step_back_is_outdated_whatever_the_scan_tells() {
             let notes = rig.store.noted().unwrap().installed;
             let own = seen(&shop, app.clone(), &[], &notes, &[]).pop().map(|own| (own.standing, own.version));
             let look = found::Look { placed: &found::Placed::default(), rows: &[], releases: &app };
-            let (mut table, _) = NotedApps::read(rig.fs.as_ref(), &app).corrected(Vec::new(), &look);
+            let (mut table, _) = NotedApps::read(rig.fs.as_ref(), &app).corrected(|_| Vec::new(), &look);
             own.or_else(|| table.pop().map(|own| (own.standing, own.version)))
         };
         let current = Some((Standing::Current, Some("v1.0".into())));

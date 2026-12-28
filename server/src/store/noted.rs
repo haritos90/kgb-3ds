@@ -365,15 +365,15 @@ impl NotedApps {
         }
     }
 
-    /// `found` with what notes alone tell, and those ahead.
+    /// Free proofs from `read`, with notes, and those ahead.
     #[optimize(size)]
-    pub fn corrected(&self, mut found: Vec<Installed>, look: &Look<'_>) -> (Vec<Installed>, Vec<usize>) {
+    pub fn corrected(
+        &self,
+        read: impl FnOnce(&dyn Fn(usize, &Proof) -> bool) -> Vec<Installed>,
+        look: &Look<'_>,
+    ) -> (Vec<Installed>, Vec<usize>) {
         let titles = Titles { rows: look.rows, signed: look.releases, times: &self.times };
-        for app in &mut found {
-            let release = app.release;
-            app.proofs.retain(|proof| !self.is_of_another(&titles, release, proof));
-        }
-        found.retain(|app| !app.proofs.is_empty());
+        let found = read(&|release, proof| !self.is_of_another(&titles, release, proof));
         let has_title = |release, mark, id| {
             titles::family(look.rows, id).is_some() && !titles.is_lost(id, (mark, true), Some((look.releases, release)))
         };

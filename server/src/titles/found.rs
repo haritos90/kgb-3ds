@@ -345,13 +345,19 @@ impl Look<'_> {
     }
 }
 
-/// The apps of `releases` that `rows` or the card show.
-pub fn found(placed: &Placed, rows: &[Row], releases: &[Release], shared: &Shared) -> Vec<Installed> {
+/// The apps of `releases` shown by free proofs.
+pub fn found(
+    placed: &Placed,
+    rows: &[Row],
+    releases: &[Release],
+    shared: &Shared,
+    is_free: &dyn Fn(usize, &Proof) -> bool,
+) -> Vec<Installed> {
     let rows: Vec<(&Row, bool)> = rows.iter().map(|row| (row, shared.has(row))).collect();
-    each(placed, &rows, releases, Table::Own, &|_, _| true)
+    each(placed, &rows, releases, Table::Own, is_free)
 }
 
-/// As `found`, for an added store, by free proofs.
+/// As `found`, for an added store.
 pub fn found_added(
     placed: &Placed,
     rows: &[Row],

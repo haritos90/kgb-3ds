@@ -90,12 +90,16 @@ fn placed(fs: &HostFs, releases: &[Release]) -> Placed {
 /// An app's name, its proofs, standing and version.
 type Seen = (&'static str, Vec<Proof>, Standing, Option<&'static str>);
 
+fn all(placed: &Placed, rows: &[Row], releases: &[Release], shared: &Shared) -> Vec<Installed> {
+    found(placed, rows, releases, shared, &|_, _| true)
+}
+
 /// Checks what a card and its scans prove.
 #[track_caller]
 fn assert_found(fs: &HostFs, families: Vec<Family>, files: Vec<HomebrewFile>, firms: &[Firm], expected: &[Seen]) {
     let releases = releases();
     let listed = rows(families, files, firms, &[], &releases, Order::default());
-    let found = found(&placed(fs, &releases), &listed, &releases, &Shared::of(&releases));
+    let found = all(&placed(fs, &releases), &listed, &releases, &Shared::of(&releases));
     let seen = found
         .iter()
         .map(|app| (releases[app.release].name.as_str(), app.proofs.clone(), app.standing, app.version.as_deref()));
@@ -143,7 +147,7 @@ fn of_two_titles_the_outdated_one_tells_the_version() {
     let told = |first: u16, second: u16| {
         let titles = families(vec![title(PADDLE, "Paddle", first), title(PADDLE + (1 << 8), "Paddle", second)]);
         let listed = rows(titles, Vec::new(), &[], &[], &releases, Order::default());
-        let found = found(&placed(&fs, &releases), &listed, &releases, &Shared::of(&releases)).remove(0);
+        let found = all(&placed(&fs, &releases), &listed, &releases, &Shared::of(&releases)).remove(0);
         (found.standing, found.version.unwrap())
     };
     let (newest, older, oldest) = (5 << 10 | 3 << 4, 5 << 10 | 2 << 4, 1 << 10);
@@ -197,7 +201,7 @@ fn seen(
     releases: &[Release],
 ) -> Vec<(usize, Vec<Proof>, bool)> {
     let listed = rows(titles, files, &[], &[], releases, Order::default());
-    let found = found(&placed(fs, releases), &listed, releases, &Shared::of(releases));
+    let found = all(&placed(fs, releases), &listed, releases, &Shared::of(releases));
     found.into_iter().map(|app| (app.release, app.proofs, app.is_shared)).collect()
 }
 
@@ -232,7 +236,7 @@ fn an_app_with_anothers_id_and_number_is_not_told_by_its_title() {
     let stands = |name, version| {
         let listed =
             rows(families(vec![title(PADDLE, name, version)]), Vec::new(), &[], &[], &releases, Order::default());
-        let found = found(&placed(&fs, &releases), &listed, &releases, &Shared::of(&releases));
+        let found = all(&placed(&fs, &releases), &listed, &releases, &Shared::of(&releases));
         found.into_iter().map(|app| (app.release, app.standing, app.version.unwrap_or_default())).collect::<Vec<_>>()
     };
     for name in ["Paddle", "Pad Dle", "Paddle Selector", ""] {
@@ -273,7 +277,7 @@ fn a_launcher_proves_the_one_app_it_names_of_those_naming_its_file() {
         let fs = card(name, &[("/boot.3dsx", LATE), ("/grid.bin", LATE)]);
         std::fs::write(root(name).join("boot.3dsx"), bytes).unwrap();
         let shared = Shared::of(&releases);
-        let found = found(&placed(&fs, &releases), &[], &releases, &shared);
+        let found = all(&placed(&fs, &releases), &[], &releases, &shared);
         found.into_iter().map(|app| (app.release, app.is_shared, app.standing, app.version)).collect::<Vec<_>>()
     };
     let grid = (1, false, Standing::Current, None);
@@ -294,7 +298,7 @@ fn a_launcher_of_no_listed_app_leaves_the_file_to_its_rows() {
     let releases = [release("Start", "v1", &[], &["/boot.3dsx"])];
     let fs = card("launcher-unlisted", &[("/boot.3dsx", LATE)]);
     std::fs::write(root("launcher-unlisted").join("boot.3dsx"), program_by("", "Homebrew Menu v2", 0)).unwrap();
-    let found = found(&placed(&fs, &releases), &[], &releases, &Shared::of(&releases));
+    let found = all(&placed(&fs, &releases), &[], &releases, &Shared::of(&releases));
     assert_eq!(found.iter().map(|app| (app.release, app.is_shared)).collect::<Vec<_>>(), [(0, false)]);
 }
 
@@ -333,7 +337,7 @@ fn readiness(fs: &HostFs, titles: &[Title]) -> Vec<(String, Option<Readiness>)> 
     let mut listed = families(titles.to_vec());
     Programs::read(fs).apply(&mut listed);
     let listed = rows(listed, vec![homebrew("/3ds/Paddle.3dsx", LATE)], &[], &[], &releases, Order::default());
-    let found = found(&placed(fs, &releases), &listed, &releases, &Shared::of(&releases));
+    let found = all(&placed(fs, &releases), &listed, &releases, &Shared::of(&releases));
     found.into_iter().map(|app| (releases[app.release].name.clone(), app.readiness)).collect()
 }
 

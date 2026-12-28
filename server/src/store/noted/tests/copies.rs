@@ -275,6 +275,32 @@ fn the_noted_one_of_two_listed_titles_tells_for_the_app() {
 }
 
 #[test]
+fn a_copy_that_another_app_holds_tells_nothing_of_the_app() {
+    let release = Release { ids: vec![0xF_A001, 0xF_A002], ..listed(None) };
+    for (held, own, says) in [
+        (number(5, 1), number(5, 3), told(Shown::Installed, "5.3.0", Source::Title)),
+        (number(5, 3), number(5, 1), told(Shown::Update, "5.1.0", Source::Title)),
+        (number(5, 3), number(5, 4), told(Shown::Installed, "5.4.0", Source::Title)),
+    ] {
+        let card = Card::new("copies-held", &[]);
+        card.keep(note::Installed { app: "Lumen".into(), ..run(&StoreId::of(LINK).origin(), NEWEST) });
+        let held = Title { installed: Some(LATE), ..paddle(held) };
+        let titles = [held, Title { id: LINKED, installed: Some(LATE), ..paddle(own) }];
+        let apps = card.apps(std::slice::from_ref(&release), &titles).0;
+        assert_eq!(apps.app(0).unwrap().found.unwrap().proofs, [Proof::Title(LINKED)]);
+        assert_eq!(Told::of(&apps, 0), Some(says));
+    }
+    // Nor can a held title speak over a file.
+    let path = "/3ds/Paddle.3dsx";
+    let card = Card::new("copies-held-file", &[(path, EARLY)]);
+    card.keep(note::Installed { app: "Lumen".into(), ..run(&StoreId::of(LINK).origin(), NEWEST) });
+    let held = Title { installed: Some(LATE), ..paddle(number(5, 3)) };
+    let apps = card.apps(&[listed(None)], &[held]).0;
+    assert_eq!(apps.app(0).unwrap().found.unwrap().proofs, [Proof::Scanned(path.into())]);
+    assert_eq!(Told::of(&apps, 0), Some(told(Shown::Update, "", Source::File)));
+}
+
+#[test]
 fn a_payload_beside_the_running_luma_does_not_tell_for_it() {
     let path = "/boot.firm";
     let release = Release { files: vec![path.into()], ..app("Luma3DS", NEWEST.0, NEWEST.1) };

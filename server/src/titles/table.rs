@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::found::{self, Installed, Look, Placed, Shared};
+use super::found::{self, Installed, Look, Placed, Proof, Shared};
 use super::launcher::Launcher;
 use super::ready::Programs;
 use super::rows::Row;
@@ -59,9 +59,9 @@ impl KeptTable {
         Look { placed: &self.placed, rows, releases: &self.releases.releases }
     }
 
-    /// The table's apps on the console, from `rows` and files.
-    pub fn installed(&self, rows: &[Row]) -> Vec<Installed> {
-        found::found(&self.placed, rows, &self.releases.releases, &self.shared)
+    /// The table's apps on the console, from free proofs.
+    pub fn installed(&self, rows: &[Row], is_free: &dyn Fn(usize, &Proof) -> bool) -> Vec<Installed> {
+        found::found(&self.placed, rows, &self.releases.releases, &self.shared, is_free)
     }
 }
 
@@ -96,7 +96,7 @@ mod tests {
     fn a_card_without_a_table_reads_empty() {
         let (_, fs) = card("empty");
         let table = read(&fs, &KeptTable::default());
-        assert!(table.releases.releases.is_empty() && table.installed(&[]).is_empty());
+        assert!(table.releases.releases.is_empty() && table.installed(&[], &|_, _| true).is_empty());
     }
 
     #[test]
@@ -106,12 +106,12 @@ mod tests {
         let write = |path: &str, text: &str| std::fs::write(root.join(&path[1..]), text).unwrap();
         write(RELEASES_FILE, &published(&[relay]));
         let first = read(&fs, &KeptTable::default());
-        assert!(first.installed(&[]).is_empty());
+        assert!(first.installed(&[], &|_, _| true).is_empty());
         write("/relay.nds", "");
         let second = read(&fs, &first);
         assert!(Arc::ptr_eq(&first.releases, &second.releases), "the table is held once");
         assert!(Arc::ptr_eq(&first.shared, &second.shared), "what rows share is counted once");
-        assert_eq!((second.installed(&[]).len(), second.read_at), (1, 100));
+        assert_eq!((second.installed(&[], &|_, _| true).len(), second.read_at), (1, 100));
         write(RELEASES_FILE, &published(&[app("Relay", "v1", ""), app("Paddle", "v1", "")]));
         assert_eq!(read(&fs, &second).releases.releases.len(), 2);
     }
@@ -126,7 +126,7 @@ mod tests {
             (&file).write_all(&program_by("", title, 0)).unwrap();
             file.set_modified(UNIX_EPOCH + Duration::from_hours(1)).unwrap();
         };
-        let version = |table: &KeptTable| table.installed(&[])[0].version.clone();
+        let version = |table: &KeptTable| table.installed(&[], &|_, _| true)[0].version.clone();
         put("Homebrew Menu v1");
         let first = read(&fs, &KeptTable::default());
         assert_eq!(version(&first).as_deref(), Some("v1"));
