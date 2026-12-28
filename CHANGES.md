@@ -2,6 +2,45 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.13
+
+- Store: shows the version an installed app really has, also after you updated it by other means
+- Store: where nothing on the console tells an app's version, the Store, Titles and the web page show the one KGB installed, marked "KGB's record", until something else changes the app
+- Store: an older second copy of an app no longer makes the Store offer the same update again and again
+- Store: asks before an update replaces a title that belongs to another app by now
+- Store: for an app that is on the console twice, shows the version of the copy that needs the update and names that copy
+- Store: after you undo an install of the version you already had, no longer offers that version as an update
+- Server: switching it off, or closing KGB, no longer holds the screens up while connections end
+- Server: when the system refuses the fast socket setup, uploads are no longer held to half a megabyte a second
+- Installs, pages, music and transfers no longer stall in rare cases until KGB is started again
+- Camera: one that hangs costs one second once, not at every HOME, sleep and exit
+- Keyboard: nothing is written, installed or uninstalled while the system keyboard is open; the web page says to close it, and uploads, folders too, go on by themselves afterwards
+- Keyboard: does not open during an uninstall, nor in the middle of a folder copied from a computer
+- Keyboard: updates and clearing that KGB starts by itself wait until the system keyboard has closed
+- Files: a 7z archive that chains three or more methods can no longer crash KGB when opened from the web page
+- Files: a 7z archive that chains more than four methods is refused as unsupported; 7-Zip itself chains two or three
+- Files: a question about a file shortens a long name in the middle, so you see whether it is the .cia or the .sav
+- Files and Titles: a question about renaming a file with a long name shows the old and the new name on rows of their own, with what differs in sight
+- Files, Home and Titles: Options, Convert to CIA and the picture sheet show how a long file name ends
+- Text: the last letter of a full row is no longer cut in the reader, the log, questions and headers
+- Editor: rows with many tabs stay on the page
+- Music: the console can sleep again when the sound hangs while it closes at the end of a list
+- Music: B, pause and the other buttons answer at once while KGB looks past songs that do not play
+- Music: a damaged MP3 ends with a message in the log instead of holding the player; one with a long hole in its data ends at the hole
+- Music: songs joined in one MP3 play through, also with a large cover between them
+- Music: a jump into a damaged part of a FLAC or Ogg song is refused, and the song plays on where it was
+- Music: a FLAC song coded in a way KGB cannot play says "song format not supported" and is no longer called damaged
+- Music: Ogg songs with a large cover start sooner
+- Music: large playlists no longer slow the picker, Options and the playlist's page
+- Music: a large library opens without a stop; its known songs show a moment later than before
+- Music: right after the start, Delete, Rename and Add to playlist can no longer act on another playlist than the one shown
+- Music: a rename that makes the playlists file too large no longer drops songs
+- Music: playlists are read and saved at once also during a long upload
+- Music: when playlists cannot be saved, a message says so once with the reason, such as a full SD card; "Not saved" stays on their screen until they are, and the questions at closing or launch say so too
+- Music: a song moved in a playlist right after the start moves alone
+- Music: playlists made by a newer KGB are left as they are; the Playlists screen says so, and edits are refused with the reason
+- Music: letters that do not show are left out of titles, artists, albums and playlist names
+
 ## 0.39.12
 
 - Keyboard: searches, names, folders and links are typed on KGB's own keys instead of the system keyboard; a list narrows with every letter, and B puts the former search back
