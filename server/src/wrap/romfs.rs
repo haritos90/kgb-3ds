@@ -1,4 +1,4 @@
-//! Deterministic IVFC Level 0-3 RomFS builder for Way A wrappers.
+//! Deterministic IVFC Level 0-3 RomFS builder for game wrappers.
 
 use std::io;
 
@@ -39,8 +39,24 @@ pub struct RomFsImage {
     pub data_offset: usize,
 }
 
-fn align_up(value: usize, align: usize) -> usize {
-    value.div_ceil(align) * align
+fn invalid() -> io::Error {
+    Failure::InvalidData.invalid()
+}
+
+fn align_up(value: usize, align: usize) -> io::Result<usize> {
+    value.checked_next_multiple_of(align).ok_or_else(invalid)
+}
+
+fn add(left: usize, right: usize) -> io::Result<usize> {
+    left.checked_add(right).ok_or_else(invalid)
+}
+
+fn mul(left: usize, right: usize) -> io::Result<usize> {
+    left.checked_mul(right).ok_or_else(invalid)
+}
+
+fn to_u32(value: usize) -> io::Result<u32> {
+    u32::try_from(value).map_err(|_| invalid())
 }
 
 /// Validates an SD path and formats `/path.txt` (`sd:/...\n`).
@@ -58,7 +74,7 @@ pub fn format_path_txt(rom_path: &str) -> io::Result<String> {
     Ok(format!("{SD_PREFIX}{rom_path}\n"))
 }
 
-/// Formats `/kgb-core.txt` metadata for Way A updates.
+/// Formats `/kgb-core.txt` metadata for core wrapper updates.
 pub fn format_kgb_core_txt(core: &str, core_ver: u16, ra_rev: &str, core_rev: &str) -> io::Result<String> {
     if !is_valid_key(core) || core_ver == 0 || !is_valid_rev(ra_rev) || !is_valid_rev(core_rev) {
         return Err(Failure::InvalidData.invalid());
@@ -103,7 +119,7 @@ fn put_u64(buf: &mut [u8], at: usize, value: u64) {
 /// Builds Level 3 RomFS payload containing root-level sorted `files`.
 fn build_level3(files: &[(&str, &[u8])]) -> io::Result<Vec<u8>> {
     let mut sorted: Vec<(&str, &[u8])> = files.to_vec();
-    sorted.sort_by(|left, right| left.0.cmp(right.0));
+    sorted.sort_unstable_by(|left, right| left.0.cmp(right.0));
     for (i, (name, _)) in sorted.iter().enumerate() {
         if !paths::is_valid_name(name) || sorted.get(i + 1).is_some_and(|(next, _)| next == name) {
             return Err(Failure::InvalidPath.invalid());
@@ -113,34 +129,39 @@ fn build_level3(files: &[(&str, &[u8])]) -> io::Result<Vec<u8>> {
     let names_utf16: Vec<Vec<u16>> = sorted.iter().map(|(name, _)| name.encode_utf16().collect()).collect();
     let dir_buckets = hash_bucket_count(1);
     let file_buckets = hash_bucket_count(sorted.len());
-    let dir_hash_bytes = dir_buckets * 4;
-    let file_hash_bytes = file_buckets * 4;
-    let file_table_bytes: usize = names_utf16.iter().map(|units| FILE_ENTRY_BYTES + align_up(units.len() * 2, 4)).sum();
+    let dir_hash_bytes = mul(dir_buckets, 4)?;
+    let file_hash_bytes = mul(file_buckets, 4)?;
+    let mut file_table_bytes = 0usize;
+    for units in &names_utf16 {
+        let entry_len = add(FILE_ENTRY_BYTES, align_up(mul(units.len(), 2)?, 4)?)?;
+        file_table_bytes = add(file_table_bytes, entry_len)?;
+    }
 
     let dir_hash_at = ROMFS_HEADER_BYTES;
-    let dir_table_at = dir_hash_at + dir_hash_bytes;
-    let file_hash_at = dir_table_at + DIR_ENTRY_BYTES;
-    let file_table_at = file_hash_at + file_hash_bytes;
-    let data_at = align_up(file_table_at + file_table_bytes, 16);
+    let dir_table_at = add(dir_hash_at, dir_hash_bytes)?;
+    let file_hash_at = add(dir_table_at, DIR_ENTRY_BYTES)?;
+    let file_table_at = add(file_hash_at, file_hash_bytes)?;
+    let data_at = align_up(add(file_table_at, file_table_bytes)?, 16)?;
 
     let mut data_len = 0usize;
     for (_, payload) in &sorted {
         if !payload.is_empty() {
-            data_len = align_up(data_len, 16) + payload.len();
+            data_len = add(align_up(data_len, 16)?, payload.len())?;
         }
     }
 
-    let mut out = vec![0u8; data_at + data_len];
-    put_u32(&mut out, 0x00, ROMFS_HEADER_BYTES as u32);
-    put_u32(&mut out, 0x04, dir_hash_at as u32);
-    put_u32(&mut out, 0x08, dir_hash_bytes as u32);
-    put_u32(&mut out, 0x0C, dir_table_at as u32);
-    put_u32(&mut out, 0x10, DIR_ENTRY_BYTES as u32);
-    put_u32(&mut out, 0x14, file_hash_at as u32);
-    put_u32(&mut out, 0x18, file_hash_bytes as u32);
-    put_u32(&mut out, 0x1C, file_table_at as u32);
-    put_u32(&mut out, 0x20, file_table_bytes as u32);
-    put_u32(&mut out, 0x24, data_at as u32);
+    let total_len = add(data_at, data_len)?;
+    let mut out = vec![0u8; total_len];
+    put_u32(&mut out, 0x00, to_u32(ROMFS_HEADER_BYTES)?);
+    put_u32(&mut out, 0x04, to_u32(dir_hash_at)?);
+    put_u32(&mut out, 0x08, to_u32(dir_hash_bytes)?);
+    put_u32(&mut out, 0x0C, to_u32(dir_table_at)?);
+    put_u32(&mut out, 0x10, to_u32(DIR_ENTRY_BYTES)?);
+    put_u32(&mut out, 0x14, to_u32(file_hash_at)?);
+    put_u32(&mut out, 0x18, to_u32(file_hash_bytes)?);
+    put_u32(&mut out, 0x1C, to_u32(file_table_at)?);
+    put_u32(&mut out, 0x20, to_u32(file_table_bytes)?);
+    put_u32(&mut out, 0x24, to_u32(data_at)?);
 
     // Initialize hash buckets to UNUSED_ENTRY.
     for i in 0..dir_buckets {
@@ -165,18 +186,18 @@ fn build_level3(files: &[(&str, &[u8])]) -> io::Result<Vec<u8>> {
     let mut entry_off = 0usize;
     let mut data_off = 0usize;
     for (i, ((_, payload), units)) in sorted.iter().zip(&names_utf16).enumerate() {
-        let name_bytes = units.len() * 2;
-        let entry_len = FILE_ENTRY_BYTES + align_up(name_bytes, 4);
-        let sibling = if i + 1 < sorted.len() { (entry_off + entry_len) as u32 } else { UNUSED_ENTRY };
+        let name_bytes = mul(units.len(), 2)?;
+        let entry_len = add(FILE_ENTRY_BYTES, align_up(name_bytes, 4)?)?;
+        let sibling = if i + 1 < sorted.len() { to_u32(add(entry_off, entry_len)?)? } else { UNUSED_ENTRY };
         let bucket = (path_hash(0, units) as usize) % file_buckets;
         let bucket_at = file_hash_at + bucket * 4;
         let prev_head = u32_le(&out, bucket_at).unwrap_or(UNUSED_ENTRY);
-        put_u32(&mut out, bucket_at, entry_off as u32);
+        put_u32(&mut out, bucket_at, to_u32(entry_off)?);
 
         let payload_off = if payload.is_empty() {
             0
         } else {
-            data_off = align_up(data_off, 16);
+            data_off = align_up(data_off, 16)?;
             let start = data_off;
             out[data_at + start..data_at + start + payload.len()].copy_from_slice(payload);
             data_off += payload.len();
@@ -189,7 +210,7 @@ fn build_level3(files: &[(&str, &[u8])]) -> io::Result<Vec<u8>> {
         put_u64(&mut out, at + 8, payload_off as u64);
         put_u64(&mut out, at + 16, payload.len() as u64);
         put_u32(&mut out, at + 24, prev_head);
-        put_u32(&mut out, at + 28, name_bytes as u32);
+        put_u32(&mut out, at + 28, to_u32(name_bytes)?);
         for (unit_idx, unit) in units.iter().enumerate() {
             let dst = at + FILE_ENTRY_BYTES + unit_idx * 2;
             out[dst..dst + 2].copy_from_slice(&unit.to_le_bytes());
@@ -212,20 +233,21 @@ fn hash_blocks(src: &[u8], dst: &mut [u8]) {
 pub fn build(files: &[(&str, &[u8])]) -> io::Result<RomFsImage> {
     let level3 = build_level3(files)?;
     let l3_size = level3.len();
-    let l3_aligned = align_up(l3_size.max(1), BLOCK_SIZE);
-    let l2_size = (l3_aligned / BLOCK_SIZE) * SHA256_BYTES;
-    let l2_aligned = align_up(l2_size, BLOCK_SIZE);
-    let l1_size = (l2_aligned / BLOCK_SIZE) * SHA256_BYTES;
-    let l1_aligned = align_up(l1_size, BLOCK_SIZE);
-    let master_hash_size = (l1_aligned / BLOCK_SIZE) * SHA256_BYTES;
-    let l0_size = MASTER_HASH_AT + master_hash_size;
-    let l0_aligned = align_up(l0_size, BLOCK_SIZE);
+    let l3_aligned = align_up(l3_size.max(1), BLOCK_SIZE)?;
+    let l2_size = mul(l3_aligned / BLOCK_SIZE, SHA256_BYTES)?;
+    let l2_aligned = align_up(l2_size, BLOCK_SIZE)?;
+    let l1_size = mul(l2_aligned / BLOCK_SIZE, SHA256_BYTES)?;
+    let l1_aligned = align_up(l1_size, BLOCK_SIZE)?;
+    let master_hash_size = mul(l1_aligned / BLOCK_SIZE, SHA256_BYTES)?;
+    let l0_size = add(MASTER_HASH_AT, master_hash_size)?;
+    let l0_aligned = align_up(l0_size, BLOCK_SIZE)?;
+    let hash_region_bytes = to_u32(align_up(l0_size, MEDIA_UNIT)?)?;
 
     // Physical order matches makerom: L0, L3 (data), L1, L2.
     let phys_l3 = l0_aligned;
-    let phys_l1 = phys_l3 + l3_aligned;
-    let phys_l2 = phys_l1 + l1_aligned;
-    let total = phys_l2 + l2_aligned;
+    let phys_l1 = add(phys_l3, l3_aligned)?;
+    let phys_l2 = add(phys_l1, l1_aligned)?;
+    let total = add(phys_l2, l2_aligned)?;
 
     let mut out = vec![0u8; total];
     out[phys_l3..phys_l3 + l3_size].copy_from_slice(&level3);
@@ -233,17 +255,17 @@ pub fn build(files: &[(&str, &[u8])]) -> io::Result<RomFsImage> {
     // Populate IVFC header.
     out[0..4].copy_from_slice(IVFC_MAGIC);
     put_u32(&mut out, 0x04, IVFC_ID);
-    put_u32(&mut out, 0x08, master_hash_size as u32);
+    put_u32(&mut out, 0x08, to_u32(master_hash_size)?);
     put_u64(&mut out, 0x0C, 0);
     put_u64(&mut out, 0x14, l1_size as u64);
     put_u32(&mut out, 0x1C, BLOCK_LOG2);
     put_u64(&mut out, 0x24, l1_aligned as u64);
     put_u64(&mut out, 0x2C, l2_size as u64);
     put_u32(&mut out, 0x34, BLOCK_LOG2);
-    put_u64(&mut out, 0x3C, (l1_aligned + l2_aligned) as u64);
+    put_u64(&mut out, 0x3C, add(l1_aligned, l2_aligned)? as u64);
     put_u64(&mut out, 0x44, l3_size as u64);
     put_u32(&mut out, 0x4C, BLOCK_LOG2);
-    put_u32(&mut out, 0x54, IVFC_HEADER_BYTES as u32);
+    put_u32(&mut out, 0x54, to_u32(IVFC_HEADER_BYTES)?);
 
     // Compute bottom-up IVFC SHA-256 hash levels.
     let (before_l2, l2_slice) = out.split_at_mut(phys_l2);
@@ -255,10 +277,10 @@ pub fn build(files: &[(&str, &[u8])]) -> io::Result<RomFsImage> {
     hash_blocks(&out[phys_l1..phys_l1 + l1_aligned], &mut master);
     out[MASTER_HASH_AT..MASTER_HASH_AT + master_hash_size].copy_from_slice(&master);
 
-    Ok(RomFsImage { bytes: out, hash_region_bytes: align_up(l0_size, MEDIA_UNIT) as u32, data_offset: phys_l3 })
+    Ok(RomFsImage { bytes: out, hash_region_bytes, data_offset: phys_l3 })
 }
 
-/// Builds Way A RomFS with path and core files.
+/// Builds core wrapper RomFS with path and core files.
 pub fn build_for_game(
     rom_path: &str,
     core: &str,
@@ -357,5 +379,11 @@ mod tests {
             std::str::from_utf8(&buf).unwrap(),
             "schema=1\ncore=gambatte\ncore_ver=2\nra=25c2945\ncore_rev=c0d68b5\nmode=own\n"
         );
+
+        // Checked alignment fails closed on overflow.
+        assert!(align_up(usize::MAX, BLOCK_SIZE).is_err());
+        let a = build(&[("path.txt", b"a"), ("kgb-core.txt", b"b")]).unwrap();
+        let b = build(&[("kgb-core.txt", b"b"), ("path.txt", b"a")]).unwrap();
+        assert_eq!(a, b);
     }
 }

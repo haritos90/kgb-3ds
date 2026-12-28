@@ -3,7 +3,8 @@
 use std::io;
 
 use super::kct::{
-    FLAG_BLZ_COMPRESSED, FLAG_HAS_EXHEADER_ACDESC, FLAG_NEW_3DS_ONLY, KNOWN_FLAGS, Kct, is_valid_key, is_valid_license,
+    EXHEADER_BYTES, FLAG_BLZ_COMPRESSED, FLAG_HAS_EXHEADER_ACDESC, FLAG_NEW_3DS_ONLY, HEADER_BYTES, KNOWN_FLAGS, Kct,
+    MAX_CODE_BLZ_BYTES, MAX_CODE_RAW_BYTES, META_MAX_BYTES, META_MIN_BYTES, is_valid_key, is_valid_license,
     is_valid_rev, parse_hex32, parse_systems,
 };
 use crate::failure::Failure;
@@ -48,11 +49,20 @@ fn unreadable() -> io::Error {
     Failure::PublishedUnreadable.invalid()
 }
 
+fn parse_decimal<T: std::str::FromStr>(text: &str) -> io::Result<T> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(unreadable());
+    }
+    text.parse().map_err(|_| unreadable())
+}
+
 fn parse_flags(text: &str) -> io::Result<u32> {
     let parsed = match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        Some(hex) if !hex.is_empty() => u32::from_str_radix(hex, 16).map_err(|_| unreadable())?,
+        Some(hex) if !hex.is_empty() && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
+            u32::from_str_radix(hex, 16).map_err(|_| unreadable())?
+        }
         Some(_) => return Err(unreadable()),
-        None => text.parse().map_err(|_| unreadable())?,
+        None => parse_decimal(text)?,
     };
     if (parsed & !KNOWN_FLAGS) != 0 || (parsed & REQUIRED_FLAGS) != REQUIRED_FLAGS {
         return Err(unreadable());
@@ -65,8 +75,9 @@ fn is_safe_kct_name(name: &str) -> bool {
         return false;
     };
     !stem.is_empty()
+        && !stem.starts_with('.')
+        && !name.contains("..")
         && stem.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-        && !stem.contains("..")
 }
 
 #[derive(Default)]
@@ -100,8 +111,8 @@ fn parse_extra(text: &str) -> io::Result<Extra> {
         match key {
             "path" if is_safe_kct_name(value) => set_once(&mut extra.path, value.to_string())?,
             "code_blz_bytes" => {
-                let bytes: u32 = value.parse().map_err(|_| unreadable())?;
-                if bytes == 0 {
+                let bytes: u32 = parse_decimal(value)?;
+                if !(1..=MAX_CODE_BLZ_BYTES).contains(&bytes) {
                     return Err(unreadable());
                 }
                 set_once(&mut extra.code_blz_bytes, bytes)?;
@@ -127,14 +138,20 @@ fn parse_core_row(cols: &[&str; COLUMNS]) -> io::Result<CoreEntry> {
         return Err(unreadable());
     }
     let kct_sha256 = parse_hex32(cols[2]).map_err(|_| unreadable())?;
-    let raw_bytes: u32 = cols[3].parse().map_err(|_| unreadable())?;
-    let packed_bytes: u64 = cols[4].parse().map_err(|_| unreadable())?;
-    let core_ver: u16 = cols[5].parse().map_err(|_| unreadable())?;
+    let raw_bytes: u32 = parse_decimal(cols[3])?;
+    let packed_bytes: u64 = parse_decimal(cols[4])?;
+    let core_ver: u16 = parse_decimal(cols[5])?;
     let flags = parse_flags(cols[6])?;
-    if raw_bytes == 0 || packed_bytes == 0 || core_ver == 0 {
+    if !(1..=MAX_CODE_RAW_BYTES).contains(&raw_bytes) || core_ver == 0 {
         return Err(unreadable());
     }
     let extra = parse_extra(cols[7])?;
+    let code_blz_bytes = extra.code_blz_bytes.ok_or_else(unreadable)?;
+    let min_packed = (HEADER_BYTES + META_MIN_BYTES + EXHEADER_BYTES) as u64 + u64::from(code_blz_bytes);
+    let max_packed = (HEADER_BYTES + META_MAX_BYTES + EXHEADER_BYTES) as u64 + u64::from(code_blz_bytes);
+    if !(min_packed..=max_packed).contains(&packed_bytes) {
+        return Err(unreadable());
+    }
     let o3ds_ok = extra.o3ds_ok.ok_or_else(unreadable)?;
     let new_3ds_only = flags & FLAG_NEW_3DS_ONLY != 0;
     if o3ds_ok == new_3ds_only {
@@ -148,7 +165,7 @@ fn parse_core_row(cols: &[&str; COLUMNS]) -> io::Result<CoreEntry> {
         core_ver,
         flags,
         path: extra.path.ok_or_else(unreadable)?,
-        code_blz_bytes: extra.code_blz_bytes.ok_or_else(unreadable)?,
+        code_blz_bytes,
         code_sha256: extra.code_sha256.ok_or_else(unreadable)?,
         exheader_sha256: extra.exheader_sha256.ok_or_else(unreadable)?,
         ra_rev: extra.ra_rev.ok_or_else(unreadable)?,
@@ -189,14 +206,14 @@ impl MetaRows {
         }
         match cols[1] {
             "schema_version" => {
-                let version: u32 = cols[2].parse().map_err(|_| unreadable())?;
+                let version: u32 = parse_decimal(cols[2])?;
                 if version != SCHEMA_VERSION || !cols[7].is_empty() {
                     return Err(unreadable());
                 }
                 set_once(&mut self.schema_version, version)
             }
             "signed_at" => {
-                let stamp: u64 = cols[2].parse().map_err(|_| unreadable())?;
+                let stamp: u64 = parse_decimal(cols[2])?;
                 if stamp == 0 || !cols[7].is_empty() {
                     return Err(unreadable());
                 }

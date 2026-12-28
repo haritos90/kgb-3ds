@@ -178,5 +178,20 @@ mod tests {
 
         let small = icon(&built, IconSize::Small).unwrap();
         assert_eq!(small[0], 16 << 11);
+
+        // SMP surrogate pairs never split at unit limits.
+        let boundary = format!("{}😀", "a".repeat(62));
+        let all_emoji = "😀".repeat(40);
+        let smp = build(&Spec {
+            short_title: &boundary,
+            long_title: &all_emoji,
+            publisher: &all_emoji,
+            new_3ds_only: false,
+            icon: &pixels,
+        });
+        let smp_details = details(&smp, 1).unwrap();
+        assert_eq!(smp_details.short_name, "a".repeat(62));
+        assert_eq!(smp_details.publisher, "😀".repeat(31));
+        assert_eq!(smp_details.long_name, "😀".repeat(40));
     }
 }

@@ -1,4 +1,4 @@
-//! Compact 2D CBMD banner builder for Way A wrappers.
+//! Compact 2D CBMD banner builder for self-contained game wrappers.
 
 mod cgfx;
 

@@ -23,7 +23,7 @@ fn sample_tsv() -> String {
          meta\tsigned_at\t1700000000\t0\t0\t0\t0\t\n\
          meta\tra_rev\t25c29457b6d21076e1c79d9b3b07d63945a24301\t0\t0\t0\t0\tpatches={patches}\n\
          core\tgambatte\t{kct_sha}\t5558272\t3066034\t2\t0x0011\tpath=gambatte.kct;code_blz_bytes=3063492;code_sha256={code_sha};exheader_sha256={exh_sha};ra_rev=25c29457b6d21076e1c79d9b3b07d63945a24301;core_rev=c0d68b5558324305da54bd5d1a31af66c4b0bf5a;license=GPL-2.0;o3ds_ok=1;systems=gb,gbc\n\
-         core\tsnes9x\t{core2_kct}\t6000000\t3200000\t1\t0x0013\tpath=snes9x.kct;code_blz_bytes=3190000;code_sha256={code_sha};exheader_sha256={exh_sha};ra_rev=25c29457b6d21076e1c79d9b3b07d63945a24301;core_rev=abcdef1234567890abcdef1234567890abcdef12;license=Non-commercial;o3ds_ok=0;systems=snes\n"
+         core\tsnes9x\t{core2_kct}\t6000000\t3192500\t1\t0x0013\tpath=snes9x.kct;code_blz_bytes=3190000;code_sha256={code_sha};exheader_sha256={exh_sha};ra_rev=25c29457b6d21076e1c79d9b3b07d63945a24301;core_rev=abcdef1234567890abcdef1234567890abcdef12;license=Non-commercial;o3ds_ok=0;systems=snes\n"
     )
 }
 
@@ -114,4 +114,26 @@ fn rejects_malformed_rows_schema_versions_traversal_and_flag_mismatches() {
     let new3ds_mismatch =
         base.replace("0x0011", &format!("{:#06x}", FLAG_BLZ_COMPRESSED | FLAG_NEW_3DS_ONLY | FLAG_HAS_EXHEADER_ACDESC));
     assert!(Manifest::parse(&new3ds_mismatch).is_err());
+
+    // Reject dotfiles, signs, invalid packed sizes, and huge code.
+    let strict_cases = [
+        base.replace("path=gambatte.kct", "path=..kct"),
+        base.replace("path=gambatte.kct", "path=.hidden.kct"),
+        base.replace("path=gambatte.kct", "path=a..b.kct"),
+        base.replace("0x0011", "0x+0011"),
+        base.replace("0x0011", "+17"),
+        base.replace("\t2\t0x0011", "\t+2\t0x0011"),
+        base.replace("\t5558272\t", "\t+5558272\t"),
+        base.replace("\t3066034\t", "\t+3066034\t"),
+        base.replace("code_blz_bytes=3063492", "code_blz_bytes=+3063492"),
+        base.replace("schema_version\t1", "schema_version\t+1"),
+        base.replace("signed_at\t1700000000", "signed_at\t+1700000000"),
+        base.replace("\t3066034\t", "\t1\t"),
+        base.replace("\t3066034\t", "\t9999999\t"),
+        base.replace("\t5558272\t", "\t67108865\t"),
+        base.replace("code_blz_bytes=3063492", "code_blz_bytes=33554433").replace("\t3066034\t", "\t33556999\t"),
+    ];
+    for bad in strict_cases {
+        assert!(Manifest::parse(&bad).is_err(), "{bad}");
+    }
 }
