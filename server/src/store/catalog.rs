@@ -1,9 +1,11 @@
 //! Multi-platform Store catalog directory and discovery helpers.
 
+pub mod bookmarks;
 pub mod query;
 pub mod retro;
 pub mod shots;
 
+pub use bookmarks::{BookmarkError, BookmarkKey, Bookmarks, MAX_BOOKMARKS};
 pub use query::{CatalogEntry, CatalogView, Query, ShelfId, ShelfKind, ShelfSummary, StoreSort, available_shelves};
 pub use retro::{MAX_RETRO_PACKED_BYTES, MAX_RETRO_RAW_BYTES, MAX_RETRO_ROWS, RetroRow, RetroTable};
 pub use shots::{
