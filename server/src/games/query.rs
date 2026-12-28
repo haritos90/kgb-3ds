@@ -6,8 +6,8 @@ use std::{io, vec};
 use lang::search::{FOLD_GROWTH, SEARCH_CHARS, Terms};
 
 use super::index::{
-    Catalogue, EDITION_BYTES, Edition, FACTS_AT, FACTS_BYTES, Head, Loaded, PLACE_BYTES, Place, RANK_BYTES, changed,
-    section,
+    Catalogue, EDITION_BYTES, Edition, FACTS_AT, FACTS_BYTES, Head, Loaded, PLACE_BYTES, Place, RANK_BYTES, Source,
+    changed, section,
 };
 use super::lookup::Lines;
 use super::marks::{RowMarks, RowSet};
@@ -15,7 +15,6 @@ use super::row::{Filter, REGION_FREE, region_number};
 use super::scan::{Piece, lines};
 use super::{CHUNK_BYTES, Game, Presence, Query, REGIONS_FIRST, Sort};
 use crate::bytes::{u16_le, u32_le};
-use crate::card::read_exact_at;
 use crate::failure::Failure;
 use crate::platform::{FileRead, Fs};
 
@@ -91,12 +90,12 @@ impl Catalogue {
     ) -> io::Result<Matches> {
         marks.check(self)?;
         let mut index = self.open(fs)?;
-        self.run_on(index.as_mut(), (query, older), marks, scratch)
+        self.run_on(&mut Source::File(index.as_mut()), (query, older), marks, scratch)
     }
 
     pub(super) fn run_on(
         &self,
-        index: &mut dyn FileRead,
+        index: &mut Source<'_>,
         (query, older): (&Query, Option<&Matches>),
         marks: &RowMarks,
         scratch: &mut Scratch,
@@ -139,12 +138,12 @@ impl Loaded {
     ) -> io::Result<Matches> {
         let catalogue = self.catalogue();
         let mut scratch = Scratch::new(catalogue.rows(), &query.text);
-        catalogue.run_on(&mut self.reader(), (query, older), marks, &mut scratch)
+        catalogue.run_on(&mut self.source(), (query, older), marks, &mut scratch)
     }
 }
 
 /// Keeps the rows whose packed facts pass `filter`.
-fn keep_by_facts(index: &mut dyn FileRead, head: Head, filter: Filter, scratch: &mut Scratch) -> io::Result<()> {
+fn keep_by_facts(index: &mut Source<'_>, head: Head, filter: Filter, scratch: &mut Scratch) -> io::Result<()> {
     let Scratch { chunk, kept, .. } = scratch;
     section(index, FACTS_AT, head.rows(), FACTS_BYTES, chunk, |row, record| {
         if u32_le(record, 0).is_some_and(|facts| filter.keeps(facts)) {
@@ -154,7 +153,7 @@ fn keep_by_facts(index: &mut dyn FileRead, head: Head, filter: Filter, scratch: 
 }
 
 /// Drops the kept rows whose texts lack a word.
-fn keep_by_texts(index: &mut dyn FileRead, head: Head, scratch: &mut Scratch) -> io::Result<()> {
+fn keep_by_texts(index: &mut Source<'_>, head: Head, scratch: &mut Scratch) -> io::Result<()> {
     let Scratch { chunk, kept, terms } = scratch;
     let mut row = 0;
     lines(
@@ -182,7 +181,7 @@ fn regions_shown(first: Option<&str>) -> [Option<u8>; 2 + REGIONS_FIRST.len()] {
 
 /// Of each game's kept copies, leaves the one to show.
 fn one_per_game(
-    index: &mut dyn FileRead,
+    index: &mut Source<'_>,
     head: Head,
     regions: &[Option<u8>],
     marks: &RowMarks,
@@ -218,7 +217,7 @@ fn one_per_game(
 }
 
 /// The kept rows in the order of `sort`.
-fn ordered(index: &mut dyn FileRead, head: Head, sort: Sort, scratch: &mut Scratch) -> io::Result<Vec<u16>> {
+fn ordered(index: &mut Source<'_>, head: Head, sort: Sort, scratch: &mut Scratch) -> io::Result<Vec<u16>> {
     let Scratch { chunk, kept, .. } = scratch;
     let count = kept.len();
     let mut rows: Vec<u16> = Vec::new();
@@ -325,14 +324,14 @@ impl Matches {
             return Ok(Reading { files: None, rows: Vec::new().into_iter() });
         }
         marks.check(&self.catalogue)?;
-        let index: Box<dyn FileRead> = match loaded.filter(|loaded| loaded.catalogue() == self.catalogue) {
+        let index = match loaded.filter(|loaded| loaded.catalogue() == self.catalogue) {
             Some(loaded) => {
                 if !loaded.is_table_fresh(fs)? {
                     return Err(changed());
                 }
-                Box::new(loaded.reader())
+                Held::Loaded(loaded.clone())
             }
-            None => self.catalogue.open(fs)?,
+            None => Held::File(self.catalogue.open(fs)?),
         };
         let files = Files { index, table: Lines::open(fs, self.catalogue.head)? };
         let marked = |row: &u16| {
@@ -344,9 +343,15 @@ impl Matches {
     }
 }
 
+/// An open index file, or bytes held.
+enum Held {
+    File(Box<dyn FileRead>),
+    Loaded(Arc<Loaded>),
+}
+
 /// The index and the table, open.
 struct Files {
-    index: Box<dyn FileRead>,
+    index: Held,
     table: Lines,
 }
 
@@ -354,7 +359,10 @@ impl Files {
     fn game(&mut self, row: u16) -> io::Result<Game> {
         let mut record = [0; PLACE_BYTES];
         let at = self.table.head().places_at() + (usize::from(row) * PLACE_BYTES) as u64;
-        read_exact_at(self.index.as_mut(), at, &mut record)?;
+        match &mut self.index {
+            Held::File(file) => Source::File(file.as_mut()).read_exact(at, &mut record)?,
+            Held::Loaded(loaded) => loaded.source().read_exact(at, &mut record)?,
+        }
         self.table.game(Place::of_bytes(&record).ok_or_else(changed)?)
     }
 }

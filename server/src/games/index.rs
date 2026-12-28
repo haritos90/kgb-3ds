@@ -1,7 +1,6 @@
 //! The index file: facts, places, orders, groups and texts.
 
 use std::io;
-use std::sync::Arc;
 
 use lang::search::FOLD_GROWTH;
 
@@ -228,7 +227,7 @@ impl Edition {
 
 /// Bytes `at..at + length` of `file`, chunk by chunk.
 fn stream(
-    file: &mut dyn FileRead,
+    file: &mut Source<'_>,
     at: u64,
     length: u64,
     chunk: &mut [u8],
@@ -237,7 +236,7 @@ fn stream(
     let (mut done, most) = (0, chunk.len() as u64);
     while done < length {
         let bytes = &mut chunk[..(length - done).min(most) as usize];
-        read_exact_at(file, at + done, bytes)?;
+        file.read_exact(at + done, bytes)?;
         each(done, bytes);
         done += bytes.len() as u64;
     }
@@ -246,7 +245,7 @@ fn stream(
 
 /// Each `width`-byte record of a section, numbered from 0.
 pub(super) fn section(
-    file: &mut dyn FileRead,
+    file: &mut Source<'_>,
     at: u64,
     count: usize,
     width: usize,
@@ -352,20 +351,36 @@ pub struct Loaded {
     bytes: Vec<u8>,
 }
 
-/// A `FileRead` over a loaded index in memory.
-pub(super) struct Slice(Arc<Loaded>);
+/// Where index bytes are read from: card file or memory.
+pub(super) enum Source<'a> {
+    File(&'a mut dyn FileRead),
+    Bytes(&'a [u8]),
+}
 
-impl FileRead for Slice {
-    fn size(&self) -> u64 {
-        self.0.bytes.len() as u64
+impl Source<'_> {
+    pub(super) fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Source::File(file) => file.read_at(offset, buffer),
+            Source::Bytes(bytes) => {
+                let at = usize::try_from(offset).unwrap_or(bytes.len()).min(bytes.len());
+                let take = buffer.len().min(bytes.len() - at);
+                buffer[..take].copy_from_slice(&bytes[at..at + take]);
+                Ok(take)
+            }
+        }
     }
 
-    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-        let bytes = &self.0.bytes;
-        let at = usize::try_from(offset).unwrap_or(bytes.len()).min(bytes.len());
-        let take = buffer.len().min(bytes.len() - at);
-        buffer[..take].copy_from_slice(&bytes[at..at + take]);
-        Ok(take)
+    pub(super) fn read_exact(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<()> {
+        match self {
+            Source::File(file) => read_exact_at(*file, offset, buffer),
+            Source::Bytes(bytes) => {
+                let at = usize::try_from(offset).ok().filter(|at| *at <= bytes.len());
+                let slice = at.and_then(|at| bytes.get(at..at.checked_add(buffer.len())?));
+                let Some(slice) = slice else { return Err(io::ErrorKind::UnexpectedEof.into()) };
+                buffer.copy_from_slice(slice);
+                Ok(())
+            }
+        }
     }
 }
 
@@ -384,8 +399,8 @@ impl Loaded {
         Ok(Stamp::of_table(fs)? == Some(self.catalogue.head.table))
     }
 
-    pub(super) fn reader(self: &Arc<Loaded>) -> Slice {
-        Slice(self.clone())
+    pub(super) fn source(&self) -> Source<'_> {
+        Source::Bytes(&self.bytes)
     }
 }
 
@@ -417,7 +432,7 @@ fn found(fs: &dyn Fs, is_sound: fn(&mut dyn FileRead, Head) -> io::Result<bool>)
 /// Whether the index ends in the sum of its bytes.
 fn is_whole(file: &mut dyn FileRead, head: Head) -> io::Result<bool> {
     let mut sum = crc32fast::Hasher::new();
-    stream(file, 0, head.sum_at(), &mut vec![0; CHUNK_BYTES], |_, bytes| sum.update(bytes))?;
+    stream(&mut Source::File(file), 0, head.sum_at(), &mut vec![0; CHUNK_BYTES], |_, bytes| sum.update(bytes))?;
     let mut stored = [0; SUM_BYTES];
     read_exact_at(file, head.sum_at(), &mut stored)?;
     Ok(sum.finalize() == u32::from_le_bytes(stored))

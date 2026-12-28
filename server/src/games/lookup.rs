@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::index::{Catalogue, Head, PLACE_BYTES, Place, changed, section};
+use super::index::{Catalogue, Head, PLACE_BYTES, Place, Source, changed, section};
 use super::row::Row;
 use super::{CHUNK_BYTES, Game, LINE_MAX_BYTES, TitleIds, scan};
 use crate::card::read_exact_at;
@@ -51,7 +51,7 @@ fn by_index(fs: &dyn Fs, catalogue: &Catalogue, ids: &TitleIds) -> io::Result<Ve
     let mut places: Vec<Place> = Vec::new();
     let mut chunk = vec![0; CHUNK_BYTES];
     let at = catalogue.head.places_at();
-    section(index.as_mut(), at, catalogue.rows(), PLACE_BYTES, &mut chunk, |_, record| {
+    section(&mut Source::File(index.as_mut()), at, catalogue.rows(), PLACE_BYTES, &mut chunk, |_, record| {
         let place = Place::of_bytes(record).filter(|place| ids.contains(place.id));
         if let Some(place) = place.filter(|place| !places.iter().any(|kept| kept.id == place.id)) {
             places.push(place);

@@ -2,6 +2,7 @@
 
 use std::io;
 
+use super::index::Source;
 use super::row::{Columns, Row};
 use super::{LINE_MAX_BYTES, ROWS_MAX};
 use crate::failure::Failure;
@@ -30,7 +31,7 @@ pub(super) enum Piece<'a> {
 /// Each line of `span` via `chunk`; `seen` gets every byte.
 #[optimize(speed)]
 pub(super) fn lines(
-    file: &mut dyn FileRead,
+    file: &mut Source<'_>,
     span: Span,
     chunk: &mut [u8],
     mut seen: impl FnMut(&[u8]),
@@ -99,7 +100,7 @@ pub(super) fn rows(
     let mut columns: Option<Columns> = None;
     let (mut rows, mut skipped) = (0u32, 0u32);
     let whole = Span { start: 0, end: file.size(), longest: LINE_MAX_BYTES };
-    lines(file, whole, chunk, seen, |piece| {
+    lines(&mut Source::File(file), whole, chunk, seen, |piece| {
         let placed = match (piece, columns) {
             (Piece::Skipped, None) => return Err(unreadable()),
             (Piece::Line { bytes, .. }, None) => {
