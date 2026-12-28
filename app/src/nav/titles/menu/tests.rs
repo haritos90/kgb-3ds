@@ -94,7 +94,7 @@ fn ended(state: &State) -> server::state::FinishedJob {
 #[test]
 fn only_a_3dsx_menu_ends_with_delete() {
     let file = Listed::File { file: Arc::default(), news: News::default() };
-    let rom = Listed::Rom { rom: Arc::new(Rom::default()), icons: Arc::default() };
+    let rom = Listed::Rom { rom: Arc::new(Rom::default()) };
     let firm = Listed::Firm { firm: Arc::new(Firm::File(FirmFile::default())), news: News::default() };
     let title = Listed::Title { family: Arc::default(), news: News::default() };
     assert!(rows_of(file) == [Row::Launch, Row::ShowInFiles, Row::Properties, Row::Delete]);

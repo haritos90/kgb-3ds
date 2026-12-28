@@ -36,7 +36,6 @@ const ICON: u64 = 0x0004_0000_0FF4_0001;
 const HOMEBREW_CODE: &str = "CTR-P-CTAP";
 const KART_PATH: &str = "/roms/nds/Dash Karts DS (Europe).nds";
 const KART_CODE: &str = "ADKE";
-const KART: &str = "Dash Karts DS";
 
 /// The games table's rows for the listed titles above.
 const ROWS: [&str; 5] = [
@@ -259,9 +258,9 @@ fn a_files_unread_attributes_show_the_dash() {
     let bench = Bench::on_console("card-files", &answered(), Fake::new());
     let (frame, titles, news) = (Frame::new(&bench.app, &bench.view), &bench.nav.titles, News::default());
     let rom = |kind, path: &str| Rom { kind, path: path.into(), code: "AMCE".into(), ..Rom::default() };
-    let ds = titles.rom_card(&frame, &rom(RomKind::Ds, KART_PATH), &[]);
-    let gba = titles.rom_card(&frame, &rom(RomKind::Gba, "/gba/Green Gem.gba"), &[]);
-    let retro = titles.rom_card(&frame, &rom(RomKind::Retro(System::Snes), "/roms/snes/Sky Racer.sfc"), &[]);
+    let ds = titles.rom_card(&frame, &rom(RomKind::Ds, KART_PATH));
+    let gba = titles.rom_card(&frame, &rom(RomKind::Gba, "/gba/Green Gem.gba"));
+    let retro = titles.rom_card(&frame, &rom(RomKind::Retro(System::Snes), "/roms/snes/Sky Racer.sfc"));
     let firm = Firm::File(FirmFile { path: "/firm/Tool.firm".into(), ..FirmFile::default() });
     let firm = titles.firm_card(&frame, &firm, &news, Recorded::default());
     let luma = titles.firm_card(&frame, &Firm::Luma(Luma::default()), &news, Recorded::default());
@@ -285,7 +284,7 @@ fn a_files_unread_attributes_show_the_dash() {
 fn a_gba_file_runs_natively_through_open_agb_firm_once_it_is_on_the_card() {
     let mut bench = Bench::on_console("card-gba-file", &answered(), Fake::new());
     let gba = Rom { kind: RomKind::Gba, path: "/gba/Green Gem.gba".into(), ..Rom::default() };
-    let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &gba, &[]);
+    let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &gba);
     let firm = |name: &str| Firm::File(FirmFile { path: format!("/luma/payloads/{name}"), ..FirmFile::default() });
     bench.nav.titles.cached.firms = vec![firm("GodMode9.firm")];
     assert_eq!((value(&card(&bench), Attribute::Via), value(&card(&bench), Attribute::Runs)), (dash(), dash()));
@@ -300,27 +299,23 @@ fn a_homebrew_ds_file_says_so_on_the_ds_card() {
     let bench = Bench::on_console("card-ds-homebrew", &answered(), Fake::new());
     let homebrew =
         Rom { kind: RomKind::Ds, is_homebrew: true, path: "/roms/nds/Starfield.nds".into(), ..Rom::default() };
-    let card = bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &homebrew, &[]);
+    let card = bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &homebrew);
     assert_eq!(card.card, CardType::Ds);
     assert_eq!(value(&card, Attribute::Type), words(Label::TitleTypeHomebrew, Tone::Plain));
 }
 
 #[test]
-fn a_ds_file_names_twlmenu_once_launch_finds_it_installed_else_its_home_icon() {
+fn a_ds_file_names_twlmenu_once_launch_finds_it_installed() {
     let mut bench = Bench::on_console("card-ds-file", &answered(), Fake::new());
     let kart = Rom { kind: RomKind::Ds, path: KART_PATH.into(), ..Rom::default() };
-    let via = |bench: &Bench, icons: &[String]| {
-        value(&bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &kart, icons), Attribute::Via)
-    };
-    let icons = [KART.to_string()];
-    let bootstrap = words(Label::ViaNdsBootstrap, Tone::Plain);
-    assert_eq!((via(&bench, &[]), via(&bench, &icons)), (dash(), bootstrap.clone()));
+    let via =
+        |bench: &Bench| value(&bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &kart), Attribute::Via);
+    assert_eq!(via(&bench), dash());
     // Its files alone: Launch refuses, so the card names none.
     bench.nav.titles.cached.sourced = vec![Sourced { title: TWILIGHT_TITLE, ..Sourced::default() }];
-    assert_eq!((via(&bench, &[]), via(&bench, &icons)), (dash(), bootstrap));
+    assert_eq!(via(&bench), dash());
     installed(&bench, &[TWILIGHT_TITLE]);
-    let twlmenu = words(Label::ViaTwlMenu, Tone::Plain);
-    assert_eq!((via(&bench, &[]), via(&bench, &icons)), (twlmenu.clone(), twlmenu));
+    assert_eq!(via(&bench), words(Label::ViaTwlMenu, Tone::Plain));
 }
 
 #[test]
@@ -348,7 +343,7 @@ fn a_retro_game_card_shows_its_core_or_a_dash_and_emulated() {
     const GEARBOY: u64 = 0x0004_0000_0BAC_D400;
     let bench = Bench::on_console("card-retro-file", &answered(), Fake::new());
     let sgb = Rom { kind: RomKind::Retro(System::Gb), path: "/roms/gb/Pocket Hero.sgb".into(), ..Rom::default() };
-    let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &sgb, &[]);
+    let card = |bench: &Bench| bench.nav.titles.rom_card(&Frame::new(&bench.app, &bench.view), &sgb);
     let bare = card(&bench);
     assert_eq!(bare.card, CardType::Older);
     assert_eq!(value(&bare, Attribute::Type), words(Label::TitleTypeRetroGame, Tone::Plain));

@@ -6,7 +6,7 @@ use server::retroarch::System;
 use server::roms::{Rom, RomKind};
 use server::titles::title_type::TitleType;
 use ui::Label;
-use ui::model::{Attribute, Badge, CardType, CellValue, FactGroup, Pair, TitleDetail, TitleRow, Tone};
+use ui::model::{Attribute, Badge, CardType, CellValue, FactGroup, TitleDetail, TitleRow, Tone};
 
 use super::card::{self, Offer};
 use super::panel::{Look, NONE, fact};
@@ -71,12 +71,11 @@ impl State {
         self.cached.firms.iter().any(firm::is_agb_firm)
     }
 
-    /// `rom`'s launcher or core when installed, else its HOME icon's.
-    fn rom_via(&self, frame: &Frame, rom: &Rom, icons: &[String]) -> CellValue {
+    /// `rom`'s launcher or core when installed.
+    fn rom_via(&self, frame: &Frame, rom: &Rom) -> CellValue {
         match rom.kind {
             RomKind::Gba => self.has_agb_firm().then_some(Label::ViaOpenAgbFirm).map_or_else(card::dash, card::said),
-            RomKind::Ds if has_ds_launcher(frame) => card::said(Label::ViaTwlMenu),
-            RomKind::Ds => (!icons.is_empty()).then_some(Label::ViaNdsBootstrap).map_or_else(card::dash, card::said),
+            RomKind::Ds => has_ds_launcher(frame).then_some(Label::ViaTwlMenu).map_or_else(card::dash, card::said),
             RomKind::Retro(system) => frame
                 .app
                 .plat
@@ -89,8 +88,8 @@ impl State {
     }
 
     /// A game file: what its header, banner and launcher tell.
-    pub(super) fn rom_card(&self, frame: &Frame, rom: &Rom, icons: &[String]) -> TitleDetail {
-        let via = self.rom_via(frame, rom, icons);
+    pub(super) fn rom_card(&self, frame: &Frame, rom: &Rom) -> TitleDetail {
+        let via = self.rom_via(frame, rom);
         // open_agb_firm uses GBA hardware; DS runs natively; older systems emulate.
         let (card, runs) = match rom.kind {
             RomKind::Gba => (CardType::Gba, (via != card::dash()).then_some(Label::RunsNative)),
@@ -109,13 +108,8 @@ impl State {
     }
 }
 
-/// The forwarder titles that start the game, as one fact.
-fn home_icons(icons: &[String]) -> Vec<Pair> {
-    (!icons.is_empty()).then(|| fact(Label::FactHomeIcon, facts::listed(icons))).into_iter().collect()
-}
-
-/// Banner and header names, the file, save and icons.
-pub(super) fn rom_groups(frame: &Frame, rom: &Rom, icons: &[String]) -> Vec<FactGroup> {
+/// Banner and header names, the file and its save.
+pub(super) fn rom_groups(frame: &Frame, rom: &Rom) -> Vec<FactGroup> {
     if let Some(system) = system(rom) {
         return retro_groups(frame, rom, language::string(system.name()));
     }
@@ -132,16 +126,13 @@ pub(super) fn rom_groups(frame: &Frame, rom: &Rom, icons: &[String]) -> Vec<Fact
         fact(Label::FactGameCode, or_none(&rom.code)),
         fact(Label::FactRegion, or_none(&region(rom))),
     ];
-    let package: Vec<Pair> = [
+    let package = vec![
         fact(Label::FactFile, rom.path.clone()),
         fact(Label::FactSize, language::size(rom.size)),
         fact(Label::FactModified, moment(frame, rom.written)),
         fact(Label::FactSaveData, save_size(rom, language::size)),
         fact(Label::FactSaveFile, rom.save.as_ref().map_or_else(|| NONE.to_string(), |save| save.path.clone())),
-    ]
-    .into_iter()
-    .chain(home_icons(icons))
-    .collect();
+    ];
     vec![
         group(Label::GroupTitle, names.chain(header).collect()),
         flagged(group(Label::GroupPackage, package), &[(Label::FactModified, rom.written)]),

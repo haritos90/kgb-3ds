@@ -83,7 +83,7 @@ fn reason(failure: Failure) -> String {
 fn launch_is_the_first_row_of_every_kind_and_acts_where_it_can() {
     let launch = language::string(Label::TitleLaunch);
     let file = || Listed::File { file: Arc::default(), news: News::default() };
-    let ds_game = || Listed::Rom { rom: Arc::new(Rom::default()), icons: Arc::default() };
+    let ds_game = || Listed::Rom { rom: Arc::new(Rom::default()) };
     let kinds = [
         ("title", game(GAME, Media::Sd)),
         ("card", game(GAME, Media::GameCard)),
@@ -99,7 +99,7 @@ fn launch_is_the_first_row_of_every_kind_and_acts_where_it_can() {
 #[test]
 fn launch_is_dimmed_with_the_failures_own_words_where_it_cannot_start() {
     let launch = language::string(Label::TitleLaunch);
-    let rom = |rom: Rom| Listed::Rom { rom: Arc::new(rom), icons: Arc::default() };
+    let rom = |rom: Rom| Listed::Rom { rom: Arc::new(rom) };
     let family = Listed::Title { family: Arc::default(), news: News::default() };
     let cases = [
         ("the app's own title", game(OWN, Media::Sd), Failure::AlreadyRunning),
@@ -148,7 +148,7 @@ fn the_other_rows_follow_launch_in_their_old_order() {
     let firm_file = firm(Firm::File(FirmFile::default()));
     assert_eq!(names(firm_file), text(&[launch, files, details]));
     assert_eq!(names(firm(Firm::Luma(Luma::default()))), text(&[launch, Label::TitleGamePatching, details]));
-    let rom = |kind| Listed::Rom { rom: Arc::new(Rom { kind, ..Rom::default() }), icons: Arc::default() };
+    let rom = |kind| Listed::Rom { rom: Arc::new(Rom { kind, ..Rom::default() }) };
     let uninstall = Label::TitleUninstall;
     for kind in [RomKind::Ds, RomKind::Gba] {
         assert_eq!(names(rom(kind)), text(&[launch, files, details, uninstall]), "{kind:?}");

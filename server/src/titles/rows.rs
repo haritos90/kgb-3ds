@@ -118,11 +118,9 @@ pub enum Row {
         firm: Arc<Firm>,
         news: News,
     },
-    /// A DS or GBA game file.
+    /// A DS, GBA or older system's game file.
     Rom {
         rom: Arc<Rom>,
-        /// Names of the forwarder titles that start it.
-        icons: Arc<[String]>,
     },
 }
 
@@ -318,11 +316,8 @@ pub fn rows(
             family.starts().and_then(Starts::card_path).is_some_and(|path| paths::is_same(&rom.path, path))
         })
     };
-    let rom_rows: Vec<Row> = roms
-        .iter()
-        .filter(|rom| !is_started(rom))
-        .map(|rom| Row::Rom { rom: Arc::clone(rom), icons: Arc::default() })
-        .collect();
+    let rom_rows: Vec<Row> =
+        roms.iter().filter(|rom| !is_started(rom)).map(|rom| Row::Rom { rom: Arc::clone(rom) }).collect();
     let titles = families.into_iter().zip(app_news).map(|(family, news)| Row::Title { family: Arc::new(family), news });
     let files = files.into_iter().zip(file_news).map(|(file, news)| Row::File { file: Arc::new(file), news });
     let mut listed: Vec<Row> = titles.chain(files).chain(firm_rows).chain(rom_rows).collect();

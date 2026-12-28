@@ -388,9 +388,9 @@ impl State {
             Row::Title { family, news } => self.family_groups(frame, family, news, read),
             Row::File { file, news } => self.file_groups(frame, file, news, read),
             Row::Firm { firm, news } => self.firm_groups(frame, firm, news),
-            Row::Rom { rom, icons } => {
+            Row::Rom { rom } => {
                 let started = retroarch::starts(rom).then(|| self.played.started(&rom.path, frame.settings.date));
-                rom::rom_groups(frame, rom, icons).into_iter().chain(started).collect()
+                rom::rom_groups(frame, rom).into_iter().chain(started).collect()
             }
             Row::Section { .. } => Vec::new(),
         };

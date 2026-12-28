@@ -297,7 +297,7 @@ impl State {
             Row::Title { family, news } => Some(self.family_card(frame, family, news, record)),
             Row::File { file, news } => Some(self.file_card(frame, file, news, record)),
             Row::Firm { firm, news } => Some(self.firm_card(frame, firm, news, record)),
-            Row::Rom { rom, icons } => Some(self.rom_card(frame, rom, icons)),
+            Row::Rom { rom } => Some(self.rom_card(frame, rom)),
         }
     }
 

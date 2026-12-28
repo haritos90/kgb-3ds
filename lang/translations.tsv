@@ -211,7 +211,6 @@ prompt_icons_break	BODY	520	74	{} HOME Menu icon will stop working|{} HOME Menu 
 prompt_icons_unread	BODY	260	37	HOME Menu icons not checked yet
 fact_starts	SMALL	60	10	Starts
 fact_game_missing	SMALL	60	10	Missing
-fact_home_icon	SMALL	60	10	HOME icon
 storage_list	BOLD	200	27	Storage
 storage_sd	BOLD	110	15	SD card
 storage_ctr_nand	BOLD	110	15	CTR NAND

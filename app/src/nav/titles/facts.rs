@@ -40,7 +40,7 @@ fn flag_label(flag: Flag) -> Label {
 }
 
 /// Items joined by commas; a dash for none.
-pub(super) fn listed(items: &[String]) -> String {
+fn listed(items: &[String]) -> String {
     if items.is_empty() { NONE.to_string() } else { language::current().join(Label::ListPair, items) }
 }
 
