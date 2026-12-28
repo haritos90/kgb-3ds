@@ -121,6 +121,7 @@ const META: [Meta; 8] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StandaloneEmu {
     RedViper,
+    /// Updated v2.x fork; legacy v1.30 shares 0x3849 without RA.
     Snes9x3ds,
     TemperPce,
     VirtuaNes,

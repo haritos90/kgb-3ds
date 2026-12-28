@@ -88,9 +88,14 @@ fn computes_verified_save_paths_for_retroarch_and_standalone_targets() {
         Some("/mGBA/forwarders/Bramble Way.sav")
     );
 
-    // Dynamic, arcade, internal, VC, and malformed paths return None.
+    // Dynamic, arcade, non-saving cores, FDS, and bad paths return None.
     assert_eq!(save_path_for("/roms/n64/Hollow Vale.z64", &SaveTarget::Standalone(StandaloneEmu::DaedalusX64)), None);
     assert_eq!(save_path_for("/roms/arcade/pebble.zip", &SaveTarget::RetroArch("fbneo")), None);
+    for core in ["stella2014", "stella", "handy", "bluemsx"] {
+        assert_eq!(save_path_for("/roms/a26/Pebble.bin", &SaveTarget::RetroArch(core)), None, "{core}");
+    }
+    assert_eq!(save_path_for("/roms/nes/Disk.fds", &SaveTarget::Standalone(StandaloneEmu::VirtuaNes)), None);
+    assert_eq!(save_path_for("/roms/nes/Disk.FDS", &SaveTarget::Standalone(StandaloneEmu::VirtuaNes)), None);
     assert_eq!(save_path_for("/roms/gb/Pebble Quest.gb", &SaveTarget::VirtualConsole), None);
     assert_eq!(save_path_for("/roms/gb/Pebble Quest.gb", &SaveTarget::Internal), None);
     assert_eq!(save_path_for("/roms/gb/Pebble Quest.gb", &SaveTarget::Unknown), None);
@@ -100,6 +105,13 @@ fn computes_verified_save_paths_for_retroarch_and_standalone_targets() {
     );
     assert_eq!(save_path_for("/../bad.gb", &SaveTarget::RetroArch("gambatte")), None);
     assert_eq!(save_path_for("/", &SaveTarget::RetroArch("gambatte")), None);
+
+    // Synthesized save names exceeding 255 UTF-16 units return None.
+    let long_md = format!("/roms/md/{}.md", "a".repeat(252));
+    assert_eq!(save_path_for(&long_md, &SaveTarget::Standalone(StandaloneEmu::PicoDrive3ds)), None);
+    assert_eq!(save_path_for(&long_md, &SaveTarget::RetroArch("genesis_plus_gx")), None);
+    let max_ok = format!("/roms/md/{}.md", "a".repeat(250));
+    assert!(save_path_for(&max_ok, &SaveTarget::Standalone(StandaloneEmu::PicoDrive3ds)).is_some());
 
     // Plan helper bridges policy plans to save paths.
     let plan = default_plan("snes", ConsoleModel::Old3ds, GlobalDefault::HomeIcon).unwrap();
@@ -120,14 +132,27 @@ fn save_migration_allows_only_verified_raw_sram_pairs() {
 
     let gambatte = SaveTarget::RetroArch("gambatte");
     let gameyob = SaveTarget::Standalone(StandaloneEmu::GameYob);
-    assert!(can_migrate_save(&gambatte, &gameyob));
-    assert!(can_migrate_save(&gameyob, &gambatte));
+    assert!(!can_migrate_save(&gambatte, &gameyob));
+    assert!(!can_migrate_save(&gameyob, &gambatte));
+    assert!(!can_migrate_save(&SaveTarget::RetroArch("gearboy"), &gameyob));
+    assert!(can_migrate_save(&gameyob, &gameyob));
 
     let fceumm = SaveTarget::RetroArch("fceumm");
     let quicknes = SaveTarget::RetroArch("quicknes");
     let virtuanes = SaveTarget::Standalone(StandaloneEmu::VirtuaNes);
     assert!(can_migrate_save(&fceumm, &quicknes));
-    assert!(can_migrate_save(&fceumm, &virtuanes));
+    assert!(!can_migrate_save(&fceumm, &virtuanes));
+    assert!(can_migrate_save(&virtuanes, &virtuanes));
+    assert!(can_migrate_save_for("/roms/nes/Lantern Field.nes", &fceumm, &virtuanes));
+    assert!(can_migrate_save_for("/roms/nes/Lantern Field.nes", &virtuanes, &quicknes));
+    assert!(!can_migrate_save_for("/roms/nes/Disk.fds", &fceumm, &virtuanes));
+    assert!(!can_migrate_save_for("/roms/nes/Disk.fds", &virtuanes, &virtuanes));
+
+    // Cores with libretro_saves = "false" never report migratable SRAM.
+    assert!(!can_migrate_save(&SaveTarget::RetroArch("stella2014"), &SaveTarget::RetroArch("stella")));
+    assert!(!can_migrate_save(&SaveTarget::RetroArch("stella2014"), &SaveTarget::RetroArch("stella2014")));
+    assert!(!can_migrate_save(&SaveTarget::RetroArch("handy"), &SaveTarget::RetroArch("handy")));
+    assert!(!can_migrate_save(&SaveTarget::RetroArch("bluemsx"), &SaveTarget::RetroArch("bluemsx")));
 
     let rv_sd = SaveTarget::Standalone(StandaloneEmu::RedViper);
     let rv_fwd = SaveTarget::StandaloneForwarder(StandaloneEmu::RedViper);

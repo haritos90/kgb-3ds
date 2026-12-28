@@ -95,20 +95,22 @@ fn retroarch_save_dir(core: &str) -> Option<&'static str> {
         "mednafen_ngp" => Some("/retroarch/cores/savefiles/Beetle NeoPop"),
         "race" => Some("/retroarch/cores/savefiles/RACE"),
         "mednafen_wswan" => Some("/retroarch/cores/savefiles/Beetle WonderSwan"),
-        "stella2014" => Some("/retroarch/cores/savefiles/Stella 2014"),
-        "stella" => Some("/retroarch/cores/savefiles/Stella"),
         "prosystem" => Some("/retroarch/cores/savefiles/ProSystem"),
-        "handy" => Some("/retroarch/cores/savefiles/Handy"),
         "pokemini" => Some("/retroarch/cores/savefiles/PokeMini"),
-        "bluemsx" => Some("/retroarch/cores/savefiles/blueMSX"),
         _ => None,
     }
 }
 
 fn apply_save_rule(normalized: &str, stem: &str, rule: SaveRule) -> Option<String> {
     match rule {
-        SaveRule::FixedDir { dir, ext } => Some(paths::join(dir, &format!("{stem}.{ext}"))),
-        SaveRule::BesideRom { ext } => Some(paths::join(paths::parent(normalized), &format!("{stem}.{ext}"))),
+        SaveRule::FixedDir { dir, ext } => {
+            let file = format!("{stem}.{ext}");
+            paths::fits(&file).then(|| paths::join(dir, &file))
+        }
+        SaveRule::BesideRom { ext } => {
+            let file = format!("{stem}.{ext}");
+            paths::fits(&file).then(|| paths::join(paths::parent(normalized), &file))
+        }
         SaveRule::DynamicFolder { .. } => None,
     }
 }
@@ -116,12 +118,18 @@ fn apply_save_rule(normalized: &str, stem: &str, rule: SaveRule) -> Option<Strin
 /// Computes the expected save path for `rom_path` and `target`.
 pub fn save_path_for(rom_path: &str, target: &SaveTarget<'_>) -> Option<String> {
     let normalized = paths::normalize(rom_path).filter(|path| path != "/")?;
-    let stem = paths::stem(paths::name(&normalized));
+    let name = paths::name(&normalized);
+    let stem = paths::stem(name);
     if stem.is_empty() {
         return None;
     }
     match *target {
-        SaveTarget::RetroArch(core) => Some(paths::join(retroarch_save_dir(core)?, &format!("{stem}.srm"))),
+        SaveTarget::RetroArch(core) => {
+            let dir = retroarch_save_dir(core)?;
+            let file = format!("{stem}.srm");
+            paths::fits(&file).then(|| paths::join(dir, &file))
+        }
+        SaveTarget::Standalone(StandaloneEmu::VirtuaNes) if paths::has_extension(name, &["fds"]) => None,
         SaveTarget::Standalone(emu) => apply_save_rule(&normalized, stem, emu.save_rule()),
         SaveTarget::StandaloneForwarder(emu) => apply_save_rule(&normalized, stem, emu.forwarder_save_rule()?),
         SaveTarget::VirtualConsole | SaveTarget::Internal | SaveTarget::Unknown => None,
@@ -137,7 +145,6 @@ enum RawFormat<'a> {
     NesSram,
     RedViperRam,
     GenPlusGxSram,
-    StellaSram,
     RetroArchCore(&'a str),
     StandaloneOnly(StandaloneEmu),
 }
@@ -146,22 +153,22 @@ fn raw_format<'a>(target: &SaveTarget<'a>) -> Option<RawFormat<'a>> {
     match *target {
         SaveTarget::RetroArch("snes9x2010" | "snes9x2005" | "snes9x2005_plus" | "snes9x2002" | "snes9x")
         | SaveTarget::Standalone(StandaloneEmu::Snes9x3ds) => Some(RawFormat::SnesSram),
-        SaveTarget::RetroArch("gambatte" | "gearboy" | "tgbdual" | "doublecherrygb")
-        | SaveTarget::Standalone(StandaloneEmu::GameYob) => Some(RawFormat::GbSram),
+        SaveTarget::RetroArch("gambatte" | "gearboy" | "tgbdual" | "doublecherrygb") => Some(RawFormat::GbSram),
         SaveTarget::RetroArch("mgba")
         | SaveTarget::Standalone(StandaloneEmu::Mgba)
         | SaveTarget::StandaloneForwarder(StandaloneEmu::Mgba) => Some(RawFormat::MgbaSave),
-        SaveTarget::RetroArch("fceumm" | "nestopia" | "quicknes")
-        | SaveTarget::Standalone(StandaloneEmu::VirtuaNes) => Some(RawFormat::NesSram),
+        SaveTarget::RetroArch("fceumm" | "nestopia" | "quicknes") => Some(RawFormat::NesSram),
         SaveTarget::Standalone(StandaloneEmu::RedViper) | SaveTarget::StandaloneForwarder(StandaloneEmu::RedViper) => {
             Some(RawFormat::RedViperRam)
         }
         SaveTarget::RetroArch("genesis_plus_gx" | "genesis_plus_gx_wide") => Some(RawFormat::GenPlusGxSram),
-        SaveTarget::RetroArch("stella2014" | "stella") => Some(RawFormat::StellaSram),
         SaveTarget::RetroArch(core) if retroarch_save_dir(core).is_some() => Some(RawFormat::RetroArchCore(core)),
-        SaveTarget::Standalone(emu @ (StandaloneEmu::TemperPce | StandaloneEmu::PicoDrive3ds)) => {
-            Some(RawFormat::StandaloneOnly(emu))
-        }
+        SaveTarget::Standalone(
+            emu @ (StandaloneEmu::TemperPce
+            | StandaloneEmu::VirtuaNes
+            | StandaloneEmu::PicoDrive3ds
+            | StandaloneEmu::GameYob),
+        ) => Some(RawFormat::StandaloneOnly(emu)),
         SaveTarget::RetroArch(_)
         | SaveTarget::Standalone(StandaloneEmu::DaedalusX64)
         | SaveTarget::StandaloneForwarder(_)
@@ -171,9 +178,30 @@ fn raw_format<'a>(target: &SaveTarget<'a>) -> Option<RawFormat<'a>> {
     }
 }
 
+fn raw_format_for<'a>(rom_path: &str, target: &SaveTarget<'a>) -> Option<RawFormat<'a>> {
+    if matches!(*target, SaveTarget::Standalone(StandaloneEmu::VirtuaNes))
+        && paths::has_extension(paths::name(rom_path), &["nes"])
+    {
+        return Some(RawFormat::NesSram);
+    }
+    raw_format(target)
+}
+
 /// Whether raw saves convert losslessly between `from` and `to`.
 pub fn can_migrate_save(from: &SaveTarget<'_>, to: &SaveTarget<'_>) -> bool {
     matches!((raw_format(from), raw_format(to)), (Some(left), Some(right)) if left == right)
+}
+
+/// Path-aware save migration check for `rom_path`.
+pub fn can_migrate_save_for(rom_path: &str, from: &SaveTarget<'_>, to: &SaveTarget<'_>) -> bool {
+    let Some(normalized) = paths::normalize(rom_path).filter(|path| path != "/") else { return false };
+    if save_path_for(&normalized, from).is_none() || save_path_for(&normalized, to).is_none() {
+        return false;
+    }
+    matches!(
+        (raw_format_for(&normalized, from), raw_format_for(&normalized, to)),
+        (Some(left), Some(right)) if left == right
+    )
 }
 
 #[cfg(test)]
