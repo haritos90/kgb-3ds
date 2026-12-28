@@ -110,7 +110,7 @@ fn add(bench: &mut Bench, link: &str) {
 
 fn added(bench: &mut Bench) -> AddedList {
     let Top::AddedStore(list) = bench.screens_at_rest().0.body else { panic!("not an added store's list") };
-    list
+    *list
 }
 
 fn added_panel(bench: &mut Bench) -> AddedPanel {

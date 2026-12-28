@@ -29,6 +29,9 @@ impl State {
 
     /// Rows each of the section's filters shows; empty while unread.
     pub(super) fn counts(&self) -> Vec<usize> {
+        if self.is_retro() {
+            return self.retro.shelf_counts();
+        }
         let counts = match self.section {
             // A store that never came has none.
             StoreSection::Homebrew
@@ -48,6 +51,9 @@ impl State {
     }
 
     pub(super) fn has_table(&self) -> bool {
+        if self.is_retro() {
+            return self.retro.has_table();
+        }
         match self.section {
             // An added store may have no app for this console.
             StoreSection::Homebrew if self.added_id().is_some() && self.added.shelf().is_some() => true,
@@ -66,6 +72,9 @@ impl State {
 
     /// How the list came, or that it is being read.
     pub(super) fn check(&self, app: &App) -> StoreCheck {
+        if self.is_retro() {
+            return self.retro.check();
+        }
         if let Some(check) = self.added_check() {
             return check;
         }

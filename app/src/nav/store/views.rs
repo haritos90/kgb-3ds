@@ -2,14 +2,15 @@
 
 use server::catalog::Genre;
 use server::games::GameType;
+use server::store::catalog::{StorePlatform, StoreSort};
 use server::store::sources::identity::StoreId;
 use server::store::{Filter, Section, Sort, SortKey};
 use server::views::{self, Line, direction, line_of};
 
-use super::State;
 use super::added::first_sort;
 use super::games::Games;
 use super::homebrew::Homebrew;
+use super::{State, platforms};
 
 /// The tab's own line; the others are a section's.
 const TAB: &str = "store";
@@ -17,8 +18,11 @@ const HOMEBREW: &str = "homebrew";
 const GAMES: &str = "games";
 /// The order that Play later keeps of its own.
 const LATER: &str = "later";
+/// Multi-platform Store state.
+const RETRO: &str = "retro";
 
 const SECTION: &str = "section";
+const PLATFORM: &str = "platform";
 const FILTER: &str = "filter";
 const SORT: &str = "sort";
 const ORDER: &str = "order";
@@ -90,6 +94,13 @@ impl State {
         let mut state = State::new();
         state.homebrew = Homebrew::viewed(line_of(views, HOMEBREW), state.homebrew.sort);
         state.games.view_as(line_of(views, GAMES), line_of(views, LATER));
+        let retro = line_of(views, RETRO);
+        if let Some(platform) = retro.word(PLATFORM).and_then(platforms::from_key) {
+            state.set_platform(platform);
+        }
+        if let Some(sort) = retro.word(SORT).and_then(StoreSort::from_key) {
+            state.retro.sort = sort;
+        }
         let added = |line: Line| Some((StoreId::parse(line.list())?, Homebrew::viewed(line, first_sort())));
         state.added.left = views::lines(views).filter_map(added).collect();
         let open = line_of(views, TAB).word(SECTION).unwrap_or_default();
@@ -103,6 +114,9 @@ impl State {
         views::push(views, TAB, &[(SECTION, store.as_deref().unwrap_or(HOMEBREW))]);
         self.homebrew.tell_view(views, HOMEBREW);
         self.games.tell_view(views);
+        if self.retro.platform() != StorePlatform::ThreeDs || self.retro.sort != StoreSort::Popular {
+            views::push(views, RETRO, &[(PLATFORM, self.retro.platform().key()), (SORT, self.retro.sort.key())]);
+        }
         let open = self.added.id().zip(self.added.list());
         for (id, apps) in open.into_iter().chain(self.added.left.iter().map(|(id, apps)| (*id, apps))) {
             apps.tell_view(views, &id.to_string());

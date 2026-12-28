@@ -18,7 +18,10 @@ mod options;
 mod orders;
 mod pages;
 mod placing;
+mod platforms;
 mod reading;
+mod retro;
+mod retro_card;
 mod search;
 mod sheet;
 mod shelf;
@@ -34,13 +37,14 @@ use std::time::Instant;
 use server::config::Check;
 use server::games::play_later;
 use server::region::CODES;
+use server::store::catalog::bookmarks;
 use server::store::shelf::Share;
 use server::store::sources::identity::StoreId;
 use server::store::{Filter, Section, Sort};
-use ui::model::controls::store::{OPTIONS, SHOTS, STORE, VIEW};
+use ui::model::controls::store::{OPTIONS, PLATFORM, SHOTS, STORE, VIEW};
 use ui::model::{Key, Line, LineField, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection, Tab};
 use ui::pace::{Glide, Stamp};
-use ui::screens::{self, STORE_LIST_ROWS};
+use ui::screens::STORE_LIST_ROWS;
 
 use self::added::Added;
 use self::details::Details;
@@ -52,12 +56,12 @@ use self::icons::RowIcons;
 use self::known::state_of;
 use self::options::{Options, Target};
 use self::pages::Choice;
+use self::retro::Retro;
 pub use self::sheet::Sheet;
 use self::shots::Shots;
 use self::work::Work;
 use super::{Ask, Effect, Frame, Keys, RowCursor, cycle, link, titles};
 use crate::app::App;
-use crate::language;
 use crate::period::{SLIDE, SLIDE_STEP};
 
 /// What the touch screen shows.
@@ -71,10 +75,10 @@ enum Page {
     View {
         at: RowCursor,
     },
-    /// The values of View's row `of`, which is `at`.
+    /// The values of View's row `of`, or directly from SELECT.
     Values {
         of: Choice,
-        at: RowCursor,
+        at: Option<RowCursor>,
     },
     Details {
         is_from_options: bool,
@@ -133,6 +137,8 @@ pub struct State {
     /// The added stores; an open one takes Homebrew's place.
     added: Added,
     games: Games,
+    /// Multi-platform retro catalog and cross-platform bookmarks.
+    retro: Retro,
     /// The keys type an added store's link.
     is_typing_link: bool,
     /// The row of Options, or of View's values.
@@ -156,7 +162,10 @@ pub struct State {
 
 /// Moves with the checks, and with Play later wherever changed.
 pub fn stamp(app: &App, shown: Stamp) -> Stamp {
-    let shown = shown.with(u64::from(app.homebrew.stamp())).with(u64::from(play_later::turn()));
+    let shown = shown
+        .with(u64::from(app.homebrew.stamp()))
+        .with(u64::from(play_later::turn()))
+        .with(u64::from(bookmarks::turn()));
     shown.with_hashed(&added::listed(app))
 }
 
@@ -180,6 +189,7 @@ impl State {
             homebrew: Homebrew::default(),
             added: Added::default(),
             games: Games::default(),
+            retro: Retro::default(),
             is_typing_link: false,
             place: Place::default(),
             options: Options::default(),
@@ -245,6 +255,7 @@ impl State {
     /// Writes the Play later changes that closing cut off.
     pub fn keep_marks(&mut self, app: &App) {
         self.games.keep_marks(app);
+        self.retro.keep_bookmarks(app);
     }
 
     /// Once a second: tells the pages, reads what went stale.
@@ -252,6 +263,7 @@ impl State {
         self.work.follow(app);
         self.follow_stores(app);
         self.games.follow_marks(app);
+        self.retro.follow_bookmarks(app);
         let region = app.plat.region().and_then(|at| CODES.get(usize::from(at)).copied());
         app.state.shelf().publish(Share {
             apps: titles.apps().filter(|apps| !apps.is_unmarked()).map(|apps| self.work.correct(apps)),
@@ -270,7 +282,8 @@ impl State {
 
     fn follow(&mut self, app: &App, titles: &titles::State) {
         self.sync_homebrew(titles);
-        if self.has_published {
+        self.retro.follow(app);
+        if self.has_published && !self.retro.is_retro() {
             self.games.follow(app, app.state.settings().store_region);
         }
     }
@@ -300,6 +313,7 @@ impl State {
     fn chosen(&self) -> &Chosen {
         match self.section {
             StoreSection::Homebrew => &self.apps().chosen,
+            StoreSection::Games if self.retro.is_retro() => &self.retro.chosen,
             StoreSection::Games => &self.games.chosen,
         }
     }
@@ -307,6 +321,7 @@ impl State {
     fn chosen_mut(&mut self) -> &mut Chosen {
         match self.section {
             StoreSection::Homebrew => &mut self.apps_mut().chosen,
+            StoreSection::Games if self.retro.is_retro() => &mut self.retro.chosen,
             StoreSection::Games => &mut self.games.chosen,
         }
     }
@@ -322,6 +337,7 @@ impl State {
     fn total(&self) -> usize {
         match self.section {
             StoreSection::Homebrew => self.apps().narrowed().shown.len(),
+            StoreSection::Games if self.retro.is_retro() => self.retro.total(),
             StoreSection::Games => self.games.total(),
         }
     }
@@ -329,6 +345,7 @@ impl State {
     fn select(&mut self) {
         match self.section {
             StoreSection::Homebrew => self.apps_mut().select(),
+            StoreSection::Games if self.retro.is_retro() => self.retro.select(),
             StoreSection::Games => self.games.select(),
         }
     }
@@ -357,6 +374,9 @@ impl State {
                 let doing = self.doing(&app.release.name);
                 Some(StoreItem::App(StoreDetail { icon, doing, ..self.described(card::detail(app, date)) }))
             }
+            StoreSection::Games if self.retro.is_retro() => {
+                Some(StoreItem::Game(self.retro.detail(at, !frame.app.plat.is_new_3ds())?))
+            }
             StoreSection::Games => {
                 let line = self.games.line(at)?;
                 Some(StoreItem::Game(game_card::detail(line, self.games.has_table(), date)))
@@ -368,32 +388,9 @@ impl State {
         let at = self.chosen().cursor.cursor();
         match self.section {
             StoreSection::Homebrew => self.apps().app(at).is_some(),
+            StoreSection::Games if self.retro.is_retro() => self.retro.entry_at(at).is_some(),
             StoreSection::Games => self.games.line(at).is_some(),
         }
-    }
-
-    /// Slides the filters toward the one in use.
-    fn slide_filters(&mut self, now: Instant) {
-        let (locale, chosen, counts) = (language::locale(), filter(self.chosen().filter), self.counts());
-        let (search, was) = (self.chosen().search.text(), self.pills.target());
-        let slid = self.chips.target();
-        let (pills, chips) = if self.added_id().is_some() {
-            let pills = screens::added_pills_rest(locale, (&self.added.name(), chosen), &counts, search, was);
-            (pills, screens::added_chips_rest(locale.language, chosen, slid))
-        } else {
-            let chosen = (self.section, chosen);
-            let pills = screens::store_pills_rest(locale, chosen, &counts, search, was);
-            (pills, screens::store_chips_rest(locale.language, chosen, slid))
-        };
-        self.pills.aim(pills, now);
-        self.chips.aim(chips, now);
-        self.pills.build(now);
-        self.chips.build(now);
-    }
-
-    /// Puts the filters at rest, for another section.
-    fn rest_filters(&mut self) {
-        (self.pills, self.chips) = (Glide::new(SLIDE, SLIDE_STEP), Glide::new(SLIDE, SLIDE_STEP));
     }
 
     pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
@@ -415,28 +412,43 @@ impl State {
         Effect::None
     }
 
-    /// Arrows and chips move and filter; SELECT turns the section.
+    /// Arrows and chips filter; SELECT turns store or platform.
     fn panel_input(&mut self, app: &App, keys: &Keys) -> Effect {
         let total = self.total();
         self.chosen_mut().cursor.step(keys.up_down, total, STORE_LIST_ROWS);
         self.select();
-        let filters = self.filters();
-        let turned = (keys.side != 0).then(|| cycle(filters, self.chosen().filter, keys.side));
-        if let Some(filter) = keys.chip.and_then(|at| filters.get(at).copied()).or(turned) {
-            self.chosen_mut().filter = filter;
+        if self.is_retro() {
+            if let Some(at) = keys.chip {
+                self.retro.select_shelf_at(at);
+            } else if keys.side != 0 {
+                self.retro.step_shelf(keys.side);
+            }
+        } else {
+            let filters = self.filters();
+            let turned = (keys.side != 0).then(|| cycle(filters, self.chosen().filter, keys.side));
+            if let Some(filter) = keys.chip.and_then(|at| filters.get(at).copied()).or(turned) {
+                self.chosen_mut().filter = filter;
+            }
         }
         if keys.is_pressed(Key::B) {
-            self.chosen_mut().search.clear();
+            if self.chosen_mut().search.clear() && self.is_retro() {
+                self.retro.rebuild();
+            }
         } else if keys.is_search {
             return self.search_touched();
         } else if keys.is_chord {
             return Effect::Search;
         } else if keys.is_pressed(STORE.key) && self.section == StoreSection::Homebrew && self.sections() > 1 {
             self.show_at((self.section_at() + 1) % self.sections());
+        } else if keys.is_pressed(PLATFORM.key) && self.section == StoreSection::Games {
+            self.open_platforms();
         } else if keys.is_pressed(VIEW.key) {
             self.page = Page::View { at: RowCursor::default() };
         } else if keys.is_pressed(OPTIONS.key) {
             self.open_options(app);
+        } else if keys.is_pressed(SHOTS.key) && self.is_retro() && (self.retro.can_download() || self.retro.can_retry())
+        {
+            self.retro.start_load(app, true);
         } else if keys.is_pressed(SHOTS.key) && self.has_app() {
             self.open_on_row(Page::Panel);
             self.open_shots();

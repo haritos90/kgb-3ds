@@ -10,6 +10,7 @@ mod later;
 mod marks;
 mod options;
 mod placing;
+mod platforms;
 mod sections;
 mod shared;
 mod types;
@@ -137,7 +138,7 @@ fn list(bench: &mut Bench) -> StoreList {
 fn panel(bench: &mut Bench) -> StorePanel {
     list(bench);
     let Bottom::StorePanel(panel) = bench.screens().1.body else { panic!("not the card") };
-    panel
+    *panel
 }
 
 fn card(bench: &mut Bench) -> StoreItem {

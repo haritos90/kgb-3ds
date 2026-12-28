@@ -94,7 +94,7 @@ fn list(cursor: usize) -> Listing {
 fn named(name: &str, mut screen: TopScreen) -> TopScreen {
     let Top::Store(list) = screen.body else { panic!("not the Store") };
     let shift = added_pills_rest(language().locale(), (name, list.filter), &list.counts, &list.search, 0);
-    screen.body = Top::AddedStore(AddedList { store: own(name), list: StoreList { shift, ..list } });
+    screen.body = Top::AddedStore(Box::new(AddedList { store: own(name), list: StoreList { shift, ..list } }));
     screen
 }
 
@@ -133,7 +133,7 @@ fn panel(
 ) -> BottomScreen {
     let screen = super::panel((StoreSection::Homebrew, filter), card.map(StoreItem::App), position);
     let Bottom::StorePanel(panel) = screen.body else { panic!("not the Store") };
-    on_homebrew(Bottom::AddedStore(Box::new(AddedPanel { panel, twin: own(twin), store })))
+    on_homebrew(Bottom::AddedStore(Box::new(AddedPanel { panel: *panel, twin: own(twin), store })))
 }
 
 fn detail(app: &Sample, version: &str, day: &str, description: &str) -> StoreDetail {

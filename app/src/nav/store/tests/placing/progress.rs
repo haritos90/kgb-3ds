@@ -12,9 +12,8 @@ use super::*;
 fn shown(bench: &mut Bench) -> (StoreRow, Option<Line>) {
     let (top, bottom) = bench.screens();
     let Top::Store(mut list) = top.body else { panic!("not the Store's list") };
-    let Bottom::StorePanel(StorePanel { item: Some(StoreItem::App(app)), .. }) = bottom.body else {
-        panic!("not the app's card")
-    };
+    let Bottom::StorePanel(panel) = bottom.body else { panic!("not the app's card") };
+    let Some(StoreItem::App(app)) = panel.item else { panic!("not the app's card") };
     (list.rows.rows.swap_remove(0), app.doing)
 }
 

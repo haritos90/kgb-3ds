@@ -34,7 +34,7 @@ fn page_of(body: &Bottom) -> &dyn Page {
         Bottom::Scan(scan_card) => scan_card,
         Bottom::Keyboard(keyboard) => keyboard,
         Bottom::Player(player) => player,
-        Bottom::StorePanel(store_panel) => store_panel,
+        Bottom::StorePanel(store_panel) => &**store_panel,
         Bottom::AddedStore(added_panel) => &**added_panel,
     }
 }

@@ -9,6 +9,8 @@ use server::games::{Found, Overtaken, SearchFs, TitleIds};
 use server::platform::Fs;
 use server::storage::{GAMES_FILE, PLAY_LATER_FILE};
 use server::store::Filter;
+use server::store::catalog::cache_fs::StoreCacheFs;
+use server::store::catalog::{BookmarkKey, Bookmarks, StorePlatform};
 use server::store::games::{self, Row, Rows, View};
 use server::store::later;
 use server::store::shelf::Shelf;
@@ -151,6 +153,10 @@ impl Source {
         } else {
             play_later::remove(fs, id)?;
         }
+        let hex = server::title_id::hex(id).to_string();
+        if let Some(key) = BookmarkKey::for_platform(StorePlatform::ThreeDs, &hex) {
+            drop(StoreCacheFs::default().toggle_bookmark(fs, key, is_wanted));
+        }
         Ok(())
     }
 
@@ -163,6 +169,27 @@ impl Source {
     #[cfg(test)]
     pub fn load_index_within(&self, turn: u32, limit: usize) -> io::Result<bool> {
         self.shelf.load_index_within(self.fs.as_ref(), turn, limit)
+    }
+}
+
+/// Loads cross-platform Play later bookmarks, migrating legacy files.
+#[optimize(size)]
+pub fn load_bookmarks(fs: &dyn Fs) -> Option<Bookmarks> {
+    StoreCacheFs::default().load_bookmarks_migrating(fs).ok()
+}
+
+/// Toggles one cross-platform Play later bookmark on SD.
+#[optimize(size)]
+pub fn toggle_bookmark(fs: &dyn Fs, key: BookmarkKey, is_wanted: bool) -> Option<Bookmarks> {
+    StoreCacheFs::default().toggle_bookmark(fs, key, is_wanted).ok().and_then(std::result::Result::ok)
+}
+
+/// Flushes pending retro bookmark toggles when closing KGB.
+#[optimize(size)]
+pub fn flush_bookmarks(app: &App, pending: impl IntoIterator<Item = (BookmarkKey, bool)>) {
+    let fs = app.sd.as_ref();
+    for (key, wanted) in pending {
+        drop(toggle_bookmark(fs, key, wanted));
     }
 }
 

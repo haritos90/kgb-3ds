@@ -254,7 +254,8 @@ pub enum Top {
     /// The song that plays, and the queue.
     Playing(Playing),
     Store(StoreList),
-    AddedStore(AddedList),
+    /// Boxed: every page would take its size.
+    AddedStore(Box<AddedList>),
 }
 
 impl Top {
@@ -263,7 +264,8 @@ impl Top {
         match self {
             Top::Files(list) => list.focus = focus,
             Top::Titles(list) => list.focus = focus,
-            Top::Store(list) | Top::AddedStore(AddedList { list, .. }) => list.focus = focus,
+            Top::Store(list) => list.focus = focus,
+            Top::AddedStore(added) => added.list.focus = focus,
             _ => {}
         }
     }
@@ -381,7 +383,8 @@ pub enum Bottom {
     /// The editor's keys under the file.
     Keyboard(Keyboard),
     Player(PlayerPanel),
-    StorePanel(StorePanel),
+    /// Boxed: every page would take its size.
+    StorePanel(Box<StorePanel>),
     /// Boxed: every page would take its size.
     AddedStore(Box<AddedPanel>),
 }

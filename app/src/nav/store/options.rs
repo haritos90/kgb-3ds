@@ -4,12 +4,13 @@ use server::config::Check;
 use server::failure::Failure;
 use server::state::Checks;
 use server::store::Standing;
+use server::store::catalog::StorePlatform;
 use server::store::homebrew::App as Listed;
 use server::store::words::named;
 use server::toast::Toast;
 use ui::Label;
 use ui::model::{Bottom, Command, Key, List, Menu, MenuRow, Opens, Pager, Place, StoreSection, Tone};
-use ui::screens::{MENU_WINDOW, STORE_LIST_ROWS};
+use ui::screens::MENU_WINDOW;
 
 use super::homebrew::{Running, is_broken, wanted};
 use super::orders::{Told, Wanted};
@@ -53,6 +54,7 @@ pub struct Options {
 pub enum Target {
     App(String),
     Game(u64),
+    Retro(StorePlatform, String),
 }
 
 const LIST_ACTS: [Act; 3] = [Act::Search, Act::ClearSearch, Act::CheckNow];
@@ -88,56 +90,6 @@ pub(super) fn menu(title: String, note: Label, rows: List<MenuRow>, shift: i32) 
 }
 
 impl State {
-    /// Opens `page` on the row under the cursor.
-    pub(super) fn open_on_row(&mut self, page: Page) {
-        let at = self.chosen().cursor.cursor();
-        self.opened = match self.section {
-            StoreSection::Homebrew => self.apps().app(at).map(|app| Target::App(app.release.name.clone())),
-            StoreSection::Games => self.games.line(at).map(|line| Target::Game(line.row.id())),
-        };
-        self.page = page;
-    }
-
-    /// Opens Details on the table's homebrew app called `name`.
-    pub fn show_homebrew(&mut self, name: String) {
-        self.enter(StoreSection::Homebrew);
-        self.show_at(0);
-        self.homebrew.show(name.clone());
-        self.details.open();
-        (self.page, self.opened) = (Page::Details { is_from_options: false }, Some(Target::App(name)));
-    }
-
-    /// Opens Details on the games table's title `id`.
-    pub fn show_game(&mut self, id: u64) {
-        self.enter(StoreSection::Games);
-        self.games.show(id);
-        self.details.open();
-        (self.page, self.opened) = (Page::Details { is_from_options: false }, Some(Target::Game(id)));
-    }
-
-    /// Keeps the cursor on the page's row; closes without it.
-    pub(super) fn follow_opened(&mut self) {
-        if !matches!(self.page, Page::Options | Page::Details { .. } | Page::Shots { .. }) {
-            return;
-        }
-        let place = match &self.opened {
-            None => return,
-            Some(Target::App(name)) => self.apps().place(name),
-            Some(Target::Game(id)) => {
-                if self.games.is_seeking(*id) {
-                    return;
-                }
-                self.games.place(*id)
-            }
-        };
-        let total = self.total();
-        match place {
-            Some(at) => self.chosen_mut().cursor.follow(at, total, STORE_LIST_ROWS),
-            None => self.page = Page::Panel,
-        }
-        self.select();
-    }
-
     /// The app that Options or Details opened on.
     pub(super) fn acted(&self) -> Option<Listed<'_>> {
         let Some(Target::App(name)) = &self.opened else { return None };
@@ -152,9 +104,15 @@ impl State {
 
     /// The name of what Options opened on, else the tab's.
     pub(super) fn options_head(&self) -> String {
+        if let Some(Target::Retro(_, key)) = &self.opened
+            && let Some(entry) = self.retro.find(key)
+        {
+            return entry.name().to_string();
+        }
         match (self.acted(), self.acted_game()) {
             (Some(app), _) => app.release.name.clone(),
             (None, Some(line)) => line.row.name().to_string(),
+            (None, None) if self.is_retro() => super::platforms::short_name(self.retro.platform()),
             (None, None) => {
                 let label = if self.section == StoreSection::Homebrew { Label::HeadHomebrew } else { Label::HeadStore };
                 language::string(label)
@@ -163,6 +121,15 @@ impl State {
     }
 
     fn later(&self) -> Option<Later> {
+        if let Some(Target::Retro(_, key)) = &self.opened {
+            return Some(if self.retro.is_bookmarked(key) {
+                Later::Remove
+            } else if self.retro.is_later_full() {
+                Later::Full
+            } else {
+                Later::Add
+            });
+        }
         let line = self.acted_game()?;
         Some(match &line.row {
             _ if line.is_listed() => Later::Remove,
@@ -338,6 +305,7 @@ impl State {
             Act::Later => matches!(self.later(), Some(Later::Add | Later::Remove)),
             Act::Details | Act::Search | Act::Forget => true,
             Act::ClearSearch => self.chosen().search.is_active(),
+            Act::CheckNow if self.is_retro() => !self.retro.is_busy(),
             Act::CheckNow => match self.added_id() {
                 Some(id) => !self.added.is_fetching(id),
                 None => !app.homebrew.is_busy(self.table_check()),
@@ -404,15 +372,22 @@ impl State {
                 return self.open_sheet(Kind::Every(Every::new(updates)));
             }
             Act::Later => {
-                if let Some((id, is_listed)) = self.acted_game().map(|line| (line.row.id(), line.is_listed())) {
+                if let Some(Target::Retro(_, key)) = &self.opened {
+                    let key = key.clone();
+                    self.retro.toggle_bookmark(app, &key);
+                } else if let Some((id, is_listed)) = self.acted_game().map(|line| (line.row.id(), line.is_listed())) {
                     self.games.mark(app, id, !is_listed);
                 }
             }
             Act::Search => return Effect::Search,
             Act::ClearSearch => {
                 self.chosen_mut().search.clear();
+                if self.is_retro() {
+                    self.retro.rebuild();
+                }
             }
             Act::Forget => return self.forget_sheet(app),
+            Act::CheckNow if self.is_retro() => self.retro.start_load(app, true),
             Act::CheckNow if self.added_id().is_some() => self.check_added(app),
             Act::CheckNow => {
                 let wanted = self.table_check();
@@ -478,7 +453,9 @@ impl State {
                 Act::Later => self.later_row(),
                 Act::Search => plain(Label::StoreSearch, &searched, Tone::Muted),
                 Act::ClearSearch => plain(Label::StoreClearSearch, "", Tone::Plain),
-                Act::CheckNow => plain(Label::StoreCheckNow, "", Tone::Plain),
+                Act::CheckNow => {
+                    plain(if self.is_retro() { Label::StoreRefresh } else { Label::StoreCheckNow }, "", Tone::Plain)
+                }
                 Act::Forget => plain(Label::StoreForget, "", Tone::Plain),
             }
         };

@@ -1,30 +1,83 @@
 //! The tab's keys and both its screens.
 
+use std::time::Instant;
+
+use server::store::catalog::StorePlatform;
 use server::store::words::named;
 use ui::Label;
-use ui::model::controls::store::{OPTIONS, SHOTS, STORE, VIEW};
+use ui::model::controls::store::{DOWNLOAD, OPTIONS, PLATFORM, RETRY, SHOTS, STORE, VIEW};
 use ui::model::{
-    Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, Line, StoreList, StorePanel, StoreRow, StoreSection,
-    Top,
+    Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, Line, StoreFilter, StoreList, StorePanel, StoreRow,
+    StoreSection, Top,
 };
-use ui::screens::STORE_LIST_ROWS;
+use ui::pace::Glide;
+use ui::screens::{self, STORE_LIST_ROWS};
 
-use super::{Page, State, card, filter, game_card, pages};
+use super::retro::RetroShelf;
+use super::{Page, State, card, filter, game_card, pages, platforms};
 use crate::language;
 use crate::nav::{Control, Frame};
+use crate::period::{SLIDE, SLIDE_STEP};
 
 impl State {
+    /// Whether the active Store platform uses the retro catalog.
+    pub(super) fn is_retro(&self) -> bool {
+        self.section == StoreSection::Games && self.retro.is_retro()
+    }
+
+    /// Switches Store to `platform` and resets filter slide state.
+    pub(super) fn set_platform(&mut self, platform: StorePlatform) {
+        self.retro.set_platform(platform);
+        self.games.dsi_only = platform == StorePlatform::DsAndDsi;
+        self.rest_filters();
+    }
+
+    /// Slides the filters toward the one in use.
+    pub(super) fn slide_filters(&mut self, now: Instant) {
+        let (locale, chosen, counts) = (language::locale(), filter(self.chosen().filter), self.counts());
+        let (search, was, slid) = (self.chosen().search.text(), self.pills.target(), self.chips.target());
+        let (pills, chips) = if self.is_retro() {
+            let title = platforms::short_name(self.retro.platform());
+            let shelves = self.retro.shelf_names();
+            let at = self.retro.shelf_at();
+            let pills = screens::store_shelf_pills_rest(locale, &title, &shelves, at, &counts, search, was);
+            (pills, screens::store_shelf_chips_rest(&shelves, at, slid))
+        } else if self.section == StoreSection::Games && self.retro.platform() != StorePlatform::ThreeDs {
+            let title = platforms::short_name(self.retro.platform());
+            let pills = screens::store_titled_pills_rest(locale, &title, chosen, &counts, search, was);
+            (pills, screens::store_chips_rest(locale.language, (self.section, chosen), slid))
+        } else if self.added_id().is_some() {
+            let pills = screens::added_pills_rest(locale, (&self.added.name(), chosen), &counts, search, was);
+            (pills, screens::added_chips_rest(locale.language, chosen, slid))
+        } else {
+            let chosen = (self.section, chosen);
+            let pills = screens::store_pills_rest(locale, chosen, &counts, search, was);
+            (pills, screens::store_chips_rest(locale.language, chosen, slid))
+        };
+        self.pills.aim(pills, now);
+        self.chips.aim(chips, now);
+        self.pills.build(now);
+        self.chips.build(now);
+    }
+
+    /// Puts the filters at rest, for another section.
+    pub(super) fn rest_filters(&mut self) {
+        (self.pills, self.chips) = (Glide::new(SLIDE, SLIDE_STEP), Glide::new(SLIDE, SLIDE_STEP));
+    }
     /// The bottom line: keys where they act.
     pub fn controls(&self, frame: &Frame) -> Vec<Control> {
         let back = Control::hint(&[Key::B], language::text(Label::HintBack));
         let choose = Control::hint(&[Key::A], language::text(Label::HintChoose));
         match self.page {
             Page::Panel => {
-                let store = (self.section == StoreSection::Homebrew && self.sections() > 1)
-                    .then(|| Control::listed(&[STORE.key], STORE.label));
+                let switch = match self.section {
+                    StoreSection::Homebrew if self.sections() > 1 => Some(Control::listed(&[STORE.key], STORE.label)),
+                    StoreSection::Games => Some(Control::listed(&[PLATFORM.key], PLATFORM.label)),
+                    StoreSection::Homebrew => None,
+                };
                 let is_searched = self.chosen().search.is_active();
                 let clear = is_searched.then(|| Control::named(&[Key::B], Label::ControlClearSearch));
-                [Control::bound(&OPTIONS)].into_iter().chain(store).chain(clear).collect()
+                [Control::bound(&OPTIONS)].into_iter().chain(switch).chain(clear).collect()
             }
             Page::Options => self.ready_act().map(|_| choose).into_iter().chain([back]).collect(),
             Page::View { .. } | Page::Values { .. } => vec![choose, back],
@@ -56,6 +109,7 @@ impl State {
                 let doing = self.doing(&app.release.name);
                 StoreRow { region, icon, doing, ..card::row(app, self.apps().sort.key, date) }
             }),
+            StoreSection::Games if self.retro.is_retro() => self.retro.row(at),
             StoreSection::Games => self
                 .games
                 .line(at)
@@ -72,28 +126,43 @@ impl State {
             _ => {}
         }
         let chosen = self.chosen();
+        let is_retro = self.is_retro();
         let is_narrowed = match self.section {
             StoreSection::Homebrew => self.apps().category.is_some(),
+            StoreSection::Games if is_retro => self.retro.is_narrowed(),
             StoreSection::Games => self.games.is_narrowed(),
+        };
+        let title = if self.section == StoreSection::Games && self.retro.platform() != StorePlatform::ThreeDs {
+            platforms::short_name(self.retro.platform())
+        } else {
+            String::new()
+        };
+        let summary = if is_retro { platforms::sort_summary(self.retro.sort) } else { pages::order_label(self.sort()) };
+        let (shelves, shelf_at, shown_filter) = if is_retro {
+            let later =
+                if self.retro.shelf == RetroShelf::PlayLater { StoreFilter::PlayLater } else { StoreFilter::All };
+            (self.retro.shelf_names(), self.retro.shelf_at(), later)
+        } else {
+            (Vec::new(), 0, filter(chosen.filter))
         };
         let list = StoreList {
             section: self.section,
-            title: String::new(),
-            summary: pages::order_label(self.sort()),
+            title,
+            summary,
             search: chosen.search.text().to_string(),
             check: self.check(frame.app),
             is_narrowed,
             has_table: self.has_table(),
-            filter: filter(chosen.filter),
-            shelves: Vec::new(),
-            shelf_at: 0,
+            filter: shown_filter,
+            shelves,
+            shelf_at,
             shift: self.pills.place(),
             focus: self.focus(),
             counts: self.counts(),
             rows: chosen.cursor.list(self.total(), STORE_LIST_ROWS, |at| self.row(at, frame)),
         };
         match self.added_id().and_then(|_| self.added.source()) {
-            Some(_) => Top::AddedStore(AddedList { store: self.added.name(), list }),
+            Some(_) => Top::AddedStore(Box::new(AddedList { store: self.added.name(), list })),
             None => Top::Store(list),
         }
     }
@@ -103,7 +172,7 @@ impl State {
             Page::Panel => self.panel_bottom(frame),
             Page::Options => self.options_bottom(frame.app),
             Page::View { at } => self.view_bottom(at),
-            Page::Values { of, .. } => self.values_bottom(of),
+            Page::Values { of, .. } => self.values_bottom(of, !frame.app.plat.is_new_3ds()),
             Page::Details { .. } => self.details_bottom(frame),
             Page::Shots { .. } => self.shots_bottom(),
         }
@@ -111,22 +180,42 @@ impl State {
 
     fn panel_bottom(&self, frame: &Frame) -> Bottom {
         let (chosen, total, item) = (self.chosen(), self.total(), self.item(frame));
+        let is_retro = self.is_retro();
         let counted = [chosen.cursor.cursor() + 1, total].map(|count| language::count(count as u64));
         // A search's older rows are not all it finds.
-        let is_counted = total > 0 && (self.section == StoreSection::Homebrew || self.games.is_whole());
+        let is_counted = total > 0 && (self.section == StoreSection::Homebrew || is_retro || self.games.is_whole());
         let position =
             if is_counted { language::fill(Label::PositionOf, &[&counted[0], &counted[1]]) } else { String::new() };
         let action = |binding: Binding, is_enabled| Action { binding, is_primary: binding == OPTIONS, is_enabled };
+        let third = if is_retro && self.retro.can_download() {
+            action(DOWNLOAD, !self.retro.is_busy())
+        } else if is_retro && self.retro.can_retry() {
+            action(RETRY, !self.retro.is_busy())
+        } else {
+            action(SHOTS, self.has_app())
+        };
+        let title = if self.section == StoreSection::Games && self.retro.platform() != StorePlatform::ThreeDs {
+            platforms::short_name(self.retro.platform())
+        } else {
+            String::new()
+        };
+        let (shelves, shelf_at, shown_filter) = if is_retro {
+            let later =
+                if self.retro.shelf == RetroShelf::PlayLater { StoreFilter::PlayLater } else { StoreFilter::All };
+            (self.retro.shelf_names(), self.retro.shelf_at(), later)
+        } else {
+            (Vec::new(), 0, filter(chosen.filter))
+        };
         let panel = StorePanel {
             section: self.section,
-            title: String::new(),
+            title,
             position,
-            filter: filter(chosen.filter),
-            shelves: Vec::new(),
-            shelf_at: 0,
+            filter: shown_filter,
+            shelves,
+            shelf_at,
             shift: self.chips.place(),
             is_searched: chosen.search.is_active(),
-            actions: vec![action(OPTIONS, true), action(SHOTS, self.has_app()), action(VIEW, true)],
+            actions: vec![action(OPTIONS, true), third, action(VIEW, true)],
             item,
         };
         match self.added_store(frame) {
@@ -134,7 +223,7 @@ impl State {
                 let twin = self.twin(chosen.cursor.cursor()).map_or_default(str::to_string);
                 Bottom::AddedStore(Box::new(AddedPanel { panel, twin, store }))
             }
-            None => Bottom::StorePanel(panel),
+            None => Bottom::StorePanel(Box::new(panel)),
         }
     }
 }

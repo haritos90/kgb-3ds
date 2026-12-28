@@ -31,6 +31,11 @@ impl Searches for State {
         let page = mem::replace(&mut self.page, Page::Panel);
         match self.section {
             StoreSection::Homebrew => self.apps_mut().note_search(page),
+            StoreSection::Games if self.retro.is_retro() => {
+                let selected =
+                    self.retro.entry_at(self.retro.chosen.cursor.cursor()).map(|entry| entry.key().to_string());
+                self.retro.chosen.note(page, selected);
+            }
             StoreSection::Games => {
                 self.games.chosen.note(page, None);
                 self.games.open_search();
@@ -44,6 +49,7 @@ impl Searches for State {
         match self.section {
             _ if !is_changed => {}
             StoreSection::Homebrew => self.apps_mut().go_to_top(),
+            StoreSection::Games if self.retro.is_retro() => self.retro.go_to_top(),
             StoreSection::Games => self.games.go_to_top(),
         }
     }
@@ -55,6 +61,7 @@ impl Searches for State {
         self.page = before.page;
         match self.section {
             StoreSection::Homebrew => self.apps_mut().go_back(before),
+            StoreSection::Games if self.retro.is_retro() => self.retro.go_back(before),
             StoreSection::Games => self.games.go_back(before.cursor),
         }
     }
@@ -63,6 +70,13 @@ impl Searches for State {
 impl State {
     /// The control clears a search, else asks for one.
     pub(super) fn search_touched(&mut self) -> Effect {
-        if self.chosen_mut().search.clear() { Effect::None } else { Effect::Search }
+        if self.chosen_mut().search.clear() {
+            if self.is_retro() {
+                self.retro.rebuild();
+            }
+            Effect::None
+        } else {
+            Effect::Search
+        }
     }
 }

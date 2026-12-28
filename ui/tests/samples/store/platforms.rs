@@ -183,7 +183,7 @@ fn retro_panel(
         is_searched: false,
         actions,
     };
-    on_store(Bottom::StorePanel(panel))
+    on_store(Bottom::StorePanel(Box::new(panel)))
 }
 
 fn gba_card(collection: &str) -> GameDetail {

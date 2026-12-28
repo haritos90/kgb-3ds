@@ -122,7 +122,7 @@ fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>
     let actions = vec![action(OPTIONS, true, true), action(SHOTS, false, has_app), action(VIEW, false, true)];
     let position = own(position);
     let is_searched = false;
-    let body = Bottom::StorePanel(StorePanel {
+    let body = Bottom::StorePanel(Box::new(StorePanel {
         section,
         title: String::new(),
         item,
@@ -133,7 +133,7 @@ fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>
         shift,
         is_searched,
         actions,
-    });
+    }));
     if section == StoreSection::Games { on_store(body) } else { on_homebrew(body) }
 }
 

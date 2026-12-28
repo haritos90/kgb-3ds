@@ -116,7 +116,8 @@ fn the_sort_type_and_genre_change_the_rows_and_their_facts() {
     let mut bench = gamed("games-view");
     bench.press(Key::Y);
     let labels: Vec<String> = grid(&mut bench).cells.into_iter().map(|cell| cell.label).collect();
-    let wanted = ["Name", "Publisher", "Released", "Order", "Type", "Genre", "One row per game", "Region first"];
+    let wanted =
+        ["Platform", "Name", "Publisher", "Released", "Order", "Type", "Genre", "One row per game", "Region first"];
     assert_eq!(labels, wanted);
     bench.press(Key::B);
     view(&mut bench, "Released");

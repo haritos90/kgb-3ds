@@ -67,8 +67,10 @@ fn homebrew_and_store_keep_their_choices_while_the_other_shows() {
     (0..3).for_each(|_| drop(bench.press(Key::Down)));
     let games = left(&mut bench);
     assert_eq!((games.2.as_str(), games.4.as_str()), ("game 1", "4 of 15"));
-    // SELECT is a no-op on Store too.
+    // SELECT opens the Store platform picker; B returns unchanged.
     bench.press(Key::Select);
+    assert_eq!(menu(&mut bench).title, "Platform");
+    bench.press(Key::B);
     assert_eq!(left(&mut bench), games);
     for _ in 0..2 {
         bench.tap(Touch::Tab(Tab::Homebrew));

@@ -3,6 +3,7 @@
 use server::catalog::Genre;
 use server::config::RegionFirst;
 use server::games::GameType;
+use server::store::catalog::{StorePlatform, StoreSort};
 use server::store::sources::{MOST_STORES, called};
 use server::store::{Filter, Sort, SortKey};
 use ui::Label;
@@ -12,7 +13,7 @@ use ui::screens::MENU_WINDOW;
 
 use super::adding::Adding;
 use super::options::{menu, menu_row};
-use super::{Page, State, game_card};
+use super::{Page, State, game_card, platforms};
 use crate::app::App;
 use crate::language;
 use crate::nav::files::view::{direction_label, switch_cell};
@@ -23,8 +24,13 @@ use crate::nav::{Ask, Effect, Keys, RowCursor};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
     Store,
+    Platform,
+    MorePlatforms,
+    Shelf,
     Sort(SortKey),
+    RetroSort(StoreSort),
     Direction,
+    RetroDirection,
     Category,
     Kind,
     Genre,
@@ -85,28 +91,47 @@ fn value_name(of: Choice, place: usize) -> String {
         Choice::Kind => named(picked(&GameType::ALL, place).map(game_card::type_label)),
         Choice::Genre => named(picked(&Genre::ALL, place).map(genre_label)),
         Choice::RegionFirst => RegionFirst::ALL.get(place).map_or_default(|region| region_name(*region)),
-        Choice::Store | Choice::Category | Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => String::new(),
+        _ => String::new(),
     }
 }
 
 impl State {
+    /// Opens the primary platform picker directly (from SELECT).
+    #[optimize(size)]
+    pub(super) fn open_platforms(&mut self) {
+        let total = self.total_of(Choice::Platform);
+        let used = self.used_of(Choice::Platform).unwrap_or(StorePlatform::PRIMARY.len());
+        self.place = Place::at(used, total, MENU_WINDOW);
+        self.page = Page::Values { of: Choice::Platform, at: None };
+    }
+
     /// The rows of View for the tab and its filter.
+    #[optimize(size)]
     fn choices(&self) -> Vec<Choice> {
+        if self.is_retro() {
+            let mut rows = vec![Choice::Platform, Choice::Shelf];
+            rows.extend(platforms::RETRO_SORTS.into_iter().map(Choice::RetroSort));
+            rows.push(Choice::RetroDirection);
+            return rows;
+        }
         let filter = self.chosen().filter;
         // An added store counts no stars.
         let is_told = |key: &&SortKey| self.added_id().is_none() || **key != SortKey::Stars;
         let sorts = SortKey::of(self.listed(), filter).iter().filter(is_told).map(|key| Choice::Sort(*key));
-        let rest: &[Choice] = match (self.section, filter) {
-            (StoreSection::Homebrew, _) => &[Choice::Category],
-            // Play later shows every copy marked.
-            (StoreSection::Games, Filter::PlayLater) => &[Choice::Kind, Choice::Genre],
-            (StoreSection::Games, _) => &[Choice::Kind, Choice::Genre, Choice::OnePerGame, Choice::RegionFirst],
+        let is_dsi = self.retro.platform() == StorePlatform::DsAndDsi;
+        let rest: &[Choice] = match (self.section, filter, is_dsi) {
+            (StoreSection::Homebrew, _, _) => &[Choice::Category],
+            (StoreSection::Games, Filter::PlayLater, true) => &[Choice::Genre],
+            (StoreSection::Games, Filter::PlayLater, false) => &[Choice::Kind, Choice::Genre],
+            (StoreSection::Games, _, true) => &[Choice::Genre, Choice::OnePerGame, Choice::RegionFirst],
+            (StoreSection::Games, _, false) => &[Choice::Kind, Choice::Genre, Choice::OnePerGame, Choice::RegionFirst],
         };
-        let first = (self.section == StoreSection::Homebrew).then_some(Choice::Store);
-        first.into_iter().chain(sorts).chain([Choice::Direction]).chain(rest.iter().copied()).collect()
+        let first = if self.section == StoreSection::Homebrew { Choice::Store } else { Choice::Platform };
+        [first].into_iter().chain(sorts).chain([Choice::Direction]).chain(rest.iter().copied()).collect()
     }
 
     /// A or a tap applies a row; B goes back.
+    #[optimize(size)]
     pub(super) fn view_input(&mut self, keys: &Keys, mut at: RowCursor) {
         if keys.is_pressed(Key::B) {
             self.page = Page::Panel;
@@ -122,28 +147,78 @@ impl State {
         }
         self.page = Page::View { at };
         let Some(choice) = chosen.and_then(|row| choices.get(row).copied()) else { return };
-        let sort = self.sort_mut();
         match choice {
-            // The same key keeps its direction.
-            Choice::Sort(key) if key == sort.key => {}
-            Choice::Sort(key) => *sort = Sort::by(key),
-            Choice::Direction => sort.is_descending = !sort.is_descending,
+            Choice::Sort(key) => {
+                let sort = self.sort_mut();
+                if key != sort.key {
+                    *sort = Sort::by(key);
+                }
+            }
+            Choice::Direction => {
+                let sort = self.sort_mut();
+                sort.is_descending = !sort.is_descending;
+            }
+            Choice::RetroSort(wanted) => {
+                let next = match (self.retro.sort, wanted) {
+                    (StoreSort::YearNewest | StoreSort::YearOldest, StoreSort::YearNewest) => self.retro.sort,
+                    _ => wanted,
+                };
+                self.retro.sort = next;
+                self.retro.rebuild();
+            }
+            Choice::RetroDirection => {
+                let flipped = match self.retro.sort {
+                    StoreSort::YearNewest => Some(StoreSort::YearOldest),
+                    StoreSort::YearOldest => Some(StoreSort::YearNewest),
+                    _ => None,
+                };
+                if let Some(next) = flipped {
+                    self.retro.sort = next;
+                    self.retro.rebuild();
+                }
+            }
             Choice::OnePerGame => self.games.is_one_per_game = !self.games.is_one_per_game,
             Choice::RegionFirst if !self.games.is_one_per_game => {}
-            Choice::Store | Choice::Category | Choice::Kind | Choice::Genre | Choice::RegionFirst => {
-                self.place = Place::at(self.used_of(choice).unwrap_or_default(), self.total_of(choice), MENU_WINDOW);
-                self.page = Page::Values { of: choice, at };
+            Choice::Store
+            | Choice::Platform
+            | Choice::MorePlatforms
+            | Choice::Shelf
+            | Choice::Category
+            | Choice::Kind
+            | Choice::Genre
+            | Choice::RegionFirst => {
+                let used = self
+                    .used_of(choice)
+                    .unwrap_or_else(|| if choice == Choice::Platform { StorePlatform::PRIMARY.len() } else { 0 });
+                self.place = Place::at(used, self.total_of(choice), MENU_WINDOW);
+                self.page = Page::Values { of: choice, at: Some(at) };
             }
         }
     }
 
+    #[optimize(size)]
     pub(super) fn view_bottom(&self, at: RowCursor) -> Bottom {
         let sort = self.sort();
+        let retro_sort = self.retro.sort;
         let games = &self.games;
         let cell = |choice: &Choice| match choice {
             Choice::Store => opener(Label::ViewStore, self.store_name()),
+            Choice::Platform => opener(Label::ViewPlatform, platforms::short_name(self.retro.platform())),
+            Choice::MorePlatforms => opener(Label::StoreMoreSystems, String::new()),
+            Choice::Shelf => opener(Label::ViewShelf, self.retro.active_shelf_name()),
             Choice::Sort(key) => Cell { is_current: *key == sort.key, ..cell(sort_label(*key), String::new()) },
+            Choice::RetroSort(key) => {
+                let is_on = match (retro_sort, *key) {
+                    (StoreSort::YearNewest | StoreSort::YearOldest, StoreSort::YearNewest) => true,
+                    (cur, want) => cur == want,
+                };
+                Cell { is_current: is_on, ..cell(platforms::sort_label(*key), String::new()) }
+            }
             Choice::Direction => cell(Label::ViewOrder, direction_label(sort.is_descending).to_string()),
+            Choice::RetroDirection => Cell {
+                is_enabled: matches!(retro_sort, StoreSort::YearNewest | StoreSort::YearOldest),
+                ..cell(Label::ViewOrder, direction_label(platforms::is_descending(retro_sort)).to_string())
+            },
             Choice::Category => {
                 opener(Label::ViewCategory, self.apps().category.as_deref().map_or_else(all, capitalized))
             }
@@ -197,22 +272,35 @@ impl State {
     }
 
     /// How many values the row `of` offers.
+    #[optimize(size)]
     fn total_of(&self, of: Choice) -> usize {
         match of {
             // The last row adds a store.
             Choice::Store => self.sections() + 1,
+            // Primary platforms plus "More systems…".
+            Choice::Platform => StorePlatform::PRIMARY.len() + 1,
+            Choice::MorePlatforms => StorePlatform::SECONDARY.len(),
+            Choice::Shelf => self.retro.shelf_names().len(),
             Choice::Category => self.apps().narrowed().categories.len() + 1,
             Choice::Kind => GameType::ALL.len() + 1,
             Choice::Genre => Genre::ALL.len() + 1,
             Choice::RegionFirst => RegionFirst::ALL.len(),
-            Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => 0,
+            Choice::Sort(_)
+            | Choice::RetroSort(_)
+            | Choice::Direction
+            | Choice::RetroDirection
+            | Choice::OnePerGame => 0,
         }
     }
 
     /// The place of the value in use, if offered.
+    #[optimize(size)]
     fn used_of(&self, of: Choice) -> Option<usize> {
         match of {
             Choice::Store => Some(self.section_at()),
+            Choice::Platform => StorePlatform::PRIMARY.iter().position(|plat| *plat == self.retro.platform()),
+            Choice::MorePlatforms => StorePlatform::SECONDARY.iter().position(|plat| *plat == self.retro.platform()),
+            Choice::Shelf => Some(self.retro.shelf_at()),
             Choice::RegionFirst => RegionFirst::ALL.iter().position(|region| *region == self.games.region_first()),
             Choice::Category => match &self.apps().category {
                 None => Some(0),
@@ -223,14 +311,25 @@ impl State {
             },
             Choice::Kind => Some(used(&GameType::ALL, self.games.kind.as_ref())),
             Choice::Genre => Some(used(&Genre::ALL, self.games.genre.as_ref())),
-            Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => None,
+            Choice::Sort(_)
+            | Choice::RetroSort(_)
+            | Choice::Direction
+            | Choice::RetroDirection
+            | Choice::OnePerGame => None,
         }
     }
 
-    /// A or a tap picks a value, back on View.
-    pub(super) fn values_input(&mut self, app: &App, keys: &Keys, of: Choice, at: RowCursor) -> Effect {
+    /// A or tap picks a value, returning cleanly.
+    #[optimize(size)]
+    pub(super) fn values_input(&mut self, app: &App, keys: &Keys, of: Choice, at: Option<RowCursor>) -> Effect {
         if keys.is_pressed(Key::B) {
-            self.page = Page::View { at };
+            if of == Choice::MorePlatforms {
+                let total = self.total_of(Choice::Platform);
+                self.place = Place::at(StorePlatform::PRIMARY.len(), total, MENU_WINDOW);
+                self.page = Page::Values { of: Choice::Platform, at };
+            } else {
+                self.page = at.map_or(Page::Panel, |at| Page::View { at });
+            }
             return Effect::None;
         }
         let total = self.total_of(of);
@@ -246,15 +345,37 @@ impl State {
             // The row itself says why no more fits.
             return if app.stores.has_room() { Effect::Ask(Ask::AddStore(Adding::From)) } else { Effect::None };
         }
+        if of == Choice::Platform && self.place.cursor() == StorePlatform::PRIMARY.len() {
+            let used = self.used_of(Choice::MorePlatforms).unwrap_or_default();
+            self.place = Place::at(used, StorePlatform::SECONDARY.len(), MENU_WINDOW);
+            self.page = Page::Values { of: Choice::MorePlatforms, at };
+            return Effect::None;
+        }
         self.apply(app, of, self.place.cursor());
-        self.page = Page::View { at };
+        self.page = match (of, at) {
+            (Choice::Platform | Choice::MorePlatforms, Some(_)) => Page::View { at: RowCursor::default() },
+            (_, Some(at)) => Page::View { at },
+            (_, None) => Page::Panel,
+        };
         Effect::None
     }
 
     /// Takes the value at `place` of row `of`.
+    #[optimize(size)]
     fn apply(&mut self, app: &App, of: Choice, place: usize) {
         match of {
             Choice::Store => self.show_at(place),
+            Choice::Platform => {
+                if let Some(&platform) = StorePlatform::PRIMARY.get(place) {
+                    self.set_platform(platform);
+                }
+            }
+            Choice::MorePlatforms => {
+                if let Some(&platform) = StorePlatform::SECONDARY.get(place) {
+                    self.set_platform(platform);
+                }
+            }
+            Choice::Shelf => self.retro.select_shelf_at(place),
             Choice::Category => {
                 let categories = &self.apps().narrowed().categories;
                 let chosen = place.checked_sub(1).and_then(|at| categories.get(at)).map(|(name, _)| name.clone());
@@ -268,13 +389,38 @@ impl State {
                     self.games.lead_with(*region);
                 }
             }
-            Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => {}
+            Choice::Sort(_)
+            | Choice::RetroSort(_)
+            | Choice::Direction
+            | Choice::RetroDirection
+            | Choice::OnePerGame => {}
         }
     }
 
-    pub(super) fn values_bottom(&self, of: Choice) -> Bottom {
+    #[optimize(size)]
+    fn platform_row(&self, list: &[StorePlatform], at: usize, is_old_3ds: bool) -> MenuRow {
+        let Some(&platform) = list.get(at) else {
+            return menu_row(language::string(Label::StoreMoreSystems), String::new(), Tone::Muted, Opens::Page, true);
+        };
+        let hint = if is_old_3ds && platform.needs_new_3ds() {
+            language::string(Label::StoreNew3dsHint)
+        } else {
+            String::new()
+        };
+        menu_row(
+            platforms::short_name(platform),
+            hint,
+            Tone::Muted,
+            Opens::Value(platform == self.retro.platform()),
+            true,
+        )
+    }
+
+    #[optimize(size)]
+    pub(super) fn values_bottom(&self, of: Choice, is_old_3ds: bool) -> Bottom {
         let (total, used) = (self.total_of(of), self.used_of(of));
         let narrowed = self.apps().narrowed();
+        let shelves = if of == Choice::Shelf { self.retro.shelf_names() } else { Vec::new() };
         let category = |at: usize| {
             let (name, count) = match at.checked_sub(1).and_then(|at| narrowed.categories.get(at)) {
                 Some((name, count)) => (capitalized(name), *count),
@@ -287,18 +433,27 @@ impl State {
             |at: usize| menu_row(value_name(of, at), String::new(), Tone::Muted, Opens::Value(Some(at) == used), true);
         let row = |at: usize| match of {
             Choice::Store => self.store_row(at),
+            Choice::Platform => self.platform_row(&StorePlatform::PRIMARY, at, is_old_3ds),
+            Choice::MorePlatforms => self.platform_row(&StorePlatform::SECONDARY, at, is_old_3ds),
+            Choice::Shelf => {
+                let name = shelves.get(at).cloned().unwrap_or_default();
+                menu_row(name, String::new(), Tone::Muted, Opens::Value(Some(at) == used), true)
+            }
             Choice::Category => category(at),
             _ => value(at),
         };
-        let title = match of {
-            Choice::Category => Label::ViewCategory,
-            Choice::Kind => Label::ViewType,
-            Choice::Genre => Label::ViewGenre,
-            Choice::RegionFirst => Label::ViewRegionFirst,
-            Choice::Store | Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => Label::ViewStore,
+        let (title, note) = match of {
+            Choice::Platform => (Label::ViewPlatform, Label::HeadView),
+            Choice::MorePlatforms => (Label::StoreMoreSystems, Label::ViewPlatform),
+            Choice::Shelf => (Label::ViewShelf, Label::HeadView),
+            Choice::Category => (Label::ViewCategory, Label::HeadView),
+            Choice::Kind => (Label::ViewType, Label::HeadView),
+            Choice::Genre => (Label::ViewGenre, Label::HeadView),
+            Choice::RegionFirst => (Label::ViewRegionFirst, Label::HeadView),
+            _ => (Label::ViewStore, Label::HeadView),
         };
         let rows = self.place.list(total, MENU_WINDOW, row);
-        menu(language::string(title), Label::HeadView, rows, self.place.shift(total, MENU_WINDOW))
+        menu(language::string(title), note, rows, self.place.shift(total, MENU_WINDOW))
     }
 }
 
