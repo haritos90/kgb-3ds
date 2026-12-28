@@ -75,11 +75,11 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(parts.map((part) => fs.readFileSync(part, "utf8")).join("\n"), context);
-vm.runInContext("globalThis.page = { storeNeeds, storeKeeps, storeDrawn, storePlaces, storeOpen, storeScrolled, storeFollow, storePick, storeMove, storeChoose, storeSort, storeSeek, storeActs, storeLater, storeVersion, storeMark, gameCard, appCard }; globalThis.storePaint = storePaint;", context);
+vm.runInContext("globalThis.page = { storeNeeds, storeKeeps, storeDrawn, storePlaces, storeOpen, storeScrolled, storeFollow, storePick, storeMove, storeChoose, storeSort, storeSeek, storeTyped, storeActs, storeLater, storeVersion, storeMark, gameCard, appCard }; globalThis.storePaint = storePaint;", context);
 const { page } = context;
 const settle = async () => { for (let n = 0; n < 30; n++) await new Promise((wake) => setImmediate(wake)); };
-async function rest() {
-  const end = now + 60;
+async function rest(ms = 60) {
+  const end = now + ms;
   for (;;) {
     await settle();
     timers.sort((a, b) => a.at - b.at || a.id - b.id);
@@ -98,6 +98,9 @@ const shown = () => {
 };
 const calls = {
   open: (section) => { context.S.v = section === "homebrew" ? "homebrew" : "store"; page.storeOpen(); },
+  view: (view) => { context.S.v = view; },
+  type: (section, words) => { context.S.q[section] = words; page.storeTyped(); },
+  hasNext: (section) => Boolean(page.storePlaces[section].next),
   scroll: (top) => { elements.list.scrollTop = top; page.storeScrolled(); },
   follow: (turn) => page.storeFollow(turn),
   table: (change) => Object.assign(table, change),
@@ -284,6 +287,31 @@ class Choices(unittest.TestCase):
         self.assertEqual(hb_pane["title"], "head_homebrew")
         self.assertEqual(store_pane["title"], "head_games")
         self.assertFalse(has_section)
+
+    def test_typing_then_switching_views_keeps_queries_in_sync(self):
+        *_, games_next, asked_away, _, _, asked_back, shown = run(
+            ("open", "homebrew"), ("rest",), ("asked",),
+            ("type", "homebrew", "xyz"), ("view", "files"), ("rest", 350),
+            ("hasNext", "games"), ("asked",),
+            ("open", "homebrew"), ("rest",), ("asked",), ("shown",),
+        )
+        self.assertFalse(games_next)
+        self.assertEqual(asked_away, [])
+        self.assertEqual(len(asked_back), 1)
+        self.assertIn("homebrew?", asked_back[0])
+        self.assertIn("q=xyz", asked_back[0])
+        self.assertEqual(shown["matched"], 10)
+        # Switching Homebrew to Store before debounce renews on return.
+        *_, asked_store, _, _, asked_return, shown_return = run(
+            ("open", "homebrew"), ("rest",), ("asked",),
+            ("type", "homebrew", "abc"), ("open", "games"), ("rest", 350), ("asked",),
+            ("open", "homebrew"), ("rest",), ("asked",), ("shown",),
+        )
+        self.assertTrue(all("games?" in url and "q=" not in url for url in asked_store), asked_store)
+        self.assertEqual(len(asked_return), 1)
+        self.assertIn("homebrew?", asked_return[0])
+        self.assertIn("q=abc", asked_return[0])
+        self.assertEqual(shown_return["matched"], 10)
 
 
 class Failures(unittest.TestCase):

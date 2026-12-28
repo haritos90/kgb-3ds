@@ -181,9 +181,10 @@ function storeFailed(section, list, e) {
 // The Homebrew or Store view opens.
 function storeOpen() {
   clearTimeout(storeTyping);
-  const place = storePlace();
-  if (place.next) storeAsk();
-  else if (!place.shown || place.stale || place.failed) storeRenew();
+  const place = storePlace(),
+    query = storeQuery();
+  if (place.next && place.next.query === query) storeAsk();
+  else if (!place.shown || place.shown.query !== query || place.stale || place.failed) storeRenew();
   else storeAsk();
 }
 // The console's count of changes, or its titles, moved.
@@ -255,8 +256,9 @@ function storeSort(key, d) {
   storeRenew();
 }
 function storeSearch() {
-  const place = storePlace();
   clearTimeout(storeTyping);
+  if (!isStoreView()) return;
+  const place = storePlace();
   if ((place.next || place.shown)?.query !== storeQuery()) storeRenew();
 }
 function storeTyped() {
