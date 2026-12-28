@@ -2,6 +2,7 @@
 
 pub mod banner;
 pub mod cia;
+pub mod install;
 pub mod kct;
 pub mod manifest;
 pub mod romfs;
