@@ -76,3 +76,32 @@ fn stores_that_do_not_read_yet_keep_their_views() {
     (0..10).for_each(|_| settle(&mut bench));
     assert_eq!(stands(&mut bench), left, "it opens once they read");
 }
+
+#[test]
+fn explicit_homebrew_navigation_clears_awaited_added_store() {
+    let bench = shop("added-clear-awaited", &[sold("Moth Radio"), sold("Glass Tides")]);
+    let sd = SlowFs::new(close(bench));
+    // Case 1: Remark 1 (System > Updates > Homebrew).
+    *sd.broken.lock().unwrap() = Some(STORES_FILE);
+    let mut bench = Bench::on(sd.clone());
+    stock(&bench, &ROWS);
+    settle(&mut bench);
+    bench.nav.store.show_homebrew_updates();
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    assert_eq!(list(&mut bench).filter, StoreFilter::Updates);
+    *sd.broken.lock().unwrap() = None;
+    (0..10).for_each(|_| settle(&mut bench));
+    assert_eq!(list(&mut bench).filter, StoreFilter::Updates, "updates stay on Universal-DB");
+    // Case 2: Titles > Show in Homebrew.
+    *sd.broken.lock().unwrap() = Some(STORES_FILE);
+    let mut bench = Bench::on(sd.clone());
+    stock(&bench, &ROWS);
+    settle(&mut bench);
+    bench.nav.store.show_homebrew("Anvil Backup".into());
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    *sd.broken.lock().unwrap() = None;
+    (0..10).for_each(|_| settle(&mut bench));
+    bench.press(Key::B);
+    (0..4).for_each(|_| settle(&mut bench));
+    assert_eq!(list(&mut bench).section, StoreSection::Homebrew, "back from Details stays on Universal-DB");
+}

@@ -321,6 +321,9 @@ impl State {
 
     /// Shows the Homebrew store at `at` as it was left.
     pub(super) fn show_at(&mut self, at: usize) {
+        if at == 0 {
+            self.added.awaited = None;
+        }
         let added = at.checked_sub(1).and_then(|at| self.added.sources().get(at)).map(|source| source.id);
         if at == self.section_at() || (at > 0 && added.is_none()) {
             return;
