@@ -149,6 +149,8 @@ pub fn parse_core(bytes: &[u8]) -> Option<CoreInfo> {
 }
 
 /// A Red Viper forwarder whose bundled ROM exists in `romfs`.
+#[inline(never)]
+#[optimize(size)]
 fn from_red_viper(romfs: &RomFs) -> Option<Probed> {
     let bytes = card::read_capped(romfs, FILENAME_FILE, PATH_BYTES_MAX as u64).ok()?;
     let text = str::from_utf8(&bytes).ok()?;
@@ -162,6 +164,8 @@ fn from_red_viper(romfs: &RomFs) -> Option<Probed> {
 }
 
 /// What a 3DS title's RomFS names; none without one.
+#[inline(never)]
+#[optimize(size)]
 pub fn from_romfs(file: Box<dyn FileRead>) -> Result<Option<Probed>, Failure> {
     let romfs = RomFs::with_max_tables(file, PROBE_TABLES_MAX);
     match card::read_capped(&romfs, PATH_FILE, PATH_BYTES_MAX as u64) {
@@ -189,6 +193,8 @@ fn from_field(field: &[u8]) -> Result<Option<String>, Failure> {
 }
 
 /// The game a DSiWare forwarder's image names; none without one.
+#[inline(never)]
+#[optimize(size)]
 pub fn from_ds_image(file: &mut dyn FileRead) -> Result<Option<Probed>, Failure> {
     let prefix = SD_PREFIX.as_bytes();
     for at in PATH_FIELDS {
@@ -227,6 +233,8 @@ impl Nand {
 }
 
 /// The game `build` starts; an error says why not.
+#[inline(never)]
+#[optimize(size)]
 pub fn read(source: &dyn TitleSource, nand: &Nand, build: &Build, probe: Probe) -> Result<Option<Probed>, Failure> {
     match probe {
         Probe::RomFs => source.romfs(build).map_or(Ok(None), from_romfs),

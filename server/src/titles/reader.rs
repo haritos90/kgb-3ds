@@ -88,6 +88,8 @@ impl Run {
     }
 
     /// Reads `task` into its row; what it found, unless dropped.
+    #[inline(never)]
+    #[optimize(size)]
     fn take(
         &mut self,
         listing: &Listing,
