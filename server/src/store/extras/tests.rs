@@ -2,4 +2,5 @@
 
 mod collections;
 mod index;
+mod ranks;
 mod shard;

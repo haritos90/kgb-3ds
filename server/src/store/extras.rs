@@ -2,6 +2,7 @@
 
 pub mod collections;
 pub mod index;
+pub mod ranks;
 pub mod shard;
 
 use std::error::Error;
