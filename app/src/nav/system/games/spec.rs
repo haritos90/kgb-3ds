@@ -124,6 +124,7 @@ pub(super) struct DetectedCache {
 }
 
 impl DetectedCache {
+    #[optimize(size)]
     pub fn prepare(&mut self, app: &App) {
         if !app.plat.knows_titles() {
             self.stamp = None;
@@ -166,16 +167,35 @@ impl DetectedCache {
     }
 }
 
+/// Display labels for each global mode: picker, row, card.
+const MODE_LABELS: [(GlobalDefault, Label, Label, Label); 3] = [
+    (GlobalDefault::HomeIcon, Label::EmuModeHomeIcons, Label::EmuModeHomeIconsRow, Label::EmuModeHomeIconsCard),
+    (GlobalDefault::RomFolder, Label::EmuModeRomFolders, Label::EmuModeRomFoldersRow, Label::EmuModeRomFoldersCard),
+    (
+        GlobalDefault::SharedCoreIcon,
+        Label::EmuModeSharedCore,
+        Label::EmuModeSharedCoreRow,
+        Label::EmuModeSharedCoreCard,
+    ),
+];
+
+/// Display label for each standalone emulator in `StandaloneEmu::ALL` order.
+const STANDALONE_LABELS: [Option<Label>; 8] = [
+    Some(Label::EmuAppRedViper),
+    Some(Label::EmuAppSnes9x3ds),
+    Some(Label::EmuAppTemperPce),
+    Some(Label::EmuAppVirtuaNes),
+    Some(Label::EmuAppPicodrive3ds),
+    Some(Label::EmuAppGameyob),
+    None,
+    Some(Label::EmuAppDaedalusx64),
+];
+
 pub(super) fn standalone_name(emu: StandaloneEmu) -> &'static str {
-    match emu {
-        StandaloneEmu::RedViper => language::text(Label::EmuAppRedViper),
-        StandaloneEmu::Snes9x3ds => language::text(Label::EmuAppSnes9x3ds),
-        StandaloneEmu::TemperPce => language::text(Label::EmuAppTemperPce),
-        StandaloneEmu::VirtuaNes => language::text(Label::EmuAppVirtuaNes),
-        StandaloneEmu::PicoDrive3ds => language::text(Label::EmuAppPicodrive3ds),
-        StandaloneEmu::GameYob => language::text(Label::EmuAppGameyob),
-        StandaloneEmu::Mgba => Core::by_key("mgba").map_or("", |core| core.short),
-        StandaloneEmu::DaedalusX64 => language::text(Label::EmuAppDaedalusx64),
+    let index = StandaloneEmu::ALL.iter().position(|known| *known == emu).unwrap_or(0);
+    match STANDALONE_LABELS[index] {
+        Some(label) => language::text(label),
+        None => Core::by_key("mgba").map_or("", |core| core.short),
     }
 }
 
@@ -197,31 +217,25 @@ pub(super) fn plan_runner(plan: &Plan) -> Cow<'static, str> {
     }
 }
 
+fn mode_labels(mode: GlobalDefault) -> (Label, Label, Label) {
+    MODE_LABELS
+        .iter()
+        .find(|entry| entry.0 == mode)
+        .map_or((Label::EmuModeHomeIcons, Label::EmuModeHomeIconsRow, Label::EmuModeHomeIconsCard), |entry| {
+            (entry.1, entry.2, entry.3)
+        })
+}
+
 pub(super) fn mode_row_text(mode: GlobalDefault) -> &'static str {
-    let label = match mode {
-        GlobalDefault::HomeIcon => Label::EmuModeHomeIconsRow,
-        GlobalDefault::RomFolder => Label::EmuModeRomFoldersRow,
-        GlobalDefault::SharedCoreIcon => Label::EmuModeSharedCoreRow,
-    };
-    language::text(label)
+    language::text(mode_labels(mode).1)
 }
 
 pub(super) fn mode_card_text(mode: GlobalDefault) -> &'static str {
-    let label = match mode {
-        GlobalDefault::HomeIcon => Label::EmuModeHomeIconsCard,
-        GlobalDefault::RomFolder => Label::EmuModeRomFoldersCard,
-        GlobalDefault::SharedCoreIcon => Label::EmuModeSharedCoreCard,
-    };
-    language::text(label)
+    language::text(mode_labels(mode).2)
 }
 
 pub(super) fn mode_option_text(mode: GlobalDefault) -> &'static str {
-    let label = match mode {
-        GlobalDefault::HomeIcon => Label::EmuModeHomeIcons,
-        GlobalDefault::RomFolder => Label::EmuModeRomFolders,
-        GlobalDefault::SharedCoreIcon => Label::EmuModeSharedCore,
-    };
-    language::text(label)
+    language::text(mode_labels(mode).0)
 }
 
 pub(super) fn core_target(global: GlobalDefault, system_key: &str, core: &str) -> LaunchTarget {
@@ -236,6 +250,7 @@ pub(super) fn core_target(global: GlobalDefault, system_key: &str, core: &str) -
     }
 }
 
+#[optimize(size)]
 pub(super) fn choices_for(spec: &SystemSpec) -> Vec<SystemChoice> {
     let mut list = vec![SystemChoice::Auto];
     list.extend(spec.standalones.iter().copied().map(SystemChoice::Standalone));
@@ -247,6 +262,7 @@ pub(super) fn choices_for(spec: &SystemSpec) -> Vec<SystemChoice> {
     list
 }
 
+#[optimize(size)]
 pub(super) fn selected_choice(choices: &[SystemChoice], current: &SystemOverride) -> Option<usize> {
     match current {
         SystemOverride::Auto => Some(0),
@@ -271,8 +287,42 @@ pub(super) fn is_supported(spec: &SystemSpec, model: ConsoleModel) -> bool {
         .is_some_and(|plan| plan.support != Support::UnsupportedOnOld3ds)
 }
 
+#[optimize(size)]
+fn resolved_plan(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel) -> Option<Plan> {
+    let base = default_plan(spec.keys[0], model, prefs.global)?;
+    let plan = match prefs.system(spec.keys[0]) {
+        SystemOverride::Auto => base,
+        SystemOverride::Off => Plan { mode: InstallMode::Off, core: None, achievements: Achievements::None, ..base },
+        SystemOverride::Concrete(LaunchTarget::Standalone(emu)) => {
+            Plan { mode: InstallMode::Standalone(emu), core: None, achievements: emu.achievements(), ..base }
+        }
+        SystemOverride::Concrete(
+            ref target @ (LaunchTarget::HomeIcon { ref core }
+            | LaunchTarget::SharedCoreIcon { ref core }
+            | LaunchTarget::RomFolder { ref core }),
+        ) => {
+            let core_key = core
+                .as_deref()
+                .map(|name| Cow::Owned(name.to_string()))
+                .or_else(|| base.core.clone())
+                .or_else(|| spec.cores.first().copied().map(Cow::Borrowed));
+            match core_key {
+                Some(name) => Plan {
+                    mode: target.install_mode(),
+                    core: Some(name),
+                    achievements: Achievements::HardcoreAndSoftcore,
+                    ..base
+                },
+                None => Plan { mode: InstallMode::Off, core: None, achievements: Achievements::None, ..base },
+            }
+        }
+    };
+    Some(plan)
+}
+
+#[optimize(size)]
 pub(super) fn system_value(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel) -> String {
-    let Some(plan) = prefs.resolve(spec.keys[0], None, model) else {
+    let Some(plan) = resolved_plan(spec, prefs, model) else {
         return language::string(Label::EmuValueOff);
     };
     if plan.support == Support::UnsupportedOnOld3ds {
@@ -294,7 +344,7 @@ pub(super) fn system_value(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel
 
 #[optimize(size)]
 pub(super) fn system_note(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel, detected: &DetectedCache) -> String {
-    let Some(plan) = prefs.resolve(spec.keys[0], None, model) else {
+    let Some(plan) = resolved_plan(spec, prefs, model) else {
         return language::string(Label::EmuNoteOff);
     };
     if plan.support == Support::UnsupportedOnOld3ds {

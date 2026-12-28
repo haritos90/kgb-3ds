@@ -44,6 +44,7 @@ impl LaunchTarget {
     }
 
     /// Parses one INI target value, rejecting invalid core keys.
+    #[optimize(size)]
     pub fn parse(value: &str) -> Option<LaunchTarget> {
         let (head, rest) = value.split_once(':').map_or((value, None), |(head, tail)| (head, Some(tail)));
         if head == "standalone" {
@@ -71,6 +72,7 @@ impl LaunchTarget {
         }
     }
 
+    #[optimize(size)]
     fn write_to(&self, out: &mut String) {
         let write_core = |out: &mut String, tag: &str, core: Option<&str>| {
             out.push_str(tag);
@@ -117,6 +119,7 @@ impl SystemOverride {
         }
     }
 
+    #[optimize(size)]
     fn write_to(&self, out: &mut String) {
         match self {
             SystemOverride::Auto => out.push_str("auto"),
@@ -145,6 +148,7 @@ pub struct Prefs {
 
 impl Prefs {
     /// Parses INI text, ignoring unknown sections, keys, and values.
+    #[optimize(size)]
     pub fn parse(text: &str) -> Prefs {
         let mut prefs = Prefs::default();
         let mut section = Section::None;
@@ -194,6 +198,7 @@ impl Prefs {
     }
 
     /// Formats deterministic LF-terminated INI with sorted keys.
+    #[optimize(size)]
     pub fn format(&self) -> String {
         let mut out = String::new();
         out.push_str("[general]\nglobal = ");
@@ -230,6 +235,7 @@ impl Prefs {
         Some(&self.systems[at].1)
     }
 
+    #[optimize(size)]
     pub fn set_system(&mut self, system_key: &str, setting: SystemOverride) -> bool {
         if !is_valid_system_key(system_key) || !setting.is_valid() {
             return false;
@@ -283,6 +289,7 @@ impl Prefs {
     }
 
     /// Resolves effective plan with per-game, per-system, then global defaults.
+    #[optimize(size)]
     pub fn resolve(&self, system_key: &str, rom_path: Option<&str>, model: ConsoleModel) -> Option<Plan> {
         let base = default_plan(system_key, model, self.global)?;
         if let Some(target) = rom_path.and_then(|path| self.game(path)) {

@@ -154,6 +154,7 @@ fn is_dsiware_installed(title: &Title) -> bool {
 }
 
 /// Computes HOME Menu and DSiWare counts before and after `incoming`.
+#[optimize(size)]
 pub fn budget(titles: &[Title], incoming: &[Incoming]) -> Budget {
     let mut home_ids: Vec<u64> = titles.iter().filter(|title| is_home_installed(title)).map(|title| title.id).collect();
     home_ids.sort_unstable();
@@ -210,6 +211,7 @@ fn is_valid_rom_path(path: &str) -> bool {
 }
 
 /// Whether `candidate` can safely offload to a ROM folder.
+#[optimize(size)]
 pub fn is_offload_eligible(candidate: &Candidate<'_>) -> bool {
     let is_rom_outside = matches!(candidate.packaging, Packaging::RomOutsideIcon | Packaging::RomOutsideForwarder);
     let title = candidate.title;
@@ -230,6 +232,7 @@ pub fn is_offload_eligible(candidate: &Candidate<'_>) -> bool {
 }
 
 /// Deterministic list of titles safe to offload off HOME Menu.
+#[optimize(size)]
 pub fn offload_candidates<'a>(items: &[Candidate<'a>]) -> Vec<OffloadCandidate<'a>> {
     let mut found: Vec<OffloadCandidate<'a>> = items
         .iter()
@@ -241,18 +244,27 @@ pub fn offload_candidates<'a>(items: &[Candidate<'a>]) -> Vec<OffloadCandidate<'
             Some(OffloadCandidate { title_id: candidate.title.id, media, rom_path, frees_dsiware })
         })
         .collect();
-    found.sort_unstable_by(|left, right| {
-        right
-            .frees_dsiware
-            .cmp(&left.frees_dsiware)
-            .then_with(|| left.title_id.cmp(&right.title_id))
-            .then_with(|| left.rom_path.cmp(right.rom_path))
-    });
+    for mut index in 1..found.len() {
+        while index > 0 {
+            let (prev, curr) = (&found[index - 1], &found[index]);
+            let ordered = curr
+                .frees_dsiware
+                .cmp(&prev.frees_dsiware)
+                .then_with(|| prev.title_id.cmp(&curr.title_id))
+                .then_with(|| prev.rom_path.cmp(curr.rom_path));
+            if ordered.is_le() {
+                break;
+            }
+            found.swap(index - 1, index);
+            index -= 1;
+        }
+    }
     found.dedup_by(|left, right| left.title_id == right.title_id && left.media == right.media);
     found
 }
 
 /// Classifies how installed `title` packages its content.
+#[optimize(size)]
 pub fn packaging_of(title: &Title) -> Packaging {
     if let Some(starts) = title.starts.as_deref() {
         return match (&starts.runner, starts.card_path()) {

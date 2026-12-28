@@ -119,6 +119,7 @@ impl State {
     }
 
     /// Hands over unapplied settings; the page stays, its lists close.
+    #[optimize(size)]
     pub fn leave(&mut self, app: &App) -> Option<Settings> {
         let edited = if matches!(self.page, Page::Settings | Page::Games) { self.take_edited(app) } else { None };
         self.pick = None;
@@ -153,6 +154,7 @@ impl State {
     }
 
     /// The settings of now with the page's edits; none unedited.
+    #[optimize(size)]
     pub fn take_edited(&mut self, app: &App) -> Option<Settings> {
         self.games.apply_edited(app);
         let edit = self.edited.take()?;
@@ -234,6 +236,7 @@ impl State {
     }
 
     /// Hands the input to the page on screen.
+    #[optimize(size)]
     pub fn input(&mut self, frame: &Frame, keys: &Keys, updates: crate::nav::store::HomebrewUpdates) -> Effect {
         match self.page {
             Page::Menu => self.menu_input(frame, keys),
@@ -282,6 +285,7 @@ impl State {
     }
 
     /// Keeps the page's cursor on screen; may raise a prompt.
+    #[optimize(size)]
     pub fn prepare(&mut self, frame: &Frame) -> Option<Ask> {
         self.pending.prepare(frame.app);
         self.tickets.prepare(frame.app, self.page == Page::Tickets);
@@ -302,6 +306,7 @@ impl State {
         None
     }
 
+    #[optimize(size)]
     pub fn controls(&self, frame: &Frame, updates: crate::nav::store::HomebrewUpdates) -> Vec<Control> {
         match self.page {
             Page::Menu => self.menu_controls(frame),
@@ -318,6 +323,7 @@ impl State {
         }
     }
 
+    #[optimize(size)]
     pub fn top(
         &self,
         frame: &Frame,
@@ -338,6 +344,7 @@ impl State {
         }
     }
 
+    #[optimize(size)]
     pub fn bottom(&self, frame: &Frame, meter: &Meter, updates: crate::nav::store::HomebrewUpdates) -> Bottom {
         match self.page {
             Page::Menu => self.menu_bottom(frame),

@@ -62,31 +62,34 @@ fn level_tone(level: Level, normal: Tone) -> Tone {
     }
 }
 
+fn num(value: usize) -> String {
+    language::count(value as u64)
+}
+
+#[optimize(size)]
 fn slot_gauge(label: Label, count: Option<Count>) -> Gauge {
     let Some(count) = count else {
         return Gauge::new(language::text(label), language::UNKNOWN).with_tone(Tone::Muted);
     };
-    let value = language::fill(
-        Label::ValueItemsOf,
-        &[&language::count(count.now as u64), &language::count(count.limit as u64)],
-    );
+    let value = language::fill(Label::ValueItemsOf, &[&num(count.now), &num(count.limit)]);
     Gauge::new(language::text(label), value)
         .with_level(percent(count.now, count.limit))
         .with_tone(level_tone(count.now_level(), Tone::Plain))
 }
 
 fn ratio(count: Count) -> String {
-    language::fill(Label::LimitsRatio, &[&language::count(count.now as u64), &language::count(count.limit as u64)])
+    language::fill(Label::LimitsRatio, &[&num(count.now), &num(count.limit)])
 }
 
 fn plain_of(now: usize, limit: usize) -> String {
-    language::fill(Label::LimitsOfPlain, &[&language::count(now as u64), &language::count(limit as u64)])
+    language::fill(Label::LimitsOfPlain, &[&num(now), &num(limit)])
 }
 
 fn fact(label: Label, value: String, tone: Tone) -> Fact {
     Fact { label: language::string(label), value, tone, mark: None }
 }
 
+#[optimize(size)]
 fn count_fact(label: Label, count: Option<Count>) -> Fact {
     let Some(count) = count else {
         return fact(label, language::string(Label::LimitsNotRead), Tone::Muted);
@@ -98,10 +101,9 @@ fn count_fact(label: Label, count: Option<Count>) -> Fact {
         Level::Over => Some(Label::LimitsStateOver),
     };
     let value = match state {
-        Some(state) => language::fill(
-            Label::LimitsOfStatus,
-            &[&language::count(count.now as u64), &language::count(count.limit as u64), language::text(state)],
-        ),
+        Some(state) => {
+            language::fill(Label::LimitsOfStatus, &[&num(count.now), &num(count.limit), language::text(state)])
+        }
         None => plain_of(count.now, count.limit),
     };
     fact(label, value, level_tone(count.now_level(), Tone::Plain))
@@ -112,7 +114,7 @@ fn free_fact(label: Label, count: Option<Count>) -> Fact {
         return fact(label, language::UNKNOWN.into(), Tone::Muted);
     };
     let tone = if count.free_now() == 0 { Tone::Bad } else { Tone::Plain };
-    fact(label, language::count(count.free_now() as u64), tone)
+    fact(label, num(count.free_now()), tone)
 }
 
 fn quiet(name: String) -> MenuRow {
@@ -171,8 +173,16 @@ impl Limits {
                     CandidateRow { title_id: candidate.title_id, name, kind }
                 })
                 .collect();
-            candidates
-                .sort_unstable_by(|left, right| left.name.cmp(&right.name).then(left.title_id.cmp(&right.title_id)));
+            for mut index in 1..candidates.len() {
+                while index > 0 {
+                    let (prev, curr) = (&candidates[index - 1], &candidates[index]);
+                    if prev.name.cmp(&curr.name).then(prev.title_id.cmp(&curr.title_id)).is_le() {
+                        break;
+                    }
+                    candidates.swap(index - 1, index);
+                    index -= 1;
+                }
+            }
             (budget.home, is_whole.then_some(budget.dsiware), candidates)
         });
         if let Some((home, dsiware, candidates)) = refreshed {
@@ -189,23 +199,14 @@ impl Limits {
     }
 
     /// Tag value and tone for the System menu row.
+    #[optimize(size)]
     pub fn menu_row(&self) -> (String, Tone) {
-        match (self.home, self.dsiware) {
-            (None, None) => (language::UNKNOWN.into(), Tone::Muted),
-            (Some(home), Some(dsiware)) => {
-                let value = language::fill(Label::LimitsSummary, &[&ratio(home), &ratio(dsiware)]);
-                let level = home.now_level().max(dsiware.now_level());
-                (value, level_tone(level, Tone::Muted))
-            }
-            (Some(home), None) => {
-                let value = language::fill(Label::LimitsSummary, &[&ratio(home), language::UNKNOWN]);
-                (value, level_tone(home.now_level(), Tone::Muted))
-            }
-            (None, Some(dsiware)) => {
-                let value = language::fill(Label::LimitsSummary, &[language::UNKNOWN, &ratio(dsiware)]);
-                (value, level_tone(dsiware.now_level(), Tone::Muted))
-            }
+        if self.home.is_none() && self.dsiware.is_none() {
+            return (language::UNKNOWN.into(), Tone::Muted);
         }
+        let part = |count: Option<Count>| count.map_or_else(|| language::UNKNOWN.into(), ratio);
+        let value = language::fill(Label::LimitsSummary, &[&part(self.home), &part(self.dsiware)]);
+        (value, level_tone(self.worst_level(), Tone::Muted))
     }
 
     fn worst_level(&self) -> Level {
@@ -214,6 +215,7 @@ impl Limits {
         home.max(dsiware)
     }
 
+    #[optimize(size)]
     fn rows(&self) -> Vec<MenuRow> {
         let mut rows = Vec::new();
         if self.home.is_none() {

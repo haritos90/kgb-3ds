@@ -26,27 +26,27 @@ const GAMES_HEADINGS: [usize; 1] = [1];
 /// Draft state for non-Copy `Prefs` edits with undo support.
 #[derive(Default)]
 struct PrefsDraft {
-    opened: Option<Prefs>,
+    opened: Prefs,
     edited: Option<Prefs>,
 }
 
 impl PrefsDraft {
     fn begin(&mut self, saved: Prefs) {
-        self.opened = Some(saved);
+        self.opened = saved;
         self.edited = None;
     }
 
-    fn edit(&mut self, saved: Prefs) -> &mut Prefs {
-        let base = self.opened.get_or_insert(saved);
-        self.edited.get_or_insert_with(|| base.clone())
+    fn edit(&mut self) -> &mut Prefs {
+        let opened = &self.opened;
+        self.edited.get_or_insert_with(|| opened.clone())
     }
 
-    fn edited(&self) -> Option<&Prefs> {
-        self.edited.as_ref()
+    fn shown(&self) -> &Prefs {
+        self.edited.as_ref().unwrap_or(&self.opened)
     }
 
     fn has_changes(&self) -> bool {
-        matches!((&self.opened, &self.edited), (Some(opened), Some(edited)) if edited != opened)
+        self.edited.as_ref().is_some_and(|edited| *edited != self.opened)
     }
 
     fn discard(&mut self) {
@@ -54,8 +54,11 @@ impl PrefsDraft {
     }
 
     fn take(&mut self) -> Option<Prefs> {
-        let opened = self.opened.take()?;
-        self.edited.take().filter(|edited| *edited != opened)
+        let edited = self.edited.take()?;
+        (edited != self.opened).then(|| {
+            self.opened = edited.clone();
+            edited
+        })
     }
 }
 
@@ -78,6 +81,29 @@ impl Default for Games {
     }
 }
 
+fn help_card(name: String, preview: String, default: Option<String>, needs: Option<String>, note: String) -> Top {
+    Top::Setting(SettingHelp {
+        group: language::string(Label::SettingGroupGames),
+        name,
+        preview,
+        is_path: false,
+        default,
+        needs,
+        last: None,
+        note: Some(note),
+    })
+}
+
+fn build_picker(
+    title: String,
+    options: Vec<String>,
+    samples: Vec<Option<String>>,
+    selected: Option<usize>,
+    place: Place,
+) -> Picker {
+    Picker { title, options, samples, selected, default: Some(0), cursor: place.cursor(), offset: place.offset() }
+}
+
 #[optimize(size)]
 pub(super) fn mode_picker(current: GlobalDefault, place: Place) -> Picker {
     let options = MODES.iter().map(|mode| mode_option_text(*mode).to_string()).collect();
@@ -86,15 +112,7 @@ pub(super) fn mode_picker(current: GlobalDefault, place: Place) -> Picker {
         .map(|mode| (*mode == GlobalDefault::RomFolder).then(|| language::string(Label::EmuModeRomFoldersSample)))
         .collect();
     let selected = MODES.iter().position(|mode| *mode == current);
-    Picker {
-        title: language::string(Label::SettingGamesDefaultMode),
-        options,
-        samples,
-        selected,
-        default: Some(0),
-        cursor: place.cursor(),
-        offset: place.offset(),
-    }
+    build_picker(language::string(Label::SettingGamesDefaultMode), options, samples, selected, place)
 }
 
 pub(super) fn mode_at(index: usize) -> Option<GlobalDefault> {
@@ -123,16 +141,13 @@ pub(super) fn default_mode_row(prefs: &Prefs) -> MenuRow {
 
 #[optimize(size)]
 pub(super) fn default_mode_card(prefs: &Prefs) -> Top {
-    Top::Setting(SettingHelp {
-        group: language::string(Label::SettingGroupGames),
-        name: language::string(Label::SettingGamesDefaultMode),
-        preview: mode_card_text(prefs.global).to_string(),
-        is_path: false,
-        default: Some(mode_option_text(GlobalDefault::HomeIcon).to_string()),
-        needs: None,
-        last: None,
-        note: Some(language::string(Label::SettingGamesDefaultModeNote)),
-    })
+    help_card(
+        language::string(Label::SettingGamesDefaultMode),
+        mode_card_text(prefs.global).to_string(),
+        Some(mode_option_text(GlobalDefault::HomeIcon).to_string()),
+        None,
+        language::string(Label::SettingGamesDefaultModeNote),
+    )
 }
 
 impl Games {
@@ -176,20 +191,18 @@ impl Games {
         self.detected.prepare(app);
     }
 
-    /// Preferences currently displayed, including draft edits.
-    pub fn shown(&self, app: &App) -> Prefs {
-        self.edited.edited().cloned().unwrap_or_else(|| app.emu_prefs.current())
+    /// Preferences currently displayed, borrowing the active draft.
+    pub fn shown(&self) -> &Prefs {
+        self.edited.shown()
     }
 
     /// Updates global default mode inside the active draft.
-    pub fn set_global(&mut self, app: &App, mode: GlobalDefault) {
-        let saved = app.emu_prefs.current();
-        self.edited.edit(saved).global = mode;
+    pub fn set_global(&mut self, mode: GlobalDefault) {
+        self.edited.edit().global = mode;
     }
 
-    fn set_system(&mut self, app: &App, spec: &SystemSpec, choice: SystemChoice) {
-        let saved = app.emu_prefs.current();
-        let draft = self.edited.edit(saved);
+    fn set_system(&mut self, spec: &SystemSpec, choice: SystemChoice) {
+        let draft = self.edited.edit();
         let global = draft.global;
         let setting = match choice {
             SystemChoice::Auto => SystemOverride::Auto,
@@ -209,8 +222,8 @@ impl Games {
 
     /// Summary row inside `Page::Settings` that opens `Page::Games`.
     #[optimize(size)]
-    pub fn settings_systems_row(&self, app: &App) -> MenuRow {
-        let prefs = self.shown(app);
+    pub fn settings_systems_row(&self) -> MenuRow {
+        let prefs = self.shown();
         let custom = SYSTEMS.iter().filter(|spec| prefs.system(spec.keys[0]) != SystemOverride::Auto).count();
         let value = if custom == 0 {
             language::string(Label::SettingGamesAutoTag)
@@ -239,16 +252,7 @@ impl Games {
             Some(names) => language::fill(Label::SettingGamesDetected, &[&names.join(", ")]),
         };
         let note = format!("{} {detected}", language::text(Label::SettingGamesSystemsNote));
-        Top::Setting(SettingHelp {
-            group: language::string(Label::SettingGroupGames),
-            name: language::string(Label::SettingGamesSystems),
-            preview: language::string(preview),
-            is_path: false,
-            default: None,
-            needs: None,
-            last: None,
-            note: Some(note),
-        })
+        help_card(language::string(Label::SettingGamesSystems), language::string(preview), None, None, note)
     }
 
     fn total_rows() -> usize {
@@ -261,30 +265,27 @@ impl Games {
         let model = ConsoleModel::from_is_new(frame.app.plat.is_new_3ds());
         if let Some(mut place) = self.pick {
             let cursor = self.place.cursor();
-            if cursor == 0 {
-                self.pick = match pick::input(&mut place, keys, mode_count()) {
-                    Picked::Stay => Some(place),
-                    Picked::Close => None,
-                    Picked::Chosen(index) => {
+            let len = if cursor == 0 {
+                mode_count()
+            } else {
+                SYSTEMS.get(cursor.saturating_sub(2)).map_or(0, |spec| choices_for(spec).len())
+            };
+            self.pick = match pick::input(&mut place, keys, len) {
+                Picked::Stay => Some(place),
+                Picked::Close => None,
+                Picked::Chosen(index) => {
+                    if cursor == 0 {
                         if let Some(mode) = mode_at(index) {
-                            self.set_global(frame.app, mode);
+                            self.set_global(mode);
                         }
-                        None
+                    } else if let Some(spec) = SYSTEMS.get(cursor.saturating_sub(2))
+                        && let Some(&choice) = choices_for(spec).get(index)
+                    {
+                        self.set_system(spec, choice);
                     }
-                };
-            } else if let Some(spec) = SYSTEMS.get(cursor.saturating_sub(2)) {
-                let choices = choices_for(spec);
-                self.pick = match pick::input(&mut place, keys, choices.len()) {
-                    Picked::Stay => Some(place),
-                    Picked::Close => None,
-                    Picked::Chosen(index) => {
-                        if let Some(&choice) = choices.get(index) {
-                            self.set_system(frame.app, spec, choice);
-                        }
-                        None
-                    }
-                };
-            }
+                    None
+                }
+            };
             return true;
         }
         let total = Self::total_rows();
@@ -305,14 +306,14 @@ impl Games {
             return true;
         }
         let cursor = self.place.cursor();
-        let prefs = self.shown(frame.app);
         if cursor == 0 {
-            self.pick = Some(pick::open(mode_opening(prefs.global), mode_count()));
+            let opening = mode_opening(self.shown().global);
+            self.pick = Some(pick::open(opening, mode_count()));
         } else if let Some(spec) = SYSTEMS.get(cursor.saturating_sub(2))
             && is_supported(spec, model)
         {
             let choices = choices_for(spec);
-            let opening = selected_choice(&choices, &prefs.system(spec.keys[0])).unwrap_or(0);
+            let opening = selected_choice(&choices, &self.shown().system(spec.keys[0])).unwrap_or(0);
             self.pick = Some(pick::open(opening, choices.len()));
         }
         true
@@ -333,13 +334,13 @@ impl Games {
 
     #[optimize(size)]
     pub fn top(&self, frame: &Frame) -> Top {
-        let prefs = self.shown(frame.app);
+        let prefs = self.shown();
         let cursor = self.place.cursor();
         if cursor == 0 {
-            return default_mode_card(&prefs);
+            return default_mode_card(prefs);
         }
         let Some(spec) = SYSTEMS.get(cursor.saturating_sub(2)) else {
-            return default_mode_card(&prefs);
+            return default_mode_card(prefs);
         };
         let model = ConsoleModel::from_is_new(frame.app.plat.is_new_3ds());
         let supported = is_supported(spec, model);
@@ -349,22 +350,13 @@ impl Games {
         } else if current == SystemOverride::Off {
             language::string(Label::EmuValueOffCard)
         } else {
-            system_value(spec, &prefs, model)
+            system_value(spec, prefs, model)
         };
         let default = (supported && current != SystemOverride::Auto)
             .then(|| default_plan(spec.keys[0], model, prefs.global).map(|plan| plan_runner(&plan).into_owned()))
             .flatten();
         let needs = (!supported).then(|| language::string(Label::SettingNew3ds));
-        Top::Setting(SettingHelp {
-            group: language::string(Label::SettingGroupGames),
-            name: spec.name.text(),
-            preview,
-            is_path: false,
-            default,
-            needs,
-            last: None,
-            note: Some(system_note(spec, &prefs, model, &self.detected)),
-        })
+        help_card(spec.name.text(), preview, default, needs, system_note(spec, prefs, model, &self.detected))
     }
 
     #[optimize(size)]
@@ -397,20 +389,12 @@ impl Games {
             })
             .collect();
         let selected = selected_choice(&choices, &prefs.system(spec.keys[0]));
-        Picker {
-            title: spec.name.text(),
-            options,
-            samples,
-            selected,
-            default: Some(0),
-            cursor: place.cursor(),
-            offset: place.offset(),
-        }
+        build_picker(spec.name.text(), options, samples, selected, place)
     }
 
     #[optimize(size)]
     pub fn bottom(&self, frame: &Frame) -> Bottom {
-        let prefs = self.shown(frame.app);
+        let prefs = self.shown();
         let model = ConsoleModel::from_is_new(frame.app.plat.is_new_3ds());
         let total = Self::total_rows();
         let model_badge = language::string(if model == ConsoleModel::New3ds {
@@ -420,7 +404,7 @@ impl Games {
         });
         let rows = self.place.list(total, MENU_WINDOW, |index| {
             if index == 0 {
-                return default_mode_row(&prefs);
+                return default_mode_row(prefs);
             }
             if index == 1 {
                 return MenuRow::heading(language::string(Label::SettingGamesHeadingSystems), model_badge.clone());
@@ -428,7 +412,7 @@ impl Games {
             let spec = &SYSTEMS[index - 2];
             let supported = is_supported(spec, model);
             let value = if supported {
-                system_value(spec, &prefs, model)
+                system_value(spec, prefs, model)
             } else {
                 language::string(Label::EmuNoteUnsupportedOld)
             };
@@ -446,7 +430,7 @@ impl Games {
             if cursor == 0 {
                 Some(mode_picker(prefs.global, place))
             } else {
-                SYSTEMS.get(cursor.saturating_sub(2)).map(|spec| self.system_picker(spec, &prefs, model, place))
+                SYSTEMS.get(cursor.saturating_sub(2)).map(|spec| self.system_picker(spec, prefs, model, place))
             }
         });
         let undo = Command::new(Key::X, language::string(Label::ControlUndoChanges));

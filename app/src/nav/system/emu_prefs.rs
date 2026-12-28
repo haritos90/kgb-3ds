@@ -22,6 +22,7 @@ struct Inner {
 }
 
 impl Inner {
+    #[optimize(size)]
     fn save_worker(&self, sd: &dyn Fs, state: &State) {
         let _guard = self.card.locked();
         while self.has_unsaved.swap(false, Ordering::AcqRel) | self.is_refused.load(Ordering::Acquire) {
@@ -46,6 +47,7 @@ pub struct EmuPrefs {
 
 impl EmuPrefs {
     /// Loads preferences at startup; falls back to defaults on error.
+    #[optimize(size)]
     pub fn load(sd: &dyn Fs, state: &State) -> EmuPrefs {
         let prefs = state.log_err(prefs::load(sd), LogNote::settings_not_read).unwrap_or_default();
         EmuPrefs {
@@ -65,6 +67,7 @@ impl EmuPrefs {
     }
 
     /// Stores `prefs` in memory and queues an off-thread save.
+    #[optimize(size)]
     pub fn apply(&self, app: &App, prefs: Prefs) {
         {
             let mut held = self.inner.prefs.locked();
@@ -78,6 +81,7 @@ impl EmuPrefs {
     }
 
     /// Reaps finished saves and starts a worker if edits wait.
+    #[optimize(size)]
     pub fn pump(&self, app: &App) {
         self.lane.take();
         let needs_save =

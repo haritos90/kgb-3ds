@@ -47,6 +47,7 @@ fn is_open(entry: &Entry, shown: &Settings, is_new_3ds: bool) -> bool {
 }
 
 /// A row of `shown`, marked while it waits on something.
+#[optimize(size)]
 pub(super) fn menu_row(
     PageRow { entry, row }: PageRow,
     (shown, is_new_3ds, signed_in): (&Settings, bool, usize),
@@ -130,6 +131,7 @@ fn last_run(app: &App, settings: &Settings, check: Check) -> String {
 }
 
 /// The top-screen help card for `page_row` under `group`.
+#[optimize(size)]
 pub(super) fn setting_card(
     frame: &Frame,
     PageRow { entry, row }: PageRow,
@@ -161,6 +163,7 @@ pub(super) fn setting_card(
 }
 
 impl State {
+    #[optimize(size)]
     pub(super) fn settings_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         if let Some(effect) = self.chooser_input(frame, keys) {
             return effect;
@@ -199,7 +202,7 @@ impl State {
         }
         match setting_row(self.setting.cursor()) {
             SettingRow::GamesDefaultMode => {
-                let current = self.games.shown(frame.app).global;
+                let current = self.games.shown().global;
                 self.pick = Some(pick::open(games::mode_opening(current), games::mode_count()));
                 return Effect::None;
             }
@@ -255,6 +258,7 @@ impl State {
     }
 
     /// Up and Down move, A or a tap picks.
+    #[optimize(size)]
     fn pick_input(&mut self, frame: &Frame, keys: &Keys, mut place: Place) -> Effect {
         if matches!(setting_row(self.setting.cursor()), SettingRow::GamesDefaultMode) {
             self.pick = match pick::input(&mut place, keys, games::mode_count()) {
@@ -262,7 +266,7 @@ impl State {
                 Picked::Close => None,
                 Picked::Chosen(index) => {
                     if let Some(mode) = games::mode_at(index) {
-                        self.games.set_global(frame.app, mode);
+                        self.games.set_global(mode);
                     }
                     None
                 }
@@ -357,6 +361,7 @@ impl State {
         Settings::defaults(self.defaults)
     }
 
+    #[optimize(size)]
     pub(super) fn setting_controls(&self, frame: &Frame) -> Vec<Control> {
         if let Some(controls) = self.chooser_controls() {
             return controls;
@@ -381,12 +386,13 @@ impl State {
         }
     }
 
+    #[optimize(size)]
     pub(super) fn setting_top(&self, frame: &Frame) -> Top {
         if let Some(top) = self.chooser_top(frame) {
             return top;
         }
         match setting_row(self.setting.cursor()) {
-            SettingRow::GamesDefaultMode => return games::default_mode_card(&self.games.shown(frame.app)),
+            SettingRow::GamesDefaultMode => return games::default_mode_card(self.games.shown()),
             SettingRow::GamesSystems => return self.games.settings_systems_card(frame),
             SettingRow::GamesHeading | SettingRow::Registry(_) => {}
         }
@@ -395,13 +401,14 @@ impl State {
         setting_card(frame, page_row, page_row.row.group.label(), settings, &self.default_settings())
     }
 
+    #[optimize(size)]
     pub(super) fn setting_bottom(&self, frame: &Frame) -> Bottom {
         if let Some(bottom) = self.chooser_bottom(frame) {
             return bottom;
         }
         let saved = saved(frame);
         let settings = self.edited.shown(&saved);
-        let emu_prefs = self.games.shown(frame.app);
+        let emu_prefs = self.games.shown();
         let locale = language::locale();
         let (total, defaults) = (SETTINGS_ROWS, self.default_settings());
         let console = (settings, frame.app.plat.is_new_3ds(), frame.app.state.signed_in());
@@ -411,8 +418,8 @@ impl State {
             }
             SettingRow::Registry(ListRow::Setting(row)) => menu_row(row, console, (&saved, &frame.settings), &defaults),
             SettingRow::GamesHeading => MenuRow::heading(language::string(Label::SettingGroupGames), String::new()),
-            SettingRow::GamesDefaultMode => games::default_mode_row(&emu_prefs),
-            SettingRow::GamesSystems => self.games.settings_systems_row(frame.app),
+            SettingRow::GamesDefaultMode => games::default_mode_row(emu_prefs),
+            SettingRow::GamesSystems => self.games.settings_systems_row(),
         });
         let picker = self.pick.map(|place| {
             if matches!(setting_row(self.setting.cursor()), SettingRow::GamesDefaultMode) {
