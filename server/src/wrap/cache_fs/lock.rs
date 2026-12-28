@@ -1,6 +1,5 @@
 //! In-flight core serialization and unique staging guards for SD cache.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use super::{KCT_SUFFIX, KGB_PART_SUFFIX, SyncError};
@@ -8,12 +7,16 @@ use crate::lock::{CondvarExt, LockExt};
 use crate::net::waits::CANCEL_CHECK;
 use crate::wrap::install::StopCheck;
 
-static NEXT_PART_SEQ: AtomicU64 = AtomicU64::new(1);
-static ACTIVE_PART_SEQS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+struct ActiveParts {
+    next: u64,
+    active: Vec<u64>,
+}
+
+static ACTIVE_PARTS: Mutex<ActiveParts> = Mutex::new(ActiveParts { next: 1, active: Vec::new() });
 
 /// Whether staging sequence `seq` belongs to a live download.
 pub(super) fn is_active_part_seq(seq: u64) -> bool {
-    ACTIVE_PART_SEQS.locked().contains(&seq)
+    ACTIVE_PARTS.locked().active.contains(&seq)
 }
 
 /// Unique staging path registered for the lifetime of one download.
@@ -25,8 +28,13 @@ pub(crate) struct PartAttemptGuard {
 impl PartAttemptGuard {
     #[inline(never)]
     pub(crate) fn new(root: &str, core_key: &str) -> PartAttemptGuard {
-        let seq = NEXT_PART_SEQ.fetch_add(1, Ordering::Relaxed);
-        ACTIVE_PART_SEQS.locked().push(seq);
+        let seq = {
+            let mut state = ACTIVE_PARTS.locked();
+            let seq = state.next;
+            state.next = state.next.wrapping_add(1).max(1);
+            state.active.push(seq);
+            seq
+        };
         let path = format!("{root}/{core_key}{KCT_SUFFIX}.{seq}{KGB_PART_SUFFIX}");
         PartAttemptGuard { seq, path }
     }
@@ -38,9 +46,9 @@ impl PartAttemptGuard {
 
 impl Drop for PartAttemptGuard {
     fn drop(&mut self) {
-        let mut active = ACTIVE_PART_SEQS.locked();
-        if let Some(pos) = active.iter().position(|entry| *entry == self.seq) {
-            active.swap_remove(pos);
+        let mut state = ACTIVE_PARTS.locked();
+        if let Some(pos) = state.active.iter().position(|entry| *entry == self.seq) {
+            state.active.swap_remove(pos);
         }
     }
 }
