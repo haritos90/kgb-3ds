@@ -125,6 +125,11 @@ fn ranks_rejects_bad_headers_unsorted_rows_hash_mismatch_and_bombs() {
             ExtrasError::MalformedRow,
         ),
         (
+            "key\tra_game_id\tplayers\tachievements\tpoints\ttrue_ratio\thardcore_players\n\
+             a\t1\t10\t5\t50\t2.\t5\n",
+            ExtrasError::MalformedRow,
+        ),
+        (
             "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n\
              a\t0\t90\t1\t1\t10\t100\t0\n",
             ExtrasError::OutOfBounds,

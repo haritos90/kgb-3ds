@@ -4,11 +4,14 @@ mod gzip;
 mod retro;
 mod shots;
 
+use std::cmp::Ordering;
+
 pub(crate) use gzip::decompress_zlib_bounded;
 pub use gzip::{MAX_GZIP_MEMBERS, decompress_gzip_bounded};
 pub use retro::{RetroIndex, RetroIndexEntry};
 pub use shots::{MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES, ShotsTable};
 
+use super::super::words::is_hidden;
 use super::shard::{MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES, SHARD_COUNT};
 use super::{ExtrasError, is_commit_sha, is_slug_ascii, parse_canon_u32, parse_canon_u64, parse_sha256_hex};
 use crate::signature::Key;
@@ -17,6 +20,8 @@ use crate::signature::Key;
 pub const MAX_INDEX_BYTES: usize = 65_536;
 
 const STORE_INDEX_HEADER: &str = "kind\tkey\tsha256\traw_bytes\tpacked_bytes\tcount\textra";
+const DSDB_URL_TEMPLATE: &str =
+    "https://raw.githubusercontent.com/ghost-land/3dsdb/{commit}/db/3ds/{folder}/{id}/screenshots/screenshot_{n}.jpg";
 const MAX_PLATFORM_LEN: usize = 24;
 const MAX_PATH_LEN: usize = 128;
 
@@ -147,6 +152,7 @@ struct StoreIndexBuilder {
     signed_at: Option<u64>,
     dsdb_commit: Option<String>,
     dsdb_url_template: String,
+    seen_meta: Vec<String>,
     desc: Vec<DescIndexEntry>,
     shots: Vec<ArtifactIndexEntry>,
     collections: Option<CollectionsIndexEntry>,
@@ -176,11 +182,11 @@ impl StoreIndexBuilder {
             "desc" => self.add_desc(key, hash_or_val, raw_bytes, packed_bytes, count, extra),
             "shots" => {
                 let entry = parse_artifact(key, hash_or_val, raw_bytes, packed_bytes, count, extra)?;
-                push_unique_artifact(&mut self.shots, entry)
+                push_ordered_artifact(&mut self.shots, entry)
             }
             "ranks" => {
                 let entry = parse_artifact(key, hash_or_val, raw_bytes, packed_bytes, count, extra)?;
-                push_unique_artifact(&mut self.ranks, entry)
+                push_ordered_artifact(&mut self.ranks, entry)
             }
             "collections" => self.add_collections(key, hash_or_val, raw_bytes, packed_bytes, count, extra),
             _ => Err(ExtrasError::MalformedRow),
@@ -188,7 +194,7 @@ impl StoreIndexBuilder {
     }
 
     fn add_meta(&mut self, key: &str, value: &str, extra: &str) -> Result<(), ExtrasError> {
-        if extra.bytes().any(|byte| byte < 0x20 || byte == 0x7F) {
+        if has_disallowed_control(value) || has_disallowed_control(extra) {
             return Err(ExtrasError::InvalidText);
         }
         match key {
@@ -206,7 +212,11 @@ impl StoreIndexBuilder {
                 if self.signed_at.is_some() {
                     return Err(ExtrasError::DuplicateKey);
                 }
-                self.signed_at = Some(parse_canon_u64(value).ok_or(ExtrasError::MalformedRow)?);
+                let ts = parse_canon_u64(value).ok_or(ExtrasError::MalformedRow)?;
+                if ts == 0 {
+                    return Err(ExtrasError::OutOfBounds);
+                }
+                self.signed_at = Some(ts);
             }
             "3dsdb_commit" => {
                 if self.dsdb_commit.is_some() {
@@ -215,6 +225,9 @@ impl StoreIndexBuilder {
                 if !is_commit_sha(value) {
                     return Err(ExtrasError::InvalidCommit);
                 }
+                if !extra.is_empty() && extra != DSDB_URL_TEMPLATE {
+                    return Err(ExtrasError::InvalidUrl);
+                }
                 self.dsdb_commit = Some(value.to_ascii_lowercase());
                 self.dsdb_url_template = extra.into();
             }
@@ -222,6 +235,10 @@ impl StoreIndexBuilder {
                 if !is_slug_ascii(key, 32) {
                     return Err(ExtrasError::MalformedRow);
                 }
+                if self.seen_meta.iter().any(|seen| seen == key) {
+                    return Err(ExtrasError::DuplicateKey);
+                }
+                self.seen_meta.push(key.into());
             }
         }
         Ok(())
@@ -239,19 +256,16 @@ impl StoreIndexBuilder {
         if !is_slug_ascii(platform, MAX_PLATFORM_LEN) {
             return Err(ExtrasError::MalformedRow);
         }
-        if self.desc.iter().any(|row| row.platform == platform) {
-            return Err(ExtrasError::DuplicateKey);
-        }
+        check_ascending_platform(self.desc.last().map(|row| row.platform.as_str()), platform)?;
         let manifest_sha256 = parse_sha256_hex(hash_col).ok_or(ExtrasError::MalformedRow)?;
         let (mut shards, mut max_raw, mut max_z, mut with_desc, mut with_shots) = (0, 0, 0, 0, 0);
         for (name, val) in parse_extra_pairs(extra)? {
-            let parsed = parse_canon_u32(val).ok_or(ExtrasError::MalformedRow)?;
             match name {
-                "shards" => shards = parsed,
-                "max_raw" => max_raw = parsed,
-                "max_z" => max_z = parsed,
-                "with_desc" => with_desc = parsed,
-                "with_shots" => with_shots = parsed,
+                "shards" => shards = parse_canon_u32(val).ok_or(ExtrasError::MalformedRow)?,
+                "max_raw" => max_raw = parse_canon_u32(val).ok_or(ExtrasError::MalformedRow)?,
+                "max_z" => max_z = parse_canon_u32(val).ok_or(ExtrasError::MalformedRow)?,
+                "with_desc" => with_desc = parse_canon_u32(val).ok_or(ExtrasError::MalformedRow)?,
+                "with_shots" => with_shots = parse_canon_u32(val).ok_or(ExtrasError::MalformedRow)?,
                 _ => {}
             }
         }
@@ -316,13 +330,10 @@ impl StoreIndexBuilder {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<StoreIndex, ExtrasError> {
+    fn finish(self) -> Result<StoreIndex, ExtrasError> {
         let schema_version = self.schema_version.ok_or(ExtrasError::BadHeader)?;
         let signed_at = self.signed_at.ok_or(ExtrasError::BadHeader)?;
         let dsdb_commit = self.dsdb_commit.ok_or(ExtrasError::BadHeader)?;
-        self.desc.sort_by(|left, right| left.platform.cmp(&right.platform));
-        self.shots.sort_by(|left, right| left.platform.cmp(&right.platform));
-        self.ranks.sort_by(|left, right| left.platform.cmp(&right.platform));
         Ok(StoreIndex {
             schema_version,
             signed_at,
@@ -334,6 +345,17 @@ impl StoreIndexBuilder {
             ranks: self.ranks,
         })
     }
+}
+
+fn check_ascending_platform(prev: Option<&str>, current: &str) -> Result<(), ExtrasError> {
+    if let Some(before) = prev {
+        match current.cmp(before) {
+            Ordering::Equal => return Err(ExtrasError::DuplicateKey),
+            Ordering::Less => return Err(ExtrasError::UnsortedKeys),
+            Ordering::Greater => {}
+        }
+    }
+    Ok(())
 }
 
 fn parse_artifact(
@@ -369,10 +391,8 @@ fn parse_artifact(
     })
 }
 
-fn push_unique_artifact(list: &mut Vec<ArtifactIndexEntry>, entry: ArtifactIndexEntry) -> Result<(), ExtrasError> {
-    if list.iter().any(|existing| existing.platform == entry.platform) {
-        return Err(ExtrasError::DuplicateKey);
-    }
+fn push_ordered_artifact(list: &mut Vec<ArtifactIndexEntry>, entry: ArtifactIndexEntry) -> Result<(), ExtrasError> {
+    check_ascending_platform(list.last().map(|row| row.platform.as_str()), &entry.platform)?;
     list.push(entry);
     Ok(())
 }
@@ -381,14 +401,25 @@ fn parse_extra_pairs(extra: &str) -> Result<Vec<(&str, &str)>, ExtrasError> {
     if extra.is_empty() {
         return Ok(Vec::new());
     }
-    extra
-        .split(';')
-        .map(|pair| {
-            pair.split_once('=')
-                .filter(|(name, val)| !name.is_empty() && !val.is_empty())
-                .ok_or(ExtrasError::MalformedRow)
-        })
-        .collect()
+    let mut pairs: Vec<(&str, &str)> = Vec::new();
+    for item in extra.split(';') {
+        let (name, val) = item
+            .split_once('=')
+            .filter(|(key, value)| !key.is_empty() && !value.is_empty())
+            .ok_or(ExtrasError::MalformedRow)?;
+        if has_disallowed_control(name) || has_disallowed_control(val) {
+            return Err(ExtrasError::InvalidText);
+        }
+        if pairs.iter().any(|(seen, _)| *seen == name) {
+            return Err(ExtrasError::DuplicateKey);
+        }
+        pairs.push((name, val));
+    }
+    Ok(pairs)
+}
+
+fn has_disallowed_control(text: &str) -> bool {
+    text.chars().any(|ch| is_hidden(ch) || matches!(ch, '\u{2028}' | '\u{2029}'))
 }
 
 fn validate_rel_path(path: &str) -> Result<String, ExtrasError> {

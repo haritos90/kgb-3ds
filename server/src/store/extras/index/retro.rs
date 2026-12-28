@@ -117,7 +117,7 @@ fn parse_retro_row(line: &str) -> Result<RetroIndexEntry, ExtrasError> {
 
 fn is_retro_table_name(name: &str) -> bool {
     let bytes = name.as_bytes();
-    if bytes.is_empty() || bytes.len() > MAX_TABLE_NAME_LEN || name.contains("..") {
+    if bytes.is_empty() || bytes.len() > MAX_TABLE_NAME_LEN || name.contains("..") || name.ends_with('.') {
         return false;
     }
     let first = bytes[0];

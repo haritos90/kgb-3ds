@@ -312,21 +312,21 @@ fn parse_opt_decimal_x100(text: &str) -> Result<Option<u32>, ExtrasError> {
     if text.is_empty() {
         return Ok(None);
     }
-    let (whole_str, frac_str) = match text.split_once('.') {
-        Some(parts) => parts,
-        None => (text, ""),
+    let (whole_str, frac) = match text.split_once('.') {
+        Some((whole_part, frac_part)) => {
+            if !frac_part.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(ExtrasError::MalformedRow);
+            }
+            let frac_val = match frac_part.len() {
+                1 => frac_part.parse::<u32>().map_err(|_| ExtrasError::MalformedRow)? * 10,
+                2 => frac_part.parse::<u32>().map_err(|_| ExtrasError::MalformedRow)?,
+                _ => return Err(ExtrasError::MalformedRow),
+            };
+            (whole_part, frac_val)
+        }
+        None => (text, 0u32),
     };
     let whole = parse_canon_u32(whole_str).ok_or(ExtrasError::MalformedRow)?;
-    let frac = match frac_str.len() {
-        0 => 0u32,
-        1 if frac_str.bytes().all(|byte| byte.is_ascii_digit()) => {
-            frac_str.parse::<u32>().map_err(|_| ExtrasError::MalformedRow)? * 10
-        }
-        2 if frac_str.bytes().all(|byte| byte.is_ascii_digit()) => {
-            frac_str.parse::<u32>().map_err(|_| ExtrasError::MalformedRow)?
-        }
-        _ => return Err(ExtrasError::MalformedRow),
-    };
     let scaled = whole.checked_mul(100).and_then(|val| val.checked_add(frac)).ok_or(ExtrasError::OutOfBounds)?;
     Ok(Some(scaled))
 }

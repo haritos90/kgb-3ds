@@ -211,6 +211,57 @@ fn retro_index_and_ranks_index_parse_verify_and_binary_search() {
 
     let bad_name = format!("table\trows\tsha256\tbytes\tpacked\n../bad\t1\t{h_gba}\t10\t10\n");
     assert_eq!(RetroIndex::parse(bad_name.as_bytes()), Err(ExtrasError::MalformedRow));
+
+    let trailing_dot = format!("table\trows\tsha256\tbytes\tpacked\ngba.\t1\t{h_gba}\t10\t10\n");
+    assert_eq!(RetroIndex::parse(trailing_dot.as_bytes()), Err(ExtrasError::MalformedRow));
+}
+
+#[test]
+fn store_index_rejects_duplicate_extra_bad_template_unsorted_and_zero_time() {
+    let hash = sha256_lower(b"ok");
+    let head = format!(
+        "kind\tkey\tsha256\traw_bytes\tpacked_bytes\tcount\textra\n\
+         meta\tschema_version\t1\t0\t0\t0\t\n\
+         meta\tsigned_at\t1700000000\t0\t0\t0\t\n\
+         meta\t3dsdb_commit\t{SAMPLE_COMMIT}\t0\t0\t0\t\n"
+    );
+
+    let dup_extra = format!("{head}shots\t3ds\t{hash}\t10\t5\t1\tpath=shots/a.gz;path=shots/b.gz\n");
+    assert_eq!(StoreIndex::parse(dup_extra.as_bytes()), Err(ExtrasError::DuplicateKey));
+
+    let bad_tpl = format!(
+        "kind\tkey\tsha256\traw_bytes\tpacked_bytes\tcount\textra\n\
+         meta\tschema_version\t1\t0\t0\t0\t\n\
+         meta\tsigned_at\t1700000000\t0\t0\t0\t\n\
+         meta\t3dsdb_commit\t{SAMPLE_COMMIT}\t0\t0\t0\tjavascript:alert(1)\n"
+    );
+    assert_eq!(StoreIndex::parse(bad_tpl.as_bytes()), Err(ExtrasError::InvalidUrl));
+
+    let zero_time = format!(
+        "kind\tkey\tsha256\traw_bytes\tpacked_bytes\tcount\textra\n\
+         meta\tschema_version\t1\t0\t0\t0\t\n\
+         meta\tsigned_at\t0\t0\t0\t0\t\n\
+         meta\t3dsdb_commit\t{SAMPLE_COMMIT}\t0\t0\t0\t\n"
+    );
+    assert_eq!(StoreIndex::parse(zero_time.as_bytes()), Err(ExtrasError::OutOfBounds));
+
+    let bad_meta_val = format!("{head}meta\textra_key\t\x07evil\t0\t0\t0\t\n");
+    assert_eq!(StoreIndex::parse(bad_meta_val.as_bytes()), Err(ExtrasError::InvalidText));
+
+    let dup_meta = format!("{head}meta\textra_key\ta\t0\t0\t0\t\nmeta\textra_key\tb\t0\t0\t0\t\n");
+    assert_eq!(StoreIndex::parse(dup_meta.as_bytes()), Err(ExtrasError::DuplicateKey));
+
+    let unsorted_desc = format!(
+        "{head}\
+         desc\tnds\t{hash}\t100\t50\t1\tshards=256;max_raw=100;max_z=50;with_desc=1;with_shots=0\n\
+         desc\t3ds\t{hash}\t100\t50\t1\tshards=256;max_raw=100;max_z=50;with_desc=1;with_shots=0\n"
+    );
+    assert_eq!(StoreIndex::parse(unsorted_desc.as_bytes()), Err(ExtrasError::UnsortedKeys));
+
+    let unknown_desc_extra = format!(
+        "{head}desc\t3ds\t{hash}\t100\t50\t1\tshards=256;max_raw=100;max_z=50;with_desc=1;with_shots=0;tag=v1\n"
+    );
+    assert!(StoreIndex::parse(unknown_desc_extra.as_bytes()).is_ok());
 }
 
 #[test]
