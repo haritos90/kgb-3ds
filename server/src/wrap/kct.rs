@@ -15,7 +15,10 @@ pub const HEADER_BYTES: usize = 96;
 pub const META_MIN_BYTES: usize = 1;
 pub const META_MAX_BYTES: usize = 4096;
 pub const EXHEADER_BYTES: usize = 2048;
-pub const EXHEADER_SCI_BYTES: usize = 1024;
+/// Maximum compressed `.code` payload accepted from a template.
+pub const MAX_CODE_BLZ_BYTES: u32 = 32 * 1024 * 1024;
+/// Maximum uncompressed `.code` size accepted from a template.
+pub const MAX_CODE_RAW_BYTES: u32 = 64 * 1024 * 1024;
 /// Streaming buffer size kept on the heap.
 pub const STREAM_BUFFER_BYTES: usize = 64 * 1024;
 
@@ -30,16 +33,21 @@ const REQUIRED_FLAGS: u32 = FLAG_BLZ_COMPRESSED | FLAG_HAS_EXHEADER_ACDESC;
 const EXHDR_NAME_AT: usize = 0x000;
 const EXHDR_SCI_FLAGS_AT: usize = 0x00D;
 const SCI_FLAG_COMPRESSED: u8 = 0x01;
+const SCI_FLAG_SD_APP: u8 = 0x02;
+const EXHDR_SAVE_SIZE_AT: usize = 0x1C0;
 const EXHDR_JUMP_ID_AT: usize = 0x1C8;
 const EXHDR_ACI_PROGRAM_ID_AT: usize = 0x200;
+const EXHDR_ACI_FS_ATTR_AT: usize = 0x24F;
 const EXHDR_ACI_SAC_AT: usize = 0x250;
 const EXHDR_ACDESC_PROGRAM_ID_AT: usize = 0x600;
+const EXHDR_ACDESC_FS_ATTR_AT: usize = 0x64F;
 const EXHDR_ACDESC_SAC_AT: usize = 0x650;
+const FS_ATTR_NOT_USE_ROMFS: u8 = 0x01;
 const SAC_SLOTS: usize = 34;
 const SAC_SLOT_BYTES: usize = 8;
 const SAC_BYTES: usize = SAC_SLOTS * SAC_SLOT_BYTES;
 const REQUIRED_SERVICE: &str = "ps:ps";
-const FORBIDDEN_SERVICE: &str = "am:net";
+const FORBIDDEN_SERVICE_PREFIX: &str = "am:";
 
 const ALLOWED_LICENSES: [&str; 7] = ["GPL-2.0", "GPL-3.0", "LGPL-2.1", "MIT", "Zlib", "Non-commercial", "MAME"];
 
@@ -141,8 +149,8 @@ fn parse_header(raw: &[u8; HEADER_BYTES]) -> io::Result<Header> {
     let reserved = u32_le(raw, 0x1C).ok_or_else(invalid)?;
 
     let valid_flags = (flags & !KNOWN_FLAGS) == 0 && (flags & REQUIRED_FLAGS) == REQUIRED_FLAGS;
-    let valid_sizes = code_raw_size > 0
-        && code_blz_size > 0
+    let valid_sizes = (1..=MAX_CODE_RAW_BYTES).contains(&code_raw_size)
+        && (1..=MAX_CODE_BLZ_BYTES).contains(&code_blz_size)
         && exheader_sci_size as usize == EXHEADER_BYTES
         && (META_MIN_BYTES..=META_MAX_BYTES).contains(&(meta_len as usize));
     if format_version != FORMAT_VERSION || core_ver == 0 || reserved != 0 || !valid_flags || !valid_sizes {
@@ -165,6 +173,17 @@ fn parse_header(raw: &[u8; HEADER_BYTES]) -> io::Result<Header> {
     })
 }
 
+/// Rejects wildcards and non-service bytes in SAC entries.
+fn is_valid_sac_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= SAC_SLOT_BYTES
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-'))
+}
+
+fn is_forbidden_service(name: &str) -> bool {
+    name.starts_with(FORBIDDEN_SERVICE_PREFIX)
+}
+
 fn parse_sac_list(text: &str) -> io::Result<Vec<String>> {
     if text.is_empty() {
         return Err(invalid());
@@ -172,9 +191,7 @@ fn parse_sac_list(text: &str) -> io::Result<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     let mut prev: Option<&str> = None;
     for part in text.split(',') {
-        let valid_chars =
-            !part.is_empty() && part.len() <= SAC_SLOT_BYTES && part.bytes().all(|byte| (0x21..=0x7E).contains(&byte));
-        if !valid_chars || prev.is_some_and(|before| before >= part) {
+        if !is_valid_sac_name(part) || is_forbidden_service(part) || prev.is_some_and(|before| before >= part) {
             return Err(invalid());
         }
         prev = Some(part);
@@ -236,30 +253,37 @@ fn extract_sac_services(table: &[u8]) -> io::Result<Vec<String>> {
         return Err(invalid());
     }
     let mut services = Vec::new();
+    let mut seen_empty = false;
     for slot in table.as_chunks::<SAC_SLOT_BYTES>().0 {
         if slot.iter().all(|byte| *byte == 0) {
+            seen_empty = true;
             continue;
+        }
+        if seen_empty {
+            return Err(invalid());
         }
         let end = slot.iter().position(|byte| *byte == 0).unwrap_or(SAC_SLOT_BYTES);
         if end == 0 || !slot[end..].iter().all(|byte| *byte == 0) {
             return Err(invalid());
         }
-        if !slot[..end].iter().all(|byte| (0x21..=0x7E).contains(byte)) {
+        let name = std::str::from_utf8(&slot[..end]).map_err(|_| invalid())?;
+        if !is_valid_sac_name(name) {
             return Err(invalid());
         }
-        let name = std::str::from_utf8(&slot[..end]).map_err(|_| invalid())?;
         services.push(name.to_string());
     }
-    services.sort();
-    services.dedup();
+    services.sort_unstable();
+    if services.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(invalid());
+    }
     Ok(services)
 }
 
 fn verify_sac_table(table: &[u8], expected: &[String]) -> io::Result<()> {
     let services = extract_sac_services(table)?;
     let has_ps = services.iter().any(|name| name == REQUIRED_SERVICE);
-    let has_am_net = services.iter().any(|name| name == FORBIDDEN_SERVICE);
-    if !has_ps || has_am_net || services != expected {
+    let has_forbidden = services.iter().any(|name| is_forbidden_service(name));
+    if !has_ps || has_forbidden || services != expected {
         return Err(invalid());
     }
     Ok(())
@@ -269,9 +293,14 @@ fn verify_exheader(exheader: &[u8; EXHEADER_BYTES], header: &Header, meta: &Meta
     if Sha256::digest(exheader).as_slice() != header.exheader_sha256 {
         return Err(Failure::HashMismatch.invalid());
     }
-    let sci_compressed = exheader[EXHDR_SCI_FLAGS_AT] & SCI_FLAG_COMPRESSED != 0;
+    let sci_flags = exheader[EXHDR_SCI_FLAGS_AT];
+    let sci_compressed = sci_flags & SCI_FLAG_COMPRESSED != 0;
     let hdr_compressed = header.flags & FLAG_BLZ_COMPRESSED != 0;
-    if sci_compressed != hdr_compressed {
+    let is_sd_app = sci_flags & SCI_FLAG_SD_APP != 0;
+    let uses_romfs = exheader[EXHDR_ACI_FS_ATTR_AT] & FS_ATTR_NOT_USE_ROMFS == 0
+        && exheader[EXHDR_ACDESC_FS_ATTR_AT] & FS_ATTR_NOT_USE_ROMFS == 0;
+    let zero_save = exheader[EXHDR_SAVE_SIZE_AT..EXHDR_SAVE_SIZE_AT + 8] == [0u8; 8];
+    if sci_compressed != hdr_compressed || !is_sd_app || !uses_romfs || !zero_save {
         return Err(invalid());
     }
     verify_sac_table(&exheader[EXHDR_ACI_SAC_AT..EXHDR_ACI_SAC_AT + SAC_BYTES], &meta.sac_services)?;

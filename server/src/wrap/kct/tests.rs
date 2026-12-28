@@ -245,3 +245,91 @@ fn rejects_bad_header_flags_sci_mismatch_and_invalid_metadata() {
     let raw = build_kct_bytes(2, FLAG_BLZ_COMPRESSED | FLAG_HAS_EXHEADER_ACDESC, &nul_meta, &exheader, code, 8);
     assert!(Kct::read_from(&mut MemFile(raw)).is_err());
 }
+
+#[test]
+fn rejects_sac_wildcards_am_family_gaps_and_duplicates() {
+    let flags = FLAG_BLZ_COMPRESSED | FLAG_HAS_EXHEADER_ACDESC;
+    let code = b"blz-payload";
+
+    // Reject 3DS service wildcards and all am: services.
+    for bad in ["*", "a*", "am:*", "am:n*", "am:u", "am:sys", "ps:*"] {
+        let mut names = vec![bad, "ps:ps"];
+        names.sort_unstable();
+        let exheader = sample_exheader(&names, 0x03);
+        let meta = valid_meta(1, &names.join(","));
+        let raw = build_kct_bytes(1, flags, &meta, &exheader, code, 32);
+        assert!(Kct::read_from(&mut MemFile(raw)).is_err(), "must reject SAC {bad:?}");
+    }
+
+    // Reject non-empty SAC slot after an empty slot.
+    let mut gapped = sample_exheader(&[], 0x03);
+    write_service(&mut gapped, 0x250, 1, "ps:ps");
+    write_service(&mut gapped, 0x650, 1, "ps:ps");
+    let raw = build_kct_bytes(1, flags, &valid_meta(1, "ps:ps"), &gapped, code, 32);
+    assert!(Kct::read_from(&mut MemFile(raw)).is_err());
+
+    // Reject duplicate SAC entries in ACI or both tables.
+    let mut dup_aci = sample_exheader(&["ps:ps"], 0x03);
+    write_service(&mut dup_aci, 0x250, 1, "ps:ps");
+    let raw = build_kct_bytes(1, flags, &valid_meta(1, "ps:ps"), &dup_aci, code, 32);
+    assert!(Kct::read_from(&mut MemFile(raw)).is_err());
+
+    let dup_both = sample_exheader(&["ps:ps", "ps:ps"], 0x03);
+    let raw = build_kct_bytes(1, flags, &valid_meta(1, "ps:ps"), &dup_both, code, 32);
+    assert!(Kct::read_from(&mut MemFile(raw)).is_err());
+}
+
+#[test]
+fn rejects_exheader_without_sd_app_with_not_use_romfs_nonzero_save_or_huge_code() {
+    let flags = FLAG_BLZ_COMPRESSED | FLAG_HAS_EXHEADER_ACDESC;
+    let meta = valid_meta(1, "ps:ps");
+    let code = b"blz";
+
+    // Reject missing SDApplication flag bit 0x02.
+    let no_sd = sample_exheader(&["ps:ps"], 0x01);
+    let raw = build_kct_bytes(1, flags, &meta, &no_sd, code, 8);
+    assert!(Kct::read_from(&mut MemFile(raw)).is_err());
+
+    // Reject NOT_USE_ROMFS set in ACI or AccessDesc.
+    for offset in [0x24F, 0x64F] {
+        let mut no_romfs = sample_exheader(&["ps:ps"], 0x03);
+        no_romfs[offset] = 0x01;
+        let raw = build_kct_bytes(1, flags, &meta, &no_romfs, code, 8);
+        assert!(Kct::read_from(&mut MemFile(raw)).is_err(), "must reject NOT_USE_ROMFS at {offset:#x}");
+    }
+
+    // Reject non-zero SaveDataSize at 0x1C0..0x1C8.
+    let mut nonzero_save = sample_exheader(&["ps:ps"], 0x03);
+    nonzero_save[0x1C0..0x1C8].copy_from_slice(&0x10000u64.to_le_bytes());
+    let raw = build_kct_bytes(1, flags, &meta, &nonzero_save, code, 8);
+    assert!(Kct::read_from(&mut MemFile(raw)).is_err());
+
+    // Reject oversized compressed code that would overflow 32-bit math.
+    struct VirtualHuge {
+        prefix: Vec<u8>,
+        total: u64,
+    }
+    impl FileRead for VirtualHuge {
+        fn size(&self) -> u64 {
+            self.total
+        }
+        fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+            let start = usize::try_from(offset).unwrap_or(usize::MAX);
+            let rest = self.prefix.get(start..).unwrap_or_default();
+            let take = rest.len().min(buffer.len());
+            buffer[..take].copy_from_slice(&rest[..take]);
+            Ok(take)
+        }
+    }
+
+    let exheader = sample_exheader(&["ps:ps"], 0x03);
+    let mut prefix = build_kct_bytes(1, flags, &meta, &exheader, &[], 64 * 1024 * 1024);
+    let huge_blz: u32 = 0xFFFF_F000;
+    prefix[0x10..0x14].copy_from_slice(&huge_blz.to_le_bytes());
+    let total = prefix.len() as u64 + u64::from(huge_blz);
+    assert!(Kct::read_from(&mut VirtualHuge { prefix, total }).is_err());
+
+    // Reject raw code size above the 64 MiB cap.
+    let raw = build_kct_bytes(1, flags, &meta, &exheader, code, (64 * 1024 * 1024) + 1);
+    assert!(Kct::read_from(&mut MemFile(raw)).is_err());
+}
