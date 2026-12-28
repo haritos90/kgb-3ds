@@ -2,3 +2,4 @@
 
 mod platforms;
 mod query;
+mod shots;
