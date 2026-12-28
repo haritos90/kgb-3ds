@@ -9,6 +9,7 @@ use crate::wrap::cache_fs::SyncError;
 pub const MAX_CORE_URL_BYTES: usize = 512;
 /// Maximum length of a redirected HTTPS download hop.
 pub const MAX_REDIRECT_URL_BYTES: usize = 4096;
+const MAX_DECODE_PASSES: usize = 4;
 
 /// Whether `url` is a strict public HTTPS core URL.
 pub fn is_safe_core_url(url: &str) -> bool {
@@ -52,7 +53,7 @@ pub(super) fn join_core_url(base_url: &str, file_name: &str) -> Result<String, S
 fn is_safe_file_segment(name: &str) -> bool {
     let bytes = name.as_bytes();
     !bytes.is_empty()
-        && bytes[0].is_ascii_alphanumeric()
+        && bytes[0] != b'.'
         && !name.contains("..")
         && bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
@@ -81,21 +82,23 @@ fn validate_https_url(url: &str, own: &Own, max_len: usize, allow_query: bool) -
 }
 
 fn is_valid_host(host: &str) -> bool {
-    !host.is_empty() && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..")
+    !host.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..")
 }
 
 fn is_non_public_host(address: &Address, own: &Own) -> bool {
     let host = address.host.as_str();
-    let is_local_name = matches!(host, "localhost" | "local" | "localdomain" | "internal")
+    let is_local_name = matches!(host, "localhost" | "local" | "localdomain" | "internal" | "home.arpa")
         || host.strip_suffix(".localhost").is_some()
         || host.strip_suffix(".local").is_some()
         || host.strip_suffix(".localdomain").is_some()
-        || host.strip_suffix(".internal").is_some();
+        || host.strip_suffix(".internal").is_some()
+        || host.strip_suffix(".home.arpa").is_some();
     address.is_console(own) || is_local_name || host.parse::<Ipv4Addr>().is_ok_and(is_non_public_ipv4)
 }
 
 fn is_non_public_ipv4(ip: Ipv4Addr) -> bool {
     let octets = ip.octets();
+    let is_ietf_protocol = octets[0] == 192 && octets[1] == 0 && octets[2] == 0;
     let is_cgnat = octets[0] == 100 && (64..=127).contains(&octets[1]);
     let is_bench = octets[0] == 198 && matches!(octets[1], 18 | 19);
     let is_reserved = octets[0] >= 240;
@@ -105,10 +108,87 @@ fn is_non_public_ipv4(ip: Ipv4Addr) -> bool {
         || ip.is_multicast()
         || ip.is_unspecified()
         || ip.is_broadcast()
+        || ip.is_documentation()
         || octets[0] == 0
+        || is_ietf_protocol
         || is_cgnat
         || is_bench
         || is_reserved
+}
+
+fn has_dot_segment(path: &str) -> bool {
+    path.split(['/', '\\']).any(|segment| segment == ".." || segment == ".")
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Decodes one percent-encoding layer; rejects malformed escapes or controls.
+fn percent_decode_once(text: &str) -> Result<Option<String>, ()> {
+    let bytes = text.as_bytes();
+    if !bytes.contains(&b'%') {
+        return Ok(None);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = bytes.get(i + 1).copied().and_then(hex_nibble).ok_or(())?;
+            let lo = bytes.get(i + 2).copied().and_then(hex_nibble).ok_or(())?;
+            let decoded = (hi << 4) | lo;
+            if decoded == 0 || decoded.is_ascii_control() {
+                return Err(());
+            }
+            out.push(decoded);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map(Some).map_err(|_| ())
+}
+
+fn has_raw_path_escape(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i + 2 < bytes.len() {
+        if bytes[i] == b'%' {
+            let pair = (bytes[i + 1].to_ascii_lowercase(), bytes[i + 2].to_ascii_lowercase());
+            if matches!(pair, (b'0', b'0') | (b'2', b'5' | b'e' | b'f') | (b'5', b'c')) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+#[inline(never)]
+fn has_encoded_traversal(text: &str, block_path_chars: bool) -> bool {
+    if block_path_chars && has_raw_path_escape(text) {
+        return true;
+    }
+    let mut current = text.to_string();
+    for _ in 0..MAX_DECODE_PASSES {
+        let Ok(next) = percent_decode_once(&current) else {
+            return true;
+        };
+        let Some(decoded) = next else {
+            return false;
+        };
+        if block_path_chars && (decoded.contains('\\') || has_dot_segment(&decoded)) {
+            return true;
+        }
+        current = decoded;
+    }
+    current.contains('%')
 }
 
 fn has_path_traversal(path_and_query: &str, allow_query: bool) -> bool {
@@ -117,35 +197,8 @@ fn has_path_traversal(path_and_query: &str, allow_query: bool) -> bool {
         Some(_) => return true,
         None => (path_and_query, None),
     };
-    if raw_path.split(['/', '\\']).any(|segment| segment == ".." || segment == ".") {
-        return true;
-    }
-    if has_encoded_traversal(raw_path, true) {
+    if has_dot_segment(raw_path) || has_encoded_traversal(raw_path, true) {
         return true;
     }
     query.is_some_and(|rest| has_encoded_traversal(rest, false))
-}
-
-fn has_encoded_traversal(text: &str, block_path_chars: bool) -> bool {
-    let bytes = text.as_bytes();
-    let mut i = 0usize;
-    while i + 2 < bytes.len() {
-        if bytes[i] == b'%' {
-            let mut pos = i + 1;
-            // Skip nested `%25` layers so double-encoded dots fail too.
-            while pos + 3 < bytes.len() && bytes[pos] == b'2' && bytes[pos + 1] == b'5' {
-                pos += 2;
-            }
-            if pos + 1 < bytes.len() {
-                let pair = (bytes[pos], bytes[pos + 1]);
-                let is_nul = pair == (b'0', b'0');
-                let is_path = matches!(pair, (b'2', b'e' | b'E' | b'f' | b'F') | (b'5', b'c' | b'C'));
-                if is_nul || (block_path_chars && is_path) {
-                    return true;
-                }
-            }
-        }
-        i += 1;
-    }
-    false
 }

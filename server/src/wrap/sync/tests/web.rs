@@ -13,6 +13,7 @@ use crate::platform::{Answer, Internet, Rest, STATUS_OK, Said, Trust};
 enum MockReply {
     Moved(String),
     Body { status: u16, length: Option<u64>, encoding: Option<String>, bytes: Vec<u8> },
+    BodyThenError { bytes: Vec<u8>, kind: io::ErrorKind },
     Error(io::ErrorKind),
     HttpStatus(u32),
 }
@@ -74,6 +75,12 @@ impl Internet for MockInternet {
                 let said = Said { status, encoding, ..Said::default() };
                 take(Answer::Body { length, body: &mut cursor, said })
             }
+            MockReply::BodyThenError { bytes, kind } => {
+                let mut cursor = io::Cursor::new(bytes);
+                let said = Said { status: STATUS_OK, ..Said::default() };
+                take(Answer::Body { length: None, body: &mut cursor, said })?;
+                Err(io::Error::from(kind))
+            }
             MockReply::Error(kind) => Err(io::Error::from(kind)),
             MockReply::HttpStatus(code) => Err(io::Error::other(FetchError::Status(code, None))),
         }
@@ -99,10 +106,18 @@ fn rejects_unsafe_urls_private_ips_credentials_injection_and_traversal() {
         "ftp://cdn.example/cores",
         "https://localhost/cores",
         "https://sub.localhost/cores",
+        "https://router/cores",
+        "https://nas/cores",
         "https://printer.local/cores",
+        "https://printer.home.arpa/cores",
+        "https://home.arpa/cores",
         "https://box.internal/cores",
         "https://127.0.0.1/cores",
         "https://192.168.1.20/cores",
+        "https://192.0.0.1/cores",
+        "https://192.0.2.1/cores",
+        "https://198.51.100.1/cores",
+        "https://203.0.113.1/cores",
         "https://169.254.1.1/cores",
         "https://100.64.0.1/cores",
         "https://0.0.0.0/cores",
@@ -115,6 +130,12 @@ fn rejects_unsafe_urls_private_ips_credentials_injection_and_traversal() {
         "https://cdn.example/cores/./secret",
         "https://cdn.example/cores/%2e%2e/secret",
         "https://cdn.example/cores/%252e%252e/secret",
+        "https://cdn.example/cores/%25%32%65%25%32%65/secret",
+        "https://cdn.example/cores/%25%32%66secret",
+        "https://cdn.example/cores/%25%35%63secret",
+        "https://cdn.example/cores/%25%30%30secret",
+        "https://cdn.example/cores/%25%32e/secret",
+        "https://cdn.example/cores/%ZZ/secret",
         "https://cdn.example/cores/%2fsecret",
         "https://cdn.example/cores/%5csecret",
         "https://cdn.example/cores\r\nX-Inject: 1",
@@ -160,8 +181,13 @@ fn web_fetcher_follows_safe_https_redirects_and_blocks_downgrades_or_private_hop
     let unsafe_hops = [
         "https://192.168.1.30/evil",
         "https://localhost/evil",
+        "https://router/evil",
+        "https://printer.home.arpa/evil",
+        "https://198.51.100.5/evil",
         "https://user:pass@cdn.example/evil",
         "https://cdn.example/../evil",
+        "https://cdn.example/%25%32%65%25%32%65/evil",
+        "https://cdn.example/file?sig=%25%30%30",
         "https://cdn.example/file#frag",
     ];
     for hop in unsafe_hops {
@@ -246,6 +272,15 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
     let broken_net = MockInternet::new(vec![MockReply::Error(io::ErrorKind::ConnectionReset)]);
     assert_eq!(
         fetcher_for(&broken_net).fetch_small("https://cdn.example/reset", 64, &never_stop),
+        Err(SyncError::Network(Failure::ConnectionClosed))
+    );
+    // Transport error after body callback must never be swallowed.
+    let trailing_err = MockInternet::new(vec![MockReply::BodyThenError {
+        bytes: b"KCT1".to_vec(),
+        kind: io::ErrorKind::ConnectionReset,
+    }]);
+    assert_eq!(
+        fetcher_for(&trailing_err).fetch_small("https://cdn.example/trail", 64, &never_stop),
         Err(SyncError::Network(Failure::ConnectionClosed))
     );
     let over_small = MockInternet::new(vec![MockReply::Body {

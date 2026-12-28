@@ -215,7 +215,32 @@ impl CoreCacheFs {
         PartAttemptGuard::new(&self.root, core_key)
     }
 
-    /// Loads, verifies, and hashes the bundle while caller holds manifest lock.
+    /// Discards dead KCT part leftovers belonging to `core_key`.
+    #[inline(never)]
+    pub(super) fn discard_stale_core_parts(&self, fs: &dyn Fs, core_key: &str) {
+        let mut stale = Vec::new();
+        let mut seen = 0usize;
+        let listed = fs.list(&self.root, &mut |entry| {
+            seen += 1;
+            if !entry.is_folder
+                && is_plain_entry_name(&entry.name)
+                && let Some(KctArtifact::Part(stem, seq)) = parse_kct_artifact(&entry.name)
+                && stem.eq_ignore_ascii_case(core_key)
+                && !seq.is_some_and(lock::is_active_part_seq)
+            {
+                stale.push(entry.name);
+            }
+            seen < card::FOLDER_ENTRIES_MAX
+        });
+        if listed.is_err() {
+            return;
+        }
+        for name in stale {
+            card::discard(fs, &paths::join(&self.root, &name));
+        }
+    }
+
+    /// Loads and verifies bundle under manifest lock.
     #[inline(never)]
     pub(super) fn load_cached_manifest_unlocked(
         &self,
@@ -250,7 +275,7 @@ impl CoreCacheFs {
         Ok(self.load_cached_manifest_unlocked(fs, pubkey)?.map(|(manifest, _)| manifest))
     }
 
-    /// Writes `[sig || raw_tsv]` atomically while caller holds manifest lock.
+    /// Writes `[sig || raw_tsv]` atomically under manifest lock.
     #[inline(never)]
     pub(super) fn save_manifest_unlocked(
         &self,

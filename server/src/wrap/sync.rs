@@ -80,7 +80,7 @@ impl<'a> HashingPartWriter<'a> {
     fn finish(self) -> Result<(u64, [u8; 32]), SyncError> {
         let written = self.written;
         let digest: [u8; 32] = self.sha.finalize().into();
-        io_fail(self.file.finish())?;
+        io_fail(self.file.finish().map_err(undo::sd_full))?;
         Ok((written, digest))
     }
 }
@@ -98,7 +98,7 @@ impl io::Write for HashingPartWriter<'_> {
         if next.is_none_or(|total| total > self.max_bytes) {
             return Err(Failure::ReplyTooLarge.io(io::ErrorKind::FileTooLarge));
         }
-        self.file.write(buf)?;
+        self.file.write(buf).map_err(undo::sd_full)?;
         self.sha.update(buf);
         self.written += buf.len() as u64;
         Ok(buf.len())
@@ -328,6 +328,9 @@ impl CoreSync {
             return Err(SyncError::NeedsNewConsole);
         }
         let _core_guard = self.cache.acquire_core(request.core_key, stop)?;
+        if io_fail(card::metadata(fs, &kct_path))?.is_some_and(|meta| meta.is_folder) {
+            return Err(SyncError::Io(Failure::NotAFile));
+        }
         let check = || stop();
         match updates::verify_cached_kct(fs, &kct_path, entry, &check) {
             Ok(true) => return Ok(kct_path),
@@ -336,6 +339,7 @@ impl CoreSync {
             Err(fail) => return Err(SyncError::Io(fail)),
         }
         let download_url = url::join_core_url(&self.base_url, &entry.path)?;
+        self.cache.discard_stale_core_parts(fs, request.core_key);
         let room = io_fail(Room::plan(fs, state, entry.packed_bytes, FREE_RESERVE_BYTES).map_err(undo::sd_full))?;
         io_fail(card::ensure_dirs(fs, self.cache.root()))?;
         let attempt = self.cache.start_part_attempt(request.core_key);

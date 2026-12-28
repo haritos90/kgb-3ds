@@ -238,3 +238,103 @@ fn cleans_orphaned_kct_aside_files_after_replace_and_during_prune() {
     assert!(fs.stat(&old_aside).is_err());
     assert!(fs.stat(&manifest_aside).is_ok());
 }
+
+struct QuotaOrFullFs {
+    inner: HostFs,
+    capacity: u64,
+    fail_write_full: AtomicBool,
+}
+
+struct FullFileWrite;
+
+impl FileWrite for FullFileWrite {
+    fn write(&mut self, _buffer: &[u8]) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::StorageFull))
+    }
+    fn finish(self: Box<Self>) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Fs for QuotaOrFullFs {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.inner.stat(path)
+    }
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        self.inner.list(path, each)
+    }
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
+        self.inner.open(path)
+    }
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        if self.fail_write_full.load(Ordering::Relaxed) {
+            return Ok(Box::new(FullFileWrite));
+        }
+        self.inner.create(path, size)
+    }
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.append(path, size)
+    }
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.inner.mkdir(path)
+    }
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn space(&self) -> io::Result<Space> {
+        let mut used = 0u64;
+        let _ = self.inner.list("/3ds/kgb/cores", &mut |entry| {
+            used += entry.size;
+            true
+        });
+        Ok(Space { free: self.capacity.saturating_sub(used), total: self.capacity })
+    }
+}
+
+#[test]
+fn handles_directory_at_kct_path_leading_underscore_stale_part_space_and_sd_full() {
+    let (_dir, inner) = temp_fs("p2-6-edges");
+    let gb = build_fixture("gambatte", 2, false, 16_384);
+    let kct_len = gb.bytes.len() as u64;
+    let capacity = FREE_RESERVE_BYTES + kct_len + 4_096;
+    let fs = QuotaOrFullFs { inner, capacity, fail_write_full: AtomicBool::new(false) };
+    let state = test_state();
+    let sync = test_sync();
+
+    // Manifest entry with leading underscore path matches manifest rules.
+    let (_, _, manifest) = signed_manifest(1_700_000_000, &[manifest_row("gambatte", &gb, "_gambatte.kct", true)]);
+
+    // Directory at kct_path fails with NotAFile before hitting network.
+    card::ensure_dirs(&fs, sync.cache().root()).unwrap();
+    let kct_path = sync.cache().kct_path("gambatte").unwrap();
+    fs.mkdir(&kct_path).unwrap();
+    let fetcher = MockFetcher::new(vec![(format!("{BASE_URL}/_gambatte.kct"), gb.bytes.clone())]);
+    assert_eq!(
+        sync.ensure_core_kct(&fs, &state, &fetcher, &core_req(&manifest, "gambatte", false), &never_stop),
+        Err(SyncError::Io(Failure::NotAFile))
+    );
+    assert_eq!(fetcher.call_count(), 0);
+    assert!(fs.stat(&kct_path).unwrap().is_folder);
+    fs.remove_dir(&kct_path).unwrap();
+
+    // Stale .kgb-part is cleared before Room::plan.
+    let stale_part = format!("{}/gambatte.kct.kgb-part", sync.cache().root());
+    card::write_whole(&fs, &stale_part, &vec![0u8; gb.bytes.len()]).unwrap();
+    let path =
+        sync.ensure_core_kct(&fs, &state, &fetcher, &core_req(&manifest, "gambatte", false), &never_stop).unwrap();
+    assert_eq!(path, kct_path);
+    assert!(fs.stat(&stale_part).is_err());
+
+    // Mid-stream StorageFull maps consistently to Failure::SdFull.
+    fs.remove_file(&kct_path).unwrap();
+    fs.fail_write_full.store(true, Ordering::Relaxed);
+    let err =
+        sync.ensure_core_kct(&fs, &state, &fetcher, &core_req(&manifest, "gambatte", false), &never_stop).unwrap_err();
+    assert_eq!(err, SyncError::Io(Failure::SdFull));
+}

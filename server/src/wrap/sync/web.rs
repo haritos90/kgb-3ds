@@ -57,11 +57,14 @@ impl<'a> WebCoreFetcher<'a> {
                 }
                 Ok(0)
             });
-            if let Some(result) = taken {
-                return result;
+            if let Some(Err(err)) = taken {
+                return Err(err);
             }
             if let Err(err) = asked {
                 return Err(map_transport_err(&err, stop));
+            }
+            if let Some(Ok(())) = taken {
+                return Ok(());
             }
             let location = moved.ok_or(SyncError::Network(Failure::InvalidReply))?;
             if location.is_empty() || location.bytes().any(|byte| byte.is_ascii_control()) {
@@ -88,6 +91,7 @@ fn map_writer_err(err: &io::Error) -> SyncError {
     match Failure::of_io(err) {
         Failure::Cancelled => SyncError::Cancelled,
         Failure::ReplyTooLarge | Failure::TooLarge => SyncError::TooLarge,
+        Failure::StorageFull | Failure::SdFull => SyncError::Io(Failure::SdFull),
         fail => SyncError::Io(fail),
     }
 }
