@@ -1,7 +1,7 @@
 //! A game as its row, card and Details show it.
 
 use server::catalog::{Listed, Platform};
-use server::games::Game;
+use server::games::{Game, GameType};
 use server::store::SortKey;
 use server::time::DateFormat;
 use server::title_id;
@@ -15,13 +15,23 @@ use crate::language;
 use crate::nav::fact_page::{NONE, fact, group};
 use crate::nav::titles::facts::{self, genre_label, system_label};
 
-pub fn kind_label(kind: Listed) -> Label {
+fn kind_label(kind: Listed) -> Label {
     match kind {
         Listed::Game => Label::TitleTypeGame,
         Listed::VirtualConsole => Label::TitleTypeVirtualConsole,
         Listed::DsiWare => Label::TitleTypeDsiware,
         Listed::Demo => Label::TitleTypeDemo,
         Listed::Addon => Label::TitleTypeDlc,
+    }
+}
+
+/// A type's name among the choices.
+pub fn type_label(chosen: GameType) -> Label {
+    match chosen {
+        GameType::Kind(kind) => kind_label(kind),
+        GameType::AnyModel => Label::TitleTypeGame,
+        GameType::New3ds => Label::PlatformNew3ds,
+        GameType::System(platform) => system_label(platform).unwrap_or(Label::TitleTypeVirtualConsole),
     }
 }
 

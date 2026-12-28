@@ -34,6 +34,22 @@ const SYSTEMS: [Tagged; 8] = [
     (&RELEASED[6], Some(Label::TagNew3ds)),
 ];
 
+/// View's types after All, in its order.
+pub(super) const TYPES: [Label; 12] = [
+    Label::TitleTypeGame,
+    Label::PlatformNew3ds,
+    Label::TitleTypeDsiware,
+    Label::TitleTypeDemo,
+    Label::TitleTypeVirtualConsole,
+    Label::PlatformGameBoy,
+    Label::PlatformGameBoyColor,
+    Label::PlatformGameBoyAdvance,
+    Label::PlatformNes,
+    Label::PlatformSuperNes,
+    Label::PlatformGameGear,
+    Label::PlatformPcEngine,
+];
+
 fn list(rows: &[Tagged], cursor: usize) -> Listing {
     let row =
         |(game, tag): &Tagged| StoreRow { platform: tag.map_or_default(text), ..games::row(game, own(game.publisher)) };

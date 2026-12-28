@@ -32,7 +32,7 @@ pub(super) fn narrow(view: &View, marked: &mut Vec<Marked>) {
     let terms = Terms::of(&view.text);
     marked.retain(|row| {
         let game = row.game.as_ref();
-        view.kind.is_none_or(|kind| game.is_some_and(|game| game.kind == kind))
+        view.kind.is_none_or(|chosen| game.is_some_and(|game| chosen.has(game)))
             && view.genre.is_none_or(|genre| game.is_some_and(|game| game.store.genres().any(|own| own == genre)))
             && terms.matches(&[row.name(), publisher(row)])
     });

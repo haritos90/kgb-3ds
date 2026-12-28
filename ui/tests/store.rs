@@ -353,6 +353,7 @@ fn a_page_of_values_checks_the_one_in_use() {
         ("store-section-page", 1),
         ("store-added-sections-two", 2),
         ("store-games-types", 0),
+        ("store-games-types-end", 5),
         ("store-games-genres", 2),
         ("store-games-region-page", 0),
         ("store-games-region-page-moved", 2),

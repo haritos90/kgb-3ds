@@ -3,9 +3,10 @@
 use ui::lang::Label;
 use ui::model::{
     Bottom, BottomScreen, Cell, Command, FactGroup, Focus, Found, Grid, Key, Line, List, Menu, MenuRow, Notice, Opens,
-    Pair, PictureControls, PictureSwitch, ShotScreen, Standing, StoreDetail, StoreSection, Switch, Tab, Tone, Top,
-    TopScreen,
+    Pair, PictureControls, PictureSwitch, Place, ShotScreen, Standing, StoreDetail, StoreSection, Switch, Tab, Tone,
+    Top, TopScreen,
 };
+use ui::screens::MENU_WINDOW;
 
 use super::super::lists::lone;
 use super::super::picture::{shot, whole};
@@ -14,6 +15,7 @@ use super::super::title_pages::{group, properties_bottom, properties_top};
 use super::super::{hints, language, own, text};
 use super::apps::{self, Sort, long_card};
 use super::games::{self, GAMES};
+use super::types::TYPES;
 use super::{later, on_store};
 
 /// Apps in a category, as the picker counts them.
@@ -124,7 +126,16 @@ fn categories(current: usize) -> BottomScreen {
 
 /// Named values with All first, such as the genres.
 fn named(title: Label, labels: &[Label], used: usize, cursor: usize) -> BottomScreen {
-    values(title, [Label::ChipAll].iter().chain(labels).map(|label| text(*label)), used, cursor)
+    let mut screen = values(title, [Label::ChipAll].iter().chain(labels).map(|label| text(*label)), used, cursor);
+    if let Bottom::Menu(menu) = &mut screen.body {
+        // The app hands over the rows in sight alone.
+        let rows = std::mem::take(&mut menu.rows.rows);
+        let mut place = Place::default();
+        place.jump(cursor, rows.len(), MENU_WINDOW);
+        menu.rows = place.list(rows.len(), MENU_WINDOW, |at| rows[at].clone());
+        menu.shift = place.shift(rows.len(), MENU_WINDOW);
+    }
+    screen
 }
 
 fn sections(used: StoreSection) -> BottomScreen {
@@ -204,8 +215,6 @@ fn later_view(kind: Label, genre: Label) -> BottomScreen {
     view(StoreSection::Games, &sorts, 0, Label::ViewDescending, rest, 1)
 }
 
-const TYPES: [Label; 4] =
-    [Label::TitleTypeGame, Label::TitleTypeVirtualConsole, Label::TitleTypeDsiware, Label::TitleTypeDemo];
 const GENRES: [Label; 5] =
     [Label::GenreAction, Label::GenreAdventure, Label::GenreArcade, Label::GenreBoard, Label::GenreCommunication];
 
@@ -384,6 +393,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-games-options-full", game_options(&GAMES[6], Mark::Full, "")),
         ("store-games-options-listed", game_options(&GAMES[7], Mark::Remove, QUERY)),
         ("store-games-types", named(Label::ViewType, &TYPES, 0, 0)),
+        ("store-games-types-end", named(Label::ViewType, &TYPES, TYPES.len(), TYPES.len())),
         ("store-games-genres", named(Label::ViewGenre, &GENRES, 2, 4)),
         ("store-games-later-view", later_view(Label::ChipAll, Label::ChipAll)),
         ("store-games-later-view-narrowed", later_view(Label::TitleTypeVirtualConsole, Label::GenreRolePlaying)),

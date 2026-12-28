@@ -1,7 +1,8 @@
 //! View, and the values its rows open.
 
-use server::catalog::{Genre, Listed};
+use server::catalog::Genre;
 use server::config::RegionFirst;
+use server::games::GameType;
 use server::store::sources::{MOST_STORES, called};
 use server::store::{Filter, Sort, SortKey};
 use ui::Label;
@@ -17,9 +18,6 @@ use crate::language;
 use crate::nav::files::view::{direction_label, switch_cell};
 use crate::nav::titles::facts::genre_label;
 use crate::nav::{Ask, Effect, Keys, RowCursor};
-
-/// The types offered, the most common first.
-const KINDS: [Listed; 4] = [Listed::Game, Listed::VirtualConsole, Listed::DsiWare, Listed::Demo];
 
 /// One row of the View page.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,7 +82,7 @@ fn picked<T: Copy>(values: &[T], at: usize) -> Option<T> {
 fn value_name(of: Choice, place: usize) -> String {
     let named = |label: Option<Label>| label.map_or_else(all, language::string);
     match of {
-        Choice::Kind => named(picked(&KINDS, place).map(game_card::kind_label)),
+        Choice::Kind => named(picked(&GameType::ALL, place).map(game_card::type_label)),
         Choice::Genre => named(picked(&Genre::ALL, place).map(genre_label)),
         Choice::RegionFirst => RegionFirst::ALL.get(place).map_or_default(|region| region_name(*region)),
         Choice::Section | Choice::Category | Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => String::new(),
@@ -150,7 +148,7 @@ impl State {
             }
             Choice::Kind => opener(
                 Label::ViewType,
-                games.kind.map_or_else(all, |kind| language::string(game_card::kind_label(kind))),
+                games.kind.map_or_else(all, |chosen| language::string(game_card::type_label(chosen))),
             ),
             Choice::Genre => {
                 opener(Label::ViewGenre, games.genre.map_or_else(all, |genre| language::string(genre_label(genre))))
@@ -203,7 +201,7 @@ impl State {
             // The last row adds a store.
             Choice::Section => self.sections() + 1,
             Choice::Category => self.apps().narrowed().categories.len() + 1,
-            Choice::Kind => KINDS.len() + 1,
+            Choice::Kind => GameType::ALL.len() + 1,
             Choice::Genre => Genre::ALL.len() + 1,
             Choice::RegionFirst => RegionFirst::ALL.len(),
             Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => 0,
@@ -222,7 +220,7 @@ impl State {
                     names.position(|name| name == chosen).map(|at| at + 1)
                 }
             },
-            Choice::Kind => Some(used(&KINDS, self.games.kind.as_ref())),
+            Choice::Kind => Some(used(&GameType::ALL, self.games.kind.as_ref())),
             Choice::Genre => Some(used(&Genre::ALL, self.games.genre.as_ref())),
             Choice::Sort(_) | Choice::Direction | Choice::OnePerGame => None,
         }
@@ -261,7 +259,7 @@ impl State {
                 let chosen = place.checked_sub(1).and_then(|at| categories.get(at)).map(|(name, _)| name.clone());
                 self.apps_mut().category = chosen;
             }
-            Choice::Kind => self.games.kind = picked(&KINDS, place),
+            Choice::Kind => self.games.kind = picked(&GameType::ALL, place),
             Choice::Genre => self.games.genre = picked(&Genre::ALL, place),
             Choice::RegionFirst => {
                 if let Some(region) = RegionFirst::ALL.get(place) {
@@ -308,21 +306,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn view_offers_every_type_the_store_lists() {
-        let mut offered = KINDS.to_vec();
-        let mut listed = server::store::games::KINDS.to_vec();
-        for kinds in [&mut offered, &mut listed] {
-            kinds.sort_by_key(|kind| kind.key());
+    fn view_offers_types_of_every_kind_the_store_lists() {
+        for kind in server::store::games::KINDS {
+            assert!(GameType::ALL.iter().any(|offered| offered.kind() == kind), "{kind:?}");
         }
-        assert_eq!(offered, listed);
     }
 
     #[test]
     fn a_value_and_its_place_agree_with_none_first() {
-        assert_eq!((used(&KINDS, None), picked(&KINDS, 0)), (0, None));
-        for kind in KINDS {
-            assert_eq!(picked(&KINDS, used(&KINDS, Some(&kind))), Some(kind));
+        let types = &GameType::ALL;
+        assert_eq!((used(types, None), picked(types, 0)), (0, None));
+        for offered in types {
+            assert_eq!(picked(types, used(types, Some(offered))), Some(*offered));
         }
-        assert_eq!(picked(&KINDS, KINDS.len() + 1), None);
+        assert_eq!(picked(types, types.len() + 1), None);
     }
 }

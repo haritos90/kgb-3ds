@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use server::catalog::{Genre, Listed};
+use server::catalog::Genre;
 use server::config::{Check, RegionFirst};
 use server::games::play_later::ENTRIES_MAX;
-use server::games::{Overtaken, TitleIds, play_later};
+use server::games::{GameType, Overtaken, TitleIds, play_later};
 use server::state::Note;
 use server::storage::GAMES_FILE;
 use server::store::games::{IS_ONE_PER_GAME, Rows, View};
@@ -31,7 +31,7 @@ const EDGE_ROWS: usize = 4;
 pub struct Games {
     pub chosen: Chosen,
     /// None shows every type.
-    pub kind: Option<Listed>,
+    pub kind: Option<GameType>,
     /// None shows every genre.
     pub genre: Option<Genre>,
     pub is_one_per_game: bool,

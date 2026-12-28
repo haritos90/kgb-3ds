@@ -9,7 +9,7 @@ use lang::Language;
 use crate::catalog::{Genre, Listed, Platform};
 use crate::ctx::Runtime;
 use crate::failure::{Failure, Fault, Result};
-use crate::games::{Game, REGIONS_FIRST, TitleIds};
+use crate::games::{Game, GameType, REGIONS_FIRST, TitleIds};
 use crate::http::{Connection, Reply, Request};
 use crate::json::Object;
 use crate::store::games::{IS_ONE_PER_GAME, KINDS, Row, View, browse_kept};
@@ -66,7 +66,7 @@ fn window(request: &Request) -> Result<(usize, usize)> {
 /// The view of the games asked for.
 #[optimize(size)]
 fn view(request: &Request) -> Result<View> {
-    let kind = |key: &str| Listed::of_key(key).filter(|kind| KINDS.contains(kind));
+    let kind = |key: &str| Listed::of_key(key).filter(|kind| KINDS.contains(kind)).map(GameType::Kind);
     let copies = |text: &str| match text {
         "one" => Some(true),
         "all" => Some(false),

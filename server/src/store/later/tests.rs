@@ -4,6 +4,7 @@ use super::*;
 use crate::catalog::{Genre, Listed};
 use crate::config::Settings;
 use crate::files::tripwire::{Act, Moment, Op, Snag};
+use crate::games::GameType;
 use crate::games::play_later::{ENTRIES_MAX, NAME_MAX_BYTES};
 use crate::games::tests::{card, fixture, indexed, on_card, place};
 use crate::host::HostFs;
@@ -85,7 +86,7 @@ fn a_row_the_table_lost_keeps_its_name_and_sorts_last_without_facts() {
         }
     }
     assert_eq!(ids(&shown(&fs, &View { text: "teapot UMBRAL".into(), ..view() })), [GONE]);
-    assert!(!ids(&shown(&fs, &View { kind: Some(Listed::Game), ..view() })).contains(&GONE));
+    assert!(!ids(&shown(&fs, &View { kind: Some(GameType::Kind(Listed::Game)), ..view() })).contains(&GONE));
 }
 
 #[test]
@@ -145,7 +146,7 @@ fn every_filter_answers_the_counts_of_all_four() {
     let base = View { is_one_per_game: false, ..View::default() };
     let views = [
         base.clone(),
-        View { kind: Some(Listed::Game), ..base.clone() },
+        View { kind: Some(GameType::Kind(Listed::Game)), ..base.clone() },
         View { genre: Some(Genre::Action), ..base.clone() },
         View { text: "zorbel".into(), ..base },
     ];
@@ -159,7 +160,7 @@ fn every_filter_answers_the_counts_of_all_four() {
     }
     let kept = |view: &View| seen(&fs, view, &installed).1;
     let games = LISTED.iter().filter(|row| fixture::kind(**row) == Listed::Game.key()).count();
-    assert_eq!(kept(&View { kind: Some(Listed::Game), ..view() }).len(), games);
+    assert_eq!(kept(&View { kind: Some(GameType::Kind(Listed::Game)), ..view() }).len(), games);
     let actions = kept(&View { genre: Some(Genre::Action), ..view() });
     let is_action = |row: &Row| row.game().unwrap().store.genres().any(|genre| genre == Genre::Action);
     assert!(!actions.is_empty() && actions.len() < LISTED.len() && actions.iter().all(is_action));

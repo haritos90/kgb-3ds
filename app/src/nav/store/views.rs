@@ -1,7 +1,7 @@
 //! How each section was left, kept across starts.
 
-use server::catalog::{Genre, Listed};
-use server::store::games::KINDS;
+use server::catalog::Genre;
+use server::games::GameType;
 use server::store::sources::identity::StoreId;
 use server::store::{Filter, Section, Sort, SortKey};
 use server::views::{self, Line, direction, line_of};
@@ -65,7 +65,7 @@ impl Games {
         self.chosen.filter = filter(line, Section::Games);
         self.sort = sort(line, Section::Games, Filter::All).unwrap_or(self.sort);
         self.later_sort = sort(later, Section::Games, Filter::PlayLater).unwrap_or(self.later_sort);
-        self.kind = line.word(KIND).and_then(Listed::of_key).filter(|kind| KINDS.contains(kind));
+        self.kind = line.word(KIND).and_then(GameType::of_key);
         self.genre = line.word(GENRE).and_then(Genre::of_key);
         self.is_one_per_game = line.word(COPIES).map_or(self.is_one_per_game, |copies| copies != ALL_COPIES);
     }
@@ -76,7 +76,7 @@ impl Games {
             (FILTER, self.chosen.filter.key()),
             key,
             order,
-            (KIND, self.kind.map_or("", Listed::key)),
+            (KIND, self.kind.map_or("", GameType::key)),
             (GENRE, self.genre.map_or("", Genre::key)),
             (COPIES, if self.is_one_per_game { ONE_COPY } else { ALL_COPIES }),
         ];

@@ -72,7 +72,12 @@ fn counts_follow_the_kind_the_genre_and_the_search() {
     let (fs, _, _) = indexed("store-counts", fixture::table().as_bytes());
     let shelf = Shelf::default();
     let installed = TitleIds::new((0..fixture::ROWS).filter(|row| row % 4 == 2).map(fixture::id));
-    let base = View { kind: Some(Listed::Game), is_one_per_game: false, text: " Zorbel ".into(), ..View::default() };
+    let base = View {
+        kind: Some(GameType::Kind(Listed::Game)),
+        is_one_per_game: false,
+        text: " Zorbel ".into(),
+        ..View::default()
+    };
     let all = seen(&shelf, &fs, &base, &installed).0.counts();
     for filter in [Filter::Installed, Filter::NotInstalled] {
         let (rows, shown) = seen(&shelf, &fs, &View { filter, ..base.clone() }, &installed);

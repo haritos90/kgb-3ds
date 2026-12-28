@@ -14,7 +14,7 @@ use super::shelf::Shelf;
 use super::{Counts, Filter, Section, Sort, SortKey, later};
 use crate::catalog::{Genre, Listed};
 use crate::games::play_later::{self, Marked};
-use crate::games::{self, Catalogue, Found, Game, Matches, Query, RowMarks, Shown, TitleIds};
+use crate::games::{self, Catalogue, Found, Game, GameType, Matches, Query, RowMarks, Shown, TitleIds};
 use crate::platform::Fs;
 
 /// The kinds the Store lists; add-ons belong to their game.
@@ -27,8 +27,8 @@ pub const IS_ONE_PER_GAME: bool = true;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub filter: Filter,
-    /// One of `KINDS`; none keeps them all.
-    pub kind: Option<Listed>,
+    /// None keeps all of `KINDS`.
+    pub kind: Option<GameType>,
     pub genre: Option<Genre>,
     /// One copy of each game; not under Play later.
     pub is_one_per_game: bool,
@@ -75,9 +75,9 @@ impl View {
     fn query(&self, own: Option<&'static str>) -> Query {
         let sort = games::Sort { key: self.sort.key.into(), is_descending: self.sort.is_descending };
         Query {
-            kinds: self.kind.map_or_else(|| KINDS.to_vec(), |kind| vec![kind]),
-            platforms: Vec::new(),
-            needs_new_3ds: None,
+            kinds: self.kind.map_or_else(|| KINDS.to_vec(), |chosen| vec![chosen.kind()]),
+            platforms: self.kind.and_then(GameType::platform).into_iter().collect(),
+            needs_new_3ds: self.kind.and_then(GameType::needs_new_3ds),
             genre: self.genre,
             regions: Vec::new(),
             is_one_per_game: self.is_one_per_game,
