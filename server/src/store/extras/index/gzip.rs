@@ -73,7 +73,7 @@ pub(crate) fn grow_bounded(out: &mut Vec<u8>, needed: usize, max_raw: usize) -> 
     Ok(())
 }
 
-/// Inflates a single RFC 1950 zlib stream and rejects trailing bytes.
+/// Inflates one RFC 1950 zlib stream, rejecting trailing bytes.
 pub(crate) fn decompress_zlib_bounded(
     packed: &[u8],
     max_packed: usize,
