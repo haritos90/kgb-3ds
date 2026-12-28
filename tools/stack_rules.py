@@ -285,6 +285,8 @@ TRAIT_DISPATCH = (
                 "server::install::link::fetch",
                 "Installer>::fetch_link",
                 "server::store::fetch::",
+                "server::store::catalog::sync::web::",
+                "server::wrap::sync::web::",
                 "server::api::debug::probe::fetch",
                 "server::api::debug::probe::measure",
                 "server::api::debug::probe::internet::{closure",
