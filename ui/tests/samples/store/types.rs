@@ -1,8 +1,9 @@
 //! Games of every type: their tags, cards and View's names.
 
 use ui::lang::Label;
-use ui::model::{BottomScreen, GameDetail, StoreFilter, StoreItem, StoreRow, StoreSection, TopScreen};
+use ui::model::{BottomScreen, GameDetail, Pair, StoreFilter, StoreItem, StoreRow, StoreSection, TopScreen};
 
+use super::super::title_pages::{group, properties_top};
 use super::super::{own, text};
 use super::Listing;
 use super::games::{self, GAMES, RELEASED, Sample};
@@ -62,11 +63,37 @@ fn card(game: &Sample, (kind, platform): (Label, Label), product: &str) -> Botto
     super::panel((StoreSection::Games, StoreFilter::All), Some(StoreItem::Game(card)), "1 of 4,182")
 }
 
+/// Details of a Game Boy Advance Virtual Console game.
+fn details_gba() -> TopScreen {
+    let game = games::card(&GAMES[1]);
+    let fact = |label, value: &str| Pair::new(text(label), value);
+    let about = vec![
+        fact(Label::FactPublisher, &game.publisher),
+        fact(Label::FactType, &text(Label::TitleTypeVirtualConsole)),
+        fact(Label::FactSystem, &text(Label::PlatformGameBoyAdvance)),
+        fact(Label::FactGenre, &game.tags.join(", ")),
+        fact(Label::FactLanguages, &game.languages),
+        fact(Label::FactReleased, &game.day),
+        fact(Label::FactRegion, &game.region),
+        fact(Label::FactProduct, "CTR-N-PAHE"),
+        fact(Label::FactLatestUpdate, "—"),
+        fact(Label::FactLatestDlc, "—"),
+    ];
+    let here = vec![
+        fact(Label::FactStatus, &text(game.standing.label())),
+        fact(Label::FactTitleId, &game.title_id),
+        fact(Label::FactAdded, &game.added),
+        fact(Label::FactDownload, &text(Label::ValueNotOffered)),
+    ];
+    properties_top(&[group(Label::GroupGame, about), group(Label::GroupHere, here)], 0)
+}
+
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     vec![
         ("store-games-list-tags", list(&MIXED, 2).top()),
         ("store-games-list-tags-long", list(&MIXED, 5).top()),
         ("store-games-list-systems", list(&SYSTEMS, 0).top()),
+        ("store-games-details-gba", details_gba()),
     ]
 }
 
