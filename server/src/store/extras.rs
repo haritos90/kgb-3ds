@@ -1,0 +1,120 @@
+//! Parsers and verifiers for optional store extras and retro ranks.
+
+pub mod shard;
+
+use std::error::Error;
+use std::fmt;
+
+use sha2::{Digest, Sha256};
+
+/// Why an extras artifact or record was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtrasError {
+    TooLarge,
+    CorruptCompression,
+    InvalidUtf8,
+    BadSignature,
+    HashMismatch,
+    BadHeader,
+    MalformedRow,
+    UnsortedKeys,
+    DuplicateKey,
+    OutOfBounds,
+    InvalidUrl,
+    InvalidFolder,
+    InvalidCommit,
+    InvalidText,
+    LimitExceeded,
+    PlatformMismatch,
+}
+
+impl fmt::Display for ExtrasError {
+    fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let label = match self {
+            ExtrasError::TooLarge => "payload too large",
+            ExtrasError::CorruptCompression => "corrupt compressed stream",
+            ExtrasError::InvalidUtf8 => "invalid UTF-8",
+            ExtrasError::BadSignature => "bad signature",
+            ExtrasError::HashMismatch => "SHA-256 mismatch",
+            ExtrasError::BadHeader => "bad header",
+            ExtrasError::MalformedRow => "malformed row",
+            ExtrasError::UnsortedKeys => "keys not sorted",
+            ExtrasError::DuplicateKey => "duplicate key",
+            ExtrasError::OutOfBounds => "index out of bounds",
+            ExtrasError::InvalidUrl => "invalid URL",
+            ExtrasError::InvalidFolder => "invalid folder",
+            ExtrasError::InvalidCommit => "invalid commit SHA",
+            ExtrasError::InvalidText => "invalid text",
+            ExtrasError::LimitExceeded => "limit exceeded",
+            ExtrasError::PlatformMismatch => "platform mismatch",
+        };
+        fmt.write_str(label)
+    }
+}
+
+impl Error for ExtrasError {}
+
+/// Parses a 64-character ASCII hex SHA-256 digest.
+pub(crate) fn parse_sha256_hex(text: &str) -> Option<[u8; 32]> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    let (pairs, _) = bytes.as_chunks::<2>();
+    for (slot, pair) in out.iter_mut().zip(pairs) {
+        let high = hex_nibble(pair[0])?;
+        let low = hex_nibble(pair[1])?;
+        *slot = (high << 4) | low;
+    }
+    Some(out)
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Whether `bytes` matches `expected` SHA-256 digest.
+pub(crate) fn sha256_matches(bytes: &[u8], expected: &[u8; 32]) -> bool {
+    Sha256::digest(bytes).as_slice() == expected
+}
+
+/// Whether `commit` is a 40-digit ASCII hex commit SHA.
+pub(crate) fn is_commit_sha(commit: &str) -> bool {
+    commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Parses a canonical non-negative base-10 `u32`.
+pub(crate) fn parse_canon_u32(text: &str) -> Option<u32> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if text.len() > 1 && text.starts_with('0') {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// Whether `text` is a lowercase ASCII slug within `max_len`.
+pub(crate) fn is_slug_ascii(text: &str, max_len: usize) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || bytes.len() > max_len {
+        return false;
+    }
+    let first = bytes[0];
+    (first.is_ascii_lowercase() || first.is_ascii_digit())
+        && bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_'))
+}
+
+/// Whether `text` is an uppercase 16-hex Title ID.
+pub(crate) fn is_title_id(text: &str) -> bool {
+    text.len() == 16 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'A'..=b'F'))
+}
+
+#[cfg(test)]
+mod tests;

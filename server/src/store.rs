@@ -3,6 +3,7 @@
 mod bounds;
 mod consent;
 pub mod details;
+pub mod extras;
 mod fetch;
 pub mod follow;
 pub mod games;
