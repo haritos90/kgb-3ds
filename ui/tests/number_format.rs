@@ -8,7 +8,7 @@ use ui::model::{Bottom, BottomScreen, Picker};
 use ui::palette::DARK;
 use ui::screens::{BOTTOM, PICKER_WINDOW};
 
-/// The number format lists that write a sample beside an option.
+/// Number format lists that write a sample beside an option.
 const SAMPLED: [&str; 2] = ["settings-number-format-list", "settings-number-format-space-list"];
 /// Other pickers that intentionally show right-aligned status notes.
 const NOTED_PICKERS: [&str; 1] = ["settings-games-picker"];

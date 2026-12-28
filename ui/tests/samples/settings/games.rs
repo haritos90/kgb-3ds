@@ -1,4 +1,4 @@
-//! Settings > Games samples for New 3DS and Old 3DS views.
+//! Settings > Games samples for New 3DS and Old 3DS.
 
 use ui::lang::Label;
 use ui::model::{
