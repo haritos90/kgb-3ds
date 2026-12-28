@@ -213,8 +213,10 @@ fn is_valid_rom_path(path: &str) -> bool {
 pub fn is_offload_eligible(candidate: &Candidate<'_>) -> bool {
     let is_rom_outside = matches!(candidate.packaging, Packaging::RomOutsideIcon | Packaging::RomOutsideForwarder);
     let title = candidate.title;
-    let starts_ok =
-        title.starts.as_deref().is_some_and(|starts| is_valid_rom_path(&starts.path) && starts.is_there != Some(false));
+    let starts_ok = title
+        .starts
+        .as_deref()
+        .is_some_and(|starts| starts.card_path().is_some_and(is_valid_rom_path) && starts.is_there != Some(false));
     let on_home_pool = is_home_installed(title) || is_dsiware_installed(title);
     let is_standalone = StandaloneEmu::ALL.iter().any(|emu| emu.matches_id(title.id));
     let protected = title.id == title_id::OWN
@@ -234,7 +236,7 @@ pub fn offload_candidates<'a>(items: &[Candidate<'a>]) -> Vec<OffloadCandidate<'
         .filter(|candidate| is_offload_eligible(candidate))
         .filter_map(|candidate| {
             let media = candidate.title.media?;
-            let rom_path = candidate.title.starts.as_deref()?.path.as_str();
+            let rom_path = candidate.title.starts.as_deref()?.card_path()?;
             let frees_dsiware = is_dsiware_installed(candidate.title);
             Some(OffloadCandidate { title_id: candidate.title.id, media, rom_path, frees_dsiware })
         })

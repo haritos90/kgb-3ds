@@ -84,9 +84,15 @@ fn streams_cia_through_128kib_blocks_with_zero_temp_files_and_valid_contents() {
 
     let romfs_at = (u32_le(ncch, 0x1B0).unwrap() as usize) * 0x200;
     let level3 = ncch[romfs_at + 0x1000..].to_vec();
+    let probed = forwarder::from_romfs(Box::new(MemFile(level3))).unwrap().unwrap();
+    assert_eq!(probed.path, "/roms/gb/Starlight Harbor.gb");
     assert_eq!(
-        forwarder::from_romfs(Box::new(MemFile(level3))).unwrap().as_deref(),
-        Some("/roms/gb/Starlight Harbor.gb")
+        probed.runner,
+        crate::platform::Runner::Core(crate::platform::CoreInfo {
+            key: "gambatte".into(),
+            version: Some(2),
+            mode: crate::platform::CoreMode::Own,
+        })
     );
 
     // No staged CIA files created on SD.

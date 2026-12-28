@@ -114,9 +114,15 @@ fn assembles_valid_cia_round_tripping_cia_ncch_smdh_banner_and_romfs() {
     assert_eq!(romfs_at % 0x1000, 0);
     assert_eq!(&ncch[0x1E0..0x200], Sha256::digest(&ncch[romfs_at..romfs_at + 0x200]).as_slice());
     let level3 = ncch[romfs_at + 0x1000..].to_vec();
+    let probed = forwarder::from_romfs(Box::new(MemFile(level3.clone()))).unwrap().unwrap();
+    assert_eq!(probed.path, "/roms/gb/Starlight Harbor.gb");
     assert_eq!(
-        forwarder::from_romfs(Box::new(MemFile(level3.clone()))).unwrap().as_deref(),
-        Some("/roms/gb/Starlight Harbor.gb")
+        probed.runner,
+        crate::platform::Runner::Core(crate::platform::CoreInfo {
+            key: "gambatte".into(),
+            version: Some(2),
+            mode: crate::platform::CoreMode::Own,
+        })
     );
     let _romfs = RomFs::new(Box::new(MemFile(level3)));
 

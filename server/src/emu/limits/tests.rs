@@ -29,7 +29,7 @@ fn forwarder(id: u64, media: Media, path: &str, is_there: Option<bool>) -> Title
     Title {
         id,
         media: Some(media),
-        starts: Some(Arc::new(Starts { path: path.into(), is_there, code: String::new() })),
+        starts: Some(Arc::new(Starts { path: path.into(), is_there, ..Starts::default() })),
         ..Title::default()
     }
 }

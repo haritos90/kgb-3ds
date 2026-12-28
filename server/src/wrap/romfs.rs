@@ -367,9 +367,15 @@ mod tests {
 
         // Round-trip Level 3 through RomFs and forwarder readers.
         let level3 = image.bytes[image.data_offset..].to_vec();
+        let probed = forwarder::from_romfs(Box::new(MemFile(level3.clone()))).unwrap().unwrap();
+        assert_eq!(probed.path, "/roms/gb/Starlight Harbor.gb");
         assert_eq!(
-            forwarder::from_romfs(Box::new(MemFile(level3.clone()))).unwrap().as_deref(),
-            Some("/roms/gb/Starlight Harbor.gb")
+            probed.runner,
+            crate::platform::Runner::Core(crate::platform::CoreInfo {
+                key: "gambatte".into(),
+                version: Some(2),
+                mode: crate::platform::CoreMode::Own,
+            })
         );
         let fs = RomFs::new(Box::new(MemFile(level3)));
         let mut core_file = fs.open("/kgb-core.txt").unwrap();
