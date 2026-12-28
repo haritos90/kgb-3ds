@@ -1,9 +1,10 @@
 //! All that is known of the selected row, scrolled.
 
 use ui::Language;
-use ui::model::{Bottom, FactGroup, FactRow, StoreItem, Top};
+use ui::model::{Bottom, FactGroup, FactRow, StoreItem, StoreSection, Top};
 use ui::screens::{PROPERTY_ROWS, PROPERTY_WINDOW, property_rows};
 
+use super::options::Target;
 use super::{Page, State, card, game_card};
 use crate::language;
 use crate::nav::fact_page::{self, Head, moved, scrolled};
@@ -20,8 +21,10 @@ pub struct Details {
 }
 
 impl Details {
-    /// Goes back to the top, for another row.
+    /// Clears cached rows and scrolls back to the top.
     pub fn open(&mut self) {
+        self.made = None;
+        self.rows.clear();
         self.offset = 0;
     }
 
@@ -60,9 +63,23 @@ impl Details {
 }
 
 impl State {
+    /// The opened row's item; none while seeking a game.
+    fn detail_item(&self, frame: &Frame) -> Option<StoreItem> {
+        match self.section {
+            StoreSection::Homebrew => self.item(frame),
+            StoreSection::Games => {
+                if matches!(self.opened, Some(Target::Game(id)) if self.games.is_seeking(id)) {
+                    return None;
+                }
+                let line = self.acted_game()?;
+                Some(StoreItem::Game(game_card::detail(line, self.games.has_table(), frame.settings.date)))
+            }
+        }
+    }
+
     /// The facts of the row under the cursor.
     fn groups(&self, frame: &Frame) -> Option<Vec<FactGroup>> {
-        Some(match self.item(frame)? {
+        Some(match self.detail_item(frame)? {
             StoreItem::App(mut app) => {
                 if let Some(from) = self.store_group(Some(frame)) {
                     if self.added.waits_for_words() {
@@ -75,7 +92,7 @@ impl State {
                     card::groups(&app, made, self.told_more())
                 }
             }
-            StoreItem::Game(game) => game_card::groups(self.games.line(self.chosen().cursor.cursor())?, &game),
+            StoreItem::Game(game) => game_card::groups(self.acted_game()?, &game),
         })
     }
 
@@ -89,7 +106,7 @@ impl State {
     }
 
     pub(super) fn details_bottom(&self, frame: &Frame) -> Bottom {
-        let head = match self.item(frame) {
+        let head = match self.detail_item(frame) {
             Some(StoreItem::App(app)) => Head { name: app.name, detail: app.author, icon: app.icon },
             Some(StoreItem::Game(game)) => Head { name: game.name, detail: game.publisher, icon: None },
             None => Head::default(),

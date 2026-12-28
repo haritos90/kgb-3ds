@@ -121,3 +121,30 @@ fn a_listed_game_jumps_from_titles_to_store_details() {
     assert_eq!(card(&mut bench).name(), "Dusk Ferry");
     assert_eq!(list(&mut bench).search, "");
 }
+
+#[test]
+fn show_game_never_flashes_previous_game_details_while_seeking() {
+    let mut bench = gamed("arriving-game-no-flash");
+    bench.read_titles(&[app(DUSK, "1.0.0")]);
+    settle(&mut bench);
+    show(&mut bench, StoreFilter::NotInstalled);
+    search(&mut bench, "amber");
+    list(&mut bench);
+    assert_eq!(card(&mut bench).name(), "Amber Hollow");
+    bench.tap(Touch::Tab(Tab::Titles));
+    settle(&mut bench);
+    bench.press(Key::A);
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    bench.tap(Touch::Row(1));
+    assert_eq!(bench.nav.tab, Tab::Store);
+    let (top, bottom) = bench.screens();
+    let Bottom::Pager(page) = bottom.body else { panic!("not Details pager") };
+    assert_ne!(page.name, "Amber Hollow", "must not flash stale game name");
+    let Top::Properties(props) = top.body else { panic!("not Details properties") };
+    assert!(props.rows.rows.is_empty(), "must not flash stale game facts");
+    bench.fake.is_full.store(false, Ordering::Relaxed);
+    crate::tests::wait_until(
+        || matches!(bench.screens().1.body, Bottom::Pager(page) if page.name == "Dusk Ferry"),
+        "target game details",
+    );
+}

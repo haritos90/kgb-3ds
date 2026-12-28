@@ -145,7 +145,7 @@ impl State {
     }
 
     /// The game they opened on, while it is listed.
-    fn acted_game(&self) -> Option<&Line> {
+    pub(super) fn acted_game(&self) -> Option<&Line> {
         let Some(Target::Game(id)) = self.opened else { return None };
         self.games.line(self.games.place(id)?)
     }
