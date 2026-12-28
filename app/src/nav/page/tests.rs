@@ -2,8 +2,8 @@
 
 use std::time::Instant;
 
+use crate::nav::system::{SETTINGS_ROWS, TEST_SETTINGS_HEADINGS};
 use server::card::dirs;
-use server::config::registry::{HEADINGS, LIST};
 use server::config::{EditorKeys, UndoSpace};
 use server::lock::LockExt;
 use server::mirror::Withheld;
@@ -76,7 +76,7 @@ fn a_page_changes_no_lock_nand_or_debug_setting() {
     bench.press(Key::Down);
     bench.press(Key::A);
     let mut kept = Vec::new();
-    for _ in 0..LIST.len() - HEADINGS.len() {
+    for _ in 0..SETTINGS_ROWS - TEST_SETTINGS_HEADINGS.len() {
         bench.press(Key::Up);
         let (top, _) = bench.screens();
         let Top::Setting(help) = &top.body else { panic!("not a setting's card") };
@@ -230,7 +230,7 @@ fn a_page_taps_no_kept_setting() {
     bench.press(Key::A);
     let before = bench.app.state.settings();
     let mut tapped = 0;
-    for _ in 0..LIST.len() - HEADINGS.len() {
+    for _ in 0..SETTINGS_ROWS - TEST_SETTINGS_HEADINGS.len() {
         bench.press(Key::Up);
         let (_, bottom) = bench.screens();
         let Bottom::Menu(menu) = &bottom.body else { panic!("not the settings list") };

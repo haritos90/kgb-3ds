@@ -2534,3 +2534,68 @@ limits_none_movable	BODY	280	40	No games can move off HOME safely
 limits_guide_roms	BODY	280	40	ROM files and saves stay on SD
 limits_guide_keep	BODY	280	40	Retail, VC, and emulators stay put
 limits_guide_folders	BODY	280	40	Use ROM folders to save HOME slots
+setting_group_games	SMALL	356	60	{strip_games}
+setting_games_default_mode	BODY	170	24	Default mode
+setting_games_default_mode_note	SMALL	1068	180	HOME Menu icons (Recommended) puts each game on the HOME Menu. ROM folders uses no HOME icons. Shared core forwarders saves space by sharing cores.
+setting_games_systems	BODY	170	24	Per-system defaults
+setting_games_systems_note	SMALL	1068	180	Hardware-aware emulator defaults for this console model.
+setting_games_auto_tag	SMALL	100	16	Auto
+setting_games_custom_count	SMALL	120	20	{} custom
+setting_games_detected	SMALL	1068	180	Installed standalone emulators: {}.
+setting_games_none_detected	SMALL	1068	180	No standalone emulators detected.
+setting_games_unread_note	SMALL	1068	180	Open {tab_titles} to detect installed standalone emulators.
+setting_games_heading_systems	FINE	200	36	Systems
+setting_games_model_old	SMALL	100	16	Old 3DS
+setting_games_model_new	SMALL	100	16	New 3DS
+setting_games_model_old_card	BIG	356	26	Old 3DS
+setting_games_model_new_card	BIG	356	26	New 3DS
+emu_mode_home_icons	BODY	220	31	HOME Menu icons
+emu_mode_home_icons_row	BOLD	170	23	HOME Menu icons
+emu_mode_home_icons_card	BIG	356	26	HOME Menu icons
+emu_mode_rom_folders	BODY	220	31	ROM folders
+emu_mode_rom_folders_row	BOLD	170	23	ROM folders
+emu_mode_rom_folders_card	BIG	356	26	ROM folders
+emu_mode_rom_folders_sample	SMALL	120	20	No HOME icons
+emu_mode_shared_core	BODY	220	31	Shared core forwarders
+emu_mode_shared_core_row	BOLD	170	23	Shared forwarders
+emu_mode_shared_core_card	BIG	356	26	Shared forwarders
+emu_sys_gb_gbc	BODY	170	24	GB / GBC
+emu_sys_nes	BODY	170	24	NES
+emu_sys_snes	BODY	170	24	Super NES
+emu_sys_md	BODY	170	24	Mega Drive
+emu_sys_pair	BODY	170	24	{first} & {second}
+emu_sys_pce	BODY	170	24	PC Engine
+emu_sys_vb	BODY	170	24	Virtual Boy
+emu_sys_psx	BODY	170	24	PlayStation
+emu_sys_n64	BODY	170	24	Nintendo 64
+emu_sys_arcade	BODY	170	24	Arcade
+emu_app_red_viper	BODY	170	24	Red Viper
+emu_app_snes9x_3ds	BODY	170	24	Snes9x for 3DS
+emu_app_temper_pce	BODY	170	24	TemperPCE
+emu_app_virtua_nes	BODY	170	24	VirtuaNES
+emu_app_picodrive_3ds	BODY	170	24	PicoDrive 3DS
+emu_app_gameyob	BODY	170	24	GameYob
+emu_app_daedalusx64	BODY	170	24	DaedalusX64
+emu_core_pcsx_rearmed	BODY	170	24	PCSX-ReARMed
+emu_core_fbneo	BODY	170	24	FBNeo
+emu_value_auto	BODY	120	17	Auto
+emu_value_auto_tag	BOLD	170	23	{} (Auto)
+emu_value_off	BODY	120	17	Off
+emu_value_off_card	BIG	356	26	Off
+emu_value_rom_folder_core	BOLD	170	23	{} · ROM folder
+emu_value_new_3ds_only	BIG	356	26	New 3DS only
+emu_note_unsupported_old	SMALL	200	33	(Unsupported on Old 3DS)
+emu_card_unsupported_old	SMALL	1068	180	Unsupported on Old 3DS. Requires a New 3DS for playable speed.
+emu_status_installed	SMALL	100	16	Installed
+emu_status_not_installed	SMALL	100	16	Not installed
+emu_note_installed	SMALL	712	120	{} is installed.
+emu_note_not_installed	SMALL	712	120	{} is not installed.
+emu_note_snes_old	SMALL	712	120	Full speed on Old 3DS, Softcore RetroAchievements.
+emu_note_pce_old	SMALL	712	120	Full speed on Old 3DS. No RetroAchievements.
+emu_note_vb	SMALL	712	120	Full speed stereoscopic 3D. No RetroAchievements.
+emu_note_n64	SMALL	712	120	Requires New 3DS. No RetroAchievements.
+emu_note_arcade	SMALL	712	120	Uses ROM folders by default. Hardcore RetroAchievements.
+emu_note_ra_hardcore	SMALL	712	120	Hardcore RetroAchievements.
+emu_note_ra_softcore	SMALL	712	120	Softcore RetroAchievements.
+emu_note_ra_none	SMALL	712	120	No RetroAchievements.
+emu_note_off	SMALL	712	120	No automatic install for this system.

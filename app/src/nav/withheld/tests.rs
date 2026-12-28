@@ -4,8 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::nav::system::{SETTINGS_ROWS, TEST_SETTINGS_HEADINGS};
 use server::card::dirs;
-use server::config::registry::{ENTRIES, HEADINGS, Kind, LIST, Spot};
+use server::config::registry::{ENTRIES, Kind, Spot};
 use server::config::{AppPassword, PIN_DIGITS, Settings};
 use server::mirror::{BOTTOM, Header, TOP, Target, decode};
 use server::state::{Ask as Question, Watch};
@@ -61,7 +62,7 @@ fn of_the_settings_only_the_app_password_card_is_withheld() {
     bench.press(Key::Down);
     bench.press(Key::A);
     let mut withheld = Vec::new();
-    for _ in 0..LIST.len() - HEADINGS.len() {
+    for _ in 0..SETTINGS_ROWS - TEST_SETTINGS_HEADINGS.len() {
         let (top, bottom) = bench.screens();
         let Top::Setting(help) = &top.body else { panic!("not a setting's card") };
         let judged = bench.nav.withheld(&top, &bottom);

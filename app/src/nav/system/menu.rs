@@ -1,11 +1,11 @@
 //! The System menu: its rows, their actions, the console gauges.
 
-use server::config::registry::HEADINGS;
 use server::platform::Power;
 use ui::Label;
 use ui::model::{Bottom, Gauge, Key, Menu, MenuRow, Opens, Panel, Place, Tone, Top};
 use ui::screens::{self, MENU_WINDOW};
 
+use super::settings::SETTINGS_HEADINGS;
 use super::{Page, State};
 use crate::language;
 use crate::meter::{self, Core, Meter};
@@ -66,8 +66,9 @@ impl State {
                 self.page = Page::Updates;
             }
             Item::Settings => {
-                self.setting = Place::headed(&HEADINGS);
+                self.setting = Place::headed(&SETTINGS_HEADINGS);
                 self.edited.begin(frame.app.wanted(&frame.settings));
+                self.games.begin(frame.app.emu_prefs.current());
                 self.page = Page::Settings;
             }
             Item::Pending => {

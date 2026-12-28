@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use server::config::registry::{HEADINGS, LIST};
+use super::system::{SETTINGS_ROWS, TEST_SETTINGS_HEADINGS};
 use server::config::{Filter, Settings};
 use ui::model::{Bottom, FileList, Key, Prompt, Tab, Top, Touch, WebAccess};
 use ui::slide::{Toward, Turn};
@@ -278,18 +278,18 @@ fn the_settings_cursor_steps_over_headings_by_key_and_wraps() {
     bench.press(Key::Down);
     bench.press(Key::A);
     let first = setting_row(&mut bench);
-    assert!(!HEADINGS.contains(&first));
+    assert!(!TEST_SETTINGS_HEADINGS.contains(&first));
     let mut seen = vec![first];
     loop {
         bench.press(Key::Down);
         let row = setting_row(&mut bench);
-        assert!(!HEADINGS.contains(&row), "row {row} is a heading");
+        assert!(!TEST_SETTINGS_HEADINGS.contains(&row), "row {row} is a heading");
         if row == first {
             break;
         }
         seen.push(row);
     }
-    assert_eq!(seen.len(), LIST.len() - HEADINGS.len(), "every setting once, then round");
+    assert_eq!(seen.len(), SETTINGS_ROWS - TEST_SETTINGS_HEADINGS.len(), "every setting once, then round");
     bench.press(Key::Up);
     assert_eq!(setting_row(&mut bench), *seen.last().unwrap(), "Up from the first wraps to the last");
 }

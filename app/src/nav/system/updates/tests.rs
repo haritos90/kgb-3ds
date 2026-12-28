@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use server::config::registry::{HEADINGS, LIST};
+use crate::nav::system::{SETTINGS_ROWS, TEST_SETTINGS_HEADINGS};
 use server::config::{AppUpdates, Check, Settings};
 use server::homebrew::update::{self as release, PACKAGE_FILE, PACKAGE_NAME};
 use server::platform::Media;
@@ -280,7 +280,7 @@ fn updates_settings_save_immediately_and_are_absent_from_settings() {
     bench.press(Button::Down);
     bench.press(Button::A);
     let mut seen = Vec::new();
-    for _ in 0..LIST.len() - HEADINGS.len() {
+    for _ in 0..SETTINGS_ROWS - TEST_SETTINGS_HEADINGS.len() {
         let (top, _) = bench.screens();
         let Top::Setting(help) = top.body else { panic!("not a setting card") };
         seen.push(help.name);

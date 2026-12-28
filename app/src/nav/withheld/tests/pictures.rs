@@ -153,7 +153,7 @@ fn passwords() -> Vec<(&'static str, Bench)> {
     }
     let name = language::text(Label::SettingNewAppPassword);
     let is_shown = |bench: &mut Bench| matches!(&bench.screens().0.body, Top::Setting(help) if help.name == name);
-    assert!((0..LIST.len()).any(|_| {
+    assert!((0..SETTINGS_ROWS).any(|_| {
         card.press(Key::Down);
         is_shown(&mut card)
     }));

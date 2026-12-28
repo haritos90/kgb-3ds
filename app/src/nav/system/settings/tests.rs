@@ -34,7 +34,7 @@ fn card(bench: &mut Bench) -> SettingHelp {
 
 /// Moves the cursor down to the row `label` names.
 fn go_to(bench: &mut Bench, label: Label) {
-    for _ in 0..LIST.len() {
+    for _ in 0..SETTINGS_ROWS {
         if card(bench).name == language::string(label) {
             return;
         }

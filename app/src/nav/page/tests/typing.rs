@@ -40,7 +40,7 @@ fn screenshots_chooser(name: &str) -> Bench {
     bench.press(Key::Down);
     bench.press(Key::A);
     let is_folder = |bench: &mut Bench| matches!(bench.screens().0.body, Top::Setting(help) if help.name == language::text(Label::SettingFolder));
-    assert!((0..LIST.len()).any(|_| {
+    assert!((0..SETTINGS_ROWS).any(|_| {
         bench.press(Key::Down);
         is_folder(&mut bench)
     }));

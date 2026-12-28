@@ -3,7 +3,9 @@
 mod clocks;
 mod debug;
 mod draft;
+mod emu_prefs;
 mod folder;
+mod games;
 mod limits;
 mod log;
 mod log_reader;
@@ -15,7 +17,6 @@ mod sweep;
 pub(super) mod test_crash;
 mod updates;
 
-use server::config::registry::HEADINGS;
 use server::config::{Settings, Theme};
 use server::time::Formats;
 use ui::model::{Bottom, Draft, Key, Place, Top, Touch};
@@ -23,12 +24,15 @@ use ui::pace::Stamp;
 use ui::screens::MENU_WINDOW;
 
 use self::menu::items;
-use self::settings::ShrinkCheck;
+#[cfg(test)]
+pub(crate) use self::settings::{SETTINGS_HEADINGS as TEST_SETTINGS_HEADINGS, SETTINGS_ROWS};
+use self::settings::{SETTINGS_HEADINGS, ShrinkCheck};
 use super::{Ask, Control, Effect, Frame, Keys, Lane, diag, files};
 use crate::app::App;
 use crate::meter::Meter;
 use crate::platform::{PadReading, UpdateStage};
 
+pub use self::emu_prefs::EmuPrefs;
 pub(super) use self::sweep::Sweep;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +40,7 @@ enum Page {
     Menu,
     Updates,
     Settings,
+    Games,
     Log,
     Debug,
     Diag,
@@ -58,6 +63,7 @@ pub struct State {
     /// Counts Settings exits and edits to drop stale shrink checks.
     shrink_turn: u32,
     edited: Draft<Settings>,
+    games: games::Games,
     defaults: Formats,
     /// The log's scroll in pixels; none follows the newest.
     log_offset: Option<i32>,
@@ -84,12 +90,13 @@ impl State {
         Box::new(State {
             page: Page::Menu,
             menu: Place::default(),
-            setting: Place::headed(&HEADINGS),
+            setting: Place::headed(&SETTINGS_HEADINGS),
             pick: None,
             chooser: None,
             shrink_lane: Lane::default(),
             shrink_turn: 0,
             edited: Draft::default(),
+            games: games::Games::default(),
             defaults,
             log_offset: None,
             log_file: None,
@@ -113,8 +120,9 @@ impl State {
 
     /// Hands over unapplied settings; the page stays, its lists close.
     pub fn leave(&mut self, app: &App) -> Option<Settings> {
-        let edited = if self.page == Page::Settings { self.take_edited(app) } else { None };
+        let edited = if matches!(self.page, Page::Settings | Page::Games) { self.take_edited(app) } else { None };
         self.pick = None;
+        self.games.close_pick();
         self.cancel_shrink();
         self.updates.close_pick();
         self.chooser = None;
@@ -146,6 +154,7 @@ impl State {
 
     /// The settings of now with the page's edits; none unedited.
     pub fn take_edited(&mut self, app: &App) -> Option<Settings> {
+        self.games.apply_edited(app);
         let edit = self.edited.take()?;
         Some(draft::applied(&edit, &app.wanted(&app.state.settings())))
     }
@@ -167,6 +176,7 @@ impl State {
             Page::Diag => self.diag.is_monitoring(),
             Page::Updates
             | Page::Settings
+            | Page::Games
             | Page::Log
             | Page::Debug
             | Page::Clocks
@@ -202,9 +212,9 @@ impl State {
                 .with(app.state.device_count() as u64)
                 .with(u64::from(app.homebrew.stamp()))
                 .with(u64::from(app.plat.titles_stamp())),
-            Page::Limits => shown.with(u64::from(app.plat.titles_stamp())),
+            Page::Limits | Page::Settings | Page::Games => shown.with(u64::from(app.plat.titles_stamp())),
             Page::Updates => shown.with(u64::from(app.homebrew.stamp())).with_hashed(&updates),
-            Page::Settings | Page::Log | Page::Debug | Page::Diag | Page::Clocks | Page::Tickets | Page::Mods => shown,
+            Page::Log | Page::Debug | Page::Diag | Page::Clocks | Page::Tickets | Page::Mods => shown,
         }
     }
 
@@ -236,6 +246,12 @@ impl State {
                 updates::Outcome::Effect(effect) => effect,
             },
             Page::Settings => self.settings_input(frame, keys),
+            Page::Games => {
+                if !self.games.input(frame, keys) {
+                    self.page = Page::Settings;
+                }
+                Effect::None
+            }
             Page::Log => self.log_input(frame, keys),
             Page::Debug => self.debug_input(frame, keys),
             Page::Diag => {
@@ -274,7 +290,11 @@ impl State {
         match self.page {
             Page::Menu => self.menu.fit(items(frame).len(), MENU_WINDOW),
             Page::Updates => self.updates.prepare(frame.app),
-            Page::Settings => return self.take_shrink(frame).or_else(|| self.chooser_prepare(frame)),
+            Page::Settings => {
+                self.games.prepare(frame.app);
+                return self.take_shrink(frame).or_else(|| self.chooser_prepare(frame));
+            }
+            Page::Games => self.games.prepare(frame.app),
             Page::Log | Page::Debug | Page::Tickets | Page::Mods | Page::Limits => {}
             Page::Diag => self.diag.prepare(frame),
             Page::Clocks => self.clocks.prepare(frame),
@@ -287,6 +307,7 @@ impl State {
             Page::Menu => self.menu_controls(frame),
             Page::Updates => self.updates.controls(frame, updates),
             Page::Settings => self.setting_controls(frame),
+            Page::Games => self.games.controls(frame),
             Page::Log => log::CONTROLS.to_vec(),
             Page::Debug => self.debug_controls(),
             Page::Diag => self.diag.controls(),
@@ -308,6 +329,7 @@ impl State {
             Page::Menu | Page::Tickets | Page::Mods => self.menu_top(frame, meter),
             Page::Updates => self.updates.top(frame, self.defaults, updates, outdated_apps),
             Page::Settings => self.setting_top(frame),
+            Page::Games => self.games.top(frame),
             Page::Log => self.log_top(frame),
             Page::Debug => debug::top(frame),
             Page::Diag => self.diag.top(frame, meter),
@@ -321,6 +343,7 @@ impl State {
             Page::Menu => self.menu_bottom(frame),
             Page::Updates => self.updates.bottom(frame, self.defaults, updates),
             Page::Settings => self.setting_bottom(frame),
+            Page::Games => self.games.bottom(frame),
             Page::Log => self.log_bottom(frame),
             Page::Debug => self.debug_bottom(frame),
             Page::Diag => self.diag.bottom(frame, meter),

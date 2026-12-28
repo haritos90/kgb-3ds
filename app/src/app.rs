@@ -25,7 +25,7 @@ use server::toast::Toast;
 use crate::homebrew::Homebrew;
 use crate::lights::Presence;
 use crate::music::Music;
-use crate::nav::{Lane, NotedJumps, Refusals, SIGNALS, Signals};
+use crate::nav::{EmuPrefs, Lane, NotedJumps, Refusals, SIGNALS, Signals};
 use crate::note::Note;
 use crate::period::{SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
 use crate::platform::{Behind, Platform};
@@ -154,6 +154,8 @@ pub struct App {
     pub dirs: Arc<DirStatsCache>,
     /// Core jumps noted in `plays-v1` while waiting to leave.
     pub noted_jumps: NotedJumps,
+    /// Emulator preferences kept in `/3ds/kgb/emu.ini`.
+    pub emu_prefs: EmuPrefs,
     /// How jobs wake the screen loop.
     pub signals: &'static Signals,
 }
@@ -178,6 +180,7 @@ impl App {
         let storages = storages(&plat, &sd, &state, settings.has_nand_access());
         let homebrew = Homebrew::new(sd.as_ref(), Instant::now(), time::now(), keys);
         let stores = store::sources(&plat, &sd, &state);
+        let emu_prefs = EmuPrefs::load(sd.as_ref(), &state);
         let app = App {
             plat,
             sd,
@@ -207,6 +210,7 @@ impl App {
             music: Music::from_settings(&settings),
             dirs: Arc::default(),
             noted_jumps: NotedJumps::default(),
+            emu_prefs,
             signals: &SIGNALS,
         };
         for problem in app.plat.problems() {
@@ -247,6 +251,7 @@ impl App {
     /// Takes what background server and keep jobs ended with.
     fn settle(&mut self) {
         self.saver.take();
+        self.emu_prefs.settle();
         self.reaping.take();
         self.pump_nand_open();
         match self.serving.take() {
@@ -304,7 +309,10 @@ impl App {
 
     /// Whether background server, NAND or save work finished.
     pub fn has_server_news(&self) -> bool {
-        self.serving.has_result() || self.saver.needs_tick() || self.nand_open.has_result()
+        self.serving.has_result()
+            || self.saver.needs_tick()
+            || self.emu_prefs.needs_tick()
+            || self.nand_open.has_result()
     }
 
     /// Notes a failed start; a new cause is logged once.
@@ -360,6 +368,7 @@ impl App {
         self.cancel_work(Which::Every, Source::Console);
         self.state.stop_card_reads();
         self.noted_jumps.flush(self.sd.as_ref(), &self.state);
+        self.emu_prefs.flush(self.sd.as_ref(), &self.state);
     }
 
     /// Removes idle abandoned part files off the screen thread.
@@ -420,6 +429,7 @@ impl App {
     pub fn tick(&mut self, has_wifi: bool) {
         self.settle();
         self.noted_jumps.pump(self);
+        self.emu_prefs.pump(self);
         self.state.prune_devices();
         self.reap_abandoned();
         self.save_unsaved();

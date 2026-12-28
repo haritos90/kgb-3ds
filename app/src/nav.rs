@@ -64,6 +64,7 @@ pub use self::keys::{Filtered, Keys, LoneKeys, shot_keys};
 pub use self::lane::{Lane, SIGNALS, Signals, mark_finished};
 pub use self::pace::retry_refused;
 pub use self::refusals::Refusals;
+pub use self::system::EmuPrefs;
 pub use self::titles::NotedJumps;
 use self::when_done::Plan;
 pub use self::withheld::{Judged, starred};

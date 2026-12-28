@@ -1,6 +1,8 @@
 //! The Settings page of the System tab.
 
-use server::config::registry::{Entry, Kind, LIST, ListRow, PageRow, Spot, Value, is_under_its_need, setting_at};
+mod layout;
+
+use server::config::registry::{Entry, Kind, ListRow, PageRow, Spot, Value, is_under_its_need};
 use server::config::{Check, Settings};
 use server::state::Note;
 use server::time;
@@ -10,16 +12,15 @@ use ui::Label;
 use ui::model::{Bottom, Command, Key, Menu, MenuRow, Opens, Picker, Place, SettingHelp, Switch, Tone, Top};
 use ui::screens::MENU_WINDOW;
 
+pub(super) use self::layout::row_at;
+pub(crate) use self::layout::{SETTINGS_HEADINGS, SETTINGS_ROWS};
+use self::layout::{SettingRow, setting_row};
+use super::games;
 use super::pick::{self, Picked};
 use super::{Page, State};
 use crate::app::App;
 use crate::language;
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
-
-/// The setting at list row `cursor`.
-pub(super) fn row_at(cursor: usize) -> PageRow {
-    setting_at(cursor)
-}
 
 /// Whether A opens its values in a list.
 fn opens_list(entry: &Entry) -> bool {
@@ -167,7 +168,7 @@ impl State {
         if let Some(place) = self.pick {
             return self.pick_input(frame, keys, place);
         }
-        let total = LIST.len();
+        let total = SETTINGS_ROWS;
         self.setting.step(keys.up_down, total, MENU_WINDOW);
         self.setting.scroll(keys.scroll, total, MENU_WINDOW);
         let mut is_chosen = keys.is_pressed(Key::A);
@@ -186,40 +187,59 @@ impl State {
             return Effect::ApplySettings;
         }
         let saved = saved(frame);
-        if keys.is_pressed(Key::X) && self.edited.has_changes() {
+        if keys.is_pressed(Key::X) && (self.edited.has_changes() || self.games.has_changes()) {
             self.cancel_shrink();
             self.edited.discard();
+            self.games.discard();
             self.page = Page::Menu;
             return Effect::None;
         }
-        let entry = row_at(self.setting.cursor()).entry;
-        if !is_chosen || !is_open(entry, self.edited.shown(&saved), frame.app.plat.is_new_3ds()) {
+        if !is_chosen {
             return Effect::None;
         }
-        match entry.kind() {
-            Kind::Switch => {
-                let effect = self.flip(&saved, entry);
-                // Turned on, App password shows its letters at once.
-                let made = self.edited.edit(saved).fill_secrets(|bytes| frame.app.plat.secret(bytes));
-                not_made(frame, made);
-                return effect;
+        match setting_row(self.setting.cursor()) {
+            SettingRow::GamesDefaultMode => {
+                let current = self.games.shown(frame.app).global;
+                self.pick = Some(pick::open(games::mode_opening(current), games::mode_count()));
+                return Effect::None;
             }
-            Kind::Password => {
-                let renewed = entry.renew(self.edited.edit(saved), &mut |bytes| frame.app.plat.secret(bytes));
-                not_made(frame, renewed);
+            SettingRow::GamesSystems => {
+                self.games.open_page();
+                self.page = Page::Games;
+                return Effect::None;
             }
-            Kind::SignOut => return Effect::Ask(Ask::SignOutAll),
-            Kind::Folder => {
-                if let Value::Folder(folder) = entry.value(self.edited.shown(&saved)) {
-                    self.choose_folder(frame, &folder);
+            SettingRow::GamesHeading | SettingRow::Registry(ListRow::Heading(_)) => return Effect::None,
+            SettingRow::Registry(ListRow::Setting(page_row)) => {
+                let entry = page_row.entry;
+                if !is_open(entry, self.edited.shown(&saved), frame.app.plat.is_new_3ds()) {
+                    return Effect::None;
+                }
+                match entry.kind() {
+                    Kind::Switch => {
+                        let effect = self.flip(&saved, entry);
+                        // Turned on, App password shows its letters at once.
+                        let made = self.edited.edit(saved).fill_secrets(|bytes| frame.app.plat.secret(bytes));
+                        not_made(frame, made);
+                        return effect;
+                    }
+                    Kind::Password => {
+                        let renewed = entry.renew(self.edited.edit(saved), &mut |bytes| frame.app.plat.secret(bytes));
+                        not_made(frame, renewed);
+                    }
+                    Kind::SignOut => return Effect::Ask(Ask::SignOutAll),
+                    Kind::Folder => {
+                        if let Value::Folder(folder) = entry.value(self.edited.shown(&saved)) {
+                            self.choose_folder(frame, &folder);
+                        }
+                    }
+                    Kind::Choice | Kind::Number => {
+                        let offer = entry.offer(self.edited.shown(&saved), &self.default_settings());
+                        self.pick = Some(pick::open(offer.opening(), offer.values.len()));
+                    }
+                    // No row holds a PIN; Clocks lists the zones.
+                    Kind::Pin | Kind::Zone => {}
                 }
             }
-            Kind::Choice | Kind::Number => {
-                let offer = entry.offer(self.edited.shown(&saved), &self.default_settings());
-                self.pick = Some(pick::open(offer.opening(), offer.values.len()));
-            }
-            // No row holds a PIN; Clocks lists the zones.
-            Kind::Pin | Kind::Zone => {}
         }
         Effect::None
     }
@@ -236,6 +256,19 @@ impl State {
 
     /// Up and Down move, A or a tap picks.
     fn pick_input(&mut self, frame: &Frame, keys: &Keys, mut place: Place) -> Effect {
+        if matches!(setting_row(self.setting.cursor()), SettingRow::GamesDefaultMode) {
+            self.pick = match pick::input(&mut place, keys, games::mode_count()) {
+                Picked::Stay => Some(place),
+                Picked::Close => None,
+                Picked::Chosen(index) => {
+                    if let Some(mode) = games::mode_at(index) {
+                        self.games.set_global(frame.app, mode);
+                    }
+                    None
+                }
+            };
+            return Effect::None;
+        }
         let (entry, saved) = (row_at(self.setting.cursor()).entry, saved(frame));
         let offer = entry.offer(self.edited.shown(&saved), &self.default_settings());
         self.pick = match pick::input(&mut place, keys, offer.values.len()) {
@@ -331,19 +364,31 @@ impl State {
         if self.pick.is_some() {
             return pick::CONTROLS.to_vec();
         }
-        let entry = row_at(self.setting.cursor()).entry;
         let back = Control::named(&[Key::B], Label::ControlBack);
-        // A greyed row takes no change.
-        if !is_open(entry, self.edited.shown(&saved(frame)), frame.app.plat.is_new_3ds()) {
-            return vec![back];
+        match setting_row(self.setting.cursor()) {
+            SettingRow::GamesDefaultMode => vec![Control::named(&[Key::A], Label::ControlChoose), back],
+            SettingRow::GamesSystems => vec![Control::named(&[Key::A], Label::ControlOpen), back],
+            SettingRow::GamesHeading | SettingRow::Registry(ListRow::Heading(_)) => vec![back],
+            SettingRow::Registry(ListRow::Setting(page_row)) => {
+                let entry = page_row.entry;
+                // A greyed row takes no change.
+                if !is_open(entry, self.edited.shown(&saved(frame)), frame.app.plat.is_new_3ds()) {
+                    return vec![back];
+                }
+                let act = if opens_list(entry) { Label::ControlChoose } else { Label::ControlChange };
+                vec![Control::named(&[Key::A], act), back]
+            }
         }
-        let act = if opens_list(entry) { Label::ControlChoose } else { Label::ControlChange };
-        vec![Control::named(&[Key::A], act), back]
     }
 
     pub(super) fn setting_top(&self, frame: &Frame) -> Top {
         if let Some(top) = self.chooser_top(frame) {
             return top;
+        }
+        match setting_row(self.setting.cursor()) {
+            SettingRow::GamesDefaultMode => return games::default_mode_card(&self.games.shown(frame.app)),
+            SettingRow::GamesSystems => return self.games.settings_systems_card(frame),
+            SettingRow::GamesHeading | SettingRow::Registry(_) => {}
         }
         let (page_row, saved) = (row_at(self.setting.cursor()), saved(frame));
         let settings = self.edited.shown(&saved);
@@ -356,21 +401,31 @@ impl State {
         }
         let saved = saved(frame);
         let settings = self.edited.shown(&saved);
+        let emu_prefs = self.games.shown(frame.app);
         let locale = language::locale();
-        let (total, defaults) = (LIST.len(), self.default_settings());
+        let (total, defaults) = (SETTINGS_ROWS, self.default_settings());
         let console = (settings, frame.app.plat.is_new_3ds(), frame.app.state.signed_in());
-        let rows = self.setting.list(total, MENU_WINDOW, |i| match LIST[i] {
-            ListRow::Heading(group) => MenuRow::heading(language::string(group.label()), String::new()),
-            ListRow::Setting(row) => menu_row(row, console, (&saved, &frame.settings), &defaults),
+        let rows = self.setting.list(total, MENU_WINDOW, |i| match setting_row(i) {
+            SettingRow::Registry(ListRow::Heading(group)) => {
+                MenuRow::heading(language::string(group.label()), String::new())
+            }
+            SettingRow::Registry(ListRow::Setting(row)) => menu_row(row, console, (&saved, &frame.settings), &defaults),
+            SettingRow::GamesHeading => MenuRow::heading(language::string(Label::SettingGroupGames), String::new()),
+            SettingRow::GamesDefaultMode => games::default_mode_row(&emu_prefs),
+            SettingRow::GamesSystems => self.games.settings_systems_row(frame.app),
         });
-        let PageRow { entry, row } = row_at(self.setting.cursor());
         let picker = self.pick.map(|place| {
+            if matches!(setting_row(self.setting.cursor()), SettingRow::GamesDefaultMode) {
+                return games::mode_picker(emu_prefs.global, place);
+            }
+            let PageRow { entry, row } = row_at(self.setting.cursor());
             let offer = entry.offer(settings, &self.default_settings());
             let samples = offer.values.iter().map(|value| entry.sample(settings, *value)).collect();
             let words = |value: &Value| entry.text(*value, Spot::List, locale);
             Picker { samples, ..pick::picker(language::string(row.label), &offer, place, words) }
         });
         let undo = Command::new(Key::X, language::string(Label::ControlUndoChanges));
+        let has_changes = self.edited.has_changes() || self.games.has_changes();
         Bottom::Menu(Menu {
             title: language::string(Label::HeadSettings),
             note: String::new(),
@@ -378,7 +433,7 @@ impl State {
             rows,
             shift: self.setting.shift(total, MENU_WINDOW),
             actions: Vec::new(),
-            header: self.edited.has_changes().then_some(undo),
+            header: has_changes.then_some(undo),
             picker,
         })
     }
