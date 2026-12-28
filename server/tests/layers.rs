@@ -50,6 +50,7 @@ const LAYERS: [(&str, &[&str]); 7] = [
             "title_id",
             "titles::ticket_db",
             "titles::tickets",
+            "wrap",
             "x509",
         ],
     ),

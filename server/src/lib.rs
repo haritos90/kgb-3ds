@@ -70,6 +70,7 @@ mod vfs;
 pub mod views;
 pub mod web;
 pub mod wifi;
+pub mod wrap;
 pub mod x509;
 
 /// The app's name in screens and the log.
