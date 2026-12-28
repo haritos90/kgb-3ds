@@ -246,6 +246,10 @@ fn every_core_has_the_name_title_id_and_product_retroarch_builds() {
     cores.dedup();
     assert_eq!(cores, TITLES);
     assert!(cores.iter().all(|(_, _, id, _)| title_id::high(*id) == GAME));
+    assert_eq!(Core::by_key("gambatte").map(Core::short_name), Some("Gambatte"));
+    assert_eq!(Core::by_key("mgba").map(Core::short_name), Some("mGBA"));
+    assert_eq!(Core::by_key("snes9x2010").map(Core::short_name), Some("Snes9x 2010"));
+    assert_eq!(Core::by_key("unknown"), None);
 }
 
 /// Each core's endings, as its info file names them.

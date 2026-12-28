@@ -39,6 +39,11 @@ impl Core {
         System::ALL.into_iter().flat_map(System::cores).copied().find(|core| core.key == key)
     }
 
+    /// Its display name without a trailing Libretro suffix.
+    pub fn short_name(self) -> &'static str {
+        self.name.strip_suffix(" Libretro").unwrap_or(self.name)
+    }
+
     pub fn title_id(self) -> u64 {
         title_id::with_high(u64::from(self.unique) << UNIQUE_SHIFT, GAME)
     }

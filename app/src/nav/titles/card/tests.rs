@@ -388,7 +388,7 @@ fn retro_gba_and_red_viper_home_icons_show_their_true_system_and_runner() {
     assert_eq!(gbc_card.card, CardType::Older);
     assert_eq!(value(&gbc_card, Attribute::Type), words(Label::SystemGbc, Tone::Plain));
     assert_eq!(value(&gbc_card, Attribute::Form), words(Label::FormTitleSd, Tone::Plain));
-    assert_eq!(value(&gbc_card, Attribute::Via), plain("Gambatte Libretro"));
+    assert_eq!(value(&gbc_card, Attribute::Via), plain("Gambatte"));
     assert_eq!(value(&gbc_card, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
 
     let snes = icon_title(
@@ -426,7 +426,7 @@ fn retro_gba_and_red_viper_home_icons_show_their_true_system_and_runner() {
     let gba_card = card_of(vec![gba_core]);
     assert_eq!(gba_card.card, CardType::Gba);
     assert_eq!(value(&gba_card, Attribute::Type), words(Label::TitleTypeGbaGame, Tone::Plain));
-    assert_eq!(value(&gba_card, Attribute::Via), plain("mGBA Libretro"));
+    assert_eq!(value(&gba_card, Attribute::Via), plain("mGBA"));
     assert_eq!(value(&gba_card, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
 
     let unmarked_gba = icon_title(
@@ -452,5 +452,5 @@ fn retro_gba_and_red_viper_home_icons_show_their_true_system_and_runner() {
     assert_eq!(value(&bare_gb, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
     installed(&bench, &[GAMBATTE]);
     let paired_gb = bench.nav.titles.family_card(&frame, family, &News::default(), Recorded::default());
-    assert_eq!(value(&paired_gb, Attribute::Via), plain("Gambatte Libretro"));
+    assert_eq!(value(&paired_gb, Attribute::Via), plain("Gambatte"));
 }

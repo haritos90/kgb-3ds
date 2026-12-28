@@ -80,7 +80,9 @@ impl State {
             RomKind::Retro(system) => frame
                 .app
                 .plat
-                .with_known_titles_now(|titles, _| system.installed(titles, &rom.path).map(|(core, _)| core.name))
+                .with_known_titles_now(|titles, _| {
+                    system.installed(titles, &rom.path).map(|(core, _)| core.short_name())
+                })
                 .flatten()
                 .map_or_else(card::dash, card::plain),
         }

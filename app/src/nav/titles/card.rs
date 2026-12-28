@@ -241,7 +241,7 @@ fn title_form(family: &Family) -> Option<Label> {
 fn starts_via(starts: &Starts, installed: Option<&str>) -> CellValue {
     match &starts.runner {
         Runner::RedViper => said(Label::ViaRedViper),
-        Runner::Core(info) => plain(Core::by_key(&info.key).map_or(info.key.as_str(), |core| core.name)),
+        Runner::Core(info) => plain(Core::by_key(&info.key).map_or(info.key.as_str(), |core| core.short_name())),
         Runner::Card => match forwarder::target(starts) {
             Target::Ds => said(Label::ViaNdsBootstrap),
             Target::Retro(_) => installed.map_or_else(dash, plain),
@@ -392,7 +392,9 @@ impl State {
             frame
                 .app
                 .plat
-                .with_known_titles_now(|titles, _| system.installed(titles, &starts.path).map(|(core, _)| core.name))
+                .with_known_titles_now(|titles, _| {
+                    system.installed(titles, &starts.path).map(|(core, _)| core.short_name())
+                })
                 .flatten()
         });
         let offer = title_offer(family, look, news, release, self.cached.gba_mode, installed)
