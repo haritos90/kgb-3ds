@@ -2,6 +2,14 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.15
+
+- Homebrew and Store: Homebrew and the game Store now have separate tabs on the console and in the web page, and the tab bar adjusts its slots so all seven labels fit cleanly
+- Updates: System > Updates lists outdated Homebrew apps with their old and new versions, and pressing A on Homebrew opens straight into Homebrew updates
+- Store: dual-screen 3DS and DS screenshots split cleanly onto both screens without clipping seams, and 80x96 DSiWare thumbnails fill the screens cleanly
+- Titles: emulated HOME Menu icons (including wrapped RetroArch cores and bundled Red Viper titles) are recognized by their true system, shown with compact unclipped emulator names, and paired with their SD ROM files so games appear once
+- Titles and Files: deleting or moving any ROM file linked to a HOME Menu icon now warns before breaking it, and active uninstalls hold HOME, lid sleep, exiting, and web reboot or power-off until they finish
+
 ## 0.39.14
 
 - Home: file checksums no longer appear in the Activity list, Activity history, or speed graph; checksums still compute as before and large ones still appear in the log
