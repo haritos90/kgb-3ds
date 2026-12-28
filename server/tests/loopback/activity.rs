@@ -1,16 +1,20 @@
 //! What the network does is listed as a job.
 
-use std::io::Read;
+use std::io::{self, Read};
 use std::net::Shutdown;
-
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use server::config::{Settings, UndoSpace};
 use server::failure::Failure;
 use server::host::{HostFs, HostSystem};
+use server::platform::{Entry, FileRead, FileWrite, Fs, Space};
 use server::state::{Finished, FinishedInstall, FinishedJob, Job, JobEnd, Kind, Phase, Subject};
 
-use crate::fixture::{Fixture, hung_up, ranged, received, wait_until};
+use crate::fixture::{Client, Fixture, cia, hung_up, ranged, received, spawn, wait_until};
+use crate::waiting::PATIENCE;
 
 /// Each finished job's kind, name, bytes and end.
 fn rows(fixture: &Fixture) -> Vec<(Kind, String, u64, JobEnd)> {
@@ -170,4 +174,147 @@ fn a_legacy_timeless_row_reports_null_ended_at_on_recent() {
         page.contains(r#""name":"Fresh.cia""#) && page.contains(r#""state":"done","ended_at":1795702591}"#),
         "{page}"
     );
+}
+
+/// Holds file reads while shut, to inspect mid-checksum state.
+struct ReadGate {
+    is_shut: AtomicBool,
+    reached: AtomicUsize,
+}
+
+impl ReadGate {
+    const fn new() -> ReadGate {
+        ReadGate { is_shut: AtomicBool::new(false), reached: AtomicUsize::new(0) }
+    }
+
+    fn pass(&self) {
+        if self.is_shut.load(Ordering::Acquire) {
+            self.reached.fetch_add(1, Ordering::AcqRel);
+            wait_until(|| !self.is_shut.load(Ordering::Acquire));
+        }
+    }
+
+    fn shut(&self) -> ShutRead<'_> {
+        self.reached.store(0, Ordering::Release);
+        self.is_shut.store(true, Ordering::Release);
+        ShutRead(self)
+    }
+}
+
+struct ShutRead<'a>(&'a ReadGate);
+
+impl Drop for ShutRead<'_> {
+    fn drop(&mut self) {
+        self.0.is_shut.store(false, Ordering::Release);
+    }
+}
+
+struct GatedRead {
+    file: Box<dyn FileRead>,
+    gate: &'static ReadGate,
+}
+
+impl FileRead for GatedRead {
+    fn size(&self) -> u64 {
+        self.file.size()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        self.gate.pass();
+        self.file.read_at(offset, buffer)
+    }
+}
+
+struct GatedReads {
+    card: HostFs,
+    gate: &'static ReadGate,
+}
+
+impl Fs for GatedReads {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.card.stat(path)
+    }
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        self.card.list(path, each)
+    }
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
+        Ok(Box::new(GatedRead { file: self.card.open(path)?, gate: self.gate }))
+    }
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.card.create(path, size)
+    }
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.card.append(path, size)
+    }
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.card.mkdir(path)
+    }
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        self.card.remove_file(path)
+    }
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.card.remove_dir(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        self.card.rename(from, to)
+    }
+    fn space(&self) -> io::Result<Space> {
+        self.card.space()
+    }
+}
+
+static HASH_GATE: ReadGate = ReadGate::new();
+static STOP_GATE: ReadGate = ReadGate::new();
+
+#[test]
+fn a_checksum_stays_out_of_activity_and_history_while_changes_stay() {
+    let settings = Settings { is_pin_enabled: false, ..Settings::default() };
+    let fixture =
+        Fixture::over(&settings, HostSystem::default(), None, |card| Arc::new(GatedReads { card, gate: &HASH_GATE }));
+    assert_eq!(fixture.call("PUT", "/notes.txt", &[], b"hello world").status, 201);
+    assert_eq!(fixture.call("PUT", "/:api/install/game.cia", &[], &cia(0x0004000000055D00, 1000)).status, 201);
+    wait_until(|| fixture.state.transfers().is_empty() && fixture.state.finished().len() == 2);
+    let before = fixture.state.finished();
+
+    let shut = HASH_GATE.shut();
+    let port = fixture.server.port();
+    let (send, receive) = mpsc::channel();
+    spawn(move || send.send(Client::new(port).request("GET", "/:api/hash?path=/notes.txt", &[], b"")).unwrap());
+    wait_until(|| HASH_GATE.reached.load(Ordering::Acquire) > 0);
+    assert!(fixture.state.transfers().is_empty(), "checksum must not be listed while running");
+    assert_eq!((fixture.state.transfer_count(), fixture.state.work_count()), (0, 0));
+    assert_eq!(fixture.call("GET", "/:api/transfers", &[], b"").text(), "[]");
+    drop(shut);
+
+    let answer = receive.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    assert!(answer.text().contains("\"crc32\":\"0d4a1185\""), "{}", answer.text());
+    assert!(answer.text().contains("b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"));
+    assert_eq!(fixture.state.finished(), before, "checksum must leave no finished row");
+    let recent = fixture.call("GET", "/:api/recent", &[], b"").text().to_string();
+    assert!(recent.contains(r#""kind":"upload","name":"/notes.txt""#), "{recent}");
+    assert!(recent.contains(r#""kind":"install","name":"game.cia""#), "{recent}");
+    assert!(!recent.contains(r#""kind":"hash""#), "{recent}");
+}
+
+#[test]
+fn closing_cancels_a_running_checksum_without_listing_it() {
+    let settings = Settings { is_pin_enabled: false, ..Settings::default() };
+    let fixture =
+        Fixture::over(&settings, HostSystem::default(), None, |card| Arc::new(GatedReads { card, gate: &STOP_GATE }));
+    std::fs::write(fixture.root.join("big.bin"), vec![0x5a; 256 << 10]).unwrap();
+    let shut = STOP_GATE.shut();
+    let port = fixture.server.port();
+    let (send, receive) = mpsc::channel();
+    spawn(move || send.send(Client::new(port).request("GET", "/:api/hash?path=/big.bin", &[], b"")).unwrap());
+    wait_until(|| STOP_GATE.reached.load(Ordering::Acquire) > 0);
+    assert_eq!(fixture.call("GET", "/:api/transfers", &[], b"").text(), "[]");
+    fixture.state.begin_closing();
+    drop(shut);
+
+    let answer = receive.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(answer.status, 409, "{}", answer.text());
+    assert!(answer.text().contains(r#""code":"cancelled""#), "{}", answer.text());
+    assert!(fixture.state.transfers().is_empty() && fixture.state.finished().is_empty());
+    assert_eq!(fixture.call("GET", "/:api/recent", &[], b"").text(), "[]");
 }

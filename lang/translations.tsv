@@ -1501,7 +1501,6 @@ running_downloads	BODY	260	37	{} download|{} downloads
 running_installs	BODY	260	37	{} install|{} installs
 running_removals	BODY	260	37	{} removal|{} removals
 running_file_jobs	BODY	260	37	{} file job|{} file jobs
-running_checksums	BODY	260	37	{} checksum|{} checksums
 running_scans	BODY	260	37	{} scan|{} scans
 running_checks	BODY	260	37	{} update check|{} update checks
 when_done_server	BODY	120	17	Apply settings

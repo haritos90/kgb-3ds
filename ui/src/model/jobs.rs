@@ -15,7 +15,6 @@ pub enum Kind {
     /// A title moved to an older version.
     Downgrade,
     Queued,
-    Hash,
     /// Other work on files, such as an extract.
     Files,
     Delete,
@@ -33,7 +32,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 16] = [
         Kind::Upload,
         Kind::Replace,
         Kind::Download,
@@ -41,7 +40,6 @@ impl Kind {
         Kind::Update,
         Kind::Downgrade,
         Kind::Queued,
-        Kind::Hash,
         Kind::Files,
         Kind::Delete,
         Kind::Copy,

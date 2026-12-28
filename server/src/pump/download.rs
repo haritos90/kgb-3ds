@@ -2,11 +2,13 @@
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::queue::{Receiver, Sender, queue};
-use super::{BUFFER_SIZE, Block, Buffer, Handoff, Helper, Reader, Running, stop_if_cancelled, stopped};
-use crate::platform::{Threads, Worker};
+use super::{BUFFER_SIZE, Block, Buffer, Handoff, Helper, Reader, Running, stopped};
+use crate::failure::Failure;
+use crate::platform::{System, Threads, Worker};
 use crate::state::{State, Transfer};
 
 /// Blocks read ahead of the one being sent.
@@ -16,6 +18,30 @@ const INLINE_BYTES: u64 = 2 * BUFFER_SIZE as u64;
 /// A checksum rests this long after each block.
 const DIGEST_PAUSE: Duration = Duration::from_millis(1);
 
+/// How a file read learns it should stop.
+#[derive(Clone)]
+enum Stop {
+    Transfer(Arc<Transfer>),
+    /// Stops when the server stops or the app closes.
+    Server {
+        system: Arc<dyn System>,
+        stopped: Arc<AtomicBool>,
+        state: Arc<State>,
+    },
+}
+
+impl Stop {
+    fn check(&self) -> io::Result<()> {
+        let is_stopped = match self {
+            Stop::Transfer(transfer) => transfer.is_cancelled(),
+            Stop::Server { system, stopped, state } => {
+                stopped.load(Ordering::Acquire) || system.is_ending() || state.is_closing()
+            }
+        };
+        if is_stopped { Err(Failure::Cancelled.io(io::ErrorKind::Interrupted)) } else { Ok(()) }
+    }
+}
+
 pub fn download(
     system: &dyn Threads,
     state: &State,
@@ -23,13 +49,14 @@ pub fn download(
     reader: Reader,
     writer: &mut dyn Write,
 ) -> io::Result<()> {
-    copy(system, Some(state), transfer, reader, writer)
+    copy(system, Some((state, transfer)), &Stop::Transfer(transfer.clone()), reader, writer)
 }
 
 /// Feeds a file to `writer`, resting so other threads run.
 pub fn digest(
-    system: &dyn Threads,
-    transfer: &Arc<Transfer>,
+    system: &Arc<dyn System>,
+    stopped: &Arc<AtomicBool>,
+    state: &Arc<State>,
     reader: Reader,
     writer: &mut dyn Write,
 ) -> io::Result<()> {
@@ -44,21 +71,22 @@ pub fn digest(
             self.0.flush()
         }
     }
-    copy(system, None, transfer, reader, &mut Paced(writer))
+    let stop = Stop::Server { system: system.clone(), stopped: stopped.clone(), state: state.clone() };
+    copy(system.as_ref(), None, &stop, reader, &mut Paced(writer))
 }
 
 fn copy(
     system: &dyn Threads,
-    traffic: Option<&State>,
-    transfer: &Arc<Transfer>,
+    traffic: Option<(&State, &Arc<Transfer>)>,
+    stop: &Stop,
     mut reader: Reader,
     writer: &mut dyn Write,
 ) -> io::Result<()> {
     let _running = Running::start();
     let mut pass = |data: &[u8]| -> io::Result<()> {
         writer.write_all(data)?;
-        transfer.add(data.len());
-        if let Some(state) = traffic {
+        if let Some((state, transfer)) = traffic {
+            transfer.add(data.len());
             state.sent(transfer.peer(), data.len() as u64);
         }
         Ok(())
@@ -66,8 +94,8 @@ fn copy(
     if reader.remaining > INLINE_BYTES {
         let start = Handoff::new();
         start.put(reader);
-        if let Some(loader) = spawn_loader(system, transfer, &start) {
-            let sent = send_blocks(transfer, &loader.blocks, &mut pass);
+        if let Some(loader) = spawn_loader(system, stop.clone(), &start) {
+            let sent = send_blocks(stop, &loader.blocks, &mut pass);
             drop(loader.blocks);
             loader.ended.wait();
             return sent;
@@ -76,7 +104,7 @@ fn copy(
     }
     let mut buffer = Buffer::default();
     loop {
-        stop_if_cancelled(transfer)?;
+        stop.check()?;
         let n = reader.read(&mut buffer)?;
         if n == 0 {
             return Ok(());
@@ -93,27 +121,23 @@ struct Loader {
 }
 
 /// Starts the thread that reads `start`'s file ahead.
-fn spawn_loader(system: &dyn Threads, transfer: &Arc<Transfer>, start: &Handoff<Reader>) -> Option<Loader> {
+fn spawn_loader(system: &dyn Threads, stop: Stop, start: &Handoff<Reader>) -> Option<Loader> {
     let (send, blocks) = queue::<Block>(READ_AHEAD - 1);
     let ended = Handoff::new();
-    let (transfer, start, closing) = (transfer.clone(), start.clone(), ended.closing());
+    let (start, closing) = (start.clone(), ended.closing());
     let loader = move || {
         let _closing = closing;
         if let Some(mut reader) = start.take_now() {
-            load_blocks(&transfer, &mut reader, &send);
+            load_blocks(&stop, &mut reader, &send);
         }
     };
     system.spawn(Worker::DownloadIo, Box::new(loader)).ok().map(|()| Loader { blocks, ended })
 }
 
 /// Passes on blocks until the file ends.
-fn send_blocks(
-    transfer: &Transfer,
-    loaded: &Receiver<Block>,
-    pass: &mut dyn FnMut(&[u8]) -> io::Result<()>,
-) -> io::Result<()> {
+fn send_blocks(stop: &Stop, loaded: &Receiver<Block>, pass: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
     while let Some(block) = loaded.next() {
-        stop_if_cancelled(transfer)?;
+        stop.check()?;
         let n = block.length?;
         if n == 0 {
             return Ok(());
@@ -124,10 +148,10 @@ fn send_blocks(
 }
 
 /// The reading thread: loads blocks until file or queue ends.
-fn load_blocks(transfer: &Transfer, reader: &mut Reader, loaded: &Sender<Block>) {
+fn load_blocks(stop: &Stop, reader: &mut Reader, loaded: &Sender<Block>) {
     loop {
         let mut buffer = Buffer::default();
-        let length = stop_if_cancelled(transfer).and_then(|()| reader.read(&mut buffer));
+        let length = stop.check().and_then(|()| reader.read(&mut buffer));
         let end = !matches!(length, Ok(n) if n > 0);
         if !loaded.send(Block { buffer, length }) || end {
             break;

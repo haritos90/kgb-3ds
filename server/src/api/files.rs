@@ -1,6 +1,7 @@
 //! Folder listings, checksums and held upload parts.
 
 use std::io;
+use std::time::Instant;
 
 use lang::{Label, Language};
 
@@ -12,8 +13,7 @@ use crate::json::Object;
 use crate::paths;
 use crate::platform::Worker;
 use crate::pump::{self, Reader};
-use crate::state::Note;
-use crate::state::{Job, JobEnd, Kind, LARGE_TRANSFER_BYTES, Reach, Subject, detail_size};
+use crate::state::{Figures, LARGE_TRANSFER_BYTES, Note, Reach, detail_size};
 use crate::storage::{Change, Unpack};
 use crate::upload;
 use crate::vfs::{self, MAX_WALK_DEPTH, Step};
@@ -88,22 +88,18 @@ pub(crate) fn hash(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
     }
     let file = runtime.fs.open(path)?;
     let size = file.size();
-    let active = runtime.state.begin(Job::new(Kind::Hash, Subject::Path(path.into())), size, Reach::Anywhere);
+    let started = Instant::now();
     let mut digest =
         Digest { crc: crc.then(crc32fast::Hasher::new), sha: sha.then(<sha2::Sha256 as sha2::Digest>::new) };
     let result = pump::digest(
-        runtime.system.as_ref(),
-        &active.transfer,
+        &runtime.system,
+        runtime.stop_flag(),
+        &runtime.state,
         Reader { file, offset: 0, remaining: size },
         &mut digest,
     );
-    if active.transfer.is_cancelled() {
-        return Err(Failure::Cancelled.into());
-    }
     if let Err(error) = result {
-        let fault = Fault::of_io(&error);
-        active.close(&Err::<(), _>(fault.clone()));
-        return Err(fault);
+        return Err(Fault::of_io(&error));
     }
     let mut body = Object::new().string("path", path).number("size", size);
     if let Some(h) = digest.crc {
@@ -113,9 +109,8 @@ pub(crate) fn hash(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
         body = body.string("sha256", &format!("{:x}", sha2::Digest::finalize(h)));
     }
     if size > LARGE_TRANSFER_BYTES {
-        runtime.state.log(Note::file_hashed(path, active.transfer.figures()));
+        runtime.state.log(Note::file_hashed(path, Figures::timed(size, started.elapsed())));
     }
-    active.end(JobEnd::Done);
     Ok(Reply::json(Status::OK, body))
 }
 

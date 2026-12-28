@@ -331,4 +331,25 @@ mod tests {
         assert_eq!(short.read(&mut bytes).unwrap(), 4);
         assert_eq!(Failure::of_io(&short.read(&mut bytes).unwrap_err()), Failure::FileChanged);
     }
+
+    #[test]
+    fn digest_stops_when_server_stops_or_app_closes() {
+        use std::sync::atomic::AtomicBool;
+        let system: Arc<dyn crate::platform::System> = Arc::new(HostSystem::default());
+        for size in [BUFFER_SIZE, BUFFER_SIZE * 4] {
+            let bytes = vec![3u8; size];
+            for closes in [false, true] {
+                let state = State::new(Settings::default());
+                let stopped = Arc::new(AtomicBool::new(!closes));
+                if closes {
+                    state.begin_closing();
+                }
+                let reader = Reader { file: Box::new(Input(bytes.clone())), offset: 0, remaining: bytes.len() as u64 };
+                let mut out = Vec::new();
+                let error = digest(&system, &stopped, &state, reader, &mut out).unwrap_err();
+                assert_eq!((error.kind(), Failure::of_io(&error)), (io::ErrorKind::Interrupted, Failure::Cancelled));
+                assert!(out.is_empty(), "size {size} closes {closes}");
+            }
+        }
+    }
 }

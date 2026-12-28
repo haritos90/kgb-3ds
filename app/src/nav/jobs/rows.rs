@@ -25,7 +25,6 @@ fn job_kind(kind: JobKind, versions: &Versions) -> Kind {
         JobKind::Upload => Kind::Upload,
         JobKind::Replace => Kind::Replace,
         JobKind::Download => Kind::Download,
-        JobKind::Hash => Kind::Hash,
         JobKind::Delete => Kind::Delete,
         JobKind::Copy => Kind::Copy,
         JobKind::Move => Kind::Move,
@@ -69,7 +68,7 @@ fn shown_parts(job: &Job, versions: &Versions) -> (String, String) {
     let locale = language::locale();
     let whole = match job.kind {
         JobKind::Install => return (String::new(), versions.title(&job.title(locale)).to_string()),
-        kind if kind.names_action() || kind == JobKind::Hash => job.name(locale),
+        kind if kind.names_action() => job.name(locale),
         _ => return (String::new(), job.title(locale)),
     };
     match whole.rfind('/') {

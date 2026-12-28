@@ -60,7 +60,7 @@ fn only_installs_name_a_package_and_only_paths_a_path() {
     assert_eq!((install.package(), install.path()), (Some("FBI.cia"), None));
     assert_eq!(Job::new(Kind::Upload, Subject::Name("FBI.cia".into())).package(), None);
     assert_eq!((Kind::Extract.group(), Kind::NewFolder.group()), ("files", "files"));
-    assert_eq!((Kind::TitleScan.group(), Kind::Hash.group()), ("scan", "hash"));
+    assert_eq!((Kind::TitleScan.group(), Kind::Check.group()), ("scan", "check"));
     assert_eq!((Kind::Replace.group(), Kind::Replace.as_str()), ("upload", "replace"));
 }
 
@@ -74,7 +74,6 @@ fn every_kind_is_listed_in_order_and_found_by_its_key() {
         | Kind::Download
         | Kind::Install
         | Kind::Queued
-        | Kind::Hash
         | Kind::Copy
         | Kind::Move
         | Kind::Delete

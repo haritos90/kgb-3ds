@@ -124,7 +124,7 @@ fn the_keyboard_stays_shut_while_anything_writes_or_is_let_in() {
     assert!(state.open_keyboard().is_none(), "judged, but not listed yet");
     drop(request);
     pass_gap(&state);
-    let reading = state.begin(job(Kind::Hash), 0, Reach::Anywhere);
+    let reading = state.begin(job(Kind::Download), 0, Reach::Anywhere);
     let open = state.open_keyboard().expect("reading may be cut short");
     assert!(state.open_keyboard().is_none());
     assert_eq!(state.admit_writing().err(), Some(Failure::KeyboardOpen));

@@ -33,7 +33,7 @@ fn half(row: &Transfer) {
 #[test]
 fn a_running_job_never_says_it_is_whole() {
     let state = State::new(Settings::default());
-    for kind in [Kind::Upload, Kind::Download, Kind::Install, Kind::Copy, Kind::Delete, Kind::Hash] {
+    for kind in [Kind::Upload, Kind::Download, Kind::Install, Kind::Copy, Kind::Delete] {
         let job = state.begin(Job::new(kind, Subject::Name("a".into())), 200, Reach::Anywhere);
         assert_eq!(job.transfer.share(), Some(0), "{kind:?}");
         job.transfer.add(100);

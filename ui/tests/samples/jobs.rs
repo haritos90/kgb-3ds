@@ -373,6 +373,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let scan = JobDetail { found: 13, ..counting(Kind::Scan, &text(Label::JobTitles), (412, 1240), 8) };
     let cancelled = ended(Kind::Move, &items(5), 40.0 * MB, (&text(Label::JobCancelled), Tone::Muted), &[]);
     let cancelled = JobDetail { done: (16.0 * MB) as u64, ..cancelled };
+    let kinds = every_kind();
+    let last_kind = kinds.done.len() - 1;
     vec![
         ("home-installing", tab(&busy(), Some(0))),
         ("home-waiting", tab(&busy(), Some(1))),
@@ -391,8 +393,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("home-long", tab(&long_names(), Some(0))),
         ("home-long-failed", scrolled(&long_names(), Some(3), i32::MAX)),
         ("home-figures", lone(widest())),
-        ("home-kinds", tab(&every_kind(), None)),
-        ("home-kinds-end", scrolled(&every_kind(), Some(15), i32::MAX)),
+        ("home-kinds", tab(&kinds, None)),
+        ("home-kinds-end", scrolled(&kinds, Some(last_kind), i32::MAX)),
         ("home-scan", lone(scan)),
         ("home-installs", tab(&installs(), Some(0))),
         ("home-warned", lone(warned())),

@@ -22,7 +22,6 @@ pub(super) fn kind_label(kind: Kind) -> Label {
         Kind::Update => Label::KindUpdate,
         Kind::Downgrade => Label::KindDowngrade,
         Kind::Queued => Label::KindQueued,
-        Kind::Hash => Label::KindChecksum,
         Kind::Files => Label::KindFiles,
         Kind::Delete => Label::ActionDelete,
         Kind::Copy => Label::ActionCopy,
@@ -43,7 +42,7 @@ pub(super) fn kind_color(colors: &Palette, kind: Kind) -> u32 {
         Kind::Install => colors.install_job,
         Kind::Update => colors.update_job,
         Kind::Check => colors.check_job,
-        Kind::Hash | Kind::Scan => colors.scan_job,
+        Kind::Scan => colors.scan_job,
         Kind::Files | Kind::Delete | Kind::Copy | Kind::Move | Kind::Rename | Kind::NewFolder => colors.files_job,
         Kind::Queued => colors.muted_text,
         // Removing a title or its newer version is a caution.

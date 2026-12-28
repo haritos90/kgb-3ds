@@ -50,7 +50,7 @@ fn color(colors: &Palette, kind: Kind) -> u32 {
         Kind::Install => colors.install_job,
         Kind::Update => colors.update_job,
         Kind::Check => colors.check_job,
-        Kind::Hash | Kind::Scan => colors.scan_job,
+        Kind::Scan => colors.scan_job,
         Kind::Files | Kind::Delete | Kind::Copy | Kind::Move | Kind::Rename | Kind::NewFolder => colors.files_job,
         Kind::Queued => colors.muted_text,
         Kind::Uninstall | Kind::Downgrade => colors.warning,

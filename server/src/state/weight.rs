@@ -12,13 +12,12 @@ pub enum Weight {
 }
 
 /// Each kind's weight, in `Kind::ALL`'s order.
-const WEIGHTS: [(Kind, Weight); 23] = [
+const WEIGHTS: [(Kind, Weight); 22] = [
     (Kind::Upload, Weight::Major),
     (Kind::Replace, Weight::Major),
     (Kind::Download, Weight::Minor),
     (Kind::Install, Weight::Major),
     (Kind::Queued, Weight::Minor),
-    (Kind::Hash, Weight::Major),
     (Kind::Copy, Weight::Major),
     (Kind::Move, Weight::Major),
     (Kind::Delete, Weight::Major),
@@ -61,7 +60,6 @@ mod tests {
             Kind::Upload,
             Kind::Replace,
             Kind::Install,
-            Kind::Hash,
             Kind::Copy,
             Kind::Move,
             Kind::Delete,

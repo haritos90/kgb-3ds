@@ -24,7 +24,6 @@ fn job_kinds() -> Vec<Kind> {
         Kind::Download,
         Kind::Install,
         Kind::Queued,
-        Kind::Hash,
         Kind::Copy,
         Kind::Move,
         Kind::Delete,
@@ -49,7 +48,6 @@ fn job_kinds() -> Vec<Kind> {
         Kind::Upload
         | Kind::Replace
         | Kind::Download
-        | Kind::Hash
         | Kind::Copy
         | Kind::Move
         | Kind::Delete

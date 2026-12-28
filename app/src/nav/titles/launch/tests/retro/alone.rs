@@ -26,7 +26,7 @@ fn alone(bench: &mut Bench) {
 #[test]
 fn it_asks_launchs_question_saying_the_core_starts_without_a_game() {
     let mut bench = on_game("retro-alone-asks", GAME, &[FCEUMM]);
-    let running = bench.app.state.begin(Job::new(Kind::Hash, Subject::Name("Big.cia".into())), 0, Reach::Anywhere);
+    let running = bench.app.state.begin(Job::new(Kind::Download, Subject::Name("Big.cia".into())), 0, Reach::Anywhere);
     launch(&mut bench);
     let game = prompt(&mut bench);
     bench.press(Key::B);

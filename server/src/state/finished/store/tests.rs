@@ -363,6 +363,23 @@ fn a_file_from_a_later_version_loses_only_what_it_added() {
 }
 
 #[test]
+fn a_legacy_hash_row_is_dropped_when_restoring_done_history() {
+    let upload = "j\tupload\tpath\t/notes.txt\t\t11\t11\t0\t0\t50\t\t192.168.1.20\tdone\t\t\t0\n";
+    let hash = "j\thash\tpath\t/big.cia\t\t1024\t1024\t0\t0\t50\t\t\tdone\t\t\t0\n";
+    let title = "i\tGame.cia\t\t1.0.0\t4096\t2000\t192.168.1.20\t\t\t\t\t\n";
+    let body = format!("{MAGIC}\t1\n{upload}{hash}{title}");
+    let read = decode(sealed(&body, 3).as_bytes()).unwrap();
+    let names: Vec<String> = read
+        .iter()
+        .map(|row| match row {
+            Finished::Job(ended) => ended.job.path().unwrap_or_default().to_string(),
+            Finished::Install(install) => install.name.clone(),
+        })
+        .collect();
+    assert_eq!(names, ["/notes.txt", "Game.cia"]);
+}
+
+#[test]
 fn a_row_counts_bytes_unless_its_line_says_items() {
     let older = "j\tcopy\tpath\t/a.bin\t\t1\t2\t0\t0\t1500\t\t\tdone\t\t\n";
     let newer = "j\tdelete\tpath\t/b\t\t1\t2\t0\t0\t1500\t\t\tdone\t\t\t1\n";

@@ -1,18 +1,15 @@
 //! The JSON API: listings, facts, checksums, power, speed tests.
 
-use std::sync::mpsc;
+use std::fs;
 
 use server::config::Settings;
 use server::failure::Failure;
 use server::host::HostSystem;
 use server::message::Level;
 use server::platform::{Media, Power};
-use server::state::Kind;
 use server::state::Note;
 
-use crate::fixture::{Client, Fixture, Held, cia, spawn, wait_until};
-use crate::waiting::PATIENCE;
-use std::fs;
+use crate::fixture::{Fixture, Held, cia, wait_until};
 
 #[test]
 fn api_listing_tree_info_and_web() {
@@ -150,18 +147,15 @@ fn checksums_and_power_actions() {
     assert_eq!(fixture.call("GET", "/:api/hash?path=/", &[], b"").status, 409);
     assert_eq!(fixture.call("GET", "/:api/hash?path=/missing", &[], b"").status, 404);
     assert_eq!(fixture.call("GET", "/:api/hash?path=/hello.txt&algo=md4", &[], b"").status, 400);
-    // Too long to end before it is cancelled.
-    fs::File::create(fixture.root.join("big.bin")).unwrap().set_len(32 << 30).unwrap();
-    let port = fixture.server.port();
-    let (send, receive) = mpsc::channel();
-    spawn(move || send.send(Client::new(port).request("GET", "/:api/hash?path=/big.bin", &[], b"").status).unwrap());
-    wait_until(|| fixture.state.transfers().iter().any(|transfer| transfer.job().kind == Kind::Hash));
-    let listed = fixture.call("GET", "/:api/transfers", &[], b"");
-    let row = "\"kind\":\"hash\",\"job\":\"hash\",\"phase\":\"running\",\"name\":\"/big.bin\"";
-    assert!(listed.text().contains(row), "{}", listed.text());
-    let id = fixture.state.transfers().iter().find(|transfer| transfer.job().kind == Kind::Hash).unwrap().id();
-    assert_eq!(fixture.call("POST", &format!("/:api/cancel?id={id}"), &[], b"").status, 200);
-    assert_eq!(receive.recv_timeout(PATIENCE).unwrap(), 409);
+    // Large checksums log their figures without entering Activity.
+    let large = vec![0x42; 2 << 20];
+    fs::write(fixture.root.join("large.bin"), &large).unwrap();
+    let hashed = fixture.call("GET", "/:api/hash?path=/large.bin&algo=crc32", &[], b"");
+    assert_eq!(hashed.status, 200, "{}", hashed.text());
+    assert!(hashed.text().contains(&format!("\"crc32\":\"{:08x}\"", crc32fast::hash(&large))), "{}", hashed.text());
+    assert!(fixture.call("GET", "/:api/log", &[], b"").text().contains("HASH /large.bin"));
+    assert_eq!(fixture.call("GET", "/:api/transfers", &[], b"").text(), "[]");
+    assert!(!fixture.call("GET", "/:api/recent", &[], b"").text().contains(r#""kind":"hash""#));
 
     assert_eq!(fixture.call("GET", "/:api/reboot", &[], b"").status, 405);
     assert_eq!(fixture.call("POST", "/:api/launch?id=0004000000055D00&media=sd", &[], b"").status, 404);

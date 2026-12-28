@@ -178,7 +178,6 @@ const kindNames = {
   update: T.kind_update,
   downgrade: T.kind_downgrade,
   queued: T.kind_queued,
-  hash: T.kind_checksum,
   files: T.kind_files,
   delete: T.action_delete,
   copy: T.action_copy,
@@ -192,7 +191,7 @@ const kindNames = {
 };
 // File work reads as Files, as on the console; its title says which.
 const kindName = (k) => kindNames[k] || (k ? T.kind_files : "");
-const inks = { upload: "ju", replace: "ju", download: "jd", install: "ji", update: "jn", downgrade: "jw", hash: "js", title_scan: "js", check: "jc", uninstall: "jw", queued: "" };
+const inks = { upload: "ju", replace: "ju", download: "jd", install: "ji", update: "jn", downgrade: "jw", title_scan: "js", check: "jc", uninstall: "jw", queued: "" };
 const inkOf = (k) => inks[k] ?? (k ? "jf" : "");
 // Every kind oval is as wide as the widest kind name here.
 {

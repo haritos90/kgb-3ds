@@ -87,6 +87,7 @@ fn nand_is_read_by_listing_download_range_and_checksum() {
     let hash = call(&fixture, "GET", &format!("/:api/hash?path={KEY}&algo=crc32"), &[], b"");
     assert_eq!(hash.status, 200, "{}", hash.text());
     assert!(hash.text().contains(&format!("\"crc32\":\"{:08x}\"", crc32fast::hash(SECRET))), "{}", hash.text());
+    assert!(!call(&fixture, "GET", "/:api/recent", &[], b"").text().contains(r#""kind":"hash""#));
     let page = call(&fixture, "GET", "/!ctrnand/rw/", &[("Accept", "text/html")], b"");
     assert!(page.status == 200 && page.text().contains("<html"));
 }

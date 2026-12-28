@@ -15,7 +15,6 @@ pub enum Kind {
     Install,
     /// An install waiting for the one running.
     Queued,
-    Hash,
     Copy,
     Move,
     Delete,
@@ -50,13 +49,12 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order declared.
-    pub const ALL: [Kind; 23] = [
+    pub const ALL: [Kind; 22] = [
         Kind::Upload,
         Kind::Replace,
         Kind::Download,
         Kind::Install,
         Kind::Queued,
-        Kind::Hash,
         Kind::Copy,
         Kind::Move,
         Kind::Delete,
@@ -89,7 +87,6 @@ impl Kind {
             Kind::Download => "download",
             Kind::Install => "install",
             Kind::Queued => "queued",
-            Kind::Hash => "hash",
             Kind::Copy => "copy",
             Kind::Move => "move",
             Kind::Delete => "delete",
@@ -192,7 +189,6 @@ impl Kind {
             | Kind::Download
             | Kind::Install
             | Kind::Queued
-            | Kind::Hash
             | Kind::CardTest
             | Kind::NewFolder
             | Kind::Uninstall => None,
@@ -201,13 +197,12 @@ impl Kind {
 }
 
 /// Running kinds in the order a line counts them.
-const RUNNING: [Label; 8] = [
+const RUNNING: [Label; 7] = [
     Label::RunningUploads,
     Label::RunningDownloads,
     Label::RunningInstalls,
     Label::RunningRemovals,
     Label::RunningFileJobs,
-    Label::RunningChecksums,
     Label::RunningScans,
     Label::RunningChecks,
 ];
@@ -234,7 +229,6 @@ impl Kind {
             | Kind::Backup
             | Kind::Restore
             | Kind::Export => Label::RunningFileJobs,
-            Kind::Hash => Label::RunningChecksums,
             Kind::TitleScan => Label::RunningScans,
             Kind::Check => Label::RunningChecks,
         }

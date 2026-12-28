@@ -180,7 +180,7 @@ fn cancelled(jobs: &str) -> [(String, Tone); 2] {
 #[test]
 fn a_3dsx_question_warns_that_running_jobs_will_be_cancelled() {
     let mut bench = on_tool("launch-jobs", &[LAUNCHER_TITLE]);
-    let running = bench.app.state.begin(Job::new(Kind::Hash, Subject::Name("Big.cia".into())), 0, Reach::Anywhere);
+    let running = bench.app.state.begin(Job::new(Kind::Download, Subject::Name("Big.cia".into())), 0, Reach::Anywhere);
     launch(&mut bench);
     let asked = prompt(&mut bench);
     assert!(asked.facts.is_empty() && asked.is_dangerous, "the warning is lines, and ending a job warns");

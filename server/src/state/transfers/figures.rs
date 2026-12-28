@@ -1,5 +1,7 @@
 //! Transfer sizes and speed figures as text and JSON.
 
+use std::time::Duration;
+
 use lang::{Label, Language, Locale};
 
 use super::Transfer;
@@ -46,6 +48,15 @@ pub struct Figures {
 }
 
 impl Figures {
+    /// Size and average speed of `bytes` moved in `elapsed`.
+    pub fn timed(bytes: u64, elapsed: Duration) -> Figures {
+        if elapsed < RATED_AFTER || bytes < LARGE_TRANSFER_BYTES {
+            return Figures { bytes, rate: None, busy: None };
+        }
+        let rate = (bytes as f64 / elapsed.as_secs_f64().max(0.001)) as u64;
+        Figures { bytes, rate: Some(rate), busy: None }
+    }
+
     pub fn text(self, locale: Locale) -> String {
         let (size, rate) = (human(self.bytes, locale), self.rate.map(|rate| human(rate, locale)));
         let language = locale.language;
