@@ -19,6 +19,7 @@ const SYSTEM_PALETTES: &[(&[&str], Palette)] = &[
     (&["psx", "ps1"], ([40, 86, 98], [92, 166, 178], [234, 246, 248])),
 ];
 
+#[optimize(size)]
 pub(super) fn system_palette(system_hint: &str) -> Palette {
     SYSTEM_PALETTES
         .iter()
@@ -28,6 +29,7 @@ pub(super) fn system_palette(system_hint: &str) -> Palette {
 
 /// Builds a deterministic 48x48 RGB888 fallback icon on the heap.
 #[inline(never)]
+#[optimize(size)]
 pub fn fallback_icon_rgb8(system_hint: &str, short_name: &str) -> Vec<u8> {
     let (backdrop, border, accent) = system_palette(system_hint);
     let edge = backdrop.map(|channel| channel / 2);
@@ -60,6 +62,7 @@ pub fn fallback_icon_rgb8(system_hint: &str, short_name: &str) -> Vec<u8> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn decode_icon(
     icon_rgb8: Option<&[u8]>,
     system_hint: &str,

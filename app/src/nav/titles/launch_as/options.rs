@@ -41,11 +41,13 @@ pub struct Offer {
 }
 
 /// Canonical emulator policy key for `system` and `rom_path`.
+#[optimize(size)]
 pub fn emu_system_key(system: System, rom_path: &str) -> &'static str {
     if system == System::Nes && paths::has_extension(paths::name(rom_path), &["fds"]) { "fds" } else { system.key() }
 }
 
 /// Whether RetroArch `core_key` is usable on `model`.
+#[optimize(size)]
 fn is_core_allowed(core_key: &str, model: ConsoleModel) -> bool {
     match model {
         ConsoleModel::New3ds => true,
@@ -54,6 +56,7 @@ fn is_core_allowed(core_key: &str, model: ConsoleModel) -> bool {
 }
 
 /// Standalone emulators supporting `system` and `rom_path`.
+#[optimize(size)]
 fn standalones_for(system: System, rom_path: &str) -> &'static [StandaloneEmu] {
     match system {
         System::Vb => &[StandaloneEmu::RedViper],
@@ -67,6 +70,7 @@ fn standalones_for(system: System, rom_path: &str) -> &'static [StandaloneEmu] {
 }
 
 /// Translation label naming standalone emulator `emu`.
+#[optimize(size)]
 pub fn standalone_label(emu: StandaloneEmu) -> Label {
     match emu {
         StandaloneEmu::RedViper => Label::ViaRedViper,
@@ -80,6 +84,7 @@ pub fn standalone_label(emu: StandaloneEmu) -> Label {
     }
 }
 
+#[optimize(size)]
 fn core_display(core_key: Option<&str>, system: System) -> &str {
     match core_key.and_then(Core::by_key).or_else(|| system.cores().first().copied()) {
         Some(core) => core.short_name(),
@@ -101,6 +106,7 @@ pub fn mode_label(target: &LaunchTarget, system: System) -> String {
     }
 }
 
+#[optimize(size)]
 fn is_protected_title(id: u64) -> bool {
     id == title_id::OWN
         || title_id::is_system(id)
@@ -108,6 +114,7 @@ fn is_protected_title(id: u64) -> bool {
         || System::ALL.into_iter().flat_map(System::cores).any(|core| core.title_id() == id)
 }
 
+#[optimize(size)]
 fn wrapper_from_title(title: &Title) -> Option<InstalledIcon> {
     if title.media != Some(Media::Sd) || is_protected_title(title.id) {
         return None;
@@ -124,6 +131,7 @@ fn wrapper_from_title(title: &Title) -> Option<InstalledIcon> {
     Some(InstalledIcon { title_id: title.id, media: Media::Sd, size: title.size, core })
 }
 
+#[optimize(size)]
 fn matching_wrapper(titles: &[Title], rom_path: &str) -> Option<InstalledIcon> {
     if rom_path.is_empty() {
         return None;
@@ -161,11 +169,16 @@ pub fn emulated_row(row: &Row, titles: &[Title]) -> Option<EmulatedRow> {
     }
 }
 
+#[inline(never)]
+#[optimize(size)]
 fn allowed_cores(system: System, rom_path: &str, model: ConsoleModel) -> Vec<Core> {
     let emu_key = emu_system_key(system, rom_path);
-    let takes = |core: &Core| rom_path.is_empty() || core.takes(rom_path);
-    let mut cores: Vec<Core> =
-        system.cores().iter().copied().filter(|core| takes(core) && is_core_allowed(core.key, model)).collect();
+    let mut cores = Vec::new();
+    for &core in system.cores() {
+        if (rom_path.is_empty() || core.takes(rom_path)) && is_core_allowed(core.key, model) {
+            cores.push(core);
+        }
+    }
     if let Some(preferred) = emu::fallback_retroarch_core(emu_key, model)
         && let Some(pos) = cores.iter().position(|core| core.key == preferred)
     {
@@ -175,6 +188,8 @@ fn allowed_cores(system: System, rom_path: &str, model: ConsoleModel) -> Vec<Cor
     cores
 }
 
+#[inline(never)]
+#[optimize(size)]
 fn effective_target(
     emulated: &EmulatedRow,
     targets: &[LaunchTarget],
@@ -194,13 +209,9 @@ fn effective_target(
             LaunchTarget::Standalone(emu) if targets.contains(&LaunchTarget::Standalone(*emu)) => {
                 return LaunchTarget::Standalone(*emu);
             }
-            LaunchTarget::RomFolder { core } => {
-                let resolved = LaunchTarget::RomFolder { core: core.clone().or_else(|| fallback_core.clone()) };
-                if targets.contains(&resolved) {
-                    return resolved;
-                }
-            }
-            LaunchTarget::HomeIcon { core } | LaunchTarget::SharedCoreIcon { core } => {
+            LaunchTarget::RomFolder { core }
+            | LaunchTarget::HomeIcon { core }
+            | LaunchTarget::SharedCoreIcon { core } => {
                 let resolved = LaunchTarget::RomFolder { core: core.clone().or_else(|| fallback_core.clone()) };
                 if targets.contains(&resolved) {
                     return resolved;
@@ -218,7 +229,15 @@ fn effective_target(
     LaunchTarget::RomFolder { core: fallback_core }
 }
 
+#[inline(never)]
+#[optimize(size)]
+fn push_core_pair(targets: &mut Vec<LaunchTarget>, key: &str) {
+    targets.push(LaunchTarget::HomeIcon { core: Some(key.into()) });
+    targets.push(LaunchTarget::RomFolder { core: Some(key.into()) });
+}
+
 /// Builds concrete valid Launch as options for `emulated`.
+#[inline(never)]
 #[optimize(size)]
 pub fn options_for(emulated: &EmulatedRow, titles: &[Title], prefs: &Prefs, model: ConsoleModel) -> Option<Offer> {
     let emu_key = emu_system_key(emulated.system, &emulated.rom_path);
@@ -228,23 +247,17 @@ pub fn options_for(emulated: &EmulatedRow, titles: &[Title], prefs: &Prefs, mode
     } else {
         allowed_cores(emulated.system, &emulated.rom_path, model)
     };
-    let detected: Vec<StandaloneEmu> = standalones_for(emulated.system, &emulated.rom_path)
-        .iter()
-        .copied()
-        .filter(|emu| detect::installed(titles, *emu).is_some())
-        .collect();
-
     let mut targets = Vec::new();
     if let Some(primary) = cores.first() {
-        targets.push(LaunchTarget::HomeIcon { core: Some(primary.key.into()) });
-        targets.push(LaunchTarget::RomFolder { core: Some(primary.key.into()) });
+        push_core_pair(&mut targets, primary.key);
     }
-    for emu in &detected {
-        targets.push(LaunchTarget::Standalone(*emu));
+    for &emu in standalones_for(emulated.system, &emulated.rom_path) {
+        if detect::installed(titles, emu).is_some() {
+            targets.push(LaunchTarget::Standalone(emu));
+        }
     }
     for core in cores.iter().skip(1) {
-        targets.push(LaunchTarget::HomeIcon { core: Some(core.key.into()) });
-        targets.push(LaunchTarget::RomFolder { core: Some(core.key.into()) });
+        push_core_pair(&mut targets, core.key);
     }
     if targets.is_empty() {
         return None;
@@ -252,25 +265,21 @@ pub fn options_for(emulated: &EmulatedRow, titles: &[Title], prefs: &Prefs, mode
 
     let active = effective_target(emulated, &targets, prefs, model);
     let current = targets.iter().position(|target| target == &active).unwrap_or(0);
-    let default = plan.and_then(|plan| match plan.mode {
-        InstallMode::Standalone(emu) => targets.iter().position(|target| *target == LaunchTarget::Standalone(emu)),
-        InstallMode::HomeIcon | InstallMode::SharedCoreIcon => {
-            let key = plan.core_key()?;
-            targets
-                .iter()
-                .position(|target| matches!(target, LaunchTarget::HomeIcon { core } if core.as_deref() == Some(key)))
-        }
-        InstallMode::RomFolder => {
-            let key = plan.core_key()?;
-            targets
-                .iter()
-                .position(|target| matches!(target, LaunchTarget::RomFolder { core } if core.as_deref() == Some(key)))
-        }
-        InstallMode::Off => None,
+    let default = plan.and_then(|plan| {
+        let wanted = match plan.mode {
+            InstallMode::Standalone(emu) => LaunchTarget::Standalone(emu),
+            InstallMode::HomeIcon | InstallMode::SharedCoreIcon => {
+                LaunchTarget::HomeIcon { core: Some(plan.core_key()?.into()) }
+            }
+            InstallMode::RomFolder => LaunchTarget::RomFolder { core: Some(plan.core_key()?.into()) },
+            InstallMode::Off => return None,
+        };
+        targets.iter().position(|target| *target == wanted)
     });
     Some(Offer { targets, current, default })
 }
 
+#[optimize(size)]
 fn save_target_of(target: &LaunchTarget) -> SaveTarget<'_> {
     match target {
         LaunchTarget::HomeIcon { core } | LaunchTarget::SharedCoreIcon { core } | LaunchTarget::RomFolder { core } => {
@@ -280,6 +289,7 @@ fn save_target_of(target: &LaunchTarget) -> SaveTarget<'_> {
     }
 }
 
+#[optimize(size)]
 fn retroarch_core_of(target: &LaunchTarget) -> Option<&str> {
     match target {
         LaunchTarget::HomeIcon { core } | LaunchTarget::SharedCoreIcon { core } | LaunchTarget::RomFolder { core } => {

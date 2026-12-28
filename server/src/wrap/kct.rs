@@ -4,7 +4,6 @@ use std::io;
 
 use sha2::{Digest, Sha256};
 
-use crate::bytes::{u16_le, u32_le};
 use crate::card::read_exact_at;
 use crate::failure::Failure;
 use crate::platform::FileRead;
@@ -104,6 +103,7 @@ pub(crate) fn is_valid_license(text: &str) -> bool {
 }
 
 /// Parses comma-separated unique canonical system keys.
+#[optimize(size)]
 pub(crate) fn parse_systems(text: &str) -> io::Result<Vec<String>> {
     if text.is_empty() {
         return Err(invalid());
@@ -119,6 +119,7 @@ pub(crate) fn parse_systems(text: &str) -> io::Result<Vec<String>> {
 }
 
 /// Parses a 64-character lowercase hex SHA-256 digest.
+#[optimize(size)]
 pub(crate) fn parse_hex32(text: &str) -> io::Result<[u8; 32]> {
     if text.len() != 64 {
         return Err(invalid());
@@ -136,18 +137,21 @@ pub(crate) fn parse_hex32(text: &str) -> io::Result<[u8; 32]> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn parse_header(raw: &[u8; HEADER_BYTES]) -> io::Result<Header> {
+    let le16 = |at: usize| u16::from_le_bytes([raw[at], raw[at + 1]]);
+    let le32 = |at: usize| u32::from_le_bytes([raw[at], raw[at + 1], raw[at + 2], raw[at + 3]]);
     if &raw[0..4] != MAGIC {
         return Err(invalid());
     }
-    let format_version = u16_le(raw, 0x04).ok_or_else(invalid)?;
-    let core_ver = u16_le(raw, 0x06).ok_or_else(invalid)?;
-    let flags = u32_le(raw, 0x08).ok_or_else(invalid)?;
-    let code_raw_size = u32_le(raw, 0x0C).ok_or_else(invalid)?;
-    let code_blz_size = u32_le(raw, 0x10).ok_or_else(invalid)?;
-    let exheader_sci_size = u32_le(raw, 0x14).ok_or_else(invalid)?;
-    let meta_len = u32_le(raw, 0x18).ok_or_else(invalid)?;
-    let reserved = u32_le(raw, 0x1C).ok_or_else(invalid)?;
+    let format_version = le16(0x04);
+    let core_ver = le16(0x06);
+    let flags = le32(0x08);
+    let code_raw_size = le32(0x0C);
+    let code_blz_size = le32(0x10);
+    let exheader_sci_size = le32(0x14);
+    let meta_len = le32(0x18);
+    let reserved = le32(0x1C);
 
     let valid_flags = (flags & !KNOWN_FLAGS) == 0 && (flags & REQUIRED_FLAGS) == REQUIRED_FLAGS;
     let valid_sizes = (1..=MAX_CODE_RAW_BYTES).contains(&code_raw_size)
@@ -185,6 +189,7 @@ fn is_forbidden_service(name: &str) -> bool {
     name.starts_with(FORBIDDEN_SERVICE_PREFIX)
 }
 
+#[optimize(size)]
 fn parse_sac_list(text: &str) -> io::Result<Vec<String>> {
     if text.is_empty() {
         return Err(invalid());
@@ -201,7 +206,17 @@ fn parse_sac_list(text: &str) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
+#[optimize(size)]
+fn set_checked(slot: &mut Option<String>, ok: bool, value: &str) -> io::Result<()> {
+    if !ok {
+        return Err(invalid());
+    }
+    *slot = Some(value.to_string());
+    Ok(())
+}
+
 #[inline(never)]
+#[optimize(size)]
 fn parse_metadata(raw: &[u8], expected_ver: u16) -> io::Result<Metadata> {
     if raw.contains(&0) || raw.contains(&b'\r') {
         return Err(invalid());
@@ -220,41 +235,45 @@ fn parse_metadata(raw: &[u8], expected_ver: u16) -> io::Result<Metadata> {
         }
         prev_key = Some(key);
         match key {
-            "core" if is_valid_key(value) => core = Some(value.to_string()),
-            "core_rev" if is_valid_rev(value) => core_rev = Some(value.to_string()),
+            "core" => set_checked(&mut core, is_valid_key(value), value)?,
+            "core_rev" => set_checked(&mut core_rev, is_valid_rev(value), value)?,
             "core_ver" => {
-                let parsed: u16 = value.parse().map_err(|_| invalid())?;
-                if parsed != expected_ver || parsed.to_string() != value {
+                let canonical =
+                    (value == "0" || !value.starts_with('0')) && value.bytes().all(|byte| byte.is_ascii_digit());
+                if !canonical || value.parse::<u16>() != Ok(expected_ver) {
                     return Err(invalid());
                 }
-                core_ver = Some(parsed);
+                core_ver = Some(expected_ver);
             }
-            "license" if is_valid_license(value) => license = Some(value.to_string()),
-            "ra_rev" if is_valid_rev(value) => ra_rev = Some(value.to_string()),
+            "license" => set_checked(&mut license, is_valid_license(value), value)?,
+            "ra_rev" => set_checked(&mut ra_rev, is_valid_rev(value), value)?,
             "sac_services" => sac_services = Some(parse_sac_list(value)?),
             "systems" => systems = Some(parse_systems(value)?),
-            "core" | "core_rev" | "license" | "ra_rev" => return Err(invalid()),
             _ => {}
         }
     }
 
-    Ok(Metadata {
-        core: core.ok_or_else(invalid)?,
-        core_rev: core_rev.ok_or_else(invalid)?,
-        core_ver: core_ver.ok_or_else(invalid)?,
-        license: license.ok_or_else(invalid)?,
-        ra_rev: ra_rev.ok_or_else(invalid)?,
-        sac_services: sac_services.ok_or_else(invalid)?,
-        systems: systems.ok_or_else(invalid)?,
-    })
+    match (core, core_rev, core_ver, license, ra_rev, sac_services, systems) {
+        (
+            Some(core),
+            Some(core_rev),
+            Some(core_ver),
+            Some(license),
+            Some(ra_rev),
+            Some(sac_services),
+            Some(systems),
+        ) => Ok(Metadata { core, core_rev, core_ver, license, ra_rev, sac_services, systems }),
+        _ => Err(invalid()),
+    }
 }
 
 /// Extracts and validates sorted service names from a SAC table.
+#[optimize(size)]
 fn extract_sac_services(table: &[u8]) -> io::Result<Vec<String>> {
     if table.len() != SAC_BYTES {
         return Err(invalid());
     }
-    let mut services = Vec::new();
+    let mut services: Vec<String> = Vec::new();
     let mut seen_empty = false;
     for slot in table.as_chunks::<SAC_SLOT_BYTES>().0 {
         if slot.iter().all(|byte| *byte == 0) {
@@ -274,13 +293,20 @@ fn extract_sac_services(table: &[u8]) -> io::Result<Vec<String>> {
         }
         services.push(name.to_string());
     }
-    services.sort_unstable();
+    for i in 1..services.len() {
+        let mut at = i;
+        while at > 0 && services[at - 1] > services[at] {
+            services.swap(at - 1, at);
+            at -= 1;
+        }
+    }
     if services.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(invalid());
     }
     Ok(services)
 }
 
+#[optimize(size)]
 fn verify_sac_table(table: &[u8], expected: &[String]) -> io::Result<()> {
     let services = extract_sac_services(table)?;
     let has_ps = services.iter().any(|name| name == REQUIRED_SERVICE);
@@ -292,6 +318,7 @@ fn verify_sac_table(table: &[u8], expected: &[String]) -> io::Result<()> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn read_header(file: &mut dyn FileRead) -> io::Result<Header> {
     let mut raw_header = [0u8; HEADER_BYTES];
     read_exact_at(file, 0, &mut raw_header)?;
@@ -299,6 +326,7 @@ fn read_header(file: &mut dyn FileRead) -> io::Result<Header> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn read_metadata(file: &mut dyn FileRead, header: &Header) -> io::Result<Metadata> {
     let mut raw_meta = vec![0u8; header.meta_len as usize];
     read_exact_at(file, HEADER_BYTES as u64, &mut raw_meta)?;
@@ -306,6 +334,7 @@ fn read_metadata(file: &mut dyn FileRead, header: &Header) -> io::Result<Metadat
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn verify_exheader(exheader: &[u8; EXHEADER_BYTES], header: &Header, meta: &Metadata) -> io::Result<()> {
     if Sha256::digest(exheader).as_slice() != header.exheader_sha256 {
         return Err(Failure::HashMismatch.invalid());
@@ -327,6 +356,7 @@ fn verify_exheader(exheader: &[u8; EXHEADER_BYTES], header: &Header, meta: &Meta
 
 impl Kct {
     /// Reads and verifies header, metadata, length, and ExHeader.
+    #[optimize(size)]
     pub fn read_from(file: &mut dyn FileRead) -> io::Result<Kct> {
         let header = read_header(file)?;
 
@@ -377,6 +407,7 @@ impl Kct {
     }
 
     /// Streams `.code` in 64 KiB chunks to verify SHA-256.
+    #[optimize(size)]
     pub fn verify_code_sha256(&self, file: &mut dyn FileRead) -> io::Result<()> {
         let mut buffer = vec![0u8; STREAM_BUFFER_BYTES];
         let mut sha = Sha256::new();
@@ -396,6 +427,7 @@ impl Kct {
     }
 
     /// Returns a boxed ExHeader patched with per-game identity fields.
+    #[optimize(size)]
     pub fn patch_exheader(&self, title_id: u64, process_name: &[u8; 8]) -> Box<[u8; EXHEADER_BYTES]> {
         let mut patched = self.exheader.clone();
         let id_bytes = title_id.to_le_bytes();

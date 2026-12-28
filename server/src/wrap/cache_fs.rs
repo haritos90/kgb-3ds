@@ -74,8 +74,23 @@ fn is_valid_root(root: &str) -> bool {
 }
 
 /// Whether `core_key` is a valid bounded core identifier.
+#[optimize(size)]
 pub fn is_valid_core_key(core_key: &str) -> bool {
     core_key.len() <= MAX_CORE_KEY_BYTES && is_valid_key(core_key)
+}
+
+/// Traversal-proof path to `<core_key>.kct` in the default cache.
+#[optimize(size)]
+pub fn default_kct_path(core_key: &str) -> Result<String, SyncError> {
+    if !is_valid_core_key(core_key) {
+        return Err(SyncError::InvalidPath);
+    }
+    let mut path = String::with_capacity(DEFAULT_CACHE_ROOT.len() + 1 + core_key.len() + KCT_SUFFIX.len());
+    path.push_str(DEFAULT_CACHE_ROOT);
+    path.push('/');
+    path.push_str(core_key);
+    path.push_str(KCT_SUFFIX);
+    Ok(path)
 }
 
 fn is_plain_entry_name(name: &str) -> bool {
@@ -181,6 +196,7 @@ impl CoreCacheFs {
     }
 
     /// Returns the default core cache root on SD.
+    #[optimize(size)]
     pub fn default_root() -> CoreCacheFs {
         CoreCacheFs { root: DEFAULT_CACHE_ROOT.to_string(), gate: Arc::new(lock::CacheGate::default()) }
     }
@@ -196,6 +212,7 @@ impl CoreCacheFs {
     }
 
     /// Traversal-proof path to `<core_key>.kct` inside this cache root.
+    #[optimize(size)]
     pub fn kct_path(&self, core_key: &str) -> Result<String, SyncError> {
         if !is_valid_core_key(core_key) {
             return Err(SyncError::InvalidPath);

@@ -59,38 +59,34 @@ pub(super) fn pad_len(size: usize, align: usize) -> usize {
     (align - (size % align)) % align
 }
 
-fn align_up_u64(value: u64, align: u64) -> io::Result<u64> {
-    value.checked_next_multiple_of(align).ok_or_else(invalid)
-}
-
-fn add_u64(left: u64, right: u64) -> io::Result<u64> {
-    left.checked_add(right).ok_or_else(invalid)
-}
-
-fn to_u32(value: u64) -> io::Result<u32> {
-    u32::try_from(value).map_err(|_| invalid())
-}
-
-pub(super) fn ncch_layout(code_len: u64, banner_len: u64, romfs_len: u64, logo_len: u64) -> io::Result<Layout> {
-    let mut exefs_body = add_u64(align_up_u64(code_len, MEDIA_UNIT_U64)?, align_up_u64(banner_len, MEDIA_UNIT_U64)?)?;
-    exefs_body = add_u64(exefs_body, align_up_u64(smdh::SIZE as u64, MEDIA_UNIT_U64)?)?;
+#[optimize(size)]
+fn ncch_layout_opt(code_len: u64, banner_len: u64, romfs_len: u64, logo_len: u64) -> Option<Layout> {
+    let mut exefs_body = code_len
+        .checked_next_multiple_of(MEDIA_UNIT_U64)?
+        .checked_add(banner_len.checked_next_multiple_of(MEDIA_UNIT_U64)?)?;
+    exefs_body = exefs_body.checked_add((smdh::SIZE as u64).checked_next_multiple_of(MEDIA_UNIT_U64)?)?;
     if logo_len > 0 {
-        exefs_body = add_u64(exefs_body, align_up_u64(logo_len, MEDIA_UNIT_U64)?)?;
+        exefs_body = exefs_body.checked_add(logo_len.checked_next_multiple_of(MEDIA_UNIT_U64)?)?;
     }
     // Every ExeFS section offset must fit in 32 bits.
     if exefs_body > u64::from(u32::MAX) {
-        return Err(invalid());
+        return None;
     }
-    let exefs_bytes = add_u64(MEDIA_UNIT_U64, exefs_body)?;
-    let exefs_end = add_u64(EXEFS_OFFSET_U64, exefs_bytes)?;
-    let romfs_offset = align_up_u64(exefs_end, ROMFS_ALIGN_U64)?;
-    let ncch_bytes = align_up_u64(add_u64(romfs_offset, romfs_len)?, MEDIA_UNIT_U64)?;
-    let exefs_units = to_u32(exefs_bytes / MEDIA_UNIT_U64)?;
-    let romfs_offset_units = to_u32(romfs_offset / MEDIA_UNIT_U64)?;
-    let romfs_units = to_u32(romfs_len / MEDIA_UNIT_U64)?;
-    let ncch_units = to_u32(ncch_bytes / MEDIA_UNIT_U64)?;
-    let exefs_romfs_pad = usize::try_from(romfs_offset - exefs_end).map_err(|_| invalid())?;
-    Ok(Layout { exefs_units, romfs_offset_units, romfs_units, ncch_units, ncch_bytes, exefs_romfs_pad })
+    let exefs_bytes = MEDIA_UNIT_U64.checked_add(exefs_body)?;
+    let exefs_end = EXEFS_OFFSET_U64.checked_add(exefs_bytes)?;
+    let romfs_offset = exefs_end.checked_next_multiple_of(ROMFS_ALIGN_U64)?;
+    let ncch_bytes = romfs_offset.checked_add(romfs_len)?.checked_next_multiple_of(MEDIA_UNIT_U64)?;
+    let exefs_units = u32::try_from(exefs_bytes / MEDIA_UNIT_U64).ok()?;
+    let romfs_offset_units = u32::try_from(romfs_offset / MEDIA_UNIT_U64).ok()?;
+    let romfs_units = u32::try_from(romfs_len / MEDIA_UNIT_U64).ok()?;
+    let ncch_units = u32::try_from(ncch_bytes / MEDIA_UNIT_U64).ok()?;
+    let exefs_romfs_pad = usize::try_from(romfs_offset - exefs_end).ok()?;
+    Some(Layout { exefs_units, romfs_offset_units, romfs_units, ncch_units, ncch_bytes, exefs_romfs_pad })
+}
+
+#[optimize(size)]
+pub(super) fn ncch_layout(code_len: u64, banner_len: u64, romfs_len: u64, logo_len: u64) -> io::Result<Layout> {
+    ncch_layout_opt(code_len, banner_len, romfs_len, logo_len).ok_or_else(invalid)
 }
 
 pub(super) fn cia_header(ncch_bytes: u64) -> Header {
@@ -130,6 +126,7 @@ pub fn unsigned_cert_chain() -> Vec<u8> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn build_exefs_header(
     kct: &Kct,
     banner_bytes: &[u8],
@@ -150,17 +147,23 @@ pub(super) fn build_exefs_header(
     let mut offset = 0u64;
     for (slot, (name, size, hash)) in entries.into_iter().enumerate() {
         let at = slot * 16;
+        let off_u32 = u32::try_from(offset).map_err(|_| invalid())?;
+        let size_u32 = u32::try_from(size).map_err(|_| invalid())?;
         put(&mut header, at, name);
-        put(&mut header, at + 8, &to_u32(offset)?.to_le_bytes());
-        put(&mut header, at + 12, &to_u32(size)?.to_le_bytes());
+        put(&mut header, at + 8, &off_u32.to_le_bytes());
+        put(&mut header, at + 12, &size_u32.to_le_bytes());
         let hash_at = 0xC0 + (9 - slot) * 32;
         put(&mut header, hash_at, &hash);
-        offset = add_u64(offset, align_up_u64(size, MEDIA_UNIT_U64)?)?;
+        offset = size
+            .checked_next_multiple_of(MEDIA_UNIT_U64)
+            .and_then(|aligned| offset.checked_add(aligned))
+            .ok_or_else(invalid)?;
     }
     header.into_boxed_slice().try_into().map_err(|_| invalid())
 }
 
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn build_ncch_header(
     spec: &Spec<'_>,
     patched_exheader: &[u8; EXHEADER_BYTES],
@@ -181,7 +184,7 @@ pub(super) fn build_ncch_header(
     put(&mut header, 0x180, &(EXHDR_HASHED_BYTES as u32).to_le_bytes());
     // CTR platform, executable application, 0x200 block, no crypto.
     put(&mut header, 0x188, &[0, 0, 0, 0, 0x01, 0x03, 0x00, 0x05]);
-    put(&mut header, 0x1A0, &to_u32(EXEFS_OFFSET_U64 / MEDIA_UNIT_U64)?.to_le_bytes());
+    put(&mut header, 0x1A0, &((EXEFS_OFFSET_U64 / MEDIA_UNIT_U64) as u32).to_le_bytes());
     put(&mut header, 0x1A4, &layout.exefs_units.to_le_bytes());
     put(&mut header, 0x1A8, &1u32.to_le_bytes());
     put(&mut header, 0x1B0, &layout.romfs_offset_units.to_le_bytes());
@@ -192,6 +195,7 @@ pub(super) fn build_ncch_header(
     header.into_boxed_slice().try_into().map_err(|_| invalid())
 }
 
+#[optimize(size)]
 pub(super) fn build_cia_header_block(header: &Header) -> Vec<u8> {
     let mut block = vec![0u8; align64(CIA_HEADER_BYTES as u64) as usize];
     put(&mut block, 0, &header.fixed_bytes());
@@ -200,6 +204,7 @@ pub(super) fn build_cia_header_block(header: &Header) -> Vec<u8> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn build_ticket_block(title_id: u64, version: u16) -> Vec<u8> {
     let mut block = vec![0u8; align64(TICKET_BYTES as u64) as usize];
     put(&mut block, 0, &SIG_RSA2048_SHA256.to_be_bytes());
@@ -224,6 +229,7 @@ pub(super) fn build_ticket_block(title_id: u64, version: u16) -> Vec<u8> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn build_tmd_block(
     title_id: u64,
     version: u16,

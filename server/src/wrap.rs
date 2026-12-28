@@ -44,6 +44,7 @@ pub fn is_safe_title_id(id: u64) -> bool {
 }
 
 /// Allocates a deterministic unused Title ID using `is_taken`.
+#[optimize(size)]
 pub fn allocate_title_id_with(core: &str, rom_path: &str, is_taken: impl Fn(u64) -> bool) -> Option<u64> {
     let mut sha = Sha256::new();
     sha.update(core.as_bytes());
@@ -80,6 +81,7 @@ fn core_tag(core: &str) -> [u8; 2] {
 }
 
 /// Formats an 8-byte NUL-padded ASCII process name for ExHeader.
+#[optimize(size)]
 pub fn process_name(core: &str, title_id: u64) -> [u8; 8] {
     let tag = core_tag(core);
     let unique = ((title_id >> UNIQUE_ID_SHIFT) as u32) & UNIQUE_ID_20_MASK;
@@ -94,6 +96,7 @@ pub fn process_name(core: &str, title_id: u64) -> [u8; 8] {
 }
 
 /// Formats a 16-byte NUL-padded `CTR-H-...` NCCH product code.
+#[optimize(size)]
 pub fn product_code(core: &str, title_id: u64) -> [u8; 16] {
     let mut out = [0u8; 16];
     out[..6].copy_from_slice(PRODUCT_PREFIX);

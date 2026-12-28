@@ -3,7 +3,7 @@
 mod icon;
 mod validate;
 
-use std::io::{self, Write};
+use std::io;
 
 pub use icon::{ICON_RGB8_BYTES, fallback_icon_rgb8};
 use icon::{decode_icon, system_palette};
@@ -95,6 +95,7 @@ impl BatchOutcome {
     }
 
     #[inline(never)]
+    #[optimize(size)]
     fn uniform(batch: &CoreUpdateBatch, template_error: Option<Failure>, outcome: &GameOutcome) -> BatchOutcome {
         let results = batch
             .games
@@ -108,7 +109,6 @@ impl BatchOutcome {
 struct PreparedInstall {
     icon: Box<[u16; smdh::LARGE_PIXELS]>,
     banner: Vec<u8>,
-    total_bytes: u64,
 }
 
 struct StoppableRead<'a>(&'a mut dyn FileRead, StopCheck<'a>);
@@ -124,49 +124,12 @@ impl FileRead for StoppableRead<'_> {
     }
 }
 
-struct StoppableWriter<'a> {
-    sink: &'a mut dyn InstallSink,
-    stop: StopCheck<'a>,
-    written: u64,
-    total: u64,
-    progress: Option<ProgressCheck<'a>>,
-}
-
-impl StoppableWriter<'_> {
-    fn advance(&mut self, len: usize) {
-        self.written = self.written.saturating_add(len as u64);
-        if let Some(on_progress) = self.progress {
-            on_progress(self.written, self.total);
-        }
-    }
-}
-
-impl Write for StoppableWriter<'_> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        stop_io(self.stop)?;
-        self.sink.write(buf)?;
-        self.advance(buf.len());
-        Ok(buf.len())
-    }
-
-    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
-        stop_io(self.stop)?;
-        self.sink.write(buf)?;
-        self.advance(buf.len());
-        Ok(())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        stop_io(self.stop)
-    }
-}
-
 fn io_fail<T>(res: io::Result<T>) -> Result<T, Failure> {
     res.map_err(|err| Failure::of_io(&err))
 }
 
 fn stop_io(stop: StopCheck<'_>) -> io::Result<()> {
-    // Use ErrorKind::Other so Write::write_all never retries Interrupted.
+    // Use ErrorKind::Other so streaming never retries Interrupted.
     if stop() { Err(Failure::Cancelled.io(io::ErrorKind::Other)) } else { Ok(()) }
 }
 
@@ -179,7 +142,8 @@ fn check_stop(stop: StopCheck<'_>) -> Result<(), Failure> {
 }
 
 #[inline(never)]
-fn prepare_install(fs: &dyn Fs, kct: &Kct, req: &WrapRequest<'_>) -> Result<PreparedInstall, Failure> {
+#[optimize(size)]
+fn prepare_assets(fs: &dyn Fs, kct: &Kct, req: &WrapRequest<'_>) -> Result<PreparedInstall, Failure> {
     ensure(is_safe_title_id(req.title_id), Failure::InvalidTitleId)?;
     ensure(!kct.is_new_3ds_only() || req.is_new_3ds, Failure::NeedsNewConsole)?;
     validate_cert_chain(req.cert_chain)?;
@@ -192,28 +156,12 @@ fn prepare_install(fs: &dyn Fs, kct: &Kct, req: &WrapRequest<'_>) -> Result<Prep
         && cia_banner.len() <= banner::MAX_BANNER_BYTES
         && &cia_banner[..4] == b"CBMD";
     ensure(valid_banner, Failure::InvalidData)?;
-    let romfs_img = io_fail(romfs::build_for_game(
-        &req.rom_path,
-        &kct.meta.core,
-        kct.header.core_ver,
-        &kct.meta.ra_rev,
-        &kct.meta.core_rev,
-    ))?;
-    let total_bytes = io_fail(cia::total_size(kct, cia_banner.len(), romfs_img.bytes.len(), 0))?;
-    Ok(PreparedInstall { icon, banner: cia_banner, total_bytes })
+    Ok(PreparedInstall { icon, banner: cia_banner })
 }
 
-#[inline(never)]
-fn stream_into_sink(
-    kct: &Kct,
-    kct_file: &mut dyn FileRead,
-    req: &WrapRequest<'_>,
-    prep: &PreparedInstall,
-    blocks: &mut Blocks,
-    stop: StopCheck<'_>,
-    progress: Option<ProgressCheck<'_>>,
-) -> io::Result<cia::Assembly> {
-    let spec = cia::Spec {
+#[optimize(size)]
+fn make_cia_spec<'a>(kct: &Kct, req: &'a WrapRequest<'a>, assets: &'a PreparedInstall) -> cia::Spec<'a> {
+    cia::Spec {
         title_id: req.title_id,
         version: kct.header.core_ver,
         process_name: process_name(&kct.meta.core, req.title_id),
@@ -222,15 +170,38 @@ fn stream_into_sink(
         short_title: &req.short_name,
         long_title: &req.long_name,
         publisher: &req.publisher,
-        icon: &prep.icon,
-        banner: Some(&prep.banner),
+        icon: &assets.icon,
+        banner: Some(&assets.banner),
         banner_backdrop: [0, 0, 0],
         exefs_logo: None,
         cert_chain: req.cert_chain,
-    };
-    let mut reader = StoppableRead(kct_file, stop);
-    let mut writer = StoppableWriter { sink: blocks, stop, written: 0, total: prep.total_bytes, progress };
-    cia::assemble(kct, &mut reader, &spec, &mut writer)
+    }
+}
+
+#[inline(never)]
+#[optimize(size)]
+fn stream_into_sink(
+    kct: &Kct,
+    kct_file: &mut dyn FileRead,
+    spec: &cia::Spec<'_>,
+    prepared: &cia::Prepared<'_>,
+    total_bytes: u64,
+    blocks: &mut Blocks,
+    hooks: InstallHooks<'_>,
+) -> io::Result<cia::Assembly> {
+    let mut reader = StoppableRead(kct_file, hooks.stop);
+    let mut written = 0u64;
+    let res = cia::stream_prepared(kct, &mut reader, spec, prepared, &mut |buf| {
+        stop_io(hooks.stop)?;
+        blocks.write(buf)?;
+        written = written.saturating_add(buf.len() as u64);
+        if let Some(on_progress) = hooks.progress {
+            on_progress(written, total_bytes);
+        }
+        Ok(())
+    })?;
+    stop_io(hooks.stop)?;
+    Ok(res)
 }
 
 /// Batch update inputs shared across wrappers using one template.
@@ -259,9 +230,12 @@ fn install_inner(
     hooks: InstallHooks<'_>,
 ) -> Result<InstalledResult, Failure> {
     check_stop(hooks.stop)?;
-    let prep = prepare_install(fs, kct, request)?;
+    let assets = prepare_assets(fs, kct, request)?;
+    let spec = make_cia_spec(kct, request, &assets);
+    let prepared = io_fail(cia::prepare(kct, &spec))?;
+    let total_bytes = cia::header_total(prepared.ncch_bytes);
     if let Some(on_progress) = hooks.progress {
-        on_progress(0, prep.total_bytes);
+        on_progress(0, total_bytes);
     }
     if hooks.preverify_code {
         verify_code_stoppable(kct, kct_file, hooks.stop)?;
@@ -279,10 +253,10 @@ fn install_inner(
         blocks.cancel();
         return Err(Failure::Cancelled);
     }
-    let streamed = io_fail(stream_into_sink(kct, kct_file, request, &prep, &mut blocks, hooks.stop, hooks.progress))
+    let streamed = io_fail(stream_into_sink(kct, kct_file, &spec, &prepared, total_bytes, &mut blocks, hooks))
         .and_then(|res| {
             check_stop(hooks.stop)?;
-            ensure(res.total_bytes == prep.total_bytes, Failure::InvalidData)?;
+            ensure(res.total_bytes == total_bytes, Failure::InvalidData)?;
             Ok(res)
         });
     let cia::Assembly { title_id, version, total_bytes, ncch_sha256, .. } = match streamed {

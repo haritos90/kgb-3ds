@@ -1,9 +1,9 @@
 //! Activity jobs for wrapper conversions and batch core updates.
 
-use std::collections::HashSet;
 use std::io;
 use std::sync::{Arc, Mutex};
 
+use super::super::cache_fs::default_kct_path;
 use super::super::install::{
     BatchOutcome, BatchUpdate, GameOutcome, GameUpdateResult, InstalledResult, WrapRequest,
     install_wrapped_with_progress, update_core_batch_with_progress,
@@ -11,8 +11,8 @@ use super::super::install::{
 use super::super::kct::Kct;
 use super::super::manifest::Manifest;
 use super::super::updates::{CoreUpdateBatch, CoreUpdatePlan, InstalledWrapper};
-use super::super::{allocate_title_id, is_safe_title_id};
-use super::{CoreCacheFs, CoreFetcher, CoreRequest, CoreSync, StopCheck, SyncError};
+use super::super::{allocate_title_id_with, is_safe_title_id};
+use super::{CoreFetcher, CoreRequest, CoreSync, StopCheck, SyncError};
 use crate::card;
 use crate::emu::prefs::{LaunchTarget, Prefs};
 use crate::failure::{Failure, Fault};
@@ -162,6 +162,19 @@ pub fn uninstall_wrapper_to_target(
     }
 }
 
+/// Checks that `<core_key>.kct` exists as a regular file on SD.
+#[inline(never)]
+#[optimize(size)]
+pub fn cached_kct_path(fs: &dyn Fs, core_key: &str) -> Result<String, Failure> {
+    let path = default_kct_path(core_key).map_err(SyncError::failure)?;
+    match card::metadata(fs, &path) {
+        Ok(Some(meta)) if !meta.is_folder => Ok(path),
+        Ok(Some(_)) => Err(Failure::NotAFile),
+        Ok(None) => Err(Failure::CoreMissing),
+        Err(err) => Err(Failure::of_io(&err)),
+    }
+}
+
 #[inline(never)]
 #[optimize(size)]
 fn resolve_kct_path(
@@ -176,13 +189,7 @@ fn resolve_kct_path(
         let req = CoreRequest { manifest: src.manifest, core_key, is_new_3ds };
         return src.sync.ensure_core_kct(fs, state, src.fetcher, &req, stop).map_err(SyncError::failure);
     }
-    let path = CoreCacheFs::default_root().kct_path(core_key).map_err(SyncError::failure)?;
-    match card::metadata(fs, &path) {
-        Ok(Some(meta)) if !meta.is_folder => Ok(path),
-        Ok(Some(_)) => Err(Failure::NotAFile),
-        Ok(None) => Err(Failure::CoreMissing),
-        Err(err) => Err(Failure::of_io(&err)),
-    }
+    cached_kct_path(fs, core_key)
 }
 
 #[inline(never)]
@@ -219,8 +226,8 @@ fn choose_title_id(
         return Ok((id, InstallMode::Overwrite, None));
     }
     let listed = titles.titles(false).map_err(|err| Failure::of_io(&err))?;
-    let occupied: HashSet<u64> = listed.into_iter().map(|title| title.id).collect();
-    let id = allocate_title_id(core_key, rom_path, &occupied).ok_or(Failure::Failed)?;
+    let id = allocate_title_id_with(core_key, rom_path, |candidate| listed.iter().any(|title| title.id == candidate))
+        .ok_or(Failure::Failed)?;
     Ok((id, InstallMode::Replace, existing))
 }
 

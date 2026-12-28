@@ -38,6 +38,7 @@ pub struct Spec<'a> {
 }
 
 /// Encodes `text` as NUL-terminated UTF-16LE, clamped to `max_units`.
+#[optimize(size)]
 fn write_utf16(dest: &mut [u8], text: &str, max_units: usize) {
     let clipped = paths::cut(text, max_units);
     for (i, unit) in clipped.encode_utf16().enumerate() {
@@ -46,7 +47,7 @@ fn write_utf16(dest: &mut [u8], text: &str, max_units: usize) {
 }
 
 /// Box-filters 48x48 RGB565 pixels down to 24x24 RGB565.
-#[optimize(speed)]
+#[optimize(size)]
 fn downscale_icon(large: &[u16; LARGE_PIXELS]) -> Vec<u16> {
     let mut small = vec![0u16; SMALL_PIXELS];
     for y in 0..SMALL_SIDE {
@@ -70,7 +71,7 @@ fn downscale_icon(large: &[u16; LARGE_PIXELS]) -> Vec<u16> {
 }
 
 /// Writes row-major RGB565 `pixels` into Morton-ordered 8x8 tiles.
-#[optimize(speed)]
+#[optimize(size)]
 fn tile_rgb565(dest: &mut [u8], pixels: &[u16], side: usize) {
     let mut at = 0;
     for tile_y in (0..side).step_by(TILE) {
@@ -87,6 +88,7 @@ fn tile_rgb565(dest: &mut [u8], pixels: &[u16], side: usize) {
 }
 
 /// Builds a deterministic 14,016-byte `icon.smdh` on the heap.
+#[optimize(size)]
 pub fn build(spec: &Spec<'_>) -> Vec<u8> {
     let mut out = vec![0u8; SIZE];
     out[0..4].copy_from_slice(MAGIC);

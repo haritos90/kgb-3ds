@@ -4,9 +4,6 @@ pub mod options;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
-
-use server::card;
 use server::emu::ConsoleModel;
 use server::emu::limits::{self, Incoming};
 use server::emu::prefs::{LaunchTarget, Prefs};
@@ -15,9 +12,9 @@ use server::state::{Job, JobEnd, Kind, Note, Reach, Subject};
 use server::toast::Toast;
 use server::wrap::install::ICON_RGB8_BYTES;
 use server::wrap::sync::jobs::{
-    BuildWrapperRequest, RemoveWrapperRequest, install_wrapper_job, set_game_pref, uninstall_wrapper_to_target,
+    BuildWrapperRequest, RemoveWrapperRequest, cached_kct_path, install_wrapper_job, set_game_pref,
+    uninstall_wrapper_to_target,
 };
-use server::wrap::sync::{CoreCacheFs, SyncError};
 use server::wrap::{self, is_safe_title_id};
 use ui::Label;
 use ui::model::{Bottom, Command, Key, Line, MenuRow, Notice, Opens, Picker, Place, SettingHelp, Tone, Top};
@@ -47,6 +44,13 @@ struct LimitState {
     limit: usize,
 }
 
+/// Background conversion job dispatched on one shared lane.
+enum ConvertJob {
+    Build { emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>, is_new_3ds: bool },
+    Remove(RemoveWrapperRequest),
+    SavePref { rom_path: String, target: LaunchTarget },
+}
+
 /// Result returned when a Launch as worker finishes.
 struct ConvertOutcome {
     prefs: Result<Prefs, Failure>,
@@ -68,6 +72,7 @@ impl LaunchAs {
 }
 
 /// Converts a 48x48 RGB565 card icon into RGB888 bytes.
+#[optimize(size)]
 fn rgb565_to_rgb888(pixels: &[u16]) -> Option<Vec<u8>> {
     if pixels.len() * 3 != ICON_RGB8_BYTES {
         return None;
@@ -90,17 +95,23 @@ impl State {
         self.launch_as.lane.is_free()
     }
 
-    /// Emulated row under the cursor, if eligible.
-    pub(super) fn emulated_target(&self, app: &App) -> Option<EmulatedRow> {
+    /// Emulated row and concrete options under the cursor, if eligible.
+    #[inline(never)]
+    #[optimize(size)]
+    fn current_offer(&self, app: &App) -> Option<(EmulatedRow, Offer)> {
         let row = self.current_row()?;
-        app.plat.with_listed(|titles| emulated_row(row, titles))
+        let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
+        app.plat.with_listed(|titles| {
+            let emulated = emulated_row(row, titles)?;
+            let offer = options_for(&emulated, titles, &self.cached.emu_prefs, model)?;
+            Some((emulated, offer))
+        })
     }
 
     /// Whether the current row supports Launch as.
+    #[optimize(size)]
     pub(super) fn has_launch_as(&self, app: &App) -> bool {
-        let Some(emulated) = self.emulated_target(app) else { return false };
-        let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
-        app.plat.with_listed(|titles| options_for(&emulated, titles, &self.cached.emu_prefs, model).is_some())
+        self.current_offer(app).is_some()
     }
 
     /// Whether a Launch as change may start now.
@@ -109,19 +120,12 @@ impl State {
     }
 
     /// Options row showing the game's effective concrete launch mode.
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn launch_as_row(&self, frame: &Frame, is_enabled: bool) -> MenuRow {
         let value = self
-            .emulated_target(frame.app)
-            .and_then(|emulated| {
-                let model = ConsoleModel::from_is_new(frame.app.plat.is_new_3ds());
-                let offer = frame
-                    .app
-                    .plat
-                    .with_listed(|titles| options_for(&emulated, titles, &self.cached.emu_prefs, model))?;
-                Some(mode_label(&offer.targets[offer.current], emulated.system))
-            })
-            .unwrap_or_default();
+            .current_offer(frame.app)
+            .map_or_else(String::new, |(emulated, offer)| mode_label(&offer.targets[offer.current], emulated.system));
         MenuRow {
             name: language::string(Label::TitleLaunchAs),
             value,
@@ -133,14 +137,10 @@ impl State {
     }
 
     /// Opens the vertical Launch as picker for the selected game.
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn open_launch_as(&mut self, app: &App) {
-        let Some(emulated) = self.emulated_target(app) else { return };
-        let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
-        let Some(offer) = app.plat.with_listed(|titles| options_for(&emulated, titles, &self.cached.emu_prefs, model))
-        else {
-            return;
-        };
+        let Some((emulated, offer)) = self.current_offer(app) else { return };
         let place = Place::at(offer.current, offer.targets.len(), PICKER_WINDOW);
         let icon_rgb8 = self.card_icon(self.current_look()).and_then(|icon| rgb565_to_rgb888(&icon));
         self.launch_as.pick = Some(PickState { emulated, offer, place, icon_rgb8 });
@@ -148,27 +148,17 @@ impl State {
     }
 
     /// Top screen help card while picking a Launch as target.
+    #[inline(never)]
     #[optimize(size)]
-    pub(super) fn launch_as_top(&self, app: &App) -> Top {
-        let Some(pick) = &self.launch_as.pick else {
-            return Top::Setting(SettingHelp {
-                group: String::new(),
-                name: language::string(Label::TitleLaunchAs),
-                preview: String::new(),
-                is_path: false,
-                default: None,
-                needs: None,
-                last: None,
-                note: None,
-            });
-        };
+    pub(super) fn launch_as_top(&self, app: &App) -> Option<Top> {
+        let pick = self.launch_as.pick.as_ref()?;
         let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
         let at = pick.place.cursor().min(pick.offer.targets.len().saturating_sub(1));
         let chosen = &pick.offer.targets[at];
         let current = &pick.offer.targets[pick.offer.current];
         let default = pick.offer.default.map(|idx| mode_label(&pick.offer.targets[idx], pick.emulated.system));
         let note = save_note(&pick.emulated, current, chosen, model);
-        Top::Setting(SettingHelp {
+        Some(Top::Setting(SettingHelp {
             group: pick.emulated.name.clone(),
             name: language::string(Label::TitleLaunchAs),
             preview: mode_label(chosen, pick.emulated.system),
@@ -177,10 +167,11 @@ impl State {
             needs: None,
             last: None,
             note: Some(note),
-        })
+        }))
     }
 
     /// Bottom screen menu overlaid with the Launch as picker card.
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn launch_as_bottom(&self, frame: &Frame) -> Bottom {
         let picker = self.launch_as.pick.as_ref().map(|pick| Picker {
@@ -196,6 +187,7 @@ impl State {
     }
 
     /// Handles keys and touch while the picker is open.
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn launch_as_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         let Some(count) = self.launch_as.pick.as_ref().map(|pick| pick.offer.targets.len()) else {
@@ -229,6 +221,7 @@ impl State {
         Effect::None
     }
 
+    #[inline(never)]
     #[optimize(size)]
     fn apply_launch_as(&mut self, app: &App, emulated: EmulatedRow, target: LaunchTarget, icon_rgb8: Option<Vec<u8>>) {
         match target {
@@ -241,8 +234,9 @@ impl State {
                     emulated.wrapper.as_ref().map(|icon| icon.title_id).filter(|&id| is_safe_title_id(id));
                 let budget = app.plat.with_listed(|titles| {
                     let candidate = existing_safe.or_else(|| {
-                        let occupied: HashSet<u64> = titles.iter().map(|title| title.id).collect();
-                        wrap::allocate_title_id(&core_key, &emulated.rom_path, &occupied)
+                        wrap::allocate_title_id_with(&core_key, &emulated.rom_path, |id| {
+                            titles.iter().any(|title| title.id == id)
+                        })
                     });
                     candidate.map(|id| limits::budget(titles, &[Incoming::Title(id)]))
                 });
@@ -274,6 +268,7 @@ impl State {
     }
 
     /// 300-title HOME Menu full warning notice.
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn launch_as_limit_bottom(&self) -> Bottom {
         let (after, limit) = self
@@ -300,6 +295,7 @@ impl State {
     }
 
     /// Handles Keep in folder (B) vs Build anyway (Y).
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn launch_as_limit_input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
         if keys.is_pressed(Key::B) {
@@ -316,82 +312,79 @@ impl State {
 
     #[optimize(size)]
     fn spawn_build_wrapper(&self, app: &App, emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>) {
-        let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
-        let publisher = language::string(emulated.system.name());
-        let system_key = emu_system_key(emulated.system, &emulated.rom_path);
-        let existing_title_id = emulated.wrapper.as_ref().map(|icon| icon.title_id);
-        let is_new_3ds = plat.is_new_3ds();
-        let started = self.launch_as.lane.start(app, move || {
-            let kct_ready =
-                CoreCacheFs::default_root().kct_path(&core_key).map_err(SyncError::failure).and_then(|path| {
-                    match card::metadata(sd.as_ref(), &path) {
-                        Ok(Some(meta)) if !meta.is_folder => Ok(()),
-                        Ok(Some(_)) => Err(Failure::NotAFile),
-                        Ok(None) => Err(Failure::CoreMissing),
-                        Err(err) => Err(Failure::of_io(&err)),
-                    }
-                });
-            let cert_chain = match kct_ready.and_then(|()| plat.cert_chain().map_err(|err| Failure::of_io(&err))) {
-                Ok(chain) => chain,
-                Err(fail) => {
-                    let active =
-                        state.begin(Job::new(Kind::Install, Subject::Title(emulated.name.clone())), 0, Reach::Anywhere);
-                    state.log(Note::install_failed(&emulated.name, 0, fail));
-                    active.end(JobEnd::Failed(fail.into()));
-                    return ConvertOutcome { prefs: Err(fail), relist_titles: false };
-                }
-            };
-            let req = BuildWrapperRequest {
-                rom_path: emulated.rom_path,
-                short_name: emulated.name.clone(),
-                long_name: emulated.name,
-                publisher,
-                system_key,
-                core_key: &core_key,
-                existing_title_id,
-                icon_rgb8: icon_rgb8.as_deref(),
-                is_new_3ds,
-                cert_chain: &cert_chain,
-            };
-            match install_wrapper_job(sd.as_ref(), plat.as_ref(), plat.as_ref(), &state, &req, None) {
-                Ok(outcome) => ConvertOutcome { prefs: Ok(outcome.prefs), relist_titles: true },
-                Err(fail) => ConvertOutcome { prefs: Err(fail), relist_titles: false },
-            }
-        });
-        if !started {
-            app.refusals.because(Toast::NotStarted, Failure::NoThread);
-        }
+        let is_new_3ds = app.plat.is_new_3ds();
+        self.spawn_convert(app, ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds });
     }
 
     #[optimize(size)]
     fn spawn_remove_wrapper(&self, app: &App, emulated: EmulatedRow, target: LaunchTarget) {
         let Some(wrapper) = emulated.wrapper else { return };
-        let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
-        let req = RemoveWrapperRequest {
-            title_id: wrapper.title_id,
-            media: wrapper.media,
-            size: wrapper.size,
-            name: emulated.name,
-            rom_path: emulated.rom_path,
-            target,
-        };
-        let started = self.launch_as.lane.start(app, move || {
-            match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
-                Ok(prefs) => ConvertOutcome { prefs: Ok(prefs), relist_titles: true },
-                Err(fail) => ConvertOutcome { prefs: Err(fail), relist_titles: false },
-            }
-        });
-        if !started {
-            app.refusals.because(Toast::NotStarted, Failure::NoThread);
-        }
+        self.spawn_convert(
+            app,
+            ConvertJob::Remove(RemoveWrapperRequest {
+                title_id: wrapper.title_id,
+                media: wrapper.media,
+                size: wrapper.size,
+                name: emulated.name,
+                rom_path: emulated.rom_path,
+                target,
+            }),
+        );
     }
 
     #[optimize(size)]
     fn spawn_save_pref(&self, app: &App, rom_path: String, target: LaunchTarget) {
-        let sd = app.sd.clone();
-        let started = self.launch_as.lane.start(app, move || {
-            let prefs = set_game_pref(sd.as_ref(), &rom_path, target).map_err(|err| Failure::of_io(&err));
-            ConvertOutcome { prefs, relist_titles: false }
+        self.spawn_convert(app, ConvertJob::SavePref { rom_path, target });
+    }
+
+    #[optimize(size)]
+    fn spawn_convert(&self, app: &App, job: ConvertJob) {
+        let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
+        let started = self.launch_as.lane.start(app, move || match job {
+            ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds } => {
+                let cert_chain = match cached_kct_path(sd.as_ref(), &core_key)
+                    .and_then(|_| plat.cert_chain().map_err(|err| Failure::of_io(&err)))
+                {
+                    Ok(chain) => chain,
+                    Err(fail) => {
+                        let active = state.begin(
+                            Job::new(Kind::Install, Subject::Title(emulated.name.clone())),
+                            0,
+                            Reach::Anywhere,
+                        );
+                        state.log(Note::install_failed(&emulated.name, 0, fail));
+                        active.end(JobEnd::Failed(fail.into()));
+                        return ConvertOutcome { prefs: Err(fail), relist_titles: false };
+                    }
+                };
+                let publisher = language::string(emulated.system.name());
+                let system_key = emu_system_key(emulated.system, &emulated.rom_path);
+                let existing_title_id = emulated.wrapper.as_ref().map(|icon| icon.title_id);
+                let req = BuildWrapperRequest {
+                    rom_path: emulated.rom_path,
+                    short_name: emulated.name.clone(),
+                    long_name: emulated.name,
+                    publisher,
+                    system_key,
+                    core_key: &core_key,
+                    existing_title_id,
+                    icon_rgb8: icon_rgb8.as_deref(),
+                    is_new_3ds,
+                    cert_chain: &cert_chain,
+                };
+                match install_wrapper_job(sd.as_ref(), plat.as_ref(), plat.as_ref(), &state, &req, None) {
+                    Ok(outcome) => ConvertOutcome { prefs: Ok(outcome.prefs), relist_titles: true },
+                    Err(fail) => ConvertOutcome { prefs: Err(fail), relist_titles: false },
+                }
+            }
+            ConvertJob::Remove(req) => match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
+                Ok(prefs) => ConvertOutcome { prefs: Ok(prefs), relist_titles: true },
+                Err(fail) => ConvertOutcome { prefs: Err(fail), relist_titles: false },
+            },
+            ConvertJob::SavePref { rom_path, target } => {
+                let prefs = set_game_pref(sd.as_ref(), &rom_path, target).map_err(|err| Failure::of_io(&err));
+                ConvertOutcome { prefs, relist_titles: false }
+            }
         });
         if !started {
             app.refusals.because(Toast::NotStarted, Failure::NoThread);
@@ -399,6 +392,7 @@ impl State {
     }
 
     /// Harvests completed Launch as conversion results.
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn prepare_launch_as(&mut self, app: &App) {
         if let Some(done) = self.launch_as.lane.take() {

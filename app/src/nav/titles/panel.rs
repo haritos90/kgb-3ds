@@ -305,7 +305,11 @@ impl State {
         match self.page {
             Page::Tickets => return self.tickets_top(),
             Page::Properties { .. } => return self.properties_top(),
-            Page::LaunchAs => return self.launch_as_top(frame.app),
+            Page::LaunchAs => {
+                if let Some(top) = self.launch_as_top(frame.app) {
+                    return top;
+                }
+            }
             Page::Panel | Page::Menu | Page::LaunchAsLimit | Page::View { .. } | Page::SaveData | Page::Backups => {}
         }
         let loaded = self.built.is_some();

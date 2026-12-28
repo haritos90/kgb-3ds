@@ -72,6 +72,7 @@ impl Write for SinkWriter<'_> {
 }
 
 /// Exact output byte length for an assembled wrapper CIA.
+#[optimize(size)]
 pub fn total_size(kct: &Kct, banner_len: usize, romfs_len: usize, logo_len: usize) -> io::Result<u64> {
     let layout =
         ncch_layout(u64::from(kct.header.code_blz_size), banner_len as u64, romfs_len as u64, logo_len as u64)?;
@@ -85,6 +86,7 @@ fn is_padded_ascii(field: &[u8]) -> bool {
         && text.iter().all(|byte| (0x21..=0x7E).contains(byte))
 }
 
+#[optimize(size)]
 fn validate_spec(kct: &Kct, spec: &Spec<'_>) -> io::Result<()> {
     let code = c_str(&spec.product_code);
     let valid_product =
@@ -112,19 +114,25 @@ fn validate_spec(kct: &Kct, spec: &Spec<'_>) -> io::Result<()> {
     Ok(())
 }
 
-struct Prepared<'a> {
+pub(super) struct Prepared<'a> {
     patched_exheader: Box<[u8; EXHEADER_BYTES]>,
     icon: Vec<u8>,
     banner: Cow<'a, [u8]>,
     romfs: RomFsImage,
     exefs_header: Box<[u8; MEDIA_UNIT]>,
     ncch_header: Box<[u8; MEDIA_UNIT]>,
-    ncch_bytes: u64,
+    pub(super) ncch_bytes: u64,
     exefs_romfs_pad: usize,
 }
 
+#[optimize(size)]
+pub(super) fn header_total(ncch_bytes: u64) -> u64 {
+    cia_header(ncch_bytes).total()
+}
+
 #[inline(never)]
-fn prepare<'a>(kct: &Kct, spec: &Spec<'a>) -> io::Result<Prepared<'a>> {
+#[optimize(size)]
+pub(super) fn prepare<'a>(kct: &Kct, spec: &Spec<'a>) -> io::Result<Prepared<'a>> {
     validate_spec(kct, spec)?;
     let patched_exheader = kct.patch_exheader(spec.title_id, &spec.process_name);
     let icon = smdh::build(&smdh::Spec {
@@ -166,79 +174,29 @@ fn prepare<'a>(kct: &Kct, spec: &Spec<'a>) -> io::Result<Prepared<'a>> {
     })
 }
 
-fn hash_zeros(sha: &mut Sha256, mut remaining: usize) {
+#[optimize(size)]
+fn feed_zeros(out: &mut dyn FnMut(&[u8]) -> io::Result<()>, mut remaining: usize) -> io::Result<()> {
     while remaining > 0 {
         let take = remaining.min(ZEROS.len());
-        sha.update(&ZEROS[..take]);
-        remaining -= take;
-    }
-}
-
-fn write_zeros(out: &mut dyn Write, mut remaining: usize) -> io::Result<()> {
-    while remaining > 0 {
-        let take = remaining.min(ZEROS.len());
-        out.write_all(&ZEROS[..take])?;
+        out(&ZEROS[..take])?;
         remaining -= take;
     }
     Ok(())
 }
 
 #[inline(never)]
-fn hash_ncch(
+#[optimize(size)]
+fn feed_ncch(
     kct: &Kct,
     kct_file: &mut dyn FileRead,
     prep: &Prepared<'_>,
     logo: Option<&[u8]>,
     buffer: &mut [u8],
-) -> io::Result<[u8; 32]> {
-    let mut ncch_sha = Sha256::new();
-    let mut code_sha = Sha256::new();
-    ncch_sha.update(prep.ncch_header.as_slice());
-    ncch_sha.update(prep.patched_exheader.as_slice());
-    ncch_sha.update(prep.exefs_header.as_slice());
-
-    let mut offset = kct.code_offset();
-    let mut remaining = u64::from(kct.header.code_blz_size);
-    while remaining > 0 {
-        let want = usize::try_from(remaining).map_or(buffer.len(), |left| left.min(buffer.len()));
-        read_exact_at(kct_file, offset, &mut buffer[..want])?;
-        code_sha.update(&buffer[..want]);
-        ncch_sha.update(&buffer[..want]);
-        offset += want as u64;
-        remaining -= want as u64;
-    }
-    if code_sha.finalize().as_slice() != kct.header.code_sha256 {
-        return Err(Failure::HashMismatch.invalid());
-    }
-
-    hash_zeros(&mut ncch_sha, pad_len(kct.header.code_blz_size as usize, MEDIA_UNIT));
-    ncch_sha.update(&prep.banner);
-    hash_zeros(&mut ncch_sha, pad_len(prep.banner.len(), MEDIA_UNIT));
-    ncch_sha.update(&prep.icon);
-    hash_zeros(&mut ncch_sha, pad_len(prep.icon.len(), MEDIA_UNIT));
-    if let Some(logo_bytes) = logo
-        && !logo_bytes.is_empty()
-    {
-        ncch_sha.update(logo_bytes);
-        hash_zeros(&mut ncch_sha, pad_len(logo_bytes.len(), MEDIA_UNIT));
-    }
-    hash_zeros(&mut ncch_sha, prep.exefs_romfs_pad);
-    ncch_sha.update(&prep.romfs.bytes);
-    Ok(ncch_sha.finalize().into())
-}
-
-#[inline(never)]
-fn stream_ncch(
-    kct: &Kct,
-    kct_file: &mut dyn FileRead,
-    prep: &Prepared<'_>,
-    logo: Option<&[u8]>,
-    buffer: &mut [u8],
-    out: &mut dyn Write,
+    out: &mut dyn FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    out.write_all(&*prep.ncch_header)?;
-    out.write_all(&*prep.patched_exheader)?;
-    out.write_all(&*prep.exefs_header)?;
+    out(&*prep.ncch_header)?;
+    out(&*prep.patched_exheader)?;
+    out(&*prep.exefs_header)?;
 
     let mut code_sha = Sha256::new();
     let mut offset = kct.code_offset();
@@ -247,7 +205,7 @@ fn stream_ncch(
         let want = usize::try_from(remaining).map_or(buffer.len(), |left| left.min(buffer.len()));
         read_exact_at(kct_file, offset, &mut buffer[..want])?;
         code_sha.update(&buffer[..want]);
-        out.write_all(&buffer[..want])?;
+        out(&buffer[..want])?;
         offset += want as u64;
         remaining -= want as u64;
     }
@@ -255,45 +213,54 @@ fn stream_ncch(
         return Err(Failure::HashMismatch.invalid());
     }
 
-    write_zeros(out, pad_len(kct.header.code_blz_size as usize, MEDIA_UNIT))?;
-    out.write_all(&prep.banner)?;
-    write_zeros(out, pad_len(prep.banner.len(), MEDIA_UNIT))?;
-    out.write_all(&prep.icon)?;
-    write_zeros(out, pad_len(prep.icon.len(), MEDIA_UNIT))?;
+    feed_zeros(out, pad_len(kct.header.code_blz_size as usize, MEDIA_UNIT))?;
+    out(&prep.banner)?;
+    feed_zeros(out, pad_len(prep.banner.len(), MEDIA_UNIT))?;
+    out(&prep.icon)?;
+    feed_zeros(out, pad_len(prep.icon.len(), MEDIA_UNIT))?;
     if let Some(logo_bytes) = logo
         && !logo_bytes.is_empty()
     {
-        out.write_all(logo_bytes)?;
-        write_zeros(out, pad_len(logo_bytes.len(), MEDIA_UNIT))?;
+        out(logo_bytes)?;
+        feed_zeros(out, pad_len(logo_bytes.len(), MEDIA_UNIT))?;
     }
-    write_zeros(out, prep.exefs_romfs_pad)?;
-    out.write_all(&prep.romfs.bytes)?;
-    Ok(())
+    feed_zeros(out, prep.exefs_romfs_pad)?;
+    out(&prep.romfs.bytes)
 }
 
-/// Streams a self-contained game wrapper CIA into `out`.
-pub fn assemble(kct: &Kct, kct_file: &mut dyn FileRead, spec: &Spec<'_>, out: &mut dyn Write) -> io::Result<Assembly> {
-    let prep = prepare(kct, spec)?;
+#[inline(never)]
+#[optimize(size)]
+pub(super) fn stream_prepared(
+    kct: &Kct,
+    kct_file: &mut dyn FileRead,
+    spec: &Spec<'_>,
+    prep: &Prepared<'_>,
+    out: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<Assembly> {
     let mut stream_buf = vec![0u8; STREAM_BUFFER_BYTES];
-    let ncch_sha256 = hash_ncch(kct, kct_file, &prep, spec.exefs_logo, &mut stream_buf)?;
+    let mut ncch_sha = Sha256::new();
+    feed_ncch(kct, kct_file, prep, spec.exefs_logo, &mut stream_buf, &mut |chunk| {
+        ncch_sha.update(chunk);
+        Ok(())
+    })?;
+    let ncch_sha256: [u8; 32] = ncch_sha.finalize().into();
 
     let header = cia_header(prep.ncch_bytes);
     let save_bytes = u32_le(&*prep.patched_exheader, EXHDR_SAVE_AT).unwrap_or(0);
     let core_ver = u32_le(&*prep.patched_exheader, EXHDR_CORE_VER_AT).unwrap_or(2);
 
-    out.write_all(&build_cia_header_block(&header))?;
-    out.write_all(spec.cert_chain)?;
-    out.write_all(&build_ticket_block(spec.title_id, spec.version))?;
-    out.write_all(&build_tmd_block(spec.title_id, spec.version, save_bytes, prep.ncch_bytes, &ncch_sha256))?;
-    stream_ncch(kct, kct_file, &prep, spec.exefs_logo, &mut stream_buf, out)?;
+    out(&build_cia_header_block(&header))?;
+    out(spec.cert_chain)?;
+    out(&build_ticket_block(spec.title_id, spec.version))?;
+    out(&build_tmd_block(spec.title_id, spec.version, save_bytes, prep.ncch_bytes, &ncch_sha256))?;
+    feed_ncch(kct, kct_file, prep, spec.exefs_logo, &mut stream_buf, out)?;
 
     // CIA Meta: ExHeader dependencies, core version, and icon.smdh.
     let mut meta_head = vec![0u8; META_HEADER_BYTES];
     put(&mut meta_head, 0, &prep.patched_exheader[EXHDR_DEPS_AT..EXHDR_DEPS_AT + EXHDR_DEPS_BYTES]);
     put(&mut meta_head, 0x300, &core_ver.to_le_bytes());
-    out.write_all(&meta_head)?;
-    out.write_all(&prep.icon)?;
-    out.flush()?;
+    out(&meta_head)?;
+    out(&prep.icon)?;
 
     Ok(Assembly {
         total_bytes: header.total(),
@@ -302,6 +269,15 @@ pub fn assemble(kct: &Kct, kct_file: &mut dyn FileRead, spec: &Spec<'_>, out: &m
         title_id: spec.title_id,
         version: spec.version,
     })
+}
+
+/// Streams a self-contained game wrapper CIA into `out`.
+#[optimize(size)]
+pub fn assemble(kct: &Kct, kct_file: &mut dyn FileRead, spec: &Spec<'_>, out: &mut dyn Write) -> io::Result<Assembly> {
+    let prep = prepare(kct, spec)?;
+    let res = stream_prepared(kct, kct_file, spec, &prep, &mut |chunk| out.write_all(chunk))?;
+    out.flush()?;
+    Ok(res)
 }
 
 #[cfg(test)]

@@ -61,6 +61,7 @@ const EXPECTED_CERTS: [ExpectedCert; 3] = [
 
 /// Validates the 3-cert 0xA00-byte CIA chain structure and keys.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn validate_cert_chain(chain: &[u8]) -> Result<(), Failure> {
     ensure(chain.len() == CHAIN_BYTES, Failure::CertificatesMissing)?;
     for spec in &EXPECTED_CERTS {
@@ -83,6 +84,7 @@ pub(super) fn validate_cert_chain(chain: &[u8]) -> Result<(), Failure> {
 
 /// Verifies file length and `.code` SHA-256 before opening AM.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn verify_code_stoppable(kct: &Kct, file: &mut dyn FileRead, stop: StopCheck<'_>) -> Result<(), Failure> {
     check_stop(stop)?;
     ensure(file.size() == kct.total_bytes(), Failure::InvalidData)?;
@@ -127,6 +129,7 @@ impl FileRead for PrefixFile {
 
 /// Hashes the open template once and captures its verified prefix.
 #[inline(never)]
+#[optimize(size)]
 fn hash_and_capture_prefix(
     file: &mut dyn FileRead,
     expected_bytes: u64,
@@ -163,6 +166,7 @@ fn hash_and_capture_prefix(
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn parse_prefix_kct(prefix: Vec<u8>, total: u64) -> Result<Box<Kct>, Failure> {
     let mut reader = PrefixFile { prefix, total };
     Kct::read_from(&mut reader).map(Box::new).map_err(|err| Failure::of_io(&err))
@@ -170,6 +174,7 @@ fn parse_prefix_kct(prefix: Vec<u8>, total: u64) -> Result<Box<Kct>, Failure> {
 
 /// Opens one template, verifies its SHA-256 first, then parses Kct.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn open_batch_kct(
     fs: &dyn Fs,
     kct_path: &str,
