@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use server::config::ScreenshotKeys;
 use ui::model::controls::screenshot;
-use ui::model::{Key, Steer, Step, Tab, Touch};
+use ui::model::{Key, STICK_REST, Steer, Step, Tab, Touch};
 
 use crate::buttons::Buttons;
 use crate::period::PRESS_LIMIT;
@@ -172,17 +172,16 @@ impl Keys {
         self.down.contains(Buttons::from(key))
     }
 
-    /// Whether this input is only `key` and nothing else.
-    pub fn is_only(&self, key: Key) -> bool {
-        self.is_pressed(key)
-            && self.only(&[key])
-            && self.tab.is_none()
-            && self.scroll.is_none()
-            && !self.is_chord
-            && self.up_down == 0
-            && self.side_repeat == 0
-            && self.hold == 0
-            && self.stick == 0
+    /// Whether this input holds anything beyond `key` or rest.
+    pub fn has_other(&self, key: Key) -> bool {
+        !self.only(&[key])
+            || self.tab.is_some()
+            || self.scroll.is_some()
+            || self.is_chord
+            || self.up_down != 0
+            || self.side_repeat != 0
+            || self.hold != 0
+            || i64::from(self.stick).abs() > STICK_REST
     }
 
     /// Whether only `keys`, a tab or a scroll came in.

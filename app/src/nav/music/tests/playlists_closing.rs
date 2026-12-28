@@ -350,3 +350,54 @@ fn playlists_outgrown_behind_an_early_refusal_tells_too_large_without_stalling()
     assert!(start(&mut bench), "third START closes once both words are told");
     bench.app.music.quit();
 }
+
+#[test]
+fn playlists_empty_steering_frames_keep_the_start_wait_in_clean_editor() {
+    let mut bench = editing("music-closing-clean-editor");
+    bench.screens_at_rest();
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+    assert!(bench.nav.steers(&bench.app));
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    // Empty frame with resting stick noise keeps START armed.
+    let none = Buttons::empty();
+    assert!(matches!(bench.keys(&Keys::new(none, none, none, (none, 2), None)), Flow::Still));
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(is_leaving(&mut bench), "empty steering frame must not cancel START");
+    bench.app.music.quit();
+}
+
+#[test]
+fn playlists_resting_circle_pad_keeps_close_wait_while_a_push_cancels() {
+    let mut bench = read("music-closing-stick");
+    let _held = bench.fake.lane_pause.hold();
+    let begun = bench.app.state.now();
+    let at = |bench: &Bench, after| bench.app.state.hold_clock(Some(begun + after));
+    let start_with = |bench: &mut Bench, stick| {
+        let bit = Buttons::from(Key::Start);
+        matches!(bench.keys(&Keys::new(bit, bit, bit, (Buttons::empty(), stick), None)), Flow::Exit)
+    };
+    at(&bench, Duration::ZERO);
+    bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+    assert!(!start_with(&mut bench, 2) && !is_leaving(&mut bench));
+    at(&bench, CLOSE_WAIT.checked_sub(Duration::from_millis(1)).unwrap());
+    // Resting drift on a second START must not reset CLOSE_WAIT.
+    assert!(!start_with(&mut bench, -20) && !is_leaving(&mut bench));
+    at(&bench, CLOSE_WAIT);
+    assert!(is_leaving(&mut bench), "resting drift reset the closing deadline");
+    bench.app.music.quit();
+
+    // Pushing past the deadzone cancels the pending START.
+    let mut bench = read("music-closing-stick-push");
+    let held = bench.fake.lane_pause.hold();
+    bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    let none = Buttons::empty();
+    bench.keys(&Keys::new(none, none, none, (none, 25), None));
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(!is_leaving(&mut bench), "active stick push should cancel START");
+    bench.app.music.quit();
+}

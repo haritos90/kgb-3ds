@@ -4,7 +4,7 @@ mod scroll;
 
 use super::{List, Tone};
 
-pub use scroll::{Scroll, ScrollPace, Steer};
+pub use scroll::{STICK_REST, Scroll, ScrollPace, Steer};
 
 /// A row of the reader, one pitch high.
 #[derive(Clone, PartialEq, Eq, Debug)]

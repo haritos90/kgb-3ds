@@ -291,7 +291,7 @@ impl Nav {
     }
 
     fn handle_keys(&mut self, app: &mut App, view: &View, keys: &Keys) -> Flow {
-        if keys.source == Source::Console && !keys.is_only(EXIT.key) {
+        if keys.source == Source::Console && keys.has_other(EXIT.key) {
             self.music.stay_open();
         }
         let stage = self.update_stage(app);

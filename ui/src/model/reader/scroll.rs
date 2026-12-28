@@ -11,7 +11,7 @@ const MICROS_PER_SECOND: i64 = 1_000_000;
 const HOLD_SLOW: i64 = 64;
 const HOLD_FAST: i64 = 192;
 /// The Circle Pad: still near rest, fastest pushed fully.
-const STICK_REST: i64 = 20;
+pub const STICK_REST: i64 = 20;
 const STICK_FULL: i64 = 150;
 const STICK_FAST: i64 = 480;
 /// A glide covers a quarter of the rest each frame.
