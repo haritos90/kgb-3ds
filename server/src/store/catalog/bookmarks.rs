@@ -2,14 +2,33 @@
 
 use std::error::Error;
 use std::fmt;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use super::super::extras::parse_canon_u64;
 use super::super::words::is_hidden;
 use super::StorePlatform;
+use crate::lock::LockExt;
 use crate::title_id;
 
 /// Maximum cross-platform bookmarks retained in one set.
 pub const MAX_BOOKMARKS: usize = 500;
+
+static CHANGING: Mutex<()> = Mutex::new(());
+static TURN: AtomicU32 = AtomicU32::new(0);
+
+/// Moves whenever cross-platform bookmarks are saved.
+pub fn turn() -> u32 {
+    TURN.load(Ordering::Acquire)
+}
+
+pub(crate) fn bump_turn() {
+    TURN.fetch_add(1, Ordering::Release);
+}
+
+pub(crate) fn lock() -> MutexGuard<'static, ()> {
+    CHANGING.locked()
+}
 
 const MAX_PLATFORM_LEN: usize = 24;
 const MAX_KEY_LEN: usize = 64;

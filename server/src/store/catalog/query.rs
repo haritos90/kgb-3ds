@@ -260,6 +260,11 @@ impl CatalogView {
         out
     }
 
+    /// Display title for a joined collection identifier, if present.
+    pub fn collection_title(&self, id: &str) -> Option<&str> {
+        self.collections.iter().find(|col| col.id == id).map(|col| col.title.as_str())
+    }
+
     /// Heap bytes added by this view beyond its shared table.
     pub fn extra_ram_bytes(&self) -> usize {
         let cols: usize = self

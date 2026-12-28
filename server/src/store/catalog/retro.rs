@@ -123,54 +123,22 @@ impl RetroTable {
         if hacks.is_empty() {
             return self.clone();
         }
-        let mut arena = String::from(&*self.inner.arena);
-        let mut rows = self.inner.rows.to_vec();
-        let mut base_keys: Vec<usize> = (0..rows.len()).collect();
-        base_keys.sort_unstable_by(|lhs, rhs| {
-            cmp_ascii_lower(rows[*lhs].field(&arena, F_KEY), rows[*rhs].field(&arena, F_KEY))
-        });
+        merge_into(&self.inner.platform, self, std::slice::from_ref(hacks), true)
+    }
 
-        for hrow in hacks.iter() {
-            if rows.len() >= MAX_RETRO_ROWS {
-                break;
-            }
-            let key = hrow.key();
-            if base_keys.binary_search_by(|idx| cmp_ascii_lower(rows[*idx].field(&arena, F_KEY), key)).is_ok() {
-                continue;
-            }
-            let fields = [
-                key,
-                hrow.name(),
-                hrow.region(),
-                hrow.publisher(),
-                hrow.product().unwrap_or(""),
-                hrow.box_url().unwrap_or(""),
-                hrow.snap_url().unwrap_or(""),
-                hrow.code().unwrap_or(""),
-                hrow.disc().unwrap_or(""),
-                hrow.rev(),
-                hrow.tags(),
-                hrow.genres(),
-                hrow.hack_kind(),
-                hrow.hack_src(),
-            ];
-            let scalars = RowScalars {
-                year: hrow.year(),
-                size: hrow.size(),
-                players: hrow.players(),
-                thumb_kinds: hrow.thumb_kinds(),
-                is_hack: true,
-            };
-            if PackedRetroRow::push_into(&mut arena, &mut rows, &fields, &scalars).is_err() {
-                break;
-            }
-        }
-        RetroTable {
-            inner: Arc::new(RetroTableInner {
-                platform: self.inner.platform.clone(),
-                arena: arena.into_boxed_str(),
-                rows: rows.into_boxed_slice(),
-            }),
+    /// Merges multiple retro platform tables, deduplicating by key.
+    #[optimize(size)]
+    pub fn merged(platform: &str, tables: &[RetroTable]) -> RetroTable {
+        match tables {
+            [] => RetroTable {
+                inner: Arc::new(RetroTableInner {
+                    platform: platform.into(),
+                    arena: Box::default(),
+                    rows: Box::default(),
+                }),
+            },
+            [one] => one.clone(),
+            [first, rest @ ..] => merge_into(platform, first, rest, false),
         }
     }
 
@@ -213,4 +181,60 @@ impl RetroTable {
 
 pub(crate) fn cmp_ascii_lower(lhs: &str, rhs: &str) -> Ordering {
     lhs.bytes().map(|byte| byte.to_ascii_lowercase()).cmp(rhs.bytes().map(|byte| byte.to_ascii_lowercase()))
+}
+
+#[optimize(size)]
+#[inline(never)]
+fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack: bool) -> RetroTable {
+    let mut arena = String::from(&*base.inner.arena);
+    let mut rows = base.inner.rows.to_vec();
+    let mut seen: Vec<usize> = (0..rows.len()).collect();
+    seen.sort_unstable_by(|lhs, rhs| cmp_ascii_lower(rows[*lhs].field(&arena, F_KEY), rows[*rhs].field(&arena, F_KEY)));
+
+    for table in extra {
+        for row in table.iter() {
+            if rows.len() >= MAX_RETRO_ROWS {
+                break;
+            }
+            let key = row.key();
+            let Err(pos) = seen.binary_search_by(|idx| cmp_ascii_lower(rows[*idx].field(&arena, F_KEY), key)) else {
+                continue;
+            };
+            let fields = [
+                key,
+                row.name(),
+                row.region(),
+                row.publisher(),
+                row.product().unwrap_or(""),
+                row.box_url().unwrap_or(""),
+                row.snap_url().unwrap_or(""),
+                row.code().unwrap_or(""),
+                row.disc().unwrap_or(""),
+                row.rev(),
+                row.tags(),
+                row.genres(),
+                row.hack_kind(),
+                row.hack_src(),
+            ];
+            let scalars = RowScalars {
+                year: row.year(),
+                size: row.size(),
+                players: row.players(),
+                thumb_kinds: row.thumb_kinds(),
+                is_hack: mark_hack || row.is_hack(),
+            };
+            let next_idx = rows.len();
+            if PackedRetroRow::push_into(&mut arena, &mut rows, &fields, &scalars).is_err() {
+                break;
+            }
+            seen.insert(pos, next_idx);
+        }
+    }
+    RetroTable {
+        inner: Arc::new(RetroTableInner {
+            platform: platform.into(),
+            arena: arena.into_boxed_str(),
+            rows: rows.into_boxed_slice(),
+        }),
+    }
 }

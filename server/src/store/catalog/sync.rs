@@ -2,6 +2,7 @@
 
 mod bundle;
 mod error;
+pub mod loader;
 mod transfer;
 mod web;
 
@@ -15,7 +16,7 @@ pub use self::error::SyncError;
 pub use self::transfer::safe_join_url;
 use self::transfer::{
     GzSpec, check_stop, checked_cap, ensure_gz_artifact, ensure_manifest_cached, ensure_shard_entry, fetch_bounded,
-    fetch_signed_pair,
+    fetch_signed_pair, read_cached_gz_artifact,
 };
 pub use self::web::WebFetcher;
 use super::super::extras::collections::{Collections, MAX_COLLECTIONS_PACKED_BYTES, MAX_CUSTOM_RAW_BYTES};
@@ -26,8 +27,12 @@ use super::super::extras::{ExtrasError, sha256_matches};
 use super::cache_fs::{StoreCacheFs, is_valid_platform_key, read_bounded, remove_if_exists, write_atomic};
 use super::url::is_safe_https_url;
 use super::{DescShardTarget, MAX_RETRO_PACKED_BYTES, RetroTable, sanitize_safe_key};
+use crate::homebrew::fetch::GAMES_BASE;
 use crate::platform::Fs;
 use crate::signature::Key;
+
+/// Published base URL for retro platform tables.
+pub const RETRO_BASE_URL: &str = "https://raw.githubusercontent.com/haritos90/retro-games-info/main";
 
 /// Minimal bounded synchronous HTTPS getter for store sync.
 pub trait StoreFetcher {
@@ -41,6 +46,19 @@ pub struct StoreSources {
     pub retro_base_url: String,
     pub extras_pubkey: [u8; 32],
     pub retro_pubkey: [u8; 32],
+}
+
+impl StoreSources {
+    /// Default published catalog sources verified with `games_key`.
+    #[optimize(size)]
+    pub fn default_with_key(games_key: [u8; 32]) -> StoreSources {
+        StoreSources {
+            extras_base_url: GAMES_BASE.into(),
+            retro_base_url: RETRO_BASE_URL.into(),
+            extras_pubkey: games_key,
+            retro_pubkey: games_key,
+        }
+    }
 }
 
 /// Verified on-demand store catalog sync coordinator.
@@ -378,5 +396,75 @@ impl StoreSync {
             remove_if_exists(fs, &cache_path)?;
             Ok(None)
         }
+    }
+
+    /// Loads a verified cached retro table without network.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn load_cached_retro_table(
+        &self,
+        fs: &dyn Fs,
+        index: &RetroIndex,
+        sys: &str,
+    ) -> Result<Option<RetroTable>, SyncError> {
+        let cache_path = self.cache.retro_table_path(sys).ok_or(SyncError::InvalidInput)?;
+        let Some(entry) = index.entry(sys) else {
+            return Ok(None);
+        };
+        let packed_cap = checked_cap(entry.packed, MAX_RETRO_PACKED_BYTES)?;
+        let spec = GzSpec {
+            base_url: "",
+            rel_path: "",
+            cache_path: &cache_path,
+            packed_cap,
+            packed_sha256: None,
+            raw_sha256: &entry.sha256,
+        };
+        read_cached_gz_artifact(fs, &spec, |packed, sha| RetroTable::parse_gz(sys, packed, sha))
+    }
+
+    /// Loads a verified cached ranks table without network.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn load_cached_ranks(
+        &self,
+        fs: &dyn Fs,
+        index: &StoreIndex,
+        sys: &str,
+    ) -> Result<Option<RanksTable>, SyncError> {
+        let cache_path = self.cache.ranks_path(sys).ok_or(SyncError::InvalidInput)?;
+        let Some(entry) = index.ranks(sys) else {
+            return Ok(None);
+        };
+        let packed_cap = checked_cap(entry.packed_bytes, MAX_RANKS_PACKED_BYTES)?;
+        let spec = GzSpec {
+            base_url: "",
+            rel_path: "",
+            cache_path: &cache_path,
+            packed_cap,
+            packed_sha256: entry.packed_sha256.as_ref(),
+            raw_sha256: &entry.raw_sha256,
+        };
+        read_cached_gz_artifact(fs, &spec, RanksTable::parse_gz)
+    }
+
+    /// Loads verified cached curated collections without network.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn load_cached_collections(&self, fs: &dyn Fs, index: &StoreIndex) -> Result<Option<Collections>, SyncError> {
+        let Some(entry) = index.collections() else {
+            return Ok(None);
+        };
+        let packed_cap = checked_cap(entry.packed_bytes, MAX_COLLECTIONS_PACKED_BYTES)?;
+        let cache_path = self.cache.collections_path();
+        let spec = GzSpec {
+            base_url: "",
+            rel_path: "",
+            cache_path: &cache_path,
+            packed_cap,
+            packed_sha256: entry.packed_sha256.as_ref(),
+            raw_sha256: &entry.raw_sha256,
+        };
+        read_cached_gz_artifact(fs, &spec, Collections::parse_gz)
     }
 }

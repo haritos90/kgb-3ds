@@ -6,13 +6,17 @@ use std::io;
 
 use super::super::extras::shard::{Shard, ShardCache, ShardManifest};
 use super::Bookmarks;
+use super::bookmarks::{self, BookmarkError, BookmarkKey};
 use crate::card::{self, app_path};
 use crate::failure::Failure;
 use crate::paths;
 use crate::platform::Fs;
+use crate::storage::PLAY_LATER_FILE;
 
 /// Default SD cache folder under the app's data directory.
 pub const DEFAULT_CACHE_ROOT: &str = app_path!("/store");
+/// Legacy plain-text 3DS Play later file path.
+pub const LEGACY_PLAY_LATER_TXT: &str = app_path!("/play-later.txt");
 /// Maximum disk bytes retained across cached `.z` description shards.
 pub const SHARD_CACHE_BUDGET: usize = 2 * 1024 * 1024;
 /// Maximum bytes read when loading cross-platform bookmarks.
@@ -127,11 +131,53 @@ impl StoreCacheFs {
         Ok(Bookmarks::new())
     }
 
+    /// Reads bookmarks, falling back to legacy TSV then txt files.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn load_bookmarks_migrating(&self, fs: &dyn Fs) -> io::Result<Bookmarks> {
+        if let Some(bytes) = read_bounded(fs, &self.bookmarks_path(), MAX_BOOKMARKS_BYTES)? {
+            return Ok(Bookmarks::parse(&String::from_utf8_lossy(&bytes)));
+        }
+        for legacy in [PLAY_LATER_FILE, LEGACY_PLAY_LATER_TXT] {
+            if let Some(bytes) = read_bounded(fs, legacy, MAX_BOOKMARKS_BYTES)? {
+                return Ok(Bookmarks::parse(&String::from_utf8_lossy(&bytes)));
+            }
+        }
+        Ok(Bookmarks::new())
+    }
+
     /// Writes `bookmarks` atomically to `<root>/bookmarks.txt`.
     #[inline(never)]
     pub fn save_bookmarks(&self, fs: &dyn Fs, bookmarks: &Bookmarks) -> io::Result<()> {
         let body = bookmarks.serialize();
-        write_atomic(fs, &self.bookmarks_path(), body.as_bytes())
+        write_atomic(fs, &self.bookmarks_path(), body.as_bytes())?;
+        bookmarks::bump_turn();
+        Ok(())
+    }
+
+    /// Adds or removes `key` under a lock and persists atomically.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn toggle_bookmark(
+        &self,
+        fs: &dyn Fs,
+        key: BookmarkKey,
+        is_wanted: bool,
+    ) -> io::Result<Result<Bookmarks, BookmarkError>> {
+        let _guard = bookmarks::lock();
+        let mut set = self.load_bookmarks_migrating(fs)?;
+        let changed = if is_wanted {
+            match set.add(key) {
+                Ok(added) => added,
+                Err(err) => return Ok(Err(err)),
+            }
+        } else {
+            set.remove(&key)
+        };
+        if changed || read_bounded(fs, &self.bookmarks_path(), MAX_BOOKMARKS_BYTES)?.is_none() {
+            self.save_bookmarks(fs, &set)?;
+        }
+        Ok(Ok(set))
     }
 
     /// Stores a compressed shard under the SD LRU budget.

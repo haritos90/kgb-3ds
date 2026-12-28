@@ -88,6 +88,27 @@ pub(super) fn fetch_signed_pair(
 }
 
 #[inline(never)]
+pub(super) fn read_cached_gz_artifact<T, F>(fs: &dyn Fs, spec: &GzSpec<'_>, parse: F) -> Result<Option<T>, SyncError>
+where
+    F: Fn(&[u8], Option<&[u8; 32]>) -> Result<T, ExtrasError>,
+{
+    match read_bounded(fs, spec.cache_path, spec.packed_cap) {
+        Ok(Some(cached)) => {
+            let size_ok = cached.len() == spec.packed_cap;
+            let packed_ok = size_ok && spec.packed_sha256.is_none_or(|want| sha256_matches(&cached, want));
+            if packed_ok && let Ok(parsed) = parse(&cached, Some(spec.raw_sha256)) {
+                return Ok(Some(parsed));
+            }
+            remove_if_exists(fs, spec.cache_path)?;
+        }
+        Ok(None) => {}
+        Err(err) if err.kind() == io::ErrorKind::FileTooLarge => remove_if_exists(fs, spec.cache_path)?,
+        Err(err) => return Err(SyncError::Io(err)),
+    }
+    Ok(None)
+}
+
+#[inline(never)]
 pub(super) fn ensure_gz_artifact<T, F>(
     fs: &dyn Fs,
     fetcher: &dyn StoreFetcher,
@@ -99,18 +120,8 @@ where
     F: Fn(&[u8], Option<&[u8; 32]>) -> Result<T, ExtrasError>,
 {
     check_stop(stop)?;
-    match read_bounded(fs, spec.cache_path, spec.packed_cap) {
-        Ok(Some(cached)) => {
-            let size_ok = cached.len() == spec.packed_cap;
-            let packed_ok = size_ok && spec.packed_sha256.is_none_or(|want| sha256_matches(&cached, want));
-            if packed_ok && let Ok(parsed) = parse(&cached, Some(spec.raw_sha256)) {
-                return Ok(parsed);
-            }
-            remove_if_exists(fs, spec.cache_path)?;
-        }
-        Ok(None) => {}
-        Err(err) if err.kind() == io::ErrorKind::FileTooLarge => remove_if_exists(fs, spec.cache_path)?,
-        Err(err) => return Err(SyncError::Io(err)),
+    if let Some(parsed) = read_cached_gz_artifact(fs, spec, &parse)? {
+        return Ok(parsed);
     }
     check_stop(stop)?;
     let url = safe_join_url(spec.base_url, spec.rel_path)?;
