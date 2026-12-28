@@ -62,8 +62,11 @@ impl InstallSink for Blocks {
 
     fn finish(self: Box<Self>) -> io::Result<()> {
         let Blocks { mut inner, block } = *self;
-        if !block.is_empty() {
-            inner.write(&block)?;
+        if !block.is_empty()
+            && let Err(error) = inner.write(&block)
+        {
+            inner.cancel();
+            return Err(error);
         }
         inner.finish()
     }
@@ -90,4 +93,55 @@ pub trait Installs: Send + Sync {
         media: Media,
         mode: InstallMode,
     ) -> io::Result<Box<dyn InstallSink>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use super::*;
+
+    struct TailFailSink {
+        fail_on_write: usize,
+        writes: AtomicUsize,
+        finished: Arc<AtomicBool>,
+        cancelled: Arc<AtomicBool>,
+    }
+
+    impl InstallSink for TailFailSink {
+        fn write(&mut self, _buffer: &[u8]) -> io::Result<()> {
+            if self.writes.fetch_add(1, Ordering::SeqCst) + 1 == self.fail_on_write {
+                return Err(io::Error::from(io::ErrorKind::StorageFull));
+            }
+            Ok(())
+        }
+
+        fn finish(self: Box<Self>) -> io::Result<()> {
+            self.finished.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn cancel(self: Box<Self>) {
+            self.cancelled.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn blocks_finish_cancels_inner_sink_when_tail_write_fails() {
+        let finished = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let inner = Box::new(TailFailSink {
+            fail_on_write: 2,
+            writes: AtomicUsize::new(0),
+            finished: finished.clone(),
+            cancelled: cancelled.clone(),
+        });
+        let mut blocks = Box::new(Blocks::new(inner));
+        blocks.write(&vec![0u8; INSTALL_BLOCK + 512]).unwrap();
+        let err = blocks.finish().unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::StorageFull);
+        assert!(!finished.load(Ordering::SeqCst));
+        assert!(cancelled.load(Ordering::SeqCst));
+    }
 }
