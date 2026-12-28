@@ -12,6 +12,7 @@ use crate::ncch::Encryption;
 use crate::platform::{Blocks, FileRead, INSTALL_BLOCK, InstallSink};
 use crate::smdh::{Flag, IconSize, details, icon};
 use crate::storage::RomFs;
+use crate::title_id;
 use crate::titles::forwarder;
 use crate::wrap::kct::tests::{MemFile, build_kct_bytes, sample_exheader, valid_meta};
 use crate::wrap::kct::{FLAG_BLZ_COMPRESSED, FLAG_HAS_EXHEADER_ACDESC, STREAM_BUFFER_BYTES};
@@ -120,7 +121,11 @@ fn assembles_valid_cia_round_tripping_cia_ncch_smdh_banner_and_romfs() {
     let _romfs = RomFs::new(Box::new(MemFile(level3)));
 
     // Verify through KGB's own CIA file readers on HostFs.
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/wrap-cia-unit");
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"));
+    let root = target.join("wrap-cia-unit");
+    std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("starlight.cia"), &out).unwrap();
     let fs = HostFs::new(&root).unwrap();
@@ -132,6 +137,7 @@ fn assembles_valid_cia_round_tripping_cia_ncch_smdh_banner_and_romfs() {
     assert_eq!(smdh_details.short_name, "Starlight Harbor");
     assert_eq!(smdh_details.flags, [Flag::Visible, Flag::RecordsUsage]);
     assert_eq!(icon(&meta_icon, IconSize::Large).unwrap().as_slice(), pixels.as_slice());
+    std::fs::remove_dir_all(&root).ok();
 }
 
 struct FlipOnSecondPass {
@@ -245,7 +251,9 @@ fn streams_identically_through_blocks_install_sink_and_matches_total_size() {
         cert_chain: &chain,
     };
 
-    let expected_total = total_size(&kct, bnr.len(), 0x4000, 0);
+    let expected_total = total_size(&kct, bnr.len(), 0x4000, 0).unwrap();
+    assert!(total_size(&kct, usize::MAX, 0x4000, 0).is_err());
+    assert!(ncch_layout(0xFFFF_F000, 0x1000, 0x4000, 0).is_err());
     let mut direct = Vec::new();
     let report = assemble(&kct, &mut file, &spec, &mut direct).unwrap();
     assert_eq!(report.total_bytes, expected_total);
@@ -265,4 +273,99 @@ fn streams_identically_through_blocks_install_sink_and_matches_total_size() {
     for &len in &sizes[..sizes.len() - 1] {
         assert_eq!(len, INSTALL_BLOCK);
     }
+}
+
+#[test]
+fn rejects_unsafe_title_ids_version_mismatch_blank_fields_and_bad_logo() {
+    let kct_bytes = sample_kct_bytes();
+    let mut file = MemFile(kct_bytes);
+    let kct = Kct::read_from(&mut file).unwrap();
+    let id = 0x0004_0000_0F12_3400;
+    let pixels = sample_icon();
+    let chain = unsigned_cert_chain();
+    let base = || Spec {
+        title_id: id,
+        version: kct.header.core_ver,
+        process_name: process_name(&kct.meta.core, id),
+        product_code: product_code(&kct.meta.core, id),
+        rom_path: "/roms/gb/Starlight Harbor.gb",
+        short_title: "Starlight Harbor",
+        long_title: "Starlight Harbor",
+        publisher: "Game Boy",
+        icon: &pixels,
+        banner: None,
+        banner_backdrop: [20, 40, 80],
+        exefs_logo: None,
+        cert_chain: &chain,
+    };
+
+    for bad_id in
+        [title_id::OWN, 0x0004_0002_0F12_3400, 0x0004_0000_0005_5D00, 0x0004_0000_0F12_3456, 0x0004_0000_0FF4_0000]
+    {
+        let mut spec = base();
+        spec.title_id = bad_id;
+        assert!(assemble(&kct, &mut file, &spec, &mut Vec::new()).is_err(), "{bad_id:016X}");
+    }
+
+    for bad_ver in [0u16, 1, 3] {
+        let mut spec = base();
+        spec.version = bad_ver;
+        assert!(assemble(&kct, &mut file, &spec, &mut Vec::new()).is_err(), "ver {bad_ver}");
+    }
+
+    let mut blank_proc = base();
+    blank_proc.process_name = *b"        ";
+    assert!(assemble(&kct, &mut file, &blank_proc, &mut Vec::new()).is_err());
+
+    for bad_code in [*b"                ", *b"CTR-P-GAF1234\0\0\0", *b"CTR-H-\0\0\0\0\0\0\0\0\0\0"] {
+        let mut spec = base();
+        spec.product_code = bad_code;
+        assert!(assemble(&kct, &mut file, &spec, &mut Vec::new()).is_err());
+    }
+
+    let huge_logo = vec![0u8; (64 * 1024) + 1];
+    let mut bad_logo = base();
+    bad_logo.exefs_logo = Some(&huge_logo);
+    assert!(assemble(&kct, &mut file, &bad_logo, &mut Vec::new()).is_err());
+}
+
+#[test]
+fn keeps_ticket_id_stable_across_core_version_updates() {
+    let build_for_ver = |ver: u16| -> (u64, Option<u16>) {
+        let services = ["APT:U", "fs:USER", "ps:ps"];
+        let exheader = sample_exheader(&services, 0x03);
+        let meta = valid_meta(ver, "APT:U,fs:USER,ps:ps");
+        let kct_bytes =
+            build_kct_bytes(ver, FLAG_BLZ_COMPRESSED | FLAG_HAS_EXHEADER_ACDESC, &meta, &exheader, b"code", 16);
+        let mut file = MemFile(kct_bytes);
+        let kct = Kct::read_from(&mut file).unwrap();
+        let id = 0x0004_0000_0F12_3400;
+        let pixels = sample_icon();
+        let chain = unsigned_cert_chain();
+        let spec = Spec {
+            title_id: id,
+            version: ver,
+            process_name: process_name(&kct.meta.core, id),
+            product_code: product_code(&kct.meta.core, id),
+            rom_path: "/roms/gb/Starlight Harbor.gb",
+            short_title: "Starlight Harbor",
+            long_title: "Starlight Harbor",
+            publisher: "Game Boy",
+            icon: &pixels,
+            banner: None,
+            banner_backdrop: [20, 40, 80],
+            exefs_logo: None,
+            cert_chain: &chain,
+        };
+        let mut out = Vec::new();
+        assemble(&kct, &mut file, &spec, &mut out).unwrap();
+        let header = Header::parse(&out).unwrap();
+        let ticket = &out[header.ticket_offset() as usize + 0x140..];
+        (u64_be(ticket, 0x90).unwrap(), cia::cia_version(&out))
+    };
+
+    let (tik_v2, ver2) = build_for_ver(2);
+    let (tik_v3, ver3) = build_for_ver(3);
+    assert_eq!((ver2, ver3), (Some(2), Some(3)));
+    assert_eq!(tik_v2, tik_v3);
 }
