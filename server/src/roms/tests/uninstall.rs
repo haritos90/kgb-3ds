@@ -196,3 +196,78 @@ fn a_removal_promised_to_undo_takes_nothing_it_cannot_keep() {
         assert_eq!(present(), 2, "one step brings both back");
     }
 }
+
+/// Cancels active work on the first file removal.
+struct Cancelling {
+    inner: HostFs,
+    state: Arc<State>,
+}
+
+impl Fs for Cancelling {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.inner.stat(path)
+    }
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        self.inner.list(path, each)
+    }
+    fn open(&self, path: &str) -> io::Result<Box<dyn crate::platform::FileRead>> {
+        self.inner.open(path)
+    }
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn crate::platform::FileWrite>> {
+        self.inner.create(path, size)
+    }
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn crate::platform::FileWrite>> {
+        self.inner.append(path, size)
+    }
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.inner.mkdir(path)
+    }
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        let removed = self.inner.remove_file(path);
+        self.state.cancel_all();
+        removed
+    }
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn space(&self) -> io::Result<crate::platform::Space> {
+        self.inner.space()
+    }
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_cancelled_failed_or_closing_uninstall_does_not_wait_for_the_list() {
+    use std::sync::mpsc::channel;
+
+    use crate::tests::waiting::PATIENCE;
+
+    let off = Settings { undo_space: UndoSpace::OFF, ..Settings::default() };
+    let run = |fs: &dyn Fs, state: &Arc<State>, files: &[Removal]| -> io::Result<()> {
+        let (tells, told) = channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || tells.send(remove_waiting(fs, state, "Game", files, None, REFRESH_LIMIT)).unwrap());
+            let Ok(outcome) = told.recv_timeout(PATIENCE) else {
+                state.card_read_done(state.card_read_asked().unwrap_or_default());
+                panic!("uninstall waited for a card reading");
+            };
+            outcome
+        })
+    };
+    let fs = card("skip-wait-cancel", &[("gba/One.gba", program(64)), ("gba/Two.gba", program(64))]);
+    let state = State::new(off);
+    state.serve_card_reads();
+    let files = [Removal { path: "/gba/One.gba".into(), size: 64 }, Removal { path: "/gba/Two.gba".into(), size: 64 }];
+    let cancelling = Cancelling { inner: fs, state: state.clone() };
+    run(&cancelling, &state, &files).unwrap();
+    assert!(cancelling.inner.stat("/gba/Two.gba").is_ok() && state.card_read_asked().is_none());
+    assert_eq!(ended(&state).end, JobEnd::Cancelled);
+    let missing = [Removal { path: "/gba/Missing.gba".into(), size: 64 }];
+    assert!(run(&cancelling.inner, &state, &missing).is_err() && state.card_read_asked().is_none());
+    state.begin_closing();
+    run(&cancelling.inner, &state, &files[1..]).unwrap();
+    assert!(state.card_read_asked().is_none() && ended(&state).end == JobEnd::Done);
+}

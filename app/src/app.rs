@@ -358,6 +358,7 @@ impl App {
         // Without a free worker, closing itself lets it go.
         self.leaving = None;
         self.cancel_work(Which::Every, Source::Console);
+        self.state.stop_card_reads();
         self.noted_jumps.flush(self.sd.as_ref(), &self.state);
     }
 

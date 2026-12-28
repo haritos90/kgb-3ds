@@ -2,13 +2,18 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::channel;
+use std::thread;
 use std::time::Instant;
 
-use server::config::{Settings, WebTheme};
-use server::state::{Job, Kind, Reach, Subject, UploadTag};
+use server::config::{Settings, UndoSpace, WebTheme};
+use server::platform::Fs;
+use server::roms;
+use server::state::{Finished, Job, JobEnd, Kind, Reach, State, Subject, UploadTag};
 use server::titles::started::Jump;
 
-use crate::tests::{Bench, answered, wait_until};
+use crate::period::CLOSE_WAIT;
+use crate::tests::{Bench, SlowFs, answered, wait_until};
 use crate::whole::FsExt;
 
 /// Opens NAND, after the settings found no thread.
@@ -92,4 +97,80 @@ fn an_uninstall_holds_closing_until_it_ends() {
     assert!(bench.app.is_at_work() && bench.app.is_settling());
     drop(uninstall);
     assert!(!bench.app.is_at_work() && !bench.app.is_settling());
+}
+
+/// Reloads persisted finished rows from `sd` after closing.
+fn saved_rows(sd: &dyn Fs) -> Vec<(Kind, JobEnd)> {
+    let next = State::new(Settings::default());
+    next.restore_finished(sd, false);
+    let row = |item: Finished| match item {
+        Finished::Job(ended) => Some((ended.job.kind, ended.end)),
+        Finished::Install(_) => None,
+    };
+    next.finished().into_iter().filter_map(row).collect()
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_cancelled_rom_uninstall_settles_at_once_and_saves_cancelled() {
+    let settings = Settings { undo_space: UndoSpace::OFF, ..answered() };
+    let mut bench = Bench::new("settle-rom-cancel", Some(&settings));
+    bench.app.should_serve = false;
+    bench.app.state.serve_card_reads();
+    bench.app.sd.mkdirs("/gba").unwrap();
+    for path in ["/gba/One.gba", "/gba/Two.gba"] {
+        bench.app.sd.write_all(path, b"romdata").unwrap();
+    }
+    let slow = SlowFs::new(bench.app.sd.clone());
+    slow.remove_gate.close();
+    let files = [
+        roms::Removal { path: "/gba/One.gba".into(), size: 7 },
+        roms::Removal { path: "/gba/Two.gba".into(), size: 7 },
+    ];
+    let (state, fs) = (bench.app.state.clone(), slow.clone());
+    let (tells, told) = channel();
+    thread::scope(|scope| {
+        scope.spawn(move || tells.send(roms::remove_all(fs.as_ref(), &state, "Game", &files, &[], false)).unwrap());
+        wait_until(|| slow.remove_gate.calls() == 1, "uninstall never started removing");
+        assert!(bench.app.is_at_work() && bench.app.is_settling());
+        bench.app.shut_down();
+        slow.remove_gate.release();
+        let outcome = told.recv_timeout(CLOSE_WAIT);
+        if outcome.is_err() {
+            bench.app.state.card_read_done(bench.app.state.card_read_asked().unwrap_or_default());
+        }
+        outcome.expect("cancelled uninstall waited on card read").unwrap();
+    });
+    assert!(!bench.app.is_at_work() && !bench.app.is_settling());
+    assert!(bench.app.sd.stat("/gba/Two.gba").is_ok());
+    bench.app.state.save_finished(bench.app.sd.as_ref(), true).unwrap();
+    assert_eq!(saved_rows(bench.app.sd.as_ref()), [(Kind::Uninstall, JobEnd::Cancelled)]);
+}
+
+#[test]
+#[expect(clippy::disallowed_methods, reason = "host test spawns helper thread")]
+fn a_rom_uninstall_waiting_for_the_list_wakes_on_shut_down() {
+    let settings = Settings { undo_space: UndoSpace::OFF, ..answered() };
+    let mut bench = Bench::new("settle-rom-listed", Some(&settings));
+    bench.app.should_serve = false;
+    bench.app.state.serve_card_reads();
+    bench.app.sd.mkdirs("/gba").unwrap();
+    bench.app.sd.write_all("/gba/One.gba", b"romdata").unwrap();
+    let files = [roms::Removal { path: "/gba/One.gba".into(), size: 7 }];
+    let (state, fs) = (bench.app.state.clone(), bench.app.sd.clone());
+    let (tells, told) = channel();
+    thread::scope(|scope| {
+        scope.spawn(move || tells.send(roms::remove_all(fs.as_ref(), &state, "Game", &files, &[], false)).unwrap());
+        wait_until(|| bench.app.state.card_read_asked().is_some(), "uninstall never waited for card read");
+        assert!(bench.app.is_at_work() && bench.app.is_settling());
+        bench.app.shut_down();
+        let outcome = told.recv_timeout(CLOSE_WAIT);
+        if outcome.is_err() {
+            bench.app.state.card_read_done(bench.app.state.card_read_asked().unwrap_or_default());
+        }
+        outcome.expect("parked uninstall never woke on shut_down").unwrap();
+    });
+    assert!(!bench.app.is_at_work() && !bench.app.is_settling());
+    bench.app.state.save_finished(bench.app.sd.as_ref(), true).unwrap();
+    assert_eq!(saved_rows(bench.app.sd.as_ref()), [(Kind::Uninstall, JobEnd::Cancelled)]);
 }

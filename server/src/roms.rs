@@ -479,7 +479,8 @@ fn remove_as(
     }
     eraser.close(&job.transfer);
     // The homebrew list is read again within the job.
-    let stale = state.await_listed(limit);
+    let should_wait = !job.transfer.is_cancelled() && failure.is_none() && !state.is_closing();
+    let stale = should_wait.then(|| state.await_listed(limit)).flatten();
     let end = match (&failure, stale) {
         (Some(error), _) => JobEnd::Failed(Fault::of_io(error)),
         (None, _) if job.transfer.is_cancelled() => JobEnd::Cancelled,
