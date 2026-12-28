@@ -2631,3 +2631,65 @@ prompt_launch_as_keeps	BODY	260	37	ROM and save stay untouched
 button_build_anyway	BOLD	150	20	Build anyway
 button_keep_in_folder	BOLD	150	20	Keep in folder
 job_core_updates	TITLE	260	29	Core updates
+store_platform_ds_dsi	BODY	170	24	DS & DSi
+store_platform_gba	BODY	170	24	GBA
+store_platform_gb	BODY	170	24	GB
+store_platform_gbc	BODY	170	24	GBC
+store_platform_snes	BODY	170	24	SNES
+store_platform_md	BODY	170	24	MD
+store_platform_sms	BODY	170	24	SMS
+store_platform_gg	BODY	170	24	GG
+store_platform_pce	BODY	170	24	PCE
+store_platform_ps1	BODY	170	24	PS1
+store_platform_arcade	BODY	170	24	Arcade
+store_more_systems	BODY	170	24	More systems…
+store_platform_psx_full	SMALL	170	28	PlayStation
+store_platform_fds	BODY	170	24	Famicom Disk
+store_platform_ngp	BODY	170	24	Neo Geo Pocket
+store_platform_ngpc	BODY	170	24	Neo Geo Pocket Color
+store_platform_ws	BODY	170	24	WonderSwan
+store_platform_wsc	BODY	170	24	WonderSwan Color
+store_platform_a26	BODY	170	24	Atari 2600
+store_platform_a78	BODY	170	24	Atari 7800
+store_platform_lynx	BODY	170	24	Atari Lynx
+store_platform_32x	BODY	170	24	Sega 32X
+store_platform_segacd	BODY	170	24	Sega CD
+store_platform_sg	BODY	170	24	SG-1000
+store_platform_n64	BODY	170	24	Nintendo 64
+pill_named	FINE	120	21	{} {}
+chip_popular	SMALL	90	15	Most Popular
+chip_top_rated	SMALL	90	15	Top Rated
+chip_achievements	SMALL	124	20	RetroAchievements
+view_platform	BODY	170	24	{fact_platform}
+view_shelf	BODY	170	24	Shelf
+view_key_popular	BODY	170	24	Popular
+view_key_rating	BODY	170	24	Rating
+view_key_achievements	BODY	170	24	Achievements
+view_key_year	BODY	170	24	Year
+view_short_achievements	SMALL	60	10	RA
+hint_platform	SMALL	100	16	{fact_platform}
+control_retry	FINE	56	10	Retry
+store_refresh	BODY	200	28	Refresh
+store_pop_rank	SMALL	70	11	Pop #{}
+store_ra_badge	SMALL	42	7	RA
+store_ra_count	SMALL	70	11	{} RA
+store_ra_summary	SMALL	150	25	{} ({} pts)
+store_new_3ds_hint	SMALL	70	11	New 3DS
+fact_popularity	SMALL	133	22	Popularity
+fact_rating	SMALL	133	22	Rating
+fact_achievements	SMALL	133	22	Achievements
+fact_collection	SMALL	133	22	Collection
+fact_year	SMALL	133	22	Year
+fact_players	SMALL	133	22	Players
+group_about	FINE	200	36	{fact_about}
+group_collections	FINE	200	36	Collections
+store_collection_place	BOLD	70	9	#{}
+store_collection_rank	BOLD	150	20	#{} · {}
+store_collection_hm	BOLD	150	20	Honorable mention
+store_collection_by	BOLD	150	20	Curated by {}
+store_offline	SMALL	76	12	Offline
+empty_store_not_downloaded	BODY	384	55	Not downloaded yet
+empty_store_offline	BODY	384	55	Offline
+empty_no_description	SMALL	316	53	No description available
+empty_desc_offline	SMALL	316	53	Offline — description not cached
+empty_game_no_shots	BODY	384	55	No screenshots available

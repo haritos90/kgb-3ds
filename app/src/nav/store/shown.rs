@@ -78,12 +78,15 @@ impl State {
         };
         let list = StoreList {
             section: self.section,
+            title: String::new(),
             summary: pages::order_label(self.sort()),
             search: chosen.search.text().to_string(),
             check: self.check(frame.app),
             is_narrowed,
             has_table: self.has_table(),
             filter: filter(chosen.filter),
+            shelves: Vec::new(),
+            shelf_at: 0,
             shift: self.pills.place(),
             focus: self.focus(),
             counts: self.counts(),
@@ -116,8 +119,11 @@ impl State {
         let action = |binding: Binding, is_enabled| Action { binding, is_primary: binding == OPTIONS, is_enabled };
         let panel = StorePanel {
             section: self.section,
+            title: String::new(),
             position,
             filter: filter(chosen.filter),
+            shelves: Vec::new(),
+            shelf_at: 0,
             shift: self.chips.place(),
             is_searched: chosen.search.is_active(),
             actions: vec![action(OPTIONS, true), action(SHOTS, self.has_app()), action(VIEW, true)],

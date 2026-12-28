@@ -169,6 +169,8 @@ pub(super) fn card(game: &Sample) -> GameDetail {
         standing: game.standing,
         title_id: own("0004000000C0A100"),
         added: day(game.added),
+        rating: String::new(),
+        collection: String::new(),
     }
 }
 

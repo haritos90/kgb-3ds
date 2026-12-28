@@ -117,6 +117,8 @@ pub fn detail(line: &Line, has_table: bool, date: DateFormat) -> GameDetail {
         standing: standing(line, has_table),
         title_id: title_id::hex(line.row.id()).to_string(),
         added: day(line.added, date),
+        rating: String::new(),
+        collection: String::new(),
     }
 }
 

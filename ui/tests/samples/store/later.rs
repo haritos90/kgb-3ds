@@ -78,6 +78,8 @@ fn bare_card(game: &Sample, standing: Standing) -> GameDetail {
         standing,
         title_id: own("0004000000C0B200"),
         added: dates::full(game.added),
+        rating: String::new(),
+        collection: String::new(),
     }
 }
 

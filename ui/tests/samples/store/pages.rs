@@ -202,14 +202,15 @@ fn regions() -> [String; 4] {
 fn games_view(is_one_per_game: bool, region: usize, cursor: usize) -> BottomScreen {
     let sorts = [Label::ViewKeyName, Label::ViewKeyPublisher, Label::ViewKeyReleased];
     let switch = Some(Switch { is_on: is_one_per_game, default: None });
-    let first = cell(Label::ViewRegionFirst, &regions()[region]);
+    let first = Some(opener(Label::ViewPlatform, Label::Platform3ds));
+    let region_cell = cell(Label::ViewRegionFirst, &regions()[region]);
     let rest = vec![
         opener(Label::ViewType, Label::ChipAll),
         opener(Label::ViewGenre, Label::ChipAll),
         Cell { switch, ..cell(Label::ViewOnePerGame, "") },
-        Cell { opens_more: true, is_enabled: is_one_per_game, ..first },
+        Cell { opens_more: true, is_enabled: is_one_per_game, ..region_cell },
     ];
-    view_page(Tab::Store, None, &sorts, 0, Label::ViewAscending, rest, cursor)
+    view_page(Tab::Store, first, &sorts, 0, Label::ViewAscending, rest, cursor)
 }
 
 fn region_page(used: usize, cursor: usize) -> BottomScreen {
@@ -219,8 +220,9 @@ fn region_page(used: usize, cursor: usize) -> BottomScreen {
 /// View under Play later, where every marked copy shows.
 fn later_view(kind: Label, genre: Label) -> BottomScreen {
     let sorts = [Label::ViewKeyAdded, Label::ViewKeyName, Label::ViewKeyPublisher, Label::ViewKeyReleased];
+    let first = Some(opener(Label::ViewPlatform, Label::Platform3ds));
     let rest = vec![opener(Label::ViewType, kind), opener(Label::ViewGenre, genre)];
-    view_page(Tab::Store, None, &sorts, 0, Label::ViewDescending, rest, 0)
+    view_page(Tab::Store, first, &sorts, 0, Label::ViewDescending, rest, 0)
 }
 
 const GENRES: [Label; 5] =
@@ -391,8 +393,8 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("store-categories", categories(5)),
         ("store-section-page", stores()),
         ("store-games-view", games_view(true, 0, 0)),
-        ("store-games-view-region", games_view(true, 2, 7)),
-        ("store-games-view-every-copy", games_view(false, 0, 6)),
+        ("store-games-view-region", games_view(true, 2, 8)),
+        ("store-games-view-every-copy", games_view(false, 0, 7)),
         ("store-games-region-page", region_page(0, 0)),
         ("store-games-region-page-moved", region_page(2, 1)),
         ("store-games-options", game_options(&GAMES[2], Mark::Add, "")),

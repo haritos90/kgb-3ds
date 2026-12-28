@@ -143,6 +143,10 @@ pub enum StoreCheck {
     Unlisted,
     /// No list yet, and no look begun.
     Never,
+    /// Retro platform catalog is not downloaded yet.
+    NotDownloaded,
+    /// Network unavailable while fetching the catalog.
+    Offline,
     Checking,
     /// The look failed; the list kept from before shows.
     Failed,
@@ -152,6 +156,8 @@ pub enum StoreCheck {
 #[derive(Clone, PartialEq, Debug)]
 pub struct StoreList {
     pub section: StoreSection,
+    /// Custom platform heading; empty uses `section`.
+    pub title: String,
     /// The sort in use, such as "Name ↑".
     pub summary: String,
     /// The search narrowing the list; empty without one.
@@ -162,6 +168,10 @@ pub struct StoreList {
     /// The section's table is on the card.
     pub has_table: bool,
     pub filter: StoreFilter,
+    /// Dynamic shelf pills; empty uses `StoreFilter::of`.
+    pub shelves: Vec<String>,
+    /// Active shelf index when `shelves` is non-empty.
+    pub shelf_at: usize,
     /// How far the filter pills slid, in pixels.
     pub shift: i32,
     pub focus: Focus,
@@ -270,18 +280,28 @@ pub struct GameDetail {
     pub title_id: String,
     /// The day it joined Play later, while on it.
     pub added: String,
+    /// Critic rating such as "8.7"; empty when untold.
+    pub rating: String,
+    /// Curated collection name; empty when untold.
+    pub collection: String,
 }
 
 /// The selected row and its controls.
 #[derive(Clone, PartialEq, Debug)]
 pub struct StorePanel {
     pub section: StoreSection,
+    /// Custom platform heading when no row is selected.
+    pub title: String,
     /// None in an empty list, or while unread.
     pub item: Option<StoreItem>,
     /// Such as "7 of 410"; empty in an empty list.
     pub position: String,
     /// The filter lit among the chips.
     pub filter: StoreFilter,
+    /// Dynamic shelf chips; empty uses `StoreFilter::of`.
+    pub shelves: Vec<String>,
+    /// Active shelf index when `shelves` is non-empty.
+    pub shelf_at: usize,
     /// How far the chips slid, in pixels.
     pub shift: i32,
     /// A search is on: the header offers to clear it.

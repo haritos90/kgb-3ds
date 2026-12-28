@@ -59,6 +59,18 @@ fn pill_labels(locale: Locale, filters: &[StoreFilter], counts: &[usize]) -> Vec
     filters.iter().enumerate().map(label).collect()
 }
 
+/// Each dynamic shelf's pill: its name, and rows once counted.
+fn shelf_pill_labels(locale: Locale, shelves: &[String], counts: &[usize]) -> Vec<String> {
+    shelves
+        .iter()
+        .enumerate()
+        .map(|(i, name)| match counts.get(i) {
+            Some(count) => locale.language.fill(Label::PillNamed, &[name, &locale.marks.count(*count as u64)]),
+            None => name.clone(),
+        })
+        .collect()
+}
+
 /// The note's slot: a search's chip, or the sort.
 fn note_slot(search: &str) -> i32 {
     search::room(search, NOTE_ROOM)
@@ -74,6 +86,33 @@ pub fn store_pills_rest(
 ) -> i32 {
     let title = locale.language.text(section.label());
     rest(locale, (title, StoreFilter::of(section), filter), counts, search, shift)
+}
+
+/// Where the strip's pills rest under custom `title`.
+pub fn store_titled_pills_rest(
+    locale: Locale,
+    title: &str,
+    filter: StoreFilter,
+    counts: &[usize],
+    search: &str,
+    shift: i32,
+) -> i32 {
+    rest(locale, (&store_title(title), StoreFilter::of(StoreSection::Games), filter), counts, search, shift)
+}
+
+/// Where dynamic shelf pills rest for shelf `at`.
+pub fn store_shelf_pills_rest(
+    locale: Locale,
+    title: &str,
+    shelves: &[String],
+    at: usize,
+    counts: &[usize],
+    search: &str,
+    shift: i32,
+) -> i32 {
+    let labels = shelf_pill_labels(locale, shelves, counts);
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    pill_run(&store_title(title), &labels, note_slot(search)).rest(at, shift)
 }
 
 /// Where the pills under the name `store` rest.
@@ -114,6 +153,7 @@ fn note<'a>(canvas: &Canvas, list: &'a StoreList) -> Note<'a> {
     match list.check {
         StoreCheck::Checking if is_kept => state(Label::StoreChecking, Tone::Muted),
         StoreCheck::Failed if is_kept => state(Label::StoreCheckFailed, Tone::Warn),
+        StoreCheck::Offline if is_kept => state(Label::StoreOffline, Tone::Warn),
         StoreCheck::Unread if is_kept => state(Label::StoreReadFailed, Tone::Warn),
         _ => Note { text: &list.summary, tone: Tone::Muted, slot, search: &list.search },
     }
@@ -136,6 +176,8 @@ fn empty_label(list: &StoreList) -> Label {
         _ if is_later || list.has_table => no_match,
         StoreCheck::Current => no_match,
         StoreCheck::Never => Label::EmptyStoreNever,
+        StoreCheck::NotDownloaded => Label::EmptyStoreNotDownloaded,
+        StoreCheck::Offline => Label::EmptyStoreOffline,
         StoreCheck::Checking => Label::EmptyStoreChecking,
         StoreCheck::Failed => Label::EmptyStoreFailed,
     }
@@ -186,7 +228,17 @@ fn facts(canvas: &mut Canvas, y: i32, columns: Columns, row: &StoreRow) -> i32 {
     };
     if columns == Columns::Games {
         put(canvas, LIST_RIGHT, REGION_ROOM, &row.region);
-        return put(canvas, LIST_RIGHT - REGION_ROOM - COLUMN_GAP, DETAIL_ROOM, &row.detail);
+        let detail_right = LIST_RIGHT - REGION_ROOM - COLUMN_GAP;
+        if row.is_starred && !row.detail.is_empty() {
+            let room = DETAIL_ROOM - MARK_SIDE - TIGHT_GAP;
+            let shown = clip(Text::Caption, &row.detail, room, Cut::End);
+            let left = detail_right - Text::Caption.width(&shown) - TIGHT_GAP - MARK_SIDE;
+            let muted = canvas.palette.muted_text;
+            ink::icon(canvas, ink::STAR, left, y + (LIST_ROW_HEIGHT - MARK_SIDE) / 2, MARK_SIDE, muted);
+            put_right(canvas, Text::Caption, detail_right, base, room, &shown);
+            return left - COLUMN_GAP;
+        }
+        return put(canvas, detail_right, DETAIL_ROOM, &row.detail);
     }
     let left = LIST_RIGHT - Text::Caption.width(&row.detail).min(FACT_ROOM) - TIGHT_GAP - MARK_SIDE;
     if row.is_starred {
@@ -227,10 +279,12 @@ fn row(canvas: &mut Canvas, y: i32, (columns, row): (Columns, &StoreRow), select
 
 /// Whether the strip and the backdrop show the same.
 fn is_same_frame(before: &StoreList, after: &StoreList) -> bool {
-    let frame =
-        |list: &StoreList| (list.section, list.check, list.has_table, list.is_narrowed, list.filter, list.focus);
+    let frame = |list: &StoreList| {
+        (list.section, list.check, list.has_table, list.is_narrowed, list.filter, list.shelf_at, list.focus)
+    };
     frame(before) == frame(after)
-        && (&before.summary, &before.search, &before.counts) == (&after.summary, &after.search, &after.counts)
+        && (&before.title, &before.shelves, &before.summary, &before.search, &before.counts)
+            == (&after.title, &after.shelves, &after.summary, &after.search, &after.counts)
 }
 
 /// Lines of `after` drawn alone; none when more changed.
@@ -247,7 +301,12 @@ pub(super) fn changed_store(before: &StoreList, after: &StoreList) -> Option<Vec
 
 pub(super) fn draw(canvas: &mut Canvas, list: &StoreList) {
     let columns = if list.section == StoreSection::Games { Columns::Games } else { Columns::Apps };
-    drawn(canvas, (list, columns), canvas.label(list.section.label()), StoreFilter::of(list.section));
+    let title = if list.title.is_empty() {
+        Cow::Borrowed(canvas.label(list.section.label()))
+    } else {
+        store_title(&list.title)
+    };
+    drawn(canvas, (list, columns), &title, StoreFilter::of(list.section));
 }
 
 pub(super) fn added(canvas: &mut Canvas, AddedList { store, list }: &AddedList) {
@@ -255,9 +314,16 @@ pub(super) fn added(canvas: &mut Canvas, AddedList { store, list }: &AddedList) 
 }
 
 fn drawn(canvas: &mut Canvas, (list, columns): (&StoreList, Columns), title: &str, filters: &[StoreFilter]) {
-    let labels = pill_labels(canvas.locale(), filters, &list.counts);
-    let pills: Vec<Pill> =
-        labels.iter().zip(filters).map(|(label, filter)| Pill { label, is_on: *filter == list.filter }).collect();
+    let labels = if list.shelves.is_empty() {
+        pill_labels(canvas.locale(), filters, &list.counts)
+    } else {
+        shelf_pill_labels(canvas.locale(), &list.shelves, &list.counts)
+    };
+    let pills: Vec<Pill> = if list.shelves.is_empty() {
+        labels.iter().zip(filters).map(|(label, filter)| Pill { label, is_on: *filter == list.filter }).collect()
+    } else {
+        labels.iter().enumerate().map(|(i, label)| Pill { label, is_on: i == list.shelf_at }).collect()
+    };
     let note = note(canvas, list);
     let icon = if columns == Columns::Games { ink::STORE } else { ink::HOMEBREW };
     strip(canvas, icon, title, &Pills { list: &pills, shift: list.shift }, &note, list.focus);
@@ -285,12 +351,15 @@ mod tests {
                 for (search, has_table) in [("", false), ("", true), ("em", false), ("em", true)] {
                     let list = StoreList {
                         section,
+                        title: String::new(),
                         summary: String::new(),
                         search: search.into(),
                         check: StoreCheck::Unread,
                         is_narrowed: false,
                         has_table,
                         filter: *filter,
+                        shelves: Vec::new(),
+                        shelf_at: 0,
                         shift: 0,
                         focus: Focus::None,
                         counts: Vec::new(),

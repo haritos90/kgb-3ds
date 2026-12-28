@@ -1,7 +1,7 @@
 //! The Store tab: its two sections, their cards and pages.
 
 use ui::lang::Label;
-use ui::model::controls::store::{OPTIONS, SHOTS, STORE, VIEW};
+use ui::model::controls::store::{OPTIONS, PLATFORM, SHOTS, STORE, VIEW};
 use ui::model::{
     Action, Bottom, BottomScreen, Focus, Hint, Key, List, StoreCheck, StoreFilter, StoreItem, StoreList, StorePanel,
     StoreRow, StoreSection, Tab, Top, TopScreen,
@@ -17,6 +17,7 @@ mod apps;
 mod games;
 mod later;
 mod pages;
+mod platforms;
 mod questions;
 mod removals;
 mod sheets;
@@ -67,12 +68,15 @@ impl Listing {
         let hints = list_hints(self.section, !self.search.is_empty());
         let body = StoreList {
             section: self.section,
+            title: String::new(),
             summary: self.summary,
             search: self.search,
             check: self.check,
             is_narrowed: self.is_narrowed,
             has_table: self.has_table,
             filter: self.filter,
+            shelves: Vec::new(),
+            shelf_at: 0,
             shift,
             focus: self.focus,
             counts: self.counts,
@@ -87,12 +91,12 @@ impl Listing {
     }
 }
 
-/// The key line: Options, Store (in Homebrew), and Clear search.
+/// The key line: Options, Store or Platform, and Clear search.
 fn list_hints(section: StoreSection, is_searched: bool) -> Vec<Hint> {
     let hint = |key: Key, label: Label| Hint::new(vec![key], text(label));
-    let store = (section == StoreSection::Homebrew).then(|| hint(STORE.key, STORE.label));
+    let switch = if section == StoreSection::Homebrew { STORE } else { PLATFORM };
     let clear = is_searched.then(|| hint(Key::B, Label::ControlClearSearch));
-    [hint(OPTIONS.key, OPTIONS.label)].into_iter().chain(store).chain(clear).collect()
+    [hint(OPTIONS.key, OPTIONS.label), hint(switch.key, switch.label)].into_iter().chain(clear).collect()
 }
 
 /// The bottom line while a menu or View is open.
@@ -118,7 +122,18 @@ fn panel((section, filter): (StoreSection, StoreFilter), item: Option<StoreItem>
     let actions = vec![action(OPTIONS, true, true), action(SHOTS, false, has_app), action(VIEW, false, true)];
     let position = own(position);
     let is_searched = false;
-    let body = Bottom::StorePanel(StorePanel { section, item, position, filter, shift, is_searched, actions });
+    let body = Bottom::StorePanel(StorePanel {
+        section,
+        title: String::new(),
+        item,
+        position,
+        filter,
+        shelves: Vec::new(),
+        shelf_at: 0,
+        shift,
+        is_searched,
+        actions,
+    });
     if section == StoreSection::Games { on_store(body) } else { on_homebrew(body) }
 }
 
@@ -152,6 +167,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         games::tops(),
         later::tops(),
         pages::tops(),
+        platforms::tops(),
         questions::tops(),
         sheets::tops(),
         removals::tops(),
@@ -170,6 +186,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         games::bottoms(),
         later::bottoms(),
         pages::bottoms(),
+        platforms::bottoms(),
         questions::bottoms(),
         sheets::bottoms(),
         removals::bottoms(),

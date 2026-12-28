@@ -75,6 +75,7 @@ const ALLOWED: [Allowed; 40] = [
             "store-games-search-*",
             "store-games-later-card*",
             "store-games-later-panel-empty",
+            "store-retro-*",
         ],
         Screen::Bottom,
         (-400, 142, 700, 20),

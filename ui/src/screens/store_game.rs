@@ -1,7 +1,8 @@
 //! The selected game's card.
 
 use super::card::panel;
-use super::measure::{INSET_LEFT, INSET_RIGHT, TEXT_GAP};
+use super::ink;
+use super::measure::{INSET_LEFT, INSET_RIGHT, MARK_SIDE, TEXT_GAP, TIGHT_GAP};
 use super::pill::TAG_HEIGHT;
 use super::store_card::{ABOUT_LINE, ABOUT_TOPS, BoxRow, CARD, LEFT_END, ROW_TOPS, boxed, maker, status, tags};
 use super::writing::{middle_baseline, put};
@@ -40,12 +41,14 @@ fn standing(canvas: &mut Canvas, game: &GameDetail) {
     }
 }
 
-/// Languages and platform, in two columns.
+/// Languages or collection, and platform, in two columns.
 fn about(canvas: &mut Canvas, game: &GameDetail) {
-    let rows = [
-        (canvas.label(Label::FactLanguages), game.languages.as_str()),
-        (canvas.label(Label::FactPlatform), game.platform.as_str()),
-    ];
+    let first = if !game.languages.is_empty() || game.collection.is_empty() {
+        (canvas.label(Label::FactLanguages), game.languages.as_str())
+    } else {
+        (canvas.label(Label::FactCollection), game.collection.as_str())
+    };
+    let rows = [first, (canvas.label(Label::FactPlatform), game.platform.as_str())];
     let widest = rows.iter().map(|(label, _)| Text::Caption.width(label)).max().unwrap_or_default();
     let left = INSET_LEFT + widest + TEXT_GAP;
     for ((label, value), top) in rows.into_iter().zip(ABOUT_TOPS).filter(|((_, value), _)| !value.is_empty()) {
@@ -55,11 +58,29 @@ fn about(canvas: &mut Canvas, game: &GameDetail) {
     }
 }
 
+/// Game kind, or critic rating beside quiet popularity note.
+fn kind_or_rating(canvas: &mut Canvas, game: &GameDetail) {
+    let y = ROW_TOPS[1];
+    let mut left = INSET_LEFT;
+    if !game.rating.is_empty() {
+        ink::icon(canvas, ink::STAR, left, y + (TAG_HEIGHT - MARK_SIDE) / 2, MARK_SIDE, canvas.palette.text);
+        left += MARK_SIDE + TIGHT_GAP;
+        let base = middle_baseline(Text::Value, y, TAG_HEIGHT);
+        left = put(canvas, Text::Value, left, base, LEFT_END - left, &game.rating);
+        if !game.kind.is_empty() && left + TEXT_GAP < LEFT_END {
+            let note_base = middle_baseline(Text::Caption, y, TAG_HEIGHT);
+            put(canvas, Text::Caption, left + TEXT_GAP, note_base, LEFT_END - left - TEXT_GAP, &game.kind);
+        }
+        return;
+    }
+    let base = middle_baseline(Text::Value, y, TAG_HEIGHT);
+    put(canvas, Text::Value, left, base, LEFT_END - left, &game.kind);
+}
+
 pub(super) fn draw(canvas: &mut Canvas, game: &GameDetail) {
     panel(canvas, CARD);
     maker(canvas, INSET_LEFT, &game.publisher);
-    let base = middle_baseline(Text::Value, ROW_TOPS[1], TAG_HEIGHT);
-    put(canvas, Text::Value, INSET_LEFT, base, LEFT_END - INSET_LEFT, &game.kind);
+    kind_or_rating(canvas, game);
     tags(canvas, (INSET_LEFT, 2), &game.tags);
     release(canvas, game);
     standing(canvas, game);
