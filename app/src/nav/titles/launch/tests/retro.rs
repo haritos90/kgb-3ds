@@ -119,7 +119,7 @@ fn the_card_names_the_system_and_neither_code_nor_save() {
     let (_, bottom) = with_core.screens();
     let ui::model::Bottom::TitlePanel(panel) = bottom.body else { panic!("not the title card") };
     let item = panel.item.unwrap();
-    assert_eq!(cell(&item, ui::model::Attribute::Via), text("FCeumm Libretro", ui::model::Tone::Plain));
+    assert_eq!(cell(&item, ui::model::Attribute::Via), text("FCeumm", ui::model::Tone::Plain));
 }
 
 #[test]
