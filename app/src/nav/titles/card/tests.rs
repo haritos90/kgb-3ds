@@ -74,7 +74,7 @@ fn card_in(titles: Vec<Title>, gba: Option<GbaMode>) -> TitleDetail {
 /// The card by the games table's `facts`.
 fn card_by(facts: &Facts, titles: Vec<Title>, look: &Look, gba: Option<GbaMode>) -> TitleDetail {
     let family = &families(titles, facts)[0];
-    title_detail(title_offer(family, look, &News::default(), None, gba), family, look, DateFormat::default())
+    title_detail(title_offer(family, look, &News::default(), None, gba, None), family, look, DateFormat::default())
 }
 
 fn value(detail: &TitleDetail, attribute: Attribute) -> CellValue {
@@ -245,10 +245,10 @@ fn without_a_table_each_card_leaves_out_what_it_does_not_know() {
 #[test]
 fn a_column_takes_the_widest_value_of_its_types_list() {
     let date = DateFormat::default();
-    assert_eq!(widest(CardType::Game, Attribute::Form, date), language::string(Label::FormTitleSd));
-    assert_eq!(widest(CardType::Homebrew, Attribute::Via, date), language::string(Label::ViaHbLauncher));
-    assert_eq!(widest(CardType::Ds, Attribute::Type, date), language::string(Label::TitleTypeHomebrew));
-    assert_eq!(widest(CardType::Gba, Attribute::Encryption, date), language::string(Label::EncryptionSeed));
+    assert_eq!(layout::widest(CardType::Game, Attribute::Form, date), language::string(Label::FormTitleSd));
+    assert_eq!(layout::widest(CardType::Homebrew, Attribute::Via, date), language::string(Label::ViaHbLauncher));
+    assert_eq!(layout::widest(CardType::Ds, Attribute::Type, date), language::string(Label::TitleTypeHomebrew));
+    assert_eq!(layout::widest(CardType::Gba, Attribute::Encryption, date), language::string(Label::EncryptionSeed));
 }
 
 /// The console records play for titles alone.
@@ -365,4 +365,92 @@ fn a_retro_game_card_shows_its_core_or_a_dash_and_emulated() {
     let core = Installed { id: GEARBOY, media: Media::Sd, version: 0, product: "" };
     bench.relist_without_nand(&[core]);
     assert_eq!(value(&card(&bench), Attribute::Via), plain("Gearboy"));
+}
+
+#[test]
+fn retro_gba_and_red_viper_home_icons_show_their_true_system_and_runner() {
+    use server::platform::{CoreInfo, CoreMode, Runner};
+    let icon_title = |product: &str, starts: Starts| Title {
+        product: product.into(),
+        starts: Some(Arc::new(starts)),
+        ..title(0x0004_0000_0931_0100, Media::Sd)
+    };
+    let gbc = icon_title(
+        "CTR-H-GB9AC3",
+        Starts {
+            path: "/roms/gb/Pocket Lantern.gbc".into(),
+            is_there: Some(true),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(2), mode: CoreMode::Own }),
+            ..Starts::default()
+        },
+    );
+    let gbc_card = card_of(vec![gbc]);
+    assert_eq!(gbc_card.card, CardType::Older);
+    assert_eq!(value(&gbc_card, Attribute::Type), words(Label::SystemGbc, Tone::Plain));
+    assert_eq!(value(&gbc_card, Attribute::Form), words(Label::FormTitleSd, Tone::Plain));
+    assert_eq!(value(&gbc_card, Attribute::Via), plain("Gambatte Libretro"));
+    assert_eq!(value(&gbc_card, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
+
+    let snes = icon_title(
+        "CTR-H-SNES01",
+        Starts {
+            path: "/roms/snes/Sky Racer.sfc".into(),
+            is_there: Some(true),
+            runner: Runner::Core(CoreInfo { key: "snes9x2010".into(), version: None, mode: CoreMode::Shared }),
+            ..Starts::default()
+        },
+    );
+    let snes_card = card_of(vec![snes]);
+    assert_eq!(snes_card.card, CardType::Older);
+    assert_eq!(value(&snes_card, Attribute::Type), words(Label::SystemSnes, Tone::Plain));
+    assert_eq!(value(&snes_card, Attribute::Via), plain("Snes9x 2010"));
+    assert_eq!(value(&snes_card, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
+
+    let vb = icon_title("CTR-P-CTAP", Starts { runner: Runner::RedViper, ..Starts::default() });
+    let vb_card = card_of(vec![vb]);
+    assert_eq!(vb_card.card, CardType::Older);
+    assert_eq!(value(&vb_card, Attribute::Type), words(Label::SystemVb, Tone::Plain));
+    assert_eq!(value(&vb_card, Attribute::Via), words(Label::ViaRedViper, Tone::Plain));
+    assert_eq!(value(&vb_card, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
+    assert_eq!(vb_card.state, None);
+
+    let gba_core = icon_title(
+        "CTR-H-GBA001",
+        Starts {
+            path: "/gba/Green Gem.gba".into(),
+            is_there: Some(true),
+            runner: Runner::Core(CoreInfo { key: "mgba".into(), version: Some(1), mode: CoreMode::Own }),
+            ..Starts::default()
+        },
+    );
+    let gba_card = card_of(vec![gba_core]);
+    assert_eq!(gba_card.card, CardType::Gba);
+    assert_eq!(value(&gba_card, Attribute::Type), words(Label::TitleTypeGbaGame, Tone::Plain));
+    assert_eq!(value(&gba_card, Attribute::Via), plain("mGBA Libretro"));
+    assert_eq!(value(&gba_card, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
+
+    let unmarked_gba = icon_title(
+        "CTR-H-GBA002",
+        Starts { path: "/gba/Green Gem.gba".into(), is_there: Some(true), ..Starts::default() },
+    );
+    let bare_gba = card_of(vec![unmarked_gba]);
+    assert_eq!(bare_gba.card, CardType::Gba);
+    assert_eq!((value(&bare_gba, Attribute::Via), value(&bare_gba, Attribute::Runs)), (dash(), dash()));
+
+    // Unmarked GB icon uses an installed core when present.
+    const GAMBATTE: u64 = 0x0004_0000_0BAC_0100;
+    let bench = Bench::on_console("card-unmarked-gb", &answered(), Fake::new());
+    let gb = icon_title(
+        "CTR-H-GB0001",
+        Starts { path: "/roms/gb/Pocket Lantern.gb".into(), is_there: Some(true), ..Starts::default() },
+    );
+    let family = &families(vec![gb], &Facts::default())[0];
+    let frame = Frame::new(&bench.app, &bench.view);
+    let bare_gb = bench.nav.titles.family_card(&frame, family, &News::default(), Recorded::default());
+    assert_eq!(value(&bare_gb, Attribute::Type), words(Label::SystemGb, Tone::Plain));
+    assert_eq!(value(&bare_gb, Attribute::Via), dash());
+    assert_eq!(value(&bare_gb, Attribute::Runs), words(Label::RunsEmulated, Tone::Plain));
+    installed(&bench, &[GAMBATTE]);
+    let paired_gb = bench.nav.titles.family_card(&frame, family, &News::default(), Recorded::default());
+    assert_eq!(value(&paired_gb, Attribute::Via), plain("Gambatte Libretro"));
 }

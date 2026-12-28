@@ -3,8 +3,9 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
+use super::forwarder::{self, Target};
 use super::homebrew::{self, HomebrewFile};
-use super::{Family, claimed, forwarder};
+use super::{Family, claimed};
 use crate::catalog::Class;
 use crate::config::Sorted;
 use crate::config::{Filter, Order, SortKey};
@@ -46,8 +47,15 @@ impl Section {
     }
 
     fn of_family(family: &Family) -> Section {
+        if let Some(starts) = family.starts() {
+            return match forwarder::target(starts) {
+                Target::Ds => Section::DsGames,
+                Target::Gba => Section::GbaGames,
+                Target::Retro(_) | Target::RetroOther => Section::RetroGames,
+            };
+        }
         match family.class {
-            Class::Game if family.kind() == Kind::DsiWare || family.starts().is_some() => Section::DsGames,
+            Class::Game if family.kind() == Kind::DsiWare => Section::DsGames,
             Class::Game => Section::Games,
             Class::System => Section::System,
             Class::Homebrew => Section::Homebrew,

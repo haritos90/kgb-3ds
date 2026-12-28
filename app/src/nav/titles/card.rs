@@ -1,14 +1,18 @@
 //! The card's table: each attribute as read, else the dash.
 
+mod layout;
+
 use server::catalog::{self, Class, Platform, Store};
 use server::firm::agb::GbaMode;
 use server::games::Fact;
 use server::homebrew::Release;
 use server::homebrew::standing::Standing;
-use server::platform::{Items, Media, Title};
+use server::platform::{Items, Media, Runner, Starts, Title};
+use server::retroarch::Core;
 use server::time::{self, DateFormat};
 use server::title_id::{self, Kind};
 use server::titles::Family;
+use server::titles::forwarder::{self, Target};
 use server::titles::ready::Readiness;
 use server::titles::rows::News;
 use server::titles::title_type::{self, TitleType};
@@ -22,14 +26,6 @@ use super::release::Recorded;
 use super::{State, facts, release};
 use crate::language;
 use crate::nav::Frame;
-
-/// The widest version, code and counts a cell takes.
-const WIDEST_VERSION: &str = "63.63.15";
-const WIDEST_CODE: &str = "WWWW";
-const WIDEST_COUNT: u64 = 99;
-const WIDEST_HOURS: u64 = 9999;
-const WIDEST_MINUTES: &str = "59";
-const WIDEST_LAUNCHES: u64 = 99_999;
 
 /// The dash: the app has not read this.
 pub(super) fn dash() -> CellValue {
@@ -130,9 +126,9 @@ impl Offer {
         let shown = Attribute::ALL.into_iter().filter(|attribute| self.card.shows(*attribute));
         let cell = |attribute| TableCell {
             attribute,
-            label: language::string(label(attribute)),
+            label: language::string(layout::label(attribute)),
             value: self.value(attribute),
-            widest: widest(self.card, attribute, date),
+            widest: layout::widest(self.card, attribute, date),
             letter: self.letter(attribute),
         };
         shown.map(cell).collect()
@@ -149,101 +145,6 @@ impl Offer {
             cells: self.cells(date),
         }
     }
-}
-
-/// The label of each attribute.
-pub(super) fn label(attribute: Attribute) -> Label {
-    match attribute {
-        Attribute::Type => Label::FactType,
-        Attribute::Form => Label::CardForm,
-        Attribute::Via => Label::CardVia,
-        Attribute::Runs => Label::CardRuns,
-        Attribute::Base => Label::FilesPartBase,
-        Attribute::Update => Label::FilesPartUpdate,
-        Attribute::Dlc => Label::FilesPartDlc,
-        Attribute::Publisher => Label::FactPublisher,
-        Attribute::Code => Label::ReleaseCode,
-        Attribute::Version => Label::FactVersion,
-        Attribute::Latest => Label::ReleaseLatest,
-        Attribute::PlayTime => Label::FactPlayTime,
-        Attribute::ScreenTime => Label::FactScreenTime,
-        Attribute::Launches => Label::FactLaunches,
-        Attribute::Last => Label::FactLast,
-        Attribute::Encryption => Label::CardEncryption,
-    }
-}
-
-/// The types each card names.
-fn types(card: CardType) -> &'static [Label] {
-    match card {
-        CardType::Game => &[Label::TitleTypeGame, Label::TitleTypeDemo, Label::TitleTypeUpdate, Label::TitleTypeDlc],
-        CardType::Homebrew => &[Label::TitleTypeHomebrew],
-        CardType::System => &[Label::TitleTypeSystem],
-        CardType::Ds => &[Label::TitleTypeDsGame, Label::TitleTypeDsiware, Label::TitleTypeHomebrew],
-        CardType::Gba => &[Label::TitleTypeGbaGame],
-        CardType::Older => &[
-            Label::PlatformNes,
-            Label::PlatformSuperNes,
-            Label::PlatformGameBoy,
-            Label::PlatformGameBoyColor,
-            Label::PlatformGameGear,
-            Label::PlatformPcEngine,
-            Label::TitleTypeVirtualConsole,
-            Label::TitleTypeRetroGame,
-        ],
-    }
-}
-
-/// The forms each card names: installed titles, then files.
-fn forms(card: CardType) -> Vec<String> {
-    let titles = [Label::FormTitleSd, Label::FormTitleNand].map(language::string);
-    let (cards, files): (&[Label], &[Label]) = match card {
-        CardType::Game => (&[Label::StorageGameCard], &[]),
-        CardType::Homebrew => (&[], &[Label::FormFile, Label::FormFirm]),
-        CardType::Ds => (&[], &[Label::FormNds, Label::FormDsi]),
-        CardType::Gba => (&[], &[Label::FormGba]),
-        CardType::System | CardType::Older => (&[], &[]),
-    };
-    let files = files.iter().map(|form| file_form(*form));
-    titles.into_iter().chain(cards.iter().map(|card| language::string(*card))).chain(files).collect()
-}
-
-/// The programs each card names under Via.
-fn vias(card: CardType) -> &'static [Label] {
-    match card {
-        CardType::Homebrew => &[Label::FlagHomeMenu, Label::ViaHbLauncher, Label::ViaLuma, Label::ViaDsMode],
-        CardType::Ds => &[Label::ViaDsMode, Label::ViaNdsBootstrap, Label::ViaTwlMenu],
-        CardType::Gba => &[Label::ViaGbaMode, Label::ViaOpenAgbFirm],
-        CardType::Older => &[Label::TitleTypeVirtualConsole],
-        CardType::Game | CardType::System => &[],
-    }
-}
-
-/// The widest value `card` shows for `attribute`; columns hold still.
-fn widest(card: CardType, attribute: Attribute, date: DateFormat) -> String {
-    let said = |labels: &[Label]| labels.iter().map(|label| language::string(*label)).collect::<Vec<_>>();
-    let count = |n: u64| language::count(n);
-    let texts = match attribute {
-        Attribute::Type => said(types(card)),
-        Attribute::Form => forms(card),
-        Attribute::Via => said(vias(card)),
-        Attribute::Runs => said(&[Label::RunsNative, Label::RunsEmulated]),
-        Attribute::Base => said(&[Label::ValueNotInstalled]),
-        Attribute::Update | Attribute::Version | Attribute::Latest => vec![WIDEST_VERSION.to_string()],
-        Attribute::Dlc => {
-            let total = format!("{}/{}", count(WIDEST_COUNT), count(WIDEST_COUNT));
-            vec![catalog::dlc_status(total, 0, Some(1), |_| true)]
-        }
-        Attribute::Code => vec![WIDEST_CODE.to_string()],
-        Attribute::PlayTime | Attribute::ScreenTime => {
-            vec![language::fill(Label::PlayedHours, &[&count(WIDEST_HOURS), WIDEST_MINUTES])]
-        }
-        Attribute::Launches => vec![count(WIDEST_LAUNCHES)],
-        Attribute::Last => time::each_month().map(|day| language::date(day, date)).collect(),
-        Attribute::Encryption => said(&[Label::EncryptionDecrypted, Label::EncryptionEncrypted, Label::EncryptionSeed]),
-        Attribute::Publisher => Vec::new(),
-    };
-    screens::card_widest(texts)
 }
 
 /// A tick; "Not installed" for parts without the game.
@@ -297,8 +198,7 @@ fn dlc_value(family: &Family, state: Part) -> CellValue {
 /// The card of a title's type.
 fn card_type(family: &Family, title_type: TitleType, platform: Option<Platform>) -> CardType {
     match title_type {
-        _ if family.starts().is_some() => CardType::Ds,
-        _ if family.class == Class::Homebrew => CardType::Homebrew,
+        _ if family.class == Class::Homebrew && family.starts().is_none() => CardType::Homebrew,
         TitleType::System => CardType::System,
         TitleType::DsiWare | TitleType::DsGame => CardType::Ds,
         TitleType::VirtualConsole if platform == Some(Platform::GameBoyAdvance) => CardType::Gba,
@@ -311,8 +211,15 @@ fn card_type(family: &Family, title_type: TitleType, platform: Option<Platform>)
 
 /// What the title is, as its card names it.
 fn type_label(family: &Family, card: CardType, title_type: TitleType, platform: Option<Platform>) -> Label {
+    if let Some(starts) = family.starts() {
+        return match forwarder::target(starts) {
+            Target::Ds => Label::TitleTypeDsGame,
+            Target::Gba => Label::TitleTypeGbaGame,
+            Target::Retro(system) => system.name(),
+            Target::RetroOther => Label::TitleTypeRetroGame,
+        };
+    }
     match (card, title_type) {
-        _ if family.starts().is_some() => Label::TitleTypeDsGame,
         (CardType::Homebrew, _) => Label::TitleTypeHomebrew,
         (CardType::Gba, _) => Label::TitleTypeGbaGame,
         (CardType::Older, _) => platform.and_then(facts::system_label).unwrap_or(Label::TitleTypeVirtualConsole),
@@ -330,23 +237,53 @@ fn title_form(family: &Family) -> Option<Label> {
     })
 }
 
+/// What starts a forwarder or icon, if read or installed.
+fn starts_via(starts: &Starts, installed: Option<&str>) -> CellValue {
+    match &starts.runner {
+        Runner::RedViper => said(Label::ViaRedViper),
+        Runner::Core(info) => plain(Core::by_key(&info.key).map_or(info.key.as_str(), |core| core.name)),
+        Runner::Card => match forwarder::target(starts) {
+            Target::Ds => said(Label::ViaNdsBootstrap),
+            Target::Retro(_) => installed.map_or_else(dash, plain),
+            Target::Gba | Target::RetroOther => dash(),
+        },
+    }
+}
+
 /// What starts the title, where the title or Luma3DS tells.
-fn title_via(family: &Family, card: CardType, platform: Option<Platform>, gba: Option<GbaMode>) -> Option<Label> {
+fn title_via(
+    family: &Family,
+    card: CardType,
+    platform: Option<Platform>,
+    gba: Option<GbaMode>,
+    installed: Option<&str>,
+) -> CellValue {
+    if let Some(starts) = family.starts() {
+        return starts_via(starts, installed);
+    }
     match card {
-        CardType::Ds if family.starts().is_some() => Some(Label::ViaNdsBootstrap),
-        CardType::Ds | CardType::Homebrew if family.kind() == Kind::DsiWare => Some(Label::ViaDsMode),
-        CardType::Homebrew => Some(Label::FlagHomeMenu),
-        CardType::Older => platform.map(|_| Label::TitleTypeVirtualConsole),
-        CardType::Gba => gba.map(|mode| match mode {
-            GbaMode::Nintendo => Label::ViaGbaMode,
-            GbaMode::OpenAgbFirm => Label::ViaOpenAgbFirm,
+        CardType::Ds | CardType::Homebrew if family.kind() == Kind::DsiWare => said(Label::ViaDsMode),
+        CardType::Homebrew => said(Label::FlagHomeMenu),
+        CardType::Older => platform.map_or_else(dash, |_| said(Label::TitleTypeVirtualConsole)),
+        CardType::Gba => gba.map_or_else(dash, |mode| {
+            said(match mode {
+                GbaMode::Nintendo => Label::ViaGbaMode,
+                GbaMode::OpenAgbFirm => Label::ViaOpenAgbFirm,
+            })
         }),
-        CardType::Game | CardType::System | CardType::Ds => None,
+        CardType::Game | CardType::System | CardType::Ds => dash(),
     }
 }
 
 /// Native on DS and GBA hardware, emulated for older systems.
-fn title_runs(card: CardType, platform: Option<Platform>) -> Option<Label> {
+fn title_runs(family: &Family, card: CardType, platform: Option<Platform>) -> Option<Label> {
+    if let Some(starts) = family.starts() {
+        return match forwarder::target(starts) {
+            Target::Ds => Some(Label::RunsNative),
+            Target::Retro(_) | Target::RetroOther => Some(Label::RunsEmulated),
+            Target::Gba => matches!(starts.runner, Runner::Core(_)).then_some(Label::RunsEmulated),
+        };
+    }
     match card {
         CardType::Ds | CardType::Gba => Some(Label::RunsNative),
         CardType::Older => platform.map(|_| Label::RunsEmulated),
@@ -383,7 +320,14 @@ fn publisher(look: &Look, family: &Family) -> CellValue {
 }
 
 /// What the listing, tables and SD card tell; play aside.
-fn title_offer(family: &Family, look: &Look, news: &News, release: Option<&Release>, gba: Option<GbaMode>) -> Offer {
+fn title_offer(
+    family: &Family,
+    look: &Look,
+    news: &News,
+    release: Option<&Release>,
+    gba: Option<GbaMode>,
+    installed: Option<&str>,
+) -> Offer {
     let title_type = TitleType::of(family, news.release.is_some());
     let platform = family.table.as_ref().and_then(|row| row.store.platform);
     let card = card_type(family, title_type, platform);
@@ -396,8 +340,8 @@ fn title_offer(family: &Family, look: &Look, news: &News, release: Option<&Relea
     Offer::new(card)
         .said(Attribute::Type, Some(type_label(family, card, title_type, platform)))
         .said(Attribute::Form, title_form(family))
-        .said(Attribute::Via, title_via(family, card, platform, gba))
-        .said(Attribute::Runs, title_runs(card, platform))
+        .with(Attribute::Via, title_via(family, card, platform, gba, installed))
+        .said(Attribute::Runs, title_runs(family, card, platform))
         .parts(family)
         .with(Attribute::Publisher, publisher(look, family))
         .with(Attribute::Code, plain(code))
@@ -443,7 +387,15 @@ impl State {
         let is_ahead = self.played.is_last_ahead(game, time::now());
         let last = if is_ahead { CellValue::Text(last, Tone::Warn) } else { plain(last) };
         let release = self.release(news);
-        let offer = title_offer(family, look, news, release, self.cached.gba_mode)
+        let installed = family.starts().filter(|starts| matches!(starts.runner, Runner::Card)).and_then(|starts| {
+            let Target::Retro(system) = forwarder::target(starts) else { return None };
+            frame
+                .app
+                .plat
+                .with_known_titles_now(|titles, _| system.installed(titles, &starts.path).map(|(core, _)| core.name))
+                .flatten()
+        });
+        let offer = title_offer(family, look, news, release, self.cached.gba_mode, installed)
             .recorded(record)
             .with(Attribute::PlayTime, plain(time.clone()))
             .with(Attribute::ScreenTime, plain(time))

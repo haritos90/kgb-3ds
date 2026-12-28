@@ -2,7 +2,9 @@
 
 use server::file_type::{self, Action, Destination, FileType, Install, Kind, Name};
 use server::music;
+use server::paths;
 use server::platform::Entry;
+use server::retroarch::System;
 use server::state::{Subject, Transfer};
 use ui::Label;
 use ui::model::FileKind;
@@ -22,6 +24,12 @@ pub fn is_homebrew(name: &str) -> bool {
 /// A DS game or tool, which TWiLight Menu++ may start.
 pub fn is_ds_game(name: &str) -> bool {
     file_type::destination(name) == Some(Destination::DsSoftware)
+}
+
+/// A game file that a HOME Menu icon may start.
+pub fn is_game_file(path: &str) -> bool {
+    let name = paths::name(path);
+    is_ds_game(name) || file_type::destination(name) == Some(Destination::GbaGame) || System::of(path).is_some()
 }
 
 /// A playable audio file supported by the Music player.

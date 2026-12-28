@@ -1,11 +1,12 @@
 //! What a title is: game, DSiWare, homebrew and more.
 
+use super::forwarder::{self, Target};
 use super::{Family, rows};
 use crate::catalog::{Class, Listed};
 use crate::games::Facts;
 use crate::homebrew::known::TWILIGHT_TITLE;
 use crate::homebrew::{Release, standing};
-use crate::platform::Media;
+use crate::platform::{Media, Starts};
 use crate::roms::{Rom, RomKind};
 use crate::title_id::{self, DEMO, DLC, DSIWARE, Kind, SYSTEM, UPDATE};
 use crate::version::Version;
@@ -50,9 +51,19 @@ impl TitleType {
             _ if alone == Some(Kind::Update) => TitleType::Update,
             _ if alone == Some(Kind::Dlc) => TitleType::Dlc,
             _ if title_id::is_system(family.id) => TitleType::System,
+            _ if let Some(starts) = family.starts() => Self::of_starts(starts),
             DSIWARE => TitleType::DsiWare,
             DEMO => TitleType::Demo,
             _ => Self::of_application(family, is_released),
+        }
+    }
+
+    /// A forwarder's or icon's game type.
+    fn of_starts(starts: &Starts) -> TitleType {
+        match forwarder::target(starts) {
+            Target::Ds => TitleType::DsGame,
+            Target::Gba => TitleType::GbaGame,
+            Target::Retro(_) | Target::RetroOther => TitleType::RetroGame,
         }
     }
 
@@ -224,5 +235,28 @@ mod tests {
             assert!(is_homebrew_code(code), "{code}");
         }
         assert!(!is_homebrew_code(""));
+    }
+
+    #[test]
+    fn forwarders_and_icons_classify_by_their_target_system() {
+        use crate::platform::{CoreInfo, CoreMode, Runner, Starts};
+        let with = |product: &str, starts: Starts| {
+            let icon =
+                Title { starts: Some(std::sync::Arc::new(starts)), ..title(0x0004_0000_0931_0000, Media::Sd, product) };
+            let family = listed(vec![icon], &Facts::default()).remove(0);
+            (family.class, TitleType::of(&family, false))
+        };
+        let gbc = Starts {
+            path: "/roms/gb/Pocket Lantern.gbc".into(),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(1), mode: CoreMode::Own }),
+            ..Starts::default()
+        };
+        let gba = Starts { path: "/gba/Green Gem.gba".into(), ..Starts::default() };
+        let ds = Starts { path: "/roms/nds/Star Racer.nds".into(), ..Starts::default() };
+        let vb = Starts { runner: Runner::RedViper, ..Starts::default() };
+        assert_eq!(with("CTR-H-GB9AC3", gbc), (Class::Game, TitleType::RetroGame));
+        assert_eq!(with("CTR-H-GBA001", gba), (Class::Game, TitleType::GbaGame));
+        assert_eq!(with("CTR-H-NDS001", ds), (Class::Game, TitleType::DsGame));
+        assert_eq!(with("CTR-P-CTAP", vb), (Class::Game, TitleType::RetroGame));
     }
 }

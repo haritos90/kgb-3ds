@@ -34,6 +34,11 @@ pub struct Core {
 }
 
 impl Core {
+    /// The core named `key` in the table, if listed.
+    pub fn by_key(key: &str) -> Option<Core> {
+        System::ALL.into_iter().flat_map(System::cores).copied().find(|core| core.key == key)
+    }
+
     pub fn title_id(self) -> u64 {
         title_id::with_high(u64::from(self.unique) << UNIQUE_SHIFT, GAME)
     }

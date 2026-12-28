@@ -88,6 +88,11 @@ fn an_icon_shows_its_game_file_second_and_both_rows_refuse_once_it_is_gone() {
     assert!(
         !super::rows_of(Listed::Title { family: Arc::new(icon(true)), news: News::default() }).contains(&Row::GameFile)
     );
+    let bundled = Starts { runner: server::platform::Runner::RedViper, ..Starts::default() };
+    let vb = Title { id: ICON, media: Some(Media::Sd), size: 1, starts: Some(Arc::new(bundled)), ..Title::default() };
+    let vb_family = Family { id: ICON, name: "Star Volley".into(), base: Some(vb), ..Family::default() };
+    let vb_rows = super::rows_of(Listed::Title { family: Arc::new(vb_family), news: News::default() });
+    assert!(!vb_rows.contains(&Row::ShowInFiles) && !vb_rows.contains(&Row::GameFile));
 }
 
 #[test]

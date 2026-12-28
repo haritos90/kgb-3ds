@@ -2,7 +2,7 @@
 
 use server::ds::twilight;
 use server::homebrew::standing::Standing;
-use server::platform::Media;
+use server::platform::{Media, Starts};
 use server::retroarch;
 use server::storage::saves::keeps_save;
 use server::title_id;
@@ -131,8 +131,8 @@ impl State {
         // An icon shows its game file, and its loss.
         let game: &[Row] = match self.current().and_then(Family::starts) {
             Some(starts) if starts.is_there == Some(false) => &[Row::ShowInFiles, Row::GameFile],
-            Some(_) => &[Row::ShowInFiles],
-            None => &[],
+            Some(starts) if starts.card_path().is_some() => &[Row::ShowInFiles],
+            _ => &[],
         };
         launch.iter().chain(listed).chain(game).chain(rest).copied().collect()
     }
@@ -169,7 +169,7 @@ impl State {
 
     /// Show in Files opens the file, or an icon's game.
     fn shown_file(&self) -> Option<String> {
-        let game = || self.current().and_then(Family::starts).map(|starts| starts.path.clone());
+        let game = || self.current().and_then(Family::starts).and_then(Starts::card_path).map(str::to_string);
         self.current_path().map(str::to_string).or_else(game)
     }
 

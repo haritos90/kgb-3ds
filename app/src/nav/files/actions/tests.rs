@@ -249,9 +249,11 @@ fn a_rename_warns_of_a_listed_icon_while_system_memory_will_not_list() {
 
 #[test]
 fn icons_are_counted_once_the_title_list_is_read() {
-    let mut bench = files("ask-delete-icons", &["Kart.nds", "a.txt"]);
+    let mut bench = files("ask-delete-icons", &["Kart.nds", "Lantern.gbc", "a.txt"]);
     let unread = line("HOME Menu icons not checked yet", Tone::Muted);
     assert!(!asked(&mut bench, &["a.txt"]).contains(&unread), "no icon starts a text");
+    bench.press(Key::B);
+    assert!(asked(&mut bench, &["Lantern.gbc"]).contains(&unread));
     bench.press(Key::B);
     assert!(asked(&mut bench, &["Kart.nds"]).contains(&unread));
     bench.list_titles([], Media::Sd);

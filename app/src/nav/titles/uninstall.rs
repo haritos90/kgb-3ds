@@ -406,8 +406,7 @@ impl State {
         let sheet = match self.current_row() {
             Some(Row::Title { family, .. }) => Sheet::new(family, own_id(app), icon, self.mods.kept(family.id, app)),
             Some(Row::Rom { rom, .. }) => {
-                let known = (!kinds::is_ds_game(&rom.path)).then_some(0);
-                let icons = nand::icons_now(app, std::slice::from_ref(&rom.path)).or(known);
+                let icons = nand::icons_now(app, std::slice::from_ref(&rom.path));
                 Some(Sheet::of_rom(rom, icon, icons, frame.undo_room()))
             }
             Some(Row::File { file, .. }) => {
@@ -454,7 +453,7 @@ impl State {
             let others = apps.zip(app).map_or_default(|(apps, app)| apps.paths_beside(&app.name));
             let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &file.path, app, &others, noted);
             let paths: Vec<String> = taken.listed.iter().map(|file| file.path.clone()).collect();
-            let may_start = paths.iter().any(|path| kinds::is_ds_game(path));
+            let may_start = paths.iter().any(|path| kinds::is_game_file(path));
             let icons = if may_start { nand::icons_read(plat.as_ref(), &paths) } else { Some(0) };
             // The app's name stands for all its files.
             let named = listed_by.filter(|_| !taken.listed.is_empty());

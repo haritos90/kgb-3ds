@@ -13,6 +13,7 @@ use server::time::{self, DateFormat, TimeFormat};
 use server::title_id::Kind;
 use server::title_id::Slot;
 use server::titles::contents::Contents;
+use server::titles::forwarder::{self, Target};
 use server::titles::homebrew::{self, HomebrewFile};
 use server::titles::rows::{News, Row, RowId};
 use server::titles::title_type::{self, TitleType};
@@ -316,8 +317,12 @@ impl State {
             Kind::DsiWare => facts::banner_settings(product),
             _ => facts::settings(details, product),
         };
-        let starts = family.starts().map(panel::starts_fact);
-        let title = facts::names(details).into_iter().chain(ids).chain(starts).chain(settings);
+        let system = family.starts().and_then(|starts| match forwarder::target(starts) {
+            Target::Retro(system) => Some(fact(Label::FactSystem, language::string(system.name()))),
+            Target::Ds | Target::Gba | Target::RetroOther => None,
+        });
+        let starts = family.starts().and_then(panel::starts_fact);
+        let title = facts::names(details).into_iter().chain(ids).chain(system).chain(starts).chain(settings);
         let game = family.base.as_ref().map(|game| game.id);
         let homebrew = if family.class == Class::Homebrew { self.homebrew_facts(frame, news) } else { Vec::new() };
         vec![
@@ -416,5 +421,41 @@ impl State {
         let name = self.current_row().map_or_default(|row| self.shown_name(row));
         let icon = self.card_icon(look).filter(|icon| !icon.is_empty());
         fact_page::bottom(Head { name, detail, icon }, self.properties.offset, self.rows().len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use server::platform::{CoreInfo, CoreMode, Runner, Starts};
+
+    use super::*;
+    use crate::tests::{Bench, Fake, answered};
+
+    #[test]
+    fn retro_and_red_viper_properties_name_their_system_and_card_path() {
+        let bench = Bench::on_console("props-retro-icons", &answered(), Fake::new());
+        let (frame, titles) = (Frame::new(&bench.app, &bench.view), &bench.nav.titles);
+        let facts_of = |starts: Starts| {
+            let base = Title {
+                id: 0x0004_0000_0931_0100,
+                media: Some(Media::Sd),
+                size: 1,
+                starts: Some(Arc::new(starts)),
+                ..Title::default()
+            };
+            let family = Family { id: base.id, name: "Pocket Lantern".into(), base: Some(base), ..Family::default() };
+            titles.family_groups(&frame, &family, &News::default(), None)[0].facts.clone()
+        };
+        let gbc = facts_of(Starts {
+            path: "/roms/gb/Pocket Lantern.gbc".into(),
+            is_there: Some(true),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(1), mode: CoreMode::Own }),
+            ..Starts::default()
+        });
+        assert!(gbc.contains(&fact(Label::FactSystem, language::string(Label::SystemGbc))));
+        assert!(gbc.contains(&fact(Label::FactStarts, "/roms/gb/Pocket Lantern.gbc")));
+        let vb = facts_of(Starts { runner: Runner::RedViper, ..Starts::default() });
+        assert!(vb.contains(&fact(Label::FactSystem, language::string(Label::SystemVb))));
+        assert!(vb.iter().all(|pair| pair.label != language::text(Label::FactStarts)));
     }
 }

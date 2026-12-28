@@ -1033,6 +1033,7 @@ via_nds_bootstrap	LABEL	86	14	nds-bootstrap
 via_gba_mode	LABEL	74	12	GBA mode
 via_open_agb_firm	LABEL	86	14	open_agb_firm
 via_twl_menu	LABEL	74	12	TWLMenu++
+via_red_viper	LABEL	74	12	Red Viper
 runs_native	LABEL	72	11	Native
 runs_emulated	LABEL	72	11	Emulated
 encryption_decrypted	LABEL	72	11	Decrypted

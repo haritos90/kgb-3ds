@@ -352,6 +352,24 @@ fn retro_and_red_viper_titles_cache_runners_and_skip_fake_ds_codes() {
 }
 
 #[test]
+fn target_resolves_systems_from_runner_and_rom_path() {
+    let of = |path: &str, runner: Runner| target(&Starts { path: path.into(), runner, ..Starts::default() });
+    let own = |key: &str| Runner::Core(CoreInfo { key: key.into(), version: Some(1), mode: CoreMode::Own });
+    assert_eq!(of("/roms/nds/Star Racer.nds", Runner::Card), Target::Ds);
+    assert_eq!(of("/gba/Green Gem.gba", Runner::Card), Target::Gba);
+    assert_eq!(of("/gba/Green Gem.gba", own("mgba")), Target::Gba);
+    assert_eq!(of("/roms/gb/Pocket Lantern.gb", own("gambatte")), Target::Retro(System::Gb));
+    assert_eq!(of("/roms/gb/Pocket Lantern.gbc", own("gambatte")), Target::Retro(System::Gbc));
+    assert_eq!(of("/roms/snes/Sky Racer.sfc", own("snes9x2010")), Target::Retro(System::Snes));
+    assert_eq!(of("/custom/Blast.md", Runner::Card), Target::Retro(System::Md));
+    assert_eq!(of("/custom/Pocket.dmg", own("gambatte")), Target::Retro(System::Gb));
+    assert_eq!(of("/custom/Break.bin", own("stella2014")), Target::Retro(System::A26));
+    assert_eq!(of("/roms/psx/Disc.chd", own("pcsx_rearmed")), Target::RetroOther);
+    assert_eq!(of("/custom/Game.bin", Runner::Card), Target::RetroOther);
+    assert_eq!(of("", Runner::RedViper), Target::Retro(System::Vb));
+}
+
+#[test]
 fn a_refused_path_is_logged_once_and_starts_nothing() {
     let root = fresh("refused");
     let console = console_with_forwarders(&root);

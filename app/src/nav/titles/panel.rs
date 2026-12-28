@@ -54,9 +54,10 @@ fn action(binding: Binding, is_primary: bool, is_enabled: bool) -> Action {
 }
 
 /// A forwarder's game; the label says when it is missing.
-pub(super) fn starts_fact(starts: &Starts) -> Pair {
+pub(super) fn starts_fact(starts: &Starts) -> Option<Pair> {
+    let path = starts.card_path()?;
     let label = if starts.is_there == Some(false) { Label::FactGameMissing } else { Label::FactStarts };
-    fact(label, starts.path.clone())
+    Some(fact(label, path))
 }
 
 /// The release day in `date`'s pattern, or unknown.

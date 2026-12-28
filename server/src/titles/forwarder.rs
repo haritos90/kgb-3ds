@@ -14,6 +14,8 @@ use crate::failure::Failure;
 use crate::games::Facts;
 use crate::paths;
 use crate::platform::{CoreInfo, CoreMode, FileRead, Fs, Probed, Runner, Starts, Title};
+use crate::retroarch::System;
+use crate::roms::RomKind;
 use crate::storage::joined::Storages;
 use crate::storage::{Change, RomFs};
 use crate::title_id::{self, Kind};
@@ -243,6 +245,51 @@ pub fn probed(probed: Probed) -> Arc<Starts> {
 /// A forwarder's game, before the card is looked at.
 pub fn starts(path: String) -> Arc<Starts> {
     probed(Probed::card(path))
+}
+
+/// The console system a forwarder's or icon's game belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Ds,
+    Gba,
+    Retro(System),
+    /// A retro core icon whose ending matches no table row.
+    RetroOther,
+}
+
+/// Resolves the system a single-match iterator yields, else none.
+fn unique_system(mut systems: impl Iterator<Item = System>) -> Option<System> {
+    let first = systems.next()?;
+    systems.next().is_none().then_some(first)
+}
+
+/// The target system of `starts`, from runner and ROM path.
+pub fn target(starts: &Starts) -> Target {
+    if matches!(starts.runner, Runner::RedViper) {
+        return Target::Retro(System::Vb);
+    }
+    let name = paths::name(&starts.path);
+    if RomKind::Ds.holds(name) {
+        return Target::Ds;
+    }
+    if RomKind::Gba.holds(name) {
+        return Target::Gba;
+    }
+    if let Some(system) = System::of(&starts.path) {
+        return Target::Retro(system);
+    }
+    if let Runner::Core(info) = &starts.runner {
+        let by_core = |system: &System| system.cores().iter().any(|core| core.key == info.key);
+        let exact = unique_system(System::ALL.into_iter().filter(|sys| by_core(sys) && sys.holds(name)));
+        let only = exact.or_else(|| unique_system(System::ALL.into_iter().filter(by_core)));
+        return only.map_or(Target::RetroOther, Target::Retro);
+    }
+    let mut holding = System::ALL.into_iter().filter(|system| system.holds(name));
+    match (holding.next(), holding.next()) {
+        (Some(system), None) => Target::Retro(system),
+        (Some(_), Some(_)) => Target::RetroOther,
+        (None, _) => Target::Ds,
+    }
 }
 
 /// Whether `game` is `path` or inside it, in any case.

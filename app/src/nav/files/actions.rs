@@ -331,7 +331,7 @@ impl State {
         let is_waiting = measured.is_none() && undone != Undone::of(room, items.clone(), Some(Weight::default()));
         let unweighed =
             is_waiting.then(|| Unweighed { weighing: self.weigh(frame.app, targets, paths.clone()), items, room });
-        let may_start = targets.iter().any(|entry| entry.is_folder || kinds::is_ds_game(&entry.name));
+        let may_start = targets.iter().zip(&paths).any(|(entry, path)| entry.is_folder || kinds::is_game_file(path));
         let icons = nand::icons_now(frame.app, &paths).or((!may_start).then_some(0));
         Ask::Delete { paths, folders, weight, undone, unweighed, icons }
     }

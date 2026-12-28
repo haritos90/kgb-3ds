@@ -346,3 +346,35 @@ fn a_search_that_finds_nothing_leaves_no_section() {
     let kept = narrowed(&sample(Order::default()), Filter::All, |_| false);
     assert!(kept.rows.is_empty() && kept.places.is_empty());
 }
+
+#[test]
+fn ctr_h_forwarders_and_icons_land_in_their_target_game_section() {
+    use crate::platform::{CoreInfo, CoreMode, Probed, Runner};
+    let icon = |id: u64, name: &str, product: &str, probed: Probed| Title {
+        product: product.into(),
+        starts: Some(forwarder::probed(probed)),
+        ..title(id, 4 << 20, name, 1)
+    };
+    let own = |key: &str| Runner::Core(CoreInfo { key: key.into(), version: Some(1), mode: CoreMode::Own });
+    let titles = vec![
+        icon(
+            0x0004_0000_0931_0100,
+            "Pocket Lantern",
+            "CTR-H-GB9AC3",
+            Probed { path: "/roms/gb/Pocket Lantern.gbc".into(), runner: own("gambatte") },
+        ),
+        icon(
+            0x0004_0000_0931_0200,
+            "Star Volley",
+            "CTR-P-CTAP",
+            Probed { path: String::new(), runner: Runner::RedViper },
+        ),
+        icon(0x0004_0000_0931_0300, "Green Gem", "CTR-H-GBA001", Probed::card("/gba/Green Gem.gba".into())),
+        icon(0x0004_0000_0931_0400, "Star Racer", "CTR-H-NDS001", Probed::card("/roms/nds/Star Racer.nds".into())),
+    ];
+    let found = rows(families(titles), Vec::new(), &[], &[], &[], Order::default());
+    let expected =
+        ["DsGames 1", "Star Racer", "GbaGames 1", "Green Gem", "RetroGames 2", "Pocket Lantern", "Star Volley"];
+    assert_eq!(names(&found), expected);
+    assert_eq!(counts(&found), [4, 0, 1, 1, 2, 0, 0]);
+}
