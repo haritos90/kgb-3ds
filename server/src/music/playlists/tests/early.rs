@@ -128,3 +128,29 @@ fn an_early_id_names_no_saved_list_and_nothing_once_loaded() {
     assert_eq!(again.snapshot(), first.snapshot());
     assert_eq!(again.briefs().pop().map(|list| list.id), first.lasting_id(&early));
 }
+
+#[test]
+fn a_refused_or_unchanged_early_edit_leaves_valid_playlists_clean() {
+    let fs = card("playlists-early-clean");
+    let saved = Playlists::default();
+    saved.load(&fs, &state());
+    saved.toggle_favorite("/a.mp3").unwrap();
+    for at in 1..PLAYLISTS_MAX {
+        saved.create(&format!("List {at}"), &[]).unwrap();
+    }
+    saved.flush(&fs, &state()).unwrap();
+
+    // Refused early create leaves the valid saved file clean.
+    let refused = Playlists::default();
+    refused.create("Road", &[]).unwrap();
+    refused.load(&fs, &state());
+    assert_eq!(refused.take_refused(), Some(Refused::Create(PlaylistError::TooManyPlaylists)));
+    assert!(!refused.is_dirty() && !refused.needs_flush());
+
+    // Early edit that already matches disk stays clean too.
+    let noop = Playlists::default();
+    noop.toggle_favorite("/a.mp3").unwrap();
+    noop.load(&fs, &state());
+    assert_eq!(noop.take_refused(), None);
+    assert!(!noop.is_dirty() && !noop.needs_flush());
+}

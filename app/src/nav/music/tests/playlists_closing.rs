@@ -297,3 +297,29 @@ fn playlists_an_open_prompt_is_not_overwritten_by_hold_after_start_wait() {
         bench.app.music.quit();
     }
 }
+
+#[test]
+fn playlists_a_valid_full_file_stays_clean_after_an_early_refusal() {
+    let mut bench = read("music-closing-valid-full");
+    let saved = Playlists::default();
+    saved.load(bench.app.sd.as_ref(), &bench.app.state);
+    for at in 1..64 {
+        saved.create(&format!("List {at}"), &[]).unwrap();
+    }
+    saved.flush(bench.app.sd.as_ref(), &bench.app.state).unwrap();
+    (bench.nav.music.playlists, bench.nav.music.playlist_io) = (Arc::default(), Io::default());
+    let card = SlowFs::new(bench.app.sd.clone());
+    bench.app.sd = card.clone();
+    card.refused.locked().push("create");
+    let held = bench.fake.lane_pause.hold();
+    bench.nav.music.finish_new_playlist(&bench.app, "Road", None, false);
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(!is_leaving(&mut bench));
+    assert_eq!(bench.toast().as_deref(), Some("Not created: no room for another playlist"));
+    assert!(!bench.nav.music.playlists.is_dirty());
+    assert!(start(&mut bench), "second START closes with no spurious save");
+    assert_eq!(bench.toast(), None);
+    bench.app.music.quit();
+}

@@ -411,7 +411,7 @@ impl Playlists {
         if inner.replay(pending, self.max_bytes) || is_damaged {
             inner.note_change();
         } else {
-            inner.revision += 1;
+            (inner.is_dirty, inner.revision) = (false, inner.revision + 1);
         }
         Ok(())
     }
