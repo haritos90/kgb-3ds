@@ -293,3 +293,27 @@ fn cancels_and_never_finishes_sink_on_toctou_write_error_or_mid_stream_stop() {
 
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn progress_callback_tracks_monotonic_bytes_to_total() {
+    let (root, fs) = temp_fs("stream-progress");
+    std::fs::create_dir_all(root.join("roms/gb")).unwrap();
+    std::fs::write(root.join("roms/gb/Starlight Harbor.gb"), b"ROM-BYTES").unwrap();
+
+    let mut kct_file = MemFile(large_kct_bytes(3, 0));
+    let kct = Kct::read_from(&mut kct_file).unwrap();
+    let chain = unsigned_cert_chain();
+    let req = sample_request(0x0004_0000_0F12_3500, InstallMode::Replace, false, &chain);
+    let mock = MockInstalls::default();
+    let seen = std::sync::Mutex::new(Vec::<(u64, u64)>::new());
+    let on_progress = |done: u64, total: u64| seen.lock().unwrap().push((done, total));
+
+    let res = install_wrapped_with_progress(&fs, &mock, &kct, &mut kct_file, &req, &|| false, &on_progress).unwrap();
+    let steps = seen.into_inner().unwrap();
+    assert!(steps.len() >= 2);
+    assert_eq!(steps.first().copied(), Some((0, res.total_bytes)));
+    assert_eq!(steps.last().copied(), Some((res.total_bytes, res.total_bytes)));
+    assert!(steps.windows(2).all(|pair| pair[0].0 <= pair[1].0 && pair[0].1 == pair[1].1));
+
+    std::fs::remove_dir_all(&root).ok();
+}

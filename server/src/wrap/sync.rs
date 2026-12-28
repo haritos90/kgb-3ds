@@ -1,5 +1,6 @@
 //! Verified streaming core manifest and `.kct` template sync.
 
+pub mod jobs;
 mod url;
 mod web;
 
