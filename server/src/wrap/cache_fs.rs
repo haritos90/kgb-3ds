@@ -1,9 +1,14 @@
 //! Traversal-proof SD card cache for core manifests and templates.
 
+mod error;
+mod lock;
+
+use std::sync::{Arc, MutexGuard};
 use std::{fmt, io};
 
 use sha2::{Digest, Sha256};
 
+use super::install::StopCheck;
 use super::kct::is_valid_key;
 use super::manifest::Manifest;
 use crate::card;
@@ -11,6 +16,9 @@ use crate::failure::Failure;
 use crate::paths;
 use crate::platform::Fs;
 use crate::signature;
+pub use error::SyncError;
+pub(super) use error::{io_err, io_fail};
+pub(super) use lock::{CoreGuard, PartAttemptGuard};
 
 /// Default SD card directory storing core manifests and templates.
 pub const DEFAULT_CACHE_ROOT: &str = card::app_path!("/cores");
@@ -32,63 +40,7 @@ const MAX_CORE_KEY_BYTES: usize = 64;
 const KCT_SUFFIX: &str = ".kct";
 const OLD_PART_SUFFIX: &str = ".part";
 const KGB_PART_SUFFIX: &str = concat!(".", lang::app_id!(), "-part");
-
-/// Failure returned by core template cache or sync operations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncError {
-    InvalidPath,
-    InvalidUrl,
-    Cancelled,
-    NeedsNewConsole,
-    CoreMissing,
-    BadSignature,
-    InvalidManifest,
-    Rollback,
-    TooLarge,
-    HashMismatch,
-    KctMismatch,
-    HttpStatus(u32),
-    Network(Failure),
-    Io(Failure),
-}
-
-impl SyncError {
-    /// Maps this sync error to its table-backed `Failure`.
-    pub fn failure(self) -> Failure {
-        match self {
-            SyncError::InvalidPath => Failure::InvalidPath,
-            SyncError::InvalidUrl => Failure::LinkInvalid,
-            SyncError::Cancelled => Failure::Cancelled,
-            SyncError::NeedsNewConsole => Failure::NeedsNewConsole,
-            SyncError::CoreMissing => Failure::CoreMissing,
-            SyncError::BadSignature => Failure::PublishedSignatureWrong,
-            SyncError::InvalidManifest => Failure::PublishedUnreadable,
-            SyncError::Rollback => Failure::ListOlder,
-            SyncError::TooLarge => Failure::ReplyTooLarge,
-            SyncError::HashMismatch => Failure::HashMismatch,
-            SyncError::KctMismatch => Failure::InvalidData,
-            SyncError::HttpStatus(404 | 410) => Failure::SiteMissing,
-            SyncError::HttpStatus(_) => Failure::SiteAnswered,
-            SyncError::Network(fail) | SyncError::Io(fail) => fail,
-        }
-    }
-}
-
-impl fmt::Display for SyncError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.failure().key())
-    }
-}
-
-impl std::error::Error for SyncError {}
-
-pub(super) fn io_err(err: &io::Error) -> SyncError {
-    SyncError::Io(Failure::of_io(err))
-}
-
-pub(super) fn io_fail<T>(res: io::Result<T>) -> Result<T, SyncError> {
-    res.map_err(|err| io_err(&err))
-}
+const KGB_ASIDE_SUFFIX: &str = concat!(".", lang::app_id!(), "-old");
 
 #[inline(never)]
 pub(super) fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
@@ -126,28 +78,47 @@ pub fn is_valid_core_key(core_key: &str) -> bool {
     core_key.len() <= MAX_CORE_KEY_BYTES && is_valid_key(core_key)
 }
 
-fn ends_with_ci(text: &str, suffix: &str) -> bool {
-    let Some(cut) = text.len().checked_sub(suffix.len()) else {
-        return false;
-    };
-    text.get(cut..).is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
+fn is_plain_entry_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0']) && paths::is_valid_name(name)
 }
 
-fn strip_kct_suffix(name: &str) -> Option<&str> {
-    if !ends_with_ci(name, KCT_SUFFIX) {
+fn strip_suffix_ci<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
+    let cut = text.len().checked_sub(suffix.len())?;
+    text.get(cut..).is_some_and(|tail| tail.eq_ignore_ascii_case(suffix)).then(|| &text[..cut])
+}
+
+fn strip_kct_stem(name: &str) -> Option<&str> {
+    let stem = strip_suffix_ci(name, KCT_SUFFIX)?;
+    (!stem.is_empty() && !stem.starts_with('.')).then_some(stem)
+}
+
+enum KctArtifact<'a> {
+    Live(&'a str),
+    Part(&'a str, Option<u64>),
+    Aside(&'a str),
+}
+
+fn parse_kct_artifact(name: &str) -> Option<KctArtifact<'_>> {
+    if let Some(stem) = strip_kct_stem(name) {
+        return Some(KctArtifact::Live(stem));
+    }
+    if let Some(base) = strip_suffix_ci(name, KGB_PART_SUFFIX) {
+        if let Some(stem) = strip_kct_stem(base) {
+            return Some(KctArtifact::Part(stem, None));
+        }
+        let (before, seq_text) = base.rsplit_once('.')?;
+        if !seq_text.is_empty() && seq_text.bytes().all(|byte| byte.is_ascii_digit()) {
+            let seq = seq_text.parse::<u64>().ok()?;
+            return strip_kct_stem(before).map(|stem| KctArtifact::Part(stem, Some(seq)));
+        }
         return None;
     }
-    name.get(..name.len() - KCT_SUFFIX.len())
-}
-
-fn should_prune_name(name: &str, manifest: &Manifest) -> bool {
-    if ends_with_ci(name, OLD_PART_SUFFIX) || ends_with_ci(name, KGB_PART_SUFFIX) {
-        return true;
+    if let Some(base) = strip_suffix_ci(name, OLD_PART_SUFFIX) {
+        return strip_kct_stem(base).map(|stem| KctArtifact::Part(stem, None));
     }
-    let Some(stem) = strip_kct_suffix(name) else {
-        return false;
-    };
-    !manifest.cores.iter().any(|entry| entry.key.eq_ignore_ascii_case(stem))
+    let without_dot = name.strip_prefix('.')?;
+    let base = strip_suffix_ci(without_dot, KGB_ASIDE_SUFFIX)?;
+    strip_kct_stem(base).map(KctArtifact::Aside)
 }
 
 #[inline(never)]
@@ -172,11 +143,32 @@ fn write_whole_clean(fs: &dyn Fs, path: &str, bytes: &[u8]) -> Result<(), SyncEr
     io_fail(result)
 }
 
+struct PruneTarget {
+    name: String,
+    core_key: String,
+    seq: Option<u64>,
+}
+
 /// Validated SD cache root with traversal-proof path builders.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct CoreCacheFs {
     root: String,
+    gate: Arc<lock::CacheGate>,
 }
+
+impl fmt::Debug for CoreCacheFs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CoreCacheFs").field("root", &self.root).finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for CoreCacheFs {
+    fn eq(&self, other: &CoreCacheFs) -> bool {
+        self.root == other.root
+    }
+}
+
+impl Eq for CoreCacheFs {}
 
 impl CoreCacheFs {
     /// Validates and wraps an SD root directory path.
@@ -185,12 +177,12 @@ impl CoreCacheFs {
         if !is_valid_root(&root) {
             return Err(SyncError::InvalidPath);
         }
-        Ok(CoreCacheFs { root })
+        Ok(CoreCacheFs { root, gate: Arc::new(lock::CacheGate::default()) })
     }
 
     /// Returns the default core cache root on SD.
     pub fn default_root() -> CoreCacheFs {
-        CoreCacheFs { root: DEFAULT_CACHE_ROOT.to_string() }
+        CoreCacheFs { root: DEFAULT_CACHE_ROOT.to_string(), gate: Arc::new(lock::CacheGate::default()) }
     }
 
     /// The validated SD cache root path.
@@ -211,9 +203,21 @@ impl CoreCacheFs {
         Ok(format!("{}/{core_key}{KCT_SUFFIX}", self.root))
     }
 
-    /// Loads, verifies, and hashes the cached manifest bundle.
+    pub(super) fn lock_manifest(&self) -> MutexGuard<'_, ()> {
+        self.gate.lock_manifest()
+    }
+
+    pub(super) fn acquire_core(&self, core_key: &str, stop: StopCheck<'_>) -> Result<CoreGuard, SyncError> {
+        lock::acquire_core(&self.gate, core_key, stop)
+    }
+
+    pub(super) fn start_part_attempt(&self, core_key: &str) -> PartAttemptGuard {
+        PartAttemptGuard::new(&self.root, core_key)
+    }
+
+    /// Loads, verifies, and hashes the bundle while caller holds manifest lock.
     #[inline(never)]
-    pub(super) fn load_cached_manifest_with_sha(
+    pub(super) fn load_cached_manifest_unlocked(
         &self,
         fs: &dyn Fs,
         pubkey: &[u8; 32],
@@ -242,12 +246,18 @@ impl CoreCacheFs {
     /// Loads and verifies the cached signed manifest if present.
     #[inline(never)]
     pub fn load_cached_manifest(&self, fs: &dyn Fs, pubkey: &[u8; 32]) -> Result<Option<Manifest>, SyncError> {
-        Ok(self.load_cached_manifest_with_sha(fs, pubkey)?.map(|(manifest, _)| manifest))
+        let _guard = self.lock_manifest();
+        Ok(self.load_cached_manifest_unlocked(fs, pubkey)?.map(|(manifest, _)| manifest))
     }
 
-    /// Writes `[sig || raw_tsv]` atomically via one `card::write_whole`.
+    /// Writes `[sig || raw_tsv]` atomically while caller holds manifest lock.
     #[inline(never)]
-    pub fn save_manifest(&self, fs: &dyn Fs, raw_tsv: &[u8], sig_bytes: &[u8]) -> Result<(), SyncError> {
+    pub(super) fn save_manifest_unlocked(
+        &self,
+        fs: &dyn Fs,
+        raw_tsv: &[u8],
+        sig_bytes: &[u8],
+    ) -> Result<(), SyncError> {
         if raw_tsv.is_empty() {
             return Err(SyncError::InvalidManifest);
         }
@@ -269,15 +279,34 @@ impl CoreCacheFs {
         write_whole_clean(fs, &bundle_path, &bundle)
     }
 
-    /// Removes unknown `.kct` files and stale `.part` leftovers.
+    /// Writes `[sig || raw_tsv]` atomically via one `card::write_whole`.
+    #[inline(never)]
+    pub fn save_manifest(&self, fs: &dyn Fs, raw_tsv: &[u8], sig_bytes: &[u8]) -> Result<(), SyncError> {
+        let _guard = self.lock_manifest();
+        self.save_manifest_unlocked(fs, raw_tsv, sig_bytes)
+    }
+
+    /// Removes unknown `.kct` files and stale managed KCT leftovers.
     #[inline(never)]
     pub fn prune_unknown_kcts(&self, fs: &dyn Fs, manifest: &Manifest) -> io::Result<usize> {
         let mut stale = Vec::new();
         let mut seen = 0usize;
         match fs.list(&self.root, &mut |entry| {
             seen += 1;
-            if !entry.is_folder && should_prune_name(&entry.name, manifest) {
-                stale.push(entry.name);
+            if !entry.is_folder && is_plain_entry_name(&entry.name) {
+                let target = match parse_kct_artifact(&entry.name) {
+                    Some(KctArtifact::Live(stem))
+                        if !manifest.cores.iter().any(|row| row.key.eq_ignore_ascii_case(stem)) =>
+                    {
+                        Some((stem.to_string(), None))
+                    }
+                    Some(KctArtifact::Part(stem, seq)) => Some((stem.to_string(), seq)),
+                    Some(KctArtifact::Aside(stem)) => Some((stem.to_string(), None)),
+                    _ => None,
+                };
+                if let Some((core_key, seq)) = target {
+                    stale.push(PruneTarget { name: entry.name, core_key, seq });
+                }
             }
             seen < card::FOLDER_ENTRIES_MAX
         }) {
@@ -286,8 +315,17 @@ impl CoreCacheFs {
             Err(err) => return Err(err),
         }
         let mut removed = 0usize;
-        for name in stale {
-            match fs.remove_file(&paths::join(&self.root, &name)) {
+        for item in stale {
+            if item.seq.is_some_and(lock::is_active_part_seq) {
+                continue;
+            }
+            let Some(_core_guard) = lock::try_acquire_core(&self.gate, &item.core_key) else {
+                continue;
+            };
+            if item.seq.is_some_and(lock::is_active_part_seq) {
+                continue;
+            }
+            match fs.remove_file(&paths::join(&self.root, &item.name)) {
                 Ok(()) => removed += 1,
                 Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                 Err(err) => return Err(err),

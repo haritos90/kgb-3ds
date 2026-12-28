@@ -110,12 +110,12 @@ impl io::Write for HashingPartWriter<'_> {
 }
 
 #[inline(never)]
-fn cached_manifest_state(
+fn cached_manifest_state_unlocked(
     cache: &CoreCacheFs,
     fs: &dyn Fs,
     pubkey: &[u8; 32],
 ) -> Result<Option<(u64, [u8; 32])>, SyncError> {
-    match cache.load_cached_manifest_with_sha(fs, pubkey) {
+    match cache.load_cached_manifest_unlocked(fs, pubkey) {
         Ok(Some((manifest, sha))) => Ok(Some((manifest.signed_at, sha))),
         Ok(None) | Err(SyncError::BadSignature | SyncError::InvalidManifest | SyncError::TooLarge) => Ok(None),
         Err(err) => Err(err),
@@ -295,8 +295,9 @@ impl CoreSync {
     ) -> Result<Manifest, SyncError> {
         check_stop(stop)?;
         let (raw_tsv, sig_bytes, manifest) = fetch_signed_manifest(&self.base_url, &self.pubkey, fetcher, stop)?;
-        let prev = cached_manifest_state(&self.cache, fs, &self.pubkey)?;
         let new_sha = sha256_bytes(&raw_tsv);
+        let _manifest_guard = self.cache.lock_manifest();
+        let prev = cached_manifest_state_unlocked(&self.cache, fs, &self.pubkey)?;
         if let Some((prev_signed, prev_sha)) = prev {
             if manifest.signed_at < prev_signed {
                 return Err(SyncError::Rollback);
@@ -306,7 +307,7 @@ impl CoreSync {
             }
         }
         check_stop(stop)?;
-        self.cache.save_manifest(fs, &raw_tsv, &sig_bytes)?;
+        self.cache.save_manifest_unlocked(fs, &raw_tsv, &sig_bytes)?;
         Ok(manifest)
     }
 
@@ -326,6 +327,7 @@ impl CoreSync {
         if !entry.o3ds_ok && !request.is_new_3ds {
             return Err(SyncError::NeedsNewConsole);
         }
+        let _core_guard = self.cache.acquire_core(request.core_key, stop)?;
         let check = || stop();
         match updates::verify_cached_kct(fs, &kct_path, entry, &check) {
             Ok(true) => return Ok(kct_path),
@@ -336,21 +338,23 @@ impl CoreSync {
         let download_url = url::join_core_url(&self.base_url, &entry.path)?;
         let room = io_fail(Room::plan(fs, state, entry.packed_bytes, FREE_RESERVE_BYTES).map_err(undo::sd_full))?;
         io_fail(card::ensure_dirs(fs, self.cache.root()))?;
-        let part = card::part_path(&kct_path);
-        card::discard(fs, &part);
+        let attempt = self.cache.start_part_attempt(request.core_key);
+        let part = attempt.path();
+        card::discard(fs, part);
         let env = PartEnv { fs, room: &room, fetcher, stop };
-        if let Err(err) = download_and_verify_part(&env, &download_url, &part, entry, request.is_new_3ds) {
-            card::discard(fs, &part);
+        if let Err(err) = download_and_verify_part(&env, &download_url, part, entry, request.is_new_3ds) {
+            card::discard(fs, part);
             return Err(err);
         }
         if stop() {
-            card::discard(fs, &part);
+            card::discard(fs, part);
             return Err(SyncError::Cancelled);
         }
-        if let Err(err) = card::replace_with(fs, &part, &kct_path) {
-            card::discard(fs, &part);
+        if let Err(err) = card::replace_with(fs, part, &kct_path) {
+            card::discard(fs, part);
             return Err(io_err(&err));
         }
+        card::discard(fs, &card::aside_path(&kct_path));
         Ok(kct_path)
     }
 }

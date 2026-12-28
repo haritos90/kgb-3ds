@@ -249,3 +249,67 @@ fn recovers_aside_manifest_and_maps_sync_errors_to_failures() {
     assert_eq!(SyncError::HttpStatus(503).failure(), Failure::SiteAnswered);
     assert_eq!(SyncError::BadSignature.to_string(), Failure::PublishedSignatureWrong.key());
 }
+
+struct SlashListingFs {
+    inner: HostFs,
+}
+
+impl Fs for SlashListingFs {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.inner.stat(path)
+    }
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        let injected =
+            Entry { name: "subdir/keep.kct".into(), is_folder: false, size: 4, mtime: None, is_hidden: false };
+        if !each(injected) {
+            return Ok(());
+        }
+        self.inner.list(path, each)
+    }
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
+        self.inner.open(path)
+    }
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.create(path, size)
+    }
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.append(path, size)
+    }
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.inner.mkdir(path)
+    }
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn space(&self) -> io::Result<Space> {
+        self.inner.space()
+    }
+}
+
+#[test]
+fn prune_ignores_slash_entry_names_and_non_kct_part_files() {
+    let (_dir, inner) = temp_fs("prune-strict");
+    let fs = SlashListingFs { inner };
+    let cache = CoreCacheFs::default_root();
+    let manifest = Manifest::parse(&sample_tsv(1_700_000_000)).unwrap();
+
+    card::ensure_dirs(&fs, &format!("{}/subdir", cache.root())).unwrap();
+    let nested = format!("{}/subdir/keep.kct", cache.root());
+    let notes_part = format!("{}/notes.txt.part", cache.root());
+    let manifest_part = card::part_path(&cache.manifest_bundle_path());
+    card::write_whole(&fs, &nested, b"keep").unwrap();
+    card::write_whole(&fs, &notes_part, b"keep").unwrap();
+    card::write_whole(&fs, &manifest_part, b"keep").unwrap();
+
+    let removed = cache.prune_unknown_kcts(&fs, &manifest).unwrap();
+    assert_eq!(removed, 0);
+    assert!(fs.stat(&nested).is_ok(), "nested file must never be deleted");
+    assert!(fs.stat(&notes_part).is_ok(), "unrelated .part must stay intact");
+    assert!(fs.stat(&manifest_part).is_ok(), "manifest part must stay intact");
+}
