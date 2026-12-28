@@ -403,6 +403,7 @@ fn write_skeleton(writer: &mut Writer<'_>) {
 }
 
 /// Builds a CGFX model with one RGB8 texture.
+#[inline(never)]
 pub(super) fn build_card_model(width: u32, height: u32, texels: &[u8]) -> Vec<u8> {
     let mut vertices = Vec::with_capacity(CARD_VERTICES.len() * VERTEX_BYTES as usize);
     for vertex in CARD_VERTICES {

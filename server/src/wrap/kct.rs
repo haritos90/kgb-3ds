@@ -135,6 +135,7 @@ pub(crate) fn parse_hex32(text: &str) -> io::Result<[u8; 32]> {
     Ok(out)
 }
 
+#[inline(never)]
 fn parse_header(raw: &[u8; HEADER_BYTES]) -> io::Result<Header> {
     if &raw[0..4] != MAGIC {
         return Err(invalid());
@@ -200,6 +201,7 @@ fn parse_sac_list(text: &str) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
+#[inline(never)]
 fn parse_metadata(raw: &[u8], expected_ver: u16) -> io::Result<Metadata> {
     if raw.contains(&0) || raw.contains(&b'\r') {
         return Err(invalid());
@@ -289,6 +291,21 @@ fn verify_sac_table(table: &[u8], expected: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+#[inline(never)]
+fn read_header(file: &mut dyn FileRead) -> io::Result<Header> {
+    let mut raw_header = [0u8; HEADER_BYTES];
+    read_exact_at(file, 0, &mut raw_header)?;
+    parse_header(&raw_header)
+}
+
+#[inline(never)]
+fn read_metadata(file: &mut dyn FileRead, header: &Header) -> io::Result<Metadata> {
+    let mut raw_meta = vec![0u8; header.meta_len as usize];
+    read_exact_at(file, HEADER_BYTES as u64, &mut raw_meta)?;
+    parse_metadata(&raw_meta, header.core_ver)
+}
+
+#[inline(never)]
 fn verify_exheader(exheader: &[u8; EXHEADER_BYTES], header: &Header, meta: &Metadata) -> io::Result<()> {
     if Sha256::digest(exheader).as_slice() != header.exheader_sha256 {
         return Err(Failure::HashMismatch.invalid());
@@ -311,9 +328,7 @@ fn verify_exheader(exheader: &[u8; EXHEADER_BYTES], header: &Header, meta: &Meta
 impl Kct {
     /// Reads and verifies header, metadata, length, and ExHeader.
     pub fn read_from(file: &mut dyn FileRead) -> io::Result<Kct> {
-        let mut raw_header = [0u8; HEADER_BYTES];
-        read_exact_at(file, 0, &mut raw_header)?;
-        let header = parse_header(&raw_header)?;
+        let header = read_header(file)?;
 
         let total = HEADER_BYTES as u64
             + u64::from(header.meta_len)
@@ -323,9 +338,7 @@ impl Kct {
             return Err(invalid());
         }
 
-        let mut raw_meta = vec![0u8; header.meta_len as usize];
-        read_exact_at(file, HEADER_BYTES as u64, &mut raw_meta)?;
-        let meta = parse_metadata(&raw_meta, header.core_ver)?;
+        let meta = read_metadata(file, &header)?;
 
         let mut raw_exheader = vec![0u8; EXHEADER_BYTES];
         let exheader_at = HEADER_BYTES as u64 + u64::from(header.meta_len);

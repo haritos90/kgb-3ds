@@ -101,6 +101,7 @@ fn set_once<T>(slot: &mut Option<T>, value: T) -> io::Result<()> {
     Ok(())
 }
 
+#[inline(never)]
 fn parse_extra(text: &str) -> io::Result<Extra> {
     if text.is_empty() {
         return Err(unreadable());
@@ -132,6 +133,7 @@ fn parse_extra(text: &str) -> io::Result<Extra> {
     Ok(extra)
 }
 
+#[inline(never)]
 fn parse_core_row(cols: &[&str; COLUMNS]) -> io::Result<CoreEntry> {
     let key = cols[1];
     if !is_valid_key(key) {
@@ -176,6 +178,16 @@ fn parse_core_row(cols: &[&str; COLUMNS]) -> io::Result<CoreEntry> {
     })
 }
 
+#[inline(never)]
+fn push_core_row(cores: &mut Vec<CoreEntry>, cols: &[&str; COLUMNS]) -> io::Result<()> {
+    let entry = parse_core_row(cols)?;
+    if cores.last().is_some_and(|prev| prev.key >= entry.key) {
+        return Err(unreadable());
+    }
+    cores.push(entry);
+    Ok(())
+}
+
 fn parse_patches(extra: &str) -> io::Result<Option<[u8; 32]>> {
     if extra.is_empty() {
         return Ok(None);
@@ -200,6 +212,7 @@ struct MetaRows {
 }
 
 impl MetaRows {
+    #[inline(never)]
     fn push(&mut self, cols: &[&str; COLUMNS]) -> io::Result<()> {
         if cols[3] != "0" || cols[4] != "0" || cols[5] != "0" || cols[6] != "0" {
             return Err(unreadable());
@@ -261,13 +274,7 @@ impl Manifest {
             let cols: [&str; COLUMNS] = parts.try_into().map_err(|_| unreadable())?;
             match cols[0] {
                 "meta" => meta.push(&cols)?,
-                "core" => {
-                    let entry = parse_core_row(&cols)?;
-                    if cores.last().is_some_and(|prev| prev.key >= entry.key) {
-                        return Err(unreadable());
-                    }
-                    cores.push(entry);
-                }
+                "core" => push_core_row(&mut cores, &cols)?,
                 _ => return Err(unreadable()),
             }
         }

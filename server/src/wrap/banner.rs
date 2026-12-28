@@ -80,6 +80,7 @@ fn match_len(input: &[u8], prev: usize, pos: usize) -> usize {
 
 /// Compresses `input` into 3DS LZ11 format using linear-time hashing.
 #[optimize(speed)]
+#[inline(never)]
 fn compress_lz11(input: &[u8]) -> Vec<u8> {
     let size = input.len();
     let mut out = Vec::with_capacity(size / 2 + 64);
@@ -220,41 +221,40 @@ fn decompress_lz11(data: &[u8], max_out: usize) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Minimal 224-byte silent mono PCM8 BCWAV audio block.
-fn silent_cwav() -> [u8; CWAV_TOTAL_BYTES] {
-    let mut out = [0u8; CWAV_TOTAL_BYTES];
+/// Writes a minimal 224-byte silent mono PCM8 BCWAV audio block.
+#[inline(never)]
+fn write_silent_cwav(out: &mut [u8]) {
     out[0..4].copy_from_slice(CWAV_MAGIC);
-    put_u16(&mut out, 0x04, 0xFEFF);
-    put_u16(&mut out, 0x06, CWAV_HEADER_BYTES as u16);
-    put_u32(&mut out, 0x08, CWAV_VERSION);
-    put_u32(&mut out, 0x0C, CWAV_TOTAL_BYTES as u32);
-    put_u16(&mut out, 0x10, 2);
+    put_u16(out, 0x04, 0xFEFF);
+    put_u16(out, 0x06, CWAV_HEADER_BYTES as u16);
+    put_u32(out, 0x08, CWAV_VERSION);
+    put_u32(out, 0x0C, CWAV_TOTAL_BYTES as u32);
+    put_u16(out, 0x10, 2);
     // INFO and DATA sized references.
-    put_u16(&mut out, 0x14, 0x7000);
-    put_u32(&mut out, 0x18, CWAV_HEADER_BYTES as u32);
-    put_u32(&mut out, 0x1C, CWAV_INFO_BYTES as u32);
-    put_u16(&mut out, 0x20, 0x7001);
-    put_u32(&mut out, 0x24, (CWAV_HEADER_BYTES + CWAV_INFO_BYTES) as u32);
-    put_u32(&mut out, 0x28, CWAV_DATA_BYTES as u32);
+    put_u16(out, 0x14, 0x7000);
+    put_u32(out, 0x18, CWAV_HEADER_BYTES as u32);
+    put_u32(out, 0x1C, CWAV_INFO_BYTES as u32);
+    put_u16(out, 0x20, 0x7001);
+    put_u32(out, 0x24, (CWAV_HEADER_BYTES + CWAV_INFO_BYTES) as u32);
+    put_u32(out, 0x28, CWAV_DATA_BYTES as u32);
 
     // INFO block (PCM8, non-looping, 1 channel).
     let info = CWAV_HEADER_BYTES;
     out[info..info + 4].copy_from_slice(b"INFO");
-    put_u32(&mut out, info + 0x04, CWAV_INFO_BYTES as u32);
-    put_u32(&mut out, info + 0x0C, CWAV_SAMPLE_RATE);
-    put_u32(&mut out, info + 0x14, CWAV_SILENCE_FRAMES);
-    put_u32(&mut out, info + 0x1C, 1);
-    put_u16(&mut out, info + 0x20, 0x7100);
-    put_u32(&mut out, info + 0x24, 12);
-    put_u16(&mut out, info + 0x28, 0x1F00);
-    put_u32(&mut out, info + 0x2C, 0x18);
-    put_u32(&mut out, info + 0x34, u32::MAX);
+    put_u32(out, info + 0x04, CWAV_INFO_BYTES as u32);
+    put_u32(out, info + 0x0C, CWAV_SAMPLE_RATE);
+    put_u32(out, info + 0x14, CWAV_SILENCE_FRAMES);
+    put_u32(out, info + 0x1C, 1);
+    put_u16(out, info + 0x20, 0x7100);
+    put_u32(out, info + 0x24, 12);
+    put_u16(out, info + 0x28, 0x1F00);
+    put_u32(out, info + 0x2C, 0x18);
+    put_u32(out, info + 0x34, u32::MAX);
 
     // DATA block (32 zero silence bytes after 24-byte pad).
     let data = CWAV_HEADER_BYTES + CWAV_INFO_BYTES;
     out[data..data + 4].copy_from_slice(b"DATA");
-    put_u32(&mut out, data + 0x04, CWAV_DATA_BYTES as u32);
-    out
+    put_u32(out, data + 0x04, CWAV_DATA_BYTES as u32);
 }
 
 /// Builds a CBMD banner from a 128x64 RGB8 pixel buffer.
@@ -266,14 +266,16 @@ pub fn build_rgb8(rgb: &[u8]) -> io::Result<Vec<u8>> {
     let model = cgfx::build_card_model(WIDTH as u32, HEIGHT as u32, &texels);
     let packed = compress_lz11(&model);
     let cwav_at = (CBMD_HEADER_BYTES + packed.len()).div_ceil(CBMD_SOUND_ALIGN) * CBMD_SOUND_ALIGN;
-    let cwav = silent_cwav();
-
-    let mut out = vec![0u8; cwav_at + cwav.len()];
+    let total = cwav_at + CWAV_TOTAL_BYTES;
+    if total > MAX_BANNER_BYTES {
+        return Err(Failure::InvalidData.invalid());
+    }
+    let mut out = vec![0u8; total];
     out[0..4].copy_from_slice(CBMD_MAGIC);
     put_u32(&mut out, CBMD_COMMON_AT, CBMD_HEADER_BYTES as u32);
     put_u32(&mut out, CBMD_CWAV_AT, cwav_at as u32);
     out[CBMD_HEADER_BYTES..CBMD_HEADER_BYTES + packed.len()].copy_from_slice(&packed);
-    out[cwav_at..].copy_from_slice(&cwav);
+    write_silent_cwav(&mut out[cwav_at..cwav_at + CWAV_TOTAL_BYTES]);
     Ok(out)
 }
 

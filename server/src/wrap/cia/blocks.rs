@@ -129,6 +129,7 @@ pub fn unsigned_cert_chain() -> Vec<u8> {
     chain
 }
 
+#[inline(never)]
 pub(super) fn build_exefs_header(
     kct: &Kct,
     banner_bytes: &[u8],
@@ -159,6 +160,7 @@ pub(super) fn build_exefs_header(
     header.into_boxed_slice().try_into().map_err(|_| invalid())
 }
 
+#[inline(never)]
 pub(super) fn build_ncch_header(
     spec: &Spec<'_>,
     patched_exheader: &[u8; EXHEADER_BYTES],
@@ -197,6 +199,7 @@ pub(super) fn build_cia_header_block(header: &Header) -> Vec<u8> {
     block
 }
 
+#[inline(never)]
 pub(super) fn build_ticket_block(title_id: u64, version: u16) -> Vec<u8> {
     let mut block = vec![0u8; align64(TICKET_BYTES as u64) as usize];
     put(&mut block, 0, &SIG_RSA2048_SHA256.to_be_bytes());
@@ -220,6 +223,7 @@ pub(super) fn build_ticket_block(title_id: u64, version: u16) -> Vec<u8> {
     block
 }
 
+#[inline(never)]
 pub(super) fn build_tmd_block(
     title_id: u64,
     version: u16,

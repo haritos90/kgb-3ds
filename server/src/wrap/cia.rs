@@ -123,6 +123,7 @@ struct Prepared<'a> {
     exefs_romfs_pad: usize,
 }
 
+#[inline(never)]
 fn prepare<'a>(kct: &Kct, spec: &Spec<'a>) -> io::Result<Prepared<'a>> {
     validate_spec(kct, spec)?;
     let patched_exheader = kct.patch_exheader(spec.title_id, &spec.process_name);
@@ -182,6 +183,7 @@ fn write_zeros(out: &mut dyn Write, mut remaining: usize) -> io::Result<()> {
     Ok(())
 }
 
+#[inline(never)]
 fn hash_ncch(
     kct: &Kct,
     kct_file: &mut dyn FileRead,
@@ -225,6 +227,7 @@ fn hash_ncch(
     Ok(ncch_sha.finalize().into())
 }
 
+#[inline(never)]
 fn stream_ncch(
     kct: &Kct,
     kct_file: &mut dyn FileRead,
