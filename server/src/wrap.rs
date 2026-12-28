@@ -1,5 +1,6 @@
 //! On-console Way A core template reader and CIA assembler.
 
+pub mod banner;
 pub mod kct;
 pub mod manifest;
 pub mod romfs;
