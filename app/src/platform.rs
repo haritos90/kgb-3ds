@@ -208,6 +208,10 @@ pub trait Platform: System {
     }
     /// Keeps background Wi-Fi services off while serving.
     fn stay_connected(&self, _is_on: bool) {}
+    /// Whether a launch, reboot or power off waits to run.
+    fn has_power(&self) -> bool {
+        false
+    }
 }
 
 impl dyn Platform + '_ {

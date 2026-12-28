@@ -238,6 +238,9 @@ impl Loop {
             Acted::Redraw => true,
             Acted::Nothing => false,
         };
+        if self.lights.has_leaving() {
+            self.nav.stay_open();
+        }
         if self.nav.is_leaving(&self.app) {
             return None;
         }
@@ -323,6 +326,7 @@ impl Loop {
         if let Some((away, behind)) = plat::take_resumed() {
             self.app.returned(away, behind, now);
             self.beacon.returned(&self.app);
+            self.nav.stay_open();
             self.redraw_all();
             self.press.forget();
             self.lights.resumed(now);

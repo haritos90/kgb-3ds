@@ -137,6 +137,7 @@ fn reason(change: &Change, found: &Protected) -> Line {
 impl Nav {
     /// Locks NAND and closes an open keys prompt unanswered.
     pub fn woke(&mut self, app: &App, now: Instant) {
+        self.music.stay_open();
         app.state.lock_nand();
         app.state.woke(now);
         self.ask.take_if(|ask| matches!(ask, Ask::Unlock(_)));

@@ -9,6 +9,7 @@ use server::clock::{Change, Reading};
 use server::firm::Luma;
 use server::homebrew::fetch::Trust;
 use server::loader::Message;
+use server::lock::LockExt;
 use server::music::player::Output;
 use server::platform::{Fs, Media, Space};
 use server::state::{Note, State};
@@ -241,5 +242,9 @@ impl Platform for Plat {
 
     fn open_camera(&self) -> io::Result<Box<dyn Camera>> {
         camera::open()
+    }
+
+    fn has_power(&self) -> bool {
+        self.power.locked().is_some()
     }
 }

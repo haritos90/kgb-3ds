@@ -485,6 +485,10 @@ impl Platform for Fake {
         self.guard.check("Platform::open_camera");
         self.lens.open()
     }
+
+    fn has_power(&self) -> bool {
+        !self.host.power.locked().is_empty()
+    }
 }
 
 #[test]

@@ -92,6 +92,7 @@ impl Nav {
     }
 
     pub(super) fn open(&mut self, ask: Ask) {
+        self.music.stay_open();
         self.ask = Some(ask);
         self.ask_row = 0;
         self.is_ask_typed = false;

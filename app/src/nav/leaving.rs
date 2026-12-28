@@ -58,6 +58,27 @@ impl Nav {
         self.waiting.is_install_due = false;
     }
 
+    /// A pending START no longer counts.
+    pub fn stay_open(&mut self) {
+        self.music.stay_open();
+    }
+
+    /// Whether a prompt, screen, update or leave blocks START.
+    fn blocks_exit(&self, app: &App) -> bool {
+        self.ask.is_some()
+            || self.qr.is_some()
+            || self.notes.is_some()
+            || self.scan.is_open()
+            || self.setup.is_asking()
+            || self.plan.controls().is_some()
+            || self.plan.counting().is_some()
+            || self.update_stage(app) != UpdateStage::Idle
+            || self.waiting.is_install_due
+            || !self.launching.is_free()
+            || app.state.is_closing()
+            || app.plat.has_power()
+    }
+
     /// Whether a planned exit is due; asks for due power.
     pub fn is_leaving(&mut self, app: &App) -> bool {
         app.state.show_unsaved_text(self.holds_text());
@@ -70,7 +91,9 @@ impl Nav {
             self.ask_to_save(app);
             return false;
         }
-        if self.music.is_closing_due(app) {
+        if self.blocks_exit(app) {
+            self.music.stay_open();
+        } else if self.music.is_closing_due(app) {
             let Some(hold) = confirm::held(app, Leave::Exit) else { return true };
             self.open(hold);
         }

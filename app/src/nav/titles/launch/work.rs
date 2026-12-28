@@ -237,6 +237,11 @@ impl Launching {
     pub fn take(&self) -> Option<Outcome> {
         self.0.take()
     }
+
+    /// Whether no launch work is running or waiting.
+    pub fn is_free(&self) -> bool {
+        self.0.is_free()
+    }
 }
 
 /// Applies a finished launch outcome on the screen thread.

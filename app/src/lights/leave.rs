@@ -67,6 +67,11 @@ impl Lights {
         self.leaving.as_ref().filter(|leaving| leaving.is_closing).map(|leaving| leaving.action.clone())
     }
 
+    /// Whether a launch, reboot or power off waits.
+    pub fn has_leaving(&self) -> bool {
+        self.leaving.is_some()
+    }
+
     /// What the app closes for; else drops the request.
     pub fn finish_leaving(&mut self, shell: &mut impl Shell) -> Option<Power> {
         let leaving = self.leaving.take()?;

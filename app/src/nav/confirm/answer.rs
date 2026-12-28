@@ -72,6 +72,10 @@ impl Nav {
         if source != Source::Console {
             return Flow::Exit;
         }
+        if app.state.is_closing() || app.plat.has_power() {
+            self.music.stay_open();
+            return Flow::Stay;
+        }
         if let Some(hold) = held(app, Leave::Exit) {
             self.open(hold);
             return Flow::Stay;

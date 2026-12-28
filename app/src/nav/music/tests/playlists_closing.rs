@@ -7,16 +7,18 @@ use std::time::Duration;
 use server::card::dirs;
 use server::lock::LockExt;
 use server::music::playlists::Playlists;
+use server::platform::Power;
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
 use server::storage::PLAYLISTS_FILE;
 use server::toast::Toast;
-use ui::model::{Key, Touch};
+use ui::model::{Key, Tab, Touch};
 
 use super::super::playlists::Io;
 use super::music;
 use crate::buttons::Buttons;
 use crate::nav::confirm::Ask;
 use crate::nav::files::edit::tests::editing;
+use crate::nav::tests::pass_guard;
 use crate::nav::{Flow, Keys};
 use crate::period::CLOSE_WAIT;
 use crate::remote::Source;
@@ -219,4 +221,79 @@ fn playlists_a_watching_page_cannot_exit_via_start() {
     assert!(bench.nav.ask.is_none(), "page START opens no Hold prompt");
     writing.end(JobEnd::Done);
     bench.app.music.quit();
+}
+
+#[test]
+fn playlists_non_start_input_or_wake_cancels_the_start_wait() {
+    for (name, act) in [
+        ("b", Box::new(|bench: &mut Bench| drop(bench.press(Key::B))) as Box<dyn Fn(&mut Bench)>),
+        ("tab", Box::new(|bench: &mut Bench| drop(bench.tap(Touch::Tab(Tab::Home))))),
+        ("woke", Box::new(|bench: &mut Bench| bench.nav.woke(&bench.app, bench.app.state.now()))),
+    ] {
+        let mut bench = read(&format!("music-closing-cancel-{name}"));
+        let held = bench.fake.lane_pause.hold();
+        bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+        assert!(!start(&mut bench) && !is_leaving(&mut bench));
+        act(&mut bench);
+        drop(held);
+        bench.fake.workers.settle();
+        assert!(!is_leaving(&mut bench), "{name} should cancel the pending START");
+        bench.app.music.quit();
+    }
+}
+
+#[test]
+fn playlists_a_pending_power_or_closing_is_not_dropped_by_start_wait() {
+    let mut bench = read("music-closing-power-prompt");
+    let held = bench.fake.lane_pause.hold();
+    bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+    assert!(!start(&mut bench) && !is_leaving(&mut bench));
+    bench.nav.open(Ask::Power(Power::Off));
+    pass_guard(&mut bench);
+    bench.press(Key::Y);
+    assert_eq!(bench.fake.host.power.locked().as_slice(), [Power::Off]);
+    drop(held);
+    bench.fake.workers.settle();
+    assert!(!is_leaving(&mut bench), "confirmed Power::Off must not become a plain exit");
+    bench.app.music.quit();
+
+    // Power or closing from outside skips START too.
+    for is_closing in [false, true] {
+        let mut bench = read(&format!("music-closing-outside-{is_closing}"));
+        let held = bench.fake.lane_pause.hold();
+        bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+        assert!(!start(&mut bench) && !is_leaving(&mut bench));
+        if is_closing {
+            bench.app.state.begin_closing();
+        } else {
+            bench.app.plat.power(Power::Reboot).unwrap();
+        }
+        drop(held);
+        bench.fake.workers.settle();
+        assert!(!is_leaving(&mut bench), "is_closing={is_closing}");
+        bench.app.music.quit();
+    }
+}
+
+#[test]
+fn playlists_an_open_prompt_is_not_overwritten_by_hold_after_start_wait() {
+    for is_opened in [true, false] {
+        let mut bench = read(&format!("music-closing-open-ask-{is_opened}"));
+        let held = bench.fake.lane_pause.hold();
+        bench.nav.music.toggle_favorite_now(&bench.app, SONG);
+        assert!(!start(&mut bench) && !is_leaving(&mut bench));
+        if is_opened {
+            bench.nav.open(Ask::SignOutAll);
+        } else {
+            bench.nav.ask = Some(Ask::SignOutAll);
+        }
+        let upload = Job::new(Kind::Upload, Subject::Path("/other/x.bin".into()));
+        let writing = bench.app.state.begin(upload, 1, Reach::Anywhere);
+        drop(held);
+        bench.fake.workers.settle();
+        assert!(!is_leaving(&mut bench));
+        assert!(matches!(bench.nav.ask, Some(Ask::SignOutAll)), "open prompt must stay, opened={is_opened}");
+        writing.end(JobEnd::Done);
+        bench.app.music.quit();
+    }
 }

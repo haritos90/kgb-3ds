@@ -172,6 +172,19 @@ impl Keys {
         self.down.contains(Buttons::from(key))
     }
 
+    /// Whether this input is only `key` and nothing else.
+    pub fn is_only(&self, key: Key) -> bool {
+        self.is_pressed(key)
+            && self.only(&[key])
+            && self.tab.is_none()
+            && self.scroll.is_none()
+            && !self.is_chord
+            && self.up_down == 0
+            && self.side_repeat == 0
+            && self.hold == 0
+            && self.stick == 0
+    }
+
     /// Whether only `keys`, a tab or a scroll came in.
     pub fn only(&self, keys: &[Key]) -> bool {
         let allowed = keys.iter().fold(Buttons::empty(), |all, key| all | Buttons::from(*key));
