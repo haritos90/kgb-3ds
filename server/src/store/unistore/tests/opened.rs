@@ -1,7 +1,7 @@
 //! One entry opened: its details, and its scripts' checks.
 
 use super::*;
-use crate::store::details::Shot;
+use crate::store::details::{Shot, ShotLayout};
 
 /// The scripts of an entry whose downloads are `downloads`.
 fn scripts(downloads: &str) -> Vec<(String, Result<usize, Fault>)> {
@@ -35,7 +35,8 @@ fn an_app_opens_with_all_it_says() {
         (Some("https://example.org/wiki"), Some("Read\nthis"))
     );
     assert_eq!(details.notes, "# Notes\n one");
-    let shot = |link: &str, caption: &str| Shot { link: link.into(), caption: caption.into() };
+    let shot =
+        |link: &str, caption: &str| Shot { link: link.into(), caption: caption.into(), layout: ShotLayout::Auto };
     assert_eq!(details.shots, [shot("https://example.org/a.png", "Menu"), shot("https://example.org/b.png", "none")]);
     assert!(details.saves.is_empty());
     let [cia, nds] = &details.scripts[..] else { panic!("{:?}", details.scripts) };

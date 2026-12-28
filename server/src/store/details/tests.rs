@@ -26,7 +26,8 @@ fn every_line_kind_reads() {
     assert_eq!(details.wiki.as_deref(), Some("https://example.com/wiki"));
     assert_eq!(details.before.as_deref(), Some("Read this\nfirst"));
     assert_eq!(details.notes, "# One\n two\\three");
-    let shot = |link: &str, caption: &str| Shot { link: link.into(), caption: caption.into() };
+    let shot =
+        |link: &str, caption: &str| Shot { link: link.into(), caption: caption.into(), layout: ShotLayout::Auto };
     assert_eq!(details.shots, [shot("https://example.com/a.png", "The menu"), shot("https://example.com/b.png", "")]);
     let save = &details.saves[0];
     let fields = [&save.form, &save.path, &save.files, &save.not_save, &save.holds, &save.makes_folder, &save.trust];

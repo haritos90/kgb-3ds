@@ -5,7 +5,7 @@ use std::io;
 use super::Mark;
 use super::values::{Value, Values};
 use crate::homebrew::{Release, is_day, words};
-use crate::store::details::{Details, MOST_BEFORE_BYTES, MOST_NOTES_BYTES, MOST_SHOTS, Shot};
+use crate::store::details::{Details, MOST_BEFORE_BYTES, MOST_NOTES_BYTES, MOST_SHOTS, Shot, ShotLayout};
 use crate::store::script::{MOST_LINK_BYTES, link};
 use crate::store::words::{MOST_NAME_BYTES, Shape, named};
 
@@ -144,7 +144,7 @@ fn shot(values: &mut Values<'_>) -> io::Result<Option<Shot>> {
             _ => values.skip()?,
         }
     }
-    Ok(picture.flatten().map(|link| Shot { link, caption: caption.unwrap_or_default() }))
+    Ok(picture.flatten().map(|link| Shot { link, caption: caption.unwrap_or_default(), layout: ShotLayout::Auto }))
 }
 
 impl Facts {

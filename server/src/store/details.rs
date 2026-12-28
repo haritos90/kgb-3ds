@@ -23,11 +23,24 @@ pub(super) const MOST_BEFORE_BYTES: usize = 1024;
 /// The longest release notes kept, in bytes.
 pub(super) const MOST_NOTES_BYTES: usize = 64 * 1024;
 
+/// How a screenshot splits across both screens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShotLayout {
+    /// Detect bars when the source is unknown.
+    #[default]
+    Auto,
+    /// Combined 3DS screens, full-size or five-times shrunk.
+    Ctr,
+    /// Stacked DS screens.
+    Ds,
+}
+
 /// A picture of the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shot {
     pub link: String,
     pub caption: String,
+    pub layout: ShotLayout,
 }
 
 /// Where an app keeps its saves, says its table.
@@ -168,7 +181,7 @@ impl Details {
             "notes" => self.notes = Shape::Lines.cut(cells.first()?, MOST_NOTES_BYTES),
             "shot" if self.shots.len() < MOST_SHOTS => {
                 let (link, caption) = (link(cells.first()?), name(cells.get(1).map_or("", String::as_str))?);
-                self.shots.extend(link.ok().map(|link| Shot { link, caption }));
+                self.shots.extend(link.ok().map(|link| Shot { link, caption, layout: ShotLayout::Auto }));
             }
             "save" if self.saves.len() < MOST_SAVES => {
                 let field = |at: usize| name(cells.get(at)?);
