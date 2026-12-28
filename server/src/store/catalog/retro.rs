@@ -1,6 +1,5 @@
 //! Compact retro platform game table parser and media URL validator.
 
-use std::collections::HashSet;
 use std::net::Ipv4Addr;
 
 use super::super::extras::index::decompress_gzip_bounded;
@@ -60,6 +59,7 @@ struct Columns {
 }
 
 impl Columns {
+    #[inline(never)]
     fn parse(header: &str) -> Result<Columns, ExtrasError> {
         let trimmed = header.trim_start_matches(BYTE_ORDER_MARK).trim_end_matches('\r');
         let mut count = 0usize;
@@ -120,16 +120,14 @@ impl RetroTable {
         let columns = Columns::parse(header)?;
 
         let mut rows = Vec::new();
-        let mut seen: HashSet<&str> = HashSet::new();
         for line in lines {
             if rows.len() >= MAX_RETRO_ROWS {
                 return Err(ExtrasError::LimitExceeded);
             }
-            let (raw_key, row) = parse_row(line, columns)?;
-            if !seen.insert(raw_key) {
-                return Err(ExtrasError::DuplicateKey);
-            }
-            rows.push(row);
+            parse_row(line, &columns, &mut rows)?;
+        }
+        if has_duplicate_keys(&rows) {
+            return Err(ExtrasError::DuplicateKey);
         }
         rows.shrink_to_fit();
         Ok(RetroTable { platform: platform.into(), rows })
@@ -177,7 +175,17 @@ impl RetroTable {
 }
 
 #[inline(never)]
-fn parse_row(line: &str, columns: Columns) -> Result<(&str, RetroRow), ExtrasError> {
+fn has_duplicate_keys(rows: &[RetroRow]) -> bool {
+    if rows.len() < 2 {
+        return false;
+    }
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_unstable_by(|lhs, rhs| rows[*lhs].key.cmp(&rows[*rhs].key));
+    order.windows(2).any(|pair| rows[pair[0]].key == rows[pair[1]].key)
+}
+
+#[inline(never)]
+fn parse_row(line: &str, columns: &Columns, out: &mut Vec<RetroRow>) -> Result<(), ExtrasError> {
     let trimmed = line.trim_end_matches('\r');
     let mut key = "";
     let mut name = "";
@@ -228,20 +236,18 @@ fn parse_row(line: &str, columns: Columns) -> Result<(&str, RetroRow), ExtrasErr
     let box_url = parse_opt_url(box_col)?;
     let snap_url = parse_opt_url(snap_col)?;
 
-    Ok((
-        key,
-        RetroRow {
-            key: key.into(),
-            name: name.into(),
-            region: region.into(),
-            year,
-            publisher: publisher.into(),
-            is_hack,
-            product,
-            box_url,
-            snap_url,
-        },
-    ))
+    out.push(RetroRow {
+        key: key.into(),
+        name: name.into(),
+        region: region.into(),
+        year,
+        publisher: publisher.into(),
+        is_hack,
+        product,
+        box_url,
+        snap_url,
+    });
+    Ok(())
 }
 
 fn validate_row_key(key: &str) -> Result<(), ExtrasError> {
