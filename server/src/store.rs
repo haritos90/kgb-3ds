@@ -1,6 +1,7 @@
 //! The Store: its lists, and homebrew's details, scripts and removal.
 
 mod bounds;
+pub mod catalog;
 mod consent;
 pub mod details;
 pub mod extras;
