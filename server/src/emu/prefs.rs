@@ -1,15 +1,22 @@
 //! Forward-compatible INI preferences for emulator launch overrides.
 
 use std::borrow::Cow;
+use std::io;
 
 use super::{
     Achievements, ConsoleModel, GlobalDefault, InstallMode, Plan, StandaloneEmu, canonical_system_key, default_plan,
     fallback_retroarch_core,
 };
+use crate::card::{self, app_path, dirs};
+use crate::failure::Failure;
 use crate::paths;
+use crate::platform::Fs;
 
+pub const PREFS_FILE: &str = app_path!("/emu.ini");
 pub const MAX_SYSTEM_OVERRIDES: usize = 64;
 pub const MAX_GAME_OVERRIDES: usize = 512;
+
+const PREFS_BYTES_MAX: u64 = 64 << 10;
 
 const MAX_SYSTEM_KEY_BYTES: usize = 32;
 const MAX_CORE_KEY_BYTES: usize = 48;
@@ -388,6 +395,26 @@ pub fn fold_rom_key(rom_path: &str) -> Option<String> {
     let normalized = paths::normalize(rom_path).filter(|path| path != "/")?;
     let folded: String = paths::folded(&normalized).collect();
     (folded.len() <= MAX_ROM_KEY_BYTES).then_some(folded)
+}
+
+/// Reads `/3ds/kgb/emu.ini`, returning defaults when absent.
+#[optimize(size)]
+pub fn load(fs: &dyn Fs) -> io::Result<Prefs> {
+    match card::read_kept(fs, PREFS_FILE, PREFS_BYTES_MAX) {
+        Ok(bytes) => {
+            let text = str::from_utf8(&bytes).map_err(|_| Failure::InvalidData.io(io::ErrorKind::InvalidData))?;
+            Ok(Prefs::parse(text))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Prefs::default()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Atomically writes `prefs` to `/3ds/kgb/emu.ini`.
+#[optimize(size)]
+pub fn save(fs: &dyn Fs, prefs: &Prefs) -> io::Result<()> {
+    card::ensure_dirs(fs, dirs::APP)?;
+    card::write_whole(fs, PREFS_FILE, prefs.format().as_bytes())
 }
 
 #[cfg(test)]

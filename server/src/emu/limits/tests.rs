@@ -247,3 +247,84 @@ fn offload_filter_accepts_only_verified_rom_outside_icons_and_forwarders() {
         ]
     );
 }
+
+#[test]
+fn offload_candidates_of_classifies_listed_titles_safely() {
+    use crate::platform::{CoreInfo, CoreMode, Runner};
+
+    let own_icon = Title {
+        id: game_id(30),
+        media: Some(Media::Sd),
+        starts: Some(Arc::new(Starts {
+            path: "/roms/gb/Pebble Quest.gb".into(),
+            is_there: Some(true),
+            code: String::new(),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(1), mode: CoreMode::Own }),
+        })),
+        ..Title::default()
+    };
+    let shared_fwd = Title {
+        id: game_id(31),
+        media: Some(Media::Sd),
+        starts: Some(Arc::new(Starts {
+            path: "/roms/nes/Lantern Field.nes".into(),
+            is_there: Some(true),
+            code: String::new(),
+            runner: Runner::Core(CoreInfo { key: "fceumm".into(), version: Some(1), mode: CoreMode::Shared }),
+        })),
+        ..Title::default()
+    };
+    let dsi_fwd = forwarder(DSIWARE_BASE + 5, Media::Nand, "/roms/nds/Harbor Drift.nds", Some(true));
+    let unverified = forwarder(game_id(32), Media::Sd, "/roms/gb/Unchecked.gb", None);
+    let missing = forwarder(game_id(33), Media::Sd, "/roms/gb/Gone.gb", Some(false));
+    let red_viper = Title {
+        id: game_id(34),
+        media: Some(Media::Sd),
+        starts: Some(Arc::new(Starts {
+            path: String::new(),
+            is_there: None,
+            code: String::new(),
+            runner: Runner::RedViper,
+        })),
+        ..Title::default()
+    };
+    let retail = title(game_id(35), Media::Sd);
+    let standalone = title(SNES9X_STANDALONE, Media::Sd);
+    let core_app = title(GAMBATTE_CORE, Media::Sd);
+    let twilight = title(TWILIGHT_TITLE, Media::Nand);
+
+    assert_eq!(packaging_of(&own_icon), Packaging::RomOutsideIcon);
+    assert_eq!(packaging_of(&shared_fwd), Packaging::RomOutsideForwarder);
+    assert_eq!(packaging_of(&dsi_fwd), Packaging::RomOutsideForwarder);
+    assert_eq!(packaging_of(&red_viper), Packaging::RomInside);
+    assert_eq!(packaging_of(&retail), Packaging::NativeTitle);
+    assert_eq!(packaging_of(&standalone), Packaging::EmulatorApp);
+    assert_eq!(packaging_of(&core_app), Packaging::EmulatorApp);
+
+    let listed =
+        [own_icon, shared_fwd, dsi_fwd, unverified, missing, red_viper, retail, standalone, core_app, twilight];
+    let eligible = offload_candidates_of(&listed);
+    assert_eq!(
+        eligible,
+        vec![
+            OffloadCandidate {
+                title_id: DSIWARE_BASE + 5,
+                media: Media::Nand,
+                rom_path: "/roms/nds/Harbor Drift.nds",
+                frees_dsiware: true,
+            },
+            OffloadCandidate {
+                title_id: game_id(30),
+                media: Media::Sd,
+                rom_path: "/roms/gb/Pebble Quest.gb",
+                frees_dsiware: false,
+            },
+            OffloadCandidate {
+                title_id: game_id(31),
+                media: Media::Sd,
+                rom_path: "/roms/nes/Lantern Field.nes",
+                frees_dsiware: false,
+            },
+        ]
+    );
+}

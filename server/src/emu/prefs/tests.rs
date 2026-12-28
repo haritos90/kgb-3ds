@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 
 use super::*;
 use crate::emu::{Achievements, Support};
+use crate::platform::Fs;
 
 #[test]
 fn parses_formats_and_round_trips_deterministically_with_lf() {
@@ -197,4 +198,32 @@ fn rejects_unicode_bidi_invisible_format_and_line_separators() {
         let ini = format!("[games]\n{path} = home_icon\n");
         assert_eq!(Prefs::parse(&ini).game_count(), 0, "{bad:?}");
     }
+}
+
+#[test]
+fn loads_missing_file_as_default_and_saves_atomically_to_card() {
+    let base = std::env::var_os("CARGO_TARGET_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"));
+    let root = base.join("emu-prefs-io");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let fs = crate::host::HostFs::new(&root).unwrap();
+
+    assert_eq!(PREFS_FILE, "/3ds/kgb/emu.ini");
+    assert_eq!(load(&fs).unwrap(), Prefs::default());
+
+    let mut prefs = Prefs { global: GlobalDefault::RomFolder, ..Prefs::default() };
+    assert!(prefs.set_system("snes", SystemOverride::Concrete(LaunchTarget::Standalone(StandaloneEmu::Snes9x3ds))));
+    assert!(prefs.set_game("/roms/gb/Pebble Quest.gb", LaunchTarget::HomeIcon { core: Some("gambatte".into()) }));
+    save(&fs, &prefs).unwrap();
+    assert_eq!(load(&fs).unwrap(), prefs);
+
+    // Simulates power loss after renaming old file aside.
+    let aside = card::aside_path(PREFS_FILE);
+    fs.rename(PREFS_FILE, &aside).unwrap();
+    assert_eq!(load(&fs).unwrap(), prefs);
+
+    card::write_whole(&fs, PREFS_FILE, &[0xFF, 0xFE]).unwrap();
+    assert_eq!(load(&fs).unwrap_err().kind(), io::ErrorKind::InvalidData);
 }

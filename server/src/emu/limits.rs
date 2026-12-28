@@ -4,7 +4,7 @@ use super::StandaloneEmu;
 use crate::catalog;
 use crate::homebrew::known::TWILIGHT_TITLE;
 use crate::paths;
-use crate::platform::{Media, Title};
+use crate::platform::{CoreInfo, CoreMode, Media, Runner, Title};
 use crate::retroarch::System;
 use crate::title_id::{self, DEMO, GAME, Kind};
 use crate::titles::dsiware;
@@ -250,6 +250,38 @@ pub fn offload_candidates<'a>(items: &[Candidate<'a>]) -> Vec<OffloadCandidate<'
     });
     found.dedup_by(|left, right| left.title_id == right.title_id && left.media == right.media);
     found
+}
+
+/// Classifies how installed `title` packages its content.
+pub fn packaging_of(title: &Title) -> Packaging {
+    if let Some(starts) = title.starts.as_deref() {
+        return match (&starts.runner, starts.card_path()) {
+            (Runner::Core(CoreInfo { mode: CoreMode::Own, .. }), Some(_)) => Packaging::RomOutsideIcon,
+            (Runner::Core(CoreInfo { mode: CoreMode::Shared, .. }) | Runner::Card, Some(_)) => {
+                Packaging::RomOutsideForwarder
+            }
+            _ => Packaging::RomInside,
+        };
+    }
+    if StandaloneEmu::ALL.iter().any(|emu| emu.matches_id(title.id)) || is_retroarch_app(title) {
+        Packaging::EmulatorApp
+    } else {
+        Packaging::NativeTitle
+    }
+}
+
+/// Deterministic offload candidates directly from listed `titles`.
+#[optimize(size)]
+pub fn offload_candidates_of(titles: &[Title]) -> Vec<OffloadCandidate<'_>> {
+    let items: Vec<Candidate<'_>> = titles
+        .iter()
+        .map(|title| Candidate {
+            title,
+            packaging: packaging_of(title),
+            has_backing_rom: title.starts.as_deref().is_some_and(|starts| starts.is_there == Some(true)),
+        })
+        .collect();
+    offload_candidates(&items)
 }
 
 #[cfg(test)]
