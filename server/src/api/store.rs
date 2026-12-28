@@ -222,3 +222,18 @@ pub(crate) fn homebrew(runtime: &Runtime, request: &Request, _: &mut Connection,
         None => obj,
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_and_saved_views_agree_on_every_listed_kind() {
+        for kind in KINDS {
+            let head = format!("GET /api/store/games?kind={} HTTP/1.1\nHost: 192.168.1.2\n", kind.key());
+            let parsed = view(&Request::parse(head).unwrap()).unwrap();
+            assert_eq!(parsed.kind, Some(GameType::Kind(kind)));
+            assert_eq!(parsed.kind, GameType::of_key(kind.key()), "{kind:?}");
+        }
+    }
+}

@@ -47,7 +47,7 @@ const SHOWN: [(&str, &str); 14] = [
 ];
 /// Each type View names, and the games it keeps.
 const KEPT: [(&str, &[&str]); 12] = [
-    ("3DS game", &["Adeltane", "Nerrith Two"]),
+    ("3DS game", &["Adeltane", "Corvel", "Nerrith Two"]),
     ("New 3DS only", &["Corvel"]),
     ("DSiWare", &["Drumlin"]),
     ("Demo", &["Eskar", "Fennow"]),
@@ -135,8 +135,7 @@ fn a_type_narrows_play_later_too() {
     }
     show(&mut bench, StoreFilter::PlayLater);
     view(&mut bench, "Name");
-    // The first game is installed, so not marked.
-    for (label, wanted) in KEPT.into_iter().skip(1) {
+    for (label, wanted) in KEPT {
         pick(&mut bench, "Type", label);
         assert_eq!(every_name(&mut bench), wanted, "{label}");
     }
@@ -146,7 +145,7 @@ fn a_type_narrows_play_later_too() {
 fn a_kept_type_is_read_by_its_older_and_newer_words() {
     let kept = [
         ("virtual_console", "Virtual Console", 8),
-        ("game", "3DS game", 2),
+        ("game", "3DS game", 3),
         ("demo", "Demo", 2),
         ("dsiware", "DSiWare", 1),
         ("new_3ds", "New 3DS only", 1),

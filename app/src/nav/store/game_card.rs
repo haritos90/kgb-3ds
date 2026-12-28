@@ -29,7 +29,6 @@ fn kind_label(kind: Listed) -> Label {
 pub fn type_label(chosen: GameType) -> Label {
     match chosen {
         GameType::Kind(kind) => kind_label(kind),
-        GameType::AnyModel => Label::TitleTypeGame,
         GameType::New3ds => Label::PlatformNew3ds,
         GameType::System(platform) => system_label(platform).unwrap_or(Label::TitleTypeVirtualConsole),
     }

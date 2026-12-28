@@ -144,13 +144,14 @@ fn each_type_finds_its_own_games_and_together_they_find_all() {
         let games = kept(&shelf, &asking(of));
         assert_eq!(games, every.iter().filter(|game| of.has(game)).cloned().collect::<Vec<_>>(), "{of:?}");
         assert!(!games.is_empty(), "{of:?}");
-        // The systems are Virtual Console, counted there.
-        if of.platform().is_none() {
+        // Sub-filters are counted under their kind.
+        if matches!(of, GameType::Kind(_)) {
             found.extend(games.into_iter().map(|game| game.name));
         }
     }
     found.sort_unstable();
     assert_eq!(found, names(&every));
+    assert_eq!(names(&kept(&shelf, &asking(GameType::Kind(Listed::Game)))), ["Adeltane", "Brask Valley", "Corvel"]);
     let systems = GameType::ALL.into_iter().filter(|of| of.platform().is_some());
     let of_systems: usize = systems.map(|of| kept(&shelf, &asking(of)).len()).sum();
     assert_eq!(of_systems, kept(&shelf, &asking(GameType::Kind(Listed::VirtualConsole))).len());
@@ -161,9 +162,9 @@ fn a_types_word_reads_back_and_the_older_words_keep_their_meaning() {
     for of in GameType::ALL {
         assert_eq!(GameType::of_key(of.key()), Some(of));
     }
-    let kinds = [Listed::DsiWare, Listed::Demo, Listed::VirtualConsole];
-    assert!(kinds.iter().all(|kind| GameType::of_key(kind.key()) == Some(GameType::Kind(*kind))));
-    assert_eq!(GameType::of_key("game"), Some(GameType::AnyModel));
+    for kind in crate::store::games::KINDS {
+        assert_eq!(GameType::of_key(kind.key()), Some(GameType::Kind(kind)));
+    }
     assert_eq!(["", "addon", "card_download", "theme"].map(GameType::of_key), [None; 4]);
 }
 

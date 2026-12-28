@@ -38,7 +38,7 @@ pub(super) fn settled(kind: Listed, platform: Option<Platform>, product: &str) -
 
 /// Whether a title's product code needs a New 3DS.
 pub(super) fn needs_new_3ds(product: &str) -> bool {
-    product.starts_with(NEW_3DS_CODE)
+    product.trim().starts_with(NEW_3DS_CODE)
 }
 
 /// What a person narrows the games to.
@@ -46,8 +46,6 @@ pub(super) fn needs_new_3ds(product: &str) -> bool {
 pub enum GameType {
     /// Every row of a kind.
     Kind(Listed),
-    /// Games for every 3DS.
-    AnyModel,
     /// Games that need a New 3DS.
     New3ds,
     /// An older system's games.
@@ -57,7 +55,7 @@ pub enum GameType {
 impl GameType {
     /// Those a person chooses from, in order.
     pub const ALL: [GameType; 12] = [
-        GameType::AnyModel,
+        GameType::Kind(Listed::Game),
         GameType::New3ds,
         GameType::Kind(Listed::DsiWare),
         GameType::Kind(Listed::Demo),
@@ -75,7 +73,6 @@ impl GameType {
     pub fn key(self) -> &'static str {
         match self {
             GameType::Kind(kind) => kind.key(),
-            GameType::AnyModel => Listed::Game.key(),
             GameType::New3ds => "new_3ds",
             GameType::System(platform) => platform.key(),
         }
@@ -89,7 +86,7 @@ impl GameType {
     pub fn kind(self) -> Listed {
         match self {
             GameType::Kind(kind) => kind,
-            GameType::AnyModel | GameType::New3ds => Listed::Game,
+            GameType::New3ds => Listed::Game,
             GameType::System(_) => Listed::VirtualConsole,
         }
     }
@@ -100,11 +97,7 @@ impl GameType {
 
     /// Whether its games need a New 3DS; none for either.
     pub fn needs_new_3ds(self) -> Option<bool> {
-        match self {
-            GameType::AnyModel => Some(false),
-            GameType::New3ds => Some(true),
-            GameType::Kind(_) | GameType::System(_) => None,
-        }
+        (self == GameType::New3ds).then_some(true)
     }
 
     pub fn has(self, game: &Game) -> bool {
