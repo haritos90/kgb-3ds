@@ -326,7 +326,12 @@ impl Matches {
         }
         marks.check(&self.catalogue)?;
         let index: Box<dyn FileRead> = match loaded.filter(|loaded| loaded.catalogue() == self.catalogue) {
-            Some(loaded) => Box::new(loaded.reader()),
+            Some(loaded) => {
+                if !loaded.is_table_fresh(fs)? {
+                    return Err(changed());
+                }
+                Box::new(loaded.reader())
+            }
             None => self.catalogue.open(fs)?,
         };
         let files = Files { index, table: Lines::open(fs, self.catalogue.head)? };

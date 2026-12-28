@@ -158,8 +158,8 @@ impl FileRead for SpyFile {
     }
 
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-        // Only the whole-index loader reads from zero past head.
-        if offset == 0 && buffer.len() > 256 {
+        // Only the whole-index loader reads one large body chunk.
+        if offset < 256 && buffer.len() > 1000 {
             self.load_pause.pass();
         }
         self.reads.fetch_add(1, Ordering::Relaxed);

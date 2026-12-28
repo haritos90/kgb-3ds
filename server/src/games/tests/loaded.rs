@@ -30,7 +30,7 @@ impl FileRead for CountingFile {
 
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
         let got = self.file.read_at(offset, buffer)?;
-        if buffer.len() >= CHUNK_BYTES && self.reads.fetch_add(1, Ordering::Relaxed) + 1 >= self.stop_after {
+        if buffer.len() > index::HEAD_BYTES && self.reads.fetch_add(1, Ordering::Relaxed) + 1 >= self.stop_after {
             self.overtaken.raise();
         }
         Ok(got)
@@ -156,4 +156,106 @@ fn a_refused_or_overtaken_load_stops_cleanly_without_corrupting() {
     let stopped = big.load(&search_fs).unwrap_err();
     assert_eq!(stopped.kind(), io::ErrorKind::Interrupted);
     assert_eq!(reads.load(Ordering::Relaxed), 2, "stopped at its next block");
+}
+
+/// Flips one byte on reads past `HEAD_BYTES`.
+struct CorruptingCard {
+    inner: HostFs,
+}
+
+struct CorruptingFile(Box<dyn FileRead>);
+
+impl FileRead for CorruptingFile {
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        let got = self.0.read_at(offset, buffer)?;
+        if offset > 0 && got > 0 {
+            buffer[0] ^= 0xFF;
+        }
+        Ok(got)
+    }
+}
+
+impl Fs for CorruptingCard {
+    fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.inner.stat(path)
+    }
+
+    fn list(&self, path: &str, each: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        self.inner.list(path, each)
+    }
+
+    fn open(&self, path: &str) -> io::Result<Box<dyn FileRead>> {
+        let file = self.inner.open(path)?;
+        if path == GAMES_INDEX_FILE { Ok(Box::new(CorruptingFile(file))) } else { Ok(file) }
+    }
+
+    fn create(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.create(path, size)
+    }
+
+    fn append(&self, path: &str, size: Option<u64>) -> io::Result<Box<dyn FileWrite>> {
+        self.inner.append(path, size)
+    }
+
+    fn mkdir(&self, path: &str) -> io::Result<()> {
+        self.inner.mkdir(path)
+    }
+
+    fn remove_file(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_file(path)
+    }
+
+    fn remove_dir(&self, path: &str) -> io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        self.inner.rename(from, to)
+    }
+
+    fn space(&self) -> io::Result<Space> {
+        self.inner.space()
+    }
+}
+
+#[test]
+fn read_with_rejects_a_changed_table_like_disk_read() {
+    let (fs, root, catalogue) = indexed("loaded-stale", fixture::table().as_bytes());
+    let loaded = Arc::new(catalogue.load(&fs).unwrap());
+    let marks = Console::some().marks(&fs, &catalogue);
+    let matches = loaded.query_from(&Query::default(), &marks, None).unwrap();
+    let grown = fixture::table() + &fixture::line(400);
+    place(&root, grown.as_bytes());
+    let disk_err = matches.read(&fs, &marks, 0, 5).err().unwrap();
+    let mem_err = matches.read_with(&fs, Some(&loaded), &marks, 0, 5).err().unwrap();
+    assert_eq!(crate::failure::Failure::carried(&disk_err), Some(crate::failure::Failure::FileChanged));
+    assert_eq!(crate::failure::Failure::carried(&mem_err), Some(crate::failure::Failure::FileChanged));
+}
+
+#[test]
+fn load_within_reads_header_once_and_catches_mid_load_damage() {
+    let fs = Counting::on("loaded-header-once");
+    std::fs::create_dir_all(on_card(fs.card.root(), crate::card::dirs::APP)).unwrap();
+    place(fs.card.root(), fixture::table().as_bytes());
+    let catalogue = build(&fs).unwrap();
+    let index_bytes = std::fs::metadata(on_card(fs.card.root(), GAMES_INDEX_FILE)).unwrap().len() as usize;
+    let before_bytes = fs.bytes();
+    let loaded = catalogue.load(&fs).unwrap();
+    assert_eq!(loaded.bytes(), index_bytes);
+    assert_eq!(fs.bytes() - before_bytes, index_bytes, "header is not read twice");
+
+    // Pre-raised cancellation stops before allocating or reading.
+    let overtaken = Overtaken::default();
+    overtaken.raise();
+    let search_fs = SearchFs::new(Arc::new(HostFs::new(fs.card.root()).unwrap()), overtaken);
+    assert_eq!(catalogue.load(&search_fs).unwrap_err().kind(), io::ErrorKind::Interrupted);
+
+    // Mid-load byte corruption fails CRC validation as FileChanged.
+    let corrupt = CorruptingCard { inner: HostFs::new(fs.card.root()).unwrap() };
+    let error = catalogue.load(&corrupt).unwrap_err();
+    assert_eq!(crate::failure::Failure::carried(&error), Some(crate::failure::Failure::FileChanged));
 }

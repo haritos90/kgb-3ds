@@ -320,20 +320,21 @@ impl Catalogue {
             .ok()
             .filter(|size| *size <= limit)
             .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
-        let mut bytes = reserve_bytes(total)?;
         let mut file = self.open(fs)?;
+        let mut bytes = reserve_bytes(total)?;
+        bytes.extend_from_slice(&self.head.to_bytes());
         bytes.resize(total, 0);
-        let mut done = 0;
+        let mut done = HEAD_BYTES;
+        let mut end = CHUNK_BYTES.min(total);
         while done < total {
-            let end = (done + CHUNK_BYTES).min(total);
             read_exact_at(file.as_mut(), done as u64, &mut bytes[done..end])?;
             done = end;
+            end = done.saturating_add(CHUNK_BYTES).min(total);
         }
         let sum_at = self.head.sum_at() as usize;
         let stored = bytes.get(sum_at..sum_at + SUM_BYTES).and_then(|tail| <[u8; SUM_BYTES]>::try_from(tail).ok());
-        let is_same = bytes.get(..HEAD_BYTES).and_then(Head::of_bytes) == Some(self.head);
         let is_sound = stored.is_some_and(|stored| crc32fast::hash(&bytes[..sum_at]) == u32::from_le_bytes(stored));
-        if is_same && is_sound { Ok(Loaded { catalogue: *self, bytes }) } else { Err(changed()) }
+        if is_sound { Ok(Loaded { catalogue: *self, bytes }) } else { Err(changed()) }
     }
 }
 

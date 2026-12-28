@@ -178,3 +178,23 @@ fn a_held_index_loads_and_goes_when_released_or_stale() {
     assert_eq!(shelf.games(&fs).unwrap(), Found::Unindexed);
     assert_eq!(shelf.index_bytes(), 0, "dropped once table changed");
 }
+
+#[test]
+fn window_on_rejects_a_changed_table_while_loaded_is_held() {
+    let (fs, root, _) = indexed("shelf-window-stale", fixture::table().as_bytes());
+    let shelf = Arc::new(Shelf::default());
+    let hold = shelf.hold_index();
+    assert!(shelf.load_index(&fs, hold.turn()).unwrap());
+    let rows = crate::store::games::browse_from(
+        &shelf,
+        &fs,
+        &crate::store::games::View::default(),
+        &TitleIds::default(),
+        None,
+    )
+    .unwrap();
+    place(&root, (fixture::table() + &fixture::line(400)).as_bytes());
+    let error = rows.window_on(&shelf, &fs, 0, 5).unwrap_err();
+    assert_eq!(crate::failure::Failure::carried(&error), Some(crate::failure::Failure::FileChanged));
+    drop(hold);
+}
