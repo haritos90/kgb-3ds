@@ -10,6 +10,7 @@ mod firm;
 mod homebrew;
 mod icons;
 mod launch;
+mod launch_as;
 mod menu;
 mod mods;
 mod page;
@@ -100,6 +101,8 @@ pub struct State {
     backups: Backups,
     /// Removes what an uninstall sheet ticked; failures are logged.
     removal: Lane<std::io::Result<()>>,
+    /// Per-game Launch as picker, warning, and conversion jobs.
+    launch_as: launch_as::LaunchAs,
     /// Reads `.3dsx` side files off-thread before uninstalling.
     sheet_lane: Lane<Ask>,
     wanted_sheet: Option<uninstall::Wanted>,
@@ -144,6 +147,7 @@ impl State {
             saves: Saves::default(),
             backups: Backups::default(),
             removal: Lane::default(),
+            launch_as: launch_as::LaunchAs::default(),
             sheet_lane: Lane::default(),
             wanted_sheet: None,
             exporting: Exporting::default(),
@@ -264,6 +268,8 @@ impl State {
         match self.page {
             Page::Panel => return self.panel_input(keys),
             Page::Menu => return self.menu_input(frame, keys),
+            Page::LaunchAs => return self.launch_as_input(frame, keys),
+            Page::LaunchAsLimit => return self.launch_as_limit_input(frame, keys),
             Page::Tickets => self.tickets_input(keys),
             Page::View { at, from } => self.view_input(keys, at, from),
             Page::Properties { from } => self.properties_input(keys, from),
@@ -317,6 +323,11 @@ impl State {
                     .collect()
             }
             Page::Menu => self.can_choose(frame.app).then_some(choose).into_iter().chain([back]).collect(),
+            Page::LaunchAs => vec![Control::named(&[Key::A], Label::ControlSelect), back],
+            Page::LaunchAsLimit => vec![
+                Control::named(&[Key::Y], Label::ButtonBuildAnyway),
+                Control::named(&[Key::B], Label::ButtonKeepInFolder),
+            ],
             Page::SaveData | Page::Backups => {
                 self.can_choose_save().then_some(choose).into_iter().chain([back]).collect()
             }
@@ -362,6 +373,7 @@ impl State {
             // The removal ended; its lists are read again.
             self.homebrew.reload();
         }
+        self.prepare_launch_as(frame.app);
         self.homebrew.prepare(frame.app, || known(&self.cached, &self.every));
         self.follow(frame.app);
         self.slide_filters(frame.now);

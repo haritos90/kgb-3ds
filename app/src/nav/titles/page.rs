@@ -16,6 +16,10 @@ pub(super) enum Page {
     Panel,
     /// Its actions, opened with A.
     Menu,
+    /// Per-game Launch as vertical picker.
+    LaunchAs,
+    /// 300-title HOME Menu full warning notice.
+    LaunchAsLimit,
     /// Its tickets, listed on the top screen.
     Tickets,
     /// The list's order, opened with Y.

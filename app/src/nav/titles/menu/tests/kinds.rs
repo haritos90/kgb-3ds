@@ -153,9 +153,9 @@ fn the_other_rows_follow_launch_in_their_old_order() {
     for kind in [RomKind::Ds, RomKind::Gba] {
         assert_eq!(names(rom(kind)), text(&[launch, files, details, uninstall]), "{kind:?}");
     }
-    // An older system's game: RetroArch alone right under Launch.
-    let alone = Label::TitleLaunchRetroarch;
-    assert_eq!(names(rom(RomKind::Retro(System::Nes))), text(&[launch, alone, files, details, uninstall]));
+    // An older system's game: Launch as, then RetroArch.
+    let (launch_as, alone) = (Label::TitleLaunchAs, Label::TitleLaunchRetroarch);
+    assert_eq!(names(rom(RomKind::Retro(System::Nes))), text(&[launch, launch_as, alone, files, details, uninstall]));
 }
 
 #[test]

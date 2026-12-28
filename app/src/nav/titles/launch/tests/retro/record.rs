@@ -67,8 +67,8 @@ fn listed(bench: &mut Bench) {
 fn details(bench: &mut Bench, name: &str) -> Vec<(String, String)> {
     pick(bench, name);
     bench.press(Key::A);
-    assert_eq!(menu(bench)[3].0, language::string(Label::TitleProperties));
-    bench.tap(Touch::Row(3));
+    assert_eq!(menu(bench)[4].0, language::string(Label::TitleProperties));
+    bench.tap(Touch::Row(4));
     let mut rows = Vec::new();
     loop {
         let (top, _) = bench.screens();
@@ -106,7 +106,7 @@ fn group(bench: &Bench, time: &str, launches: &str, last: u32) -> Vec<(String, S
 fn start_alone(bench: &mut Bench) {
     pick(bench, "Star Quest");
     bench.press(Key::A);
-    bench.tap(Touch::Row(1));
+    bench.tap(Touch::Row(2));
     confirm(bench);
     assert_eq!(*bench.fake.host.power.locked(), [Power::Launch(FCEUMM, Media::Sd)]);
 }

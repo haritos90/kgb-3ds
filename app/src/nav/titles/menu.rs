@@ -9,10 +9,11 @@ use server::title_id;
 use server::titles::Family;
 use server::titles::ready::Readiness;
 use ui::Label;
-use ui::model::{Bottom, Key, List, Menu, MenuRow, Opens, Place, Tone};
+use ui::model::{Bottom, Key, List, Menu, MenuRow, Opens, Picker, Place, Tone};
 use ui::screens::{MENU_WINDOW, NameRoom};
 
 use super::launch::asked_name;
+use super::launch_as::options::emulated_row;
 use super::panel::PENDING;
 use super::release::latest;
 use super::uninstall::Sheet;
@@ -36,6 +37,8 @@ enum Row {
     GamePatching,
     /// Asks first: launching closes the app.
     Launch,
+    /// Chooses how an emulated game launches or converts.
+    LaunchAs,
     /// Asks first, then starts the game's core with no game.
     LaunchRetroArch,
     /// Asks what of the title to copy to the card.
@@ -70,8 +73,9 @@ const CARD_ROWS: [Row; 7] =
 const LUMA_ROWS: [Row; 3] = [Row::Launch, Row::GamePatching, Row::Properties];
 /// A DS or GBA game file is uninstalled by deletion.
 const ROM_ROWS: [Row; 4] = [Row::Launch, Row::ShowInFiles, Row::Properties, Row::Uninstall];
-/// An older system's game file: RetroArch alone under Launch.
-const RETRO_ROWS: [Row; 5] = [Row::Launch, Row::LaunchRetroArch, Row::ShowInFiles, Row::Properties, Row::Uninstall];
+/// An older system's game file: Launch as, then RetroArch.
+const RETRO_ROWS: [Row; 6] =
+    [Row::Launch, Row::LaunchAs, Row::LaunchRetroArch, Row::ShowInFiles, Row::Properties, Row::Uninstall];
 
 /// Whether title `id` can be jumped to.
 fn can_start(id: u64) -> bool {
@@ -151,7 +155,11 @@ impl State {
             Some(_) => &[Row::ShowInFiles],
             None => &[],
         };
-        launch.iter().chain(listed).chain(game).chain(rest).copied().collect()
+        let is_wrapped = self.current_row().is_some_and(|row| {
+            matches!(row, server::titles::rows::Row::Title { .. }) && emulated_row(row, &[]).is_some()
+        });
+        let launch_as: &[Row] = if is_wrapped { &[Row::LaunchAs] } else { &[] };
+        launch.iter().chain(launch_as).chain(listed).chain(game).chain(rest).copied().collect()
     }
 
     /// The rows of the kind of row under the cursor.
@@ -198,6 +206,7 @@ impl State {
             Row::ShowInHomebrew | Row::ShowInStore | Row::Properties | Row::GameFile => true,
             Row::GamePatching => patching::is_idle(self),
             Row::Launch | Row::LaunchRetroArch => offers.launch,
+            Row::LaunchAs => offers.launch && self.can_launch_as() && self.has_launch_as(app),
             Row::Export => self.can_export(app),
             Row::Uninstall | Row::Delete => offers.uninstall,
             Row::SaveData => offers.save_data,
@@ -296,6 +305,7 @@ impl State {
                 self.page = Page::Panel;
                 return self.launch(frame.app);
             }
+            Row::LaunchAs => self.open_launch_as(frame.app),
             Row::LaunchRetroArch => {
                 self.page = Page::Panel;
                 return self.launch_retroarch(frame.app);
@@ -332,6 +342,10 @@ impl State {
     }
 
     pub(super) fn menu_bottom(&self, frame: &Frame) -> Bottom {
+        self.menu_bottom_with(frame, None)
+    }
+
+    pub(super) fn menu_bottom_with(&self, frame: &Frame, picker: Option<Picker>) -> Bottom {
         let tickets = self.ticket_count().map_or_else(|| PENDING.to_string(), |count| language::count(count as u64));
         let row = |row: Row| {
             let (name, value, tone) = match row {
@@ -341,6 +355,7 @@ impl State {
                 Row::Properties => (Label::TitleProperties, String::new(), Tone::Plain),
                 Row::GamePatching => return patching::menu_row(self, self.can(frame.app, row)),
                 Row::Launch => (Label::TitleLaunch, String::new(), Tone::Plain),
+                Row::LaunchAs => return self.launch_as_row(frame, self.can(frame.app, row)),
                 Row::LaunchRetroArch => (Label::TitleLaunchRetroarch, String::new(), Tone::Plain),
                 Row::Export => (Label::TitleExport, String::new(), Tone::Plain),
                 Row::Uninstall => (Label::TitleUninstall, String::new(), Tone::Plain),
@@ -381,7 +396,7 @@ impl State {
             shift: self.action.shift(listed.len(), MENU_WINDOW),
             actions: Vec::new(),
             header: None,
-            picker: None,
+            picker,
         })
     }
 }

@@ -19,8 +19,8 @@ use crate::whole::FsExt;
 /// Launch RetroArch chosen from the game's options.
 fn alone(bench: &mut Bench) {
     bench.press(Key::A);
-    assert_eq!(menu(bench)[1], (language::string(Label::TitleLaunchRetroarch), true));
-    bench.tap(Touch::Row(1));
+    assert_eq!(menu(bench)[2], (language::string(Label::TitleLaunchRetroarch), true));
+    bench.tap(Touch::Row(2));
 }
 
 #[test]
@@ -85,8 +85,9 @@ fn it_dims_on_a_stale_list_logs_play_file_notes_and_skips_launch_log_on_failure(
     stale.press(Key::A);
     let rows = menu(&mut stale);
     assert_eq!(rows[0], (language::string(Label::TitleLaunch), false));
-    assert_eq!(rows[1], (language::string(Label::TitleLaunchRetroarch), false));
-    stale.tap(Touch::Row(1));
+    assert_eq!(rows[1], (language::string(Label::TitleLaunchAs), false));
+    assert_eq!(rows[2], (language::string(Label::TitleLaunchRetroarch), false));
+    stale.tap(Touch::Row(2));
     assert!(stale.screens().1.prompt.is_none());
 
     let mut damaged = on_game("retro-alone-damaged", GAME, &[FCEUMM]);

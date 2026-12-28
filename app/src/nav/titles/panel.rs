@@ -305,7 +305,8 @@ impl State {
         match self.page {
             Page::Tickets => return self.tickets_top(),
             Page::Properties { .. } => return self.properties_top(),
-            Page::Panel | Page::Menu | Page::View { .. } | Page::SaveData | Page::Backups => {}
+            Page::LaunchAs => return self.launch_as_top(frame.app),
+            Page::Panel | Page::Menu | Page::LaunchAsLimit | Page::View { .. } | Page::SaveData | Page::Backups => {}
         }
         let loaded = self.built.is_some();
         let (clock, columns) = ((frame.settings.date, time::now()), self.view.columns);
@@ -362,7 +363,7 @@ impl State {
     /// What the open page acts on.
     fn focus(&self) -> Focus {
         match self.page {
-            Page::Menu | Page::SaveData | Page::Backups => Focus::Item,
+            Page::Menu | Page::LaunchAs | Page::LaunchAsLimit | Page::SaveData | Page::Backups => Focus::Item,
             Page::View { .. } => Focus::List,
             Page::Panel | Page::Tickets | Page::Properties { .. } => Focus::None,
         }
@@ -372,6 +373,8 @@ impl State {
         match self.page {
             Page::Panel => self.panel_bottom(frame),
             Page::Menu => self.menu_bottom(frame),
+            Page::LaunchAs => self.launch_as_bottom(frame),
+            Page::LaunchAsLimit => self.launch_as_limit_bottom(),
             Page::Tickets => self.tickets_bottom(),
             Page::View { at, .. } => self.view_bottom(at),
             Page::Properties { .. } => self.properties_bottom(),

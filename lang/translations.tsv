@@ -2606,3 +2606,28 @@ emu_note_ra_hardcore	SMALL	712	120	Hardcore RetroAchievements.
 emu_note_ra_softcore	SMALL	712	120	Softcore RetroAchievements.
 emu_note_ra_none	SMALL	712	120	No RetroAchievements.
 emu_note_off	SMALL	712	120	No automatic install for this system.
+title_launch_as	BODY	240	34	Launch as
+launch_as_home_icon	BODY	240	34	HOME icon ({})
+launch_as_rom_folder	BODY	240	34	ROM folder ({})
+via_snes9x_3ds	BODY	200	28	Snes9x for 3DS
+via_temper_pce	BODY	200	28	TemperPCE
+via_virtua_nes	BODY	200	28	VirtuaNES
+via_picodrive_3ds	BODY	200	28	PicoDrive 3DS
+via_gameyob	BODY	200	28	GameYob
+via_mgba	BODY	200	28	mGBA
+via_daedalusx64	BODY	200	28	DaedalusX64
+launch_as_note_home_same	SMALL	1068	180	Builds a HOME Menu icon for this game. Your ROM and RetroArch save stay untouched.
+launch_as_note_folder_same	SMALL	1068	180	Keeps the game in its ROM folder. Removing an icon leaves your ROM and RetroArch save untouched.
+launch_as_note_core_compat	SMALL	1068	180	Switches RetroArch core. Your ROM stays untouched and the save format is compatible, kept in place.
+launch_as_note_core_separate	SMALL	1068	180	Switches RetroArch core. Your ROM stays untouched; this core uses a separate save and existing saves are not migrated.
+launch_as_note_standalone_compat	SMALL	1068	180	Uses this installed standalone emulator. Your ROM stays untouched; save format is compatible and existing saves stay in place.
+launch_as_note_standalone_separate	SMALL	1068	180	Uses this installed standalone emulator. Your ROM stays untouched; uses a separate save format, existing saves are never migrated.
+launch_as_note_menu_only	SMALL	712	120	Opens the emulator menu; choose the game inside it.
+launch_as_note_slow_old	SMALL	712	120	May run slowly on Old 3DS.
+prompt_home_limit_title	TITLE	260	29	HOME Menu full
+prompt_home_limit_count	BODY	260	36	{} of {} HOME Menu titles
+prompt_home_limit_max	BODY	260	36	Only {} show on HOME Menu
+prompt_launch_as_keeps	BODY	260	36	ROM and save stay untouched
+button_build_anyway	BOLD	150	20	Build anyway
+button_keep_in_folder	BOLD	150	20	Keep in folder
+job_core_updates	TITLE	260	29	Core updates
