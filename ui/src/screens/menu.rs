@@ -237,10 +237,14 @@ fn row_inside(canvas: &mut Canvas, rect: Rect, row: &MenuRow, is_selected: bool)
             let named = (right - NAME_LEFT - Text::Body.width(&row.name) - COLUMN_GAP - TAG_PADDING).max(0);
             let room = if row.is_enabled { named.max(TAG_ROOM) } else { named };
             let value = clip(Text::Caption, &row.value, room, Cut::End);
-            let left = right - pill::tag_w(&value);
-            let fill = if is_selected { colors.selected_tag } else { colors.tag };
-            pill::tag(canvas, left, rect.y + (rect.h - TAG_HEIGHT) / 2, &value, ink, fade(fill));
-            left - COLUMN_GAP
+            if value.is_empty() {
+                right
+            } else {
+                let left = right - pill::tag_w(&value);
+                let fill = if is_selected { colors.selected_tag } else { colors.tag };
+                pill::tag(canvas, left, rect.y + (rect.h - TAG_HEIGHT) / 2, &value, ink, fade(fill));
+                left - COLUMN_GAP
+            }
         }
         (Opens::List, true) => pill(canvas, rect, &row.value) - COLUMN_GAP,
         (Opens::Folder, _) => {
@@ -273,4 +277,28 @@ fn pill(canvas: &mut Canvas, area: Rect, value: &str) -> i32 {
     let look = pill::Look::round(Text::Compact.inked(colors.on_chosen), colors.chosen).marked(ink::DOWN);
     pill::draw(canvas, face, &value, look);
     face.x
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screens::BOTTOM;
+
+    #[test]
+    fn disabled_page_row_skips_tag_when_long_name_leaves_no_room() {
+        let row_with = |value: &str| {
+            let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
+            let row = MenuRow {
+                name: "A very long disabled menu row title name".into(),
+                value: value.into(),
+                note: String::new(),
+                tone: Tone::Muted,
+                opens: Opens::Page,
+                is_enabled: false,
+            };
+            menu_row(&mut canvas, MENU_LIST.row(0, 0), &row, false);
+            canvas.pixels().to_vec()
+        };
+        assert!(row_with("3 backups") == row_with(""), "empty tag pill must not paint or clip title");
+    }
 }
