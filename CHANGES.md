@@ -2,6 +2,13 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.39.14
+
+- Home: file checksums no longer appear in the Activity list, Activity history, or speed graph; checksums still compute as before and large ones still appear in the log
+- Store: Games search now updates as you type, keeps matching rows in sight while each letter loads, and holds the search index in memory while the keyboard is open
+- Store: Games rows show a quiet platform tag (such as New 3DS, DSiWare, Demo, GBA, SNES, NES, GB, GBC, Game Gear, or PC Engine), the bottom card shows the full system name under Platform, and View > Type lists every system
+- Music: pressing START waits until edited playlists finish saving before closing, and idle frames or slight Circle Pad drift no longer cancel that wait
+
 ## 0.39.13
 
 - Store: shows the version an installed app really has, also after you updated it by other means
