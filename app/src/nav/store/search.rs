@@ -31,7 +31,10 @@ impl Searches for State {
         let page = mem::replace(&mut self.page, Page::Panel);
         match self.section {
             StoreSection::Homebrew => self.apps_mut().note_search(page),
-            StoreSection::Games => self.games.chosen.note(page, None),
+            StoreSection::Games => {
+                self.games.chosen.note(page, None);
+                self.games.open_search();
+            }
         }
         self.chosen().search.text().to_string()
     }
@@ -46,6 +49,7 @@ impl Searches for State {
     }
 
     fn end_search(&mut self, is_kept: bool) {
+        self.games.close_search();
         let Some(before) = self.chosen_mut().before.take().filter(|_| !is_kept) else { return };
         self.chosen_mut().search.set(&before.text);
         self.page = before.page;

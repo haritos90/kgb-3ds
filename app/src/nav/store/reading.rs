@@ -120,7 +120,7 @@ impl Source {
         let ask = || games::browse_from(&self.shelf, fs, view, &self.installed(), older);
         let rows = known.map_or_else(ask, Ok)?;
         let first = start(at, count, rows.len());
-        let window = self.dated(rows.window(fs, first, count)?);
+        let window = self.dated(rows.window_on(&self.shelf, fs, first, count)?);
         let is_unindexed = !rows.has_table() && matches!(self.shelf.games(fs), Ok(Found::Unindexed));
         Ok(Answer { rows, first, window, is_unindexed, unlisted: None })
     }
@@ -144,6 +144,17 @@ impl Source {
             play_later::remove(fs, id)?;
         }
         Ok(())
+    }
+
+    /// Loads the games index into memory for `turn`.
+    pub fn load_index(&self, turn: u32) -> io::Result<bool> {
+        self.shelf.load_index(self.fs.as_ref(), turn)
+    }
+
+    /// Loads the games index, refusing sizes past `limit`.
+    #[cfg(test)]
+    pub fn load_index_within(&self, turn: u32, limit: usize) -> io::Result<bool> {
+        self.shelf.load_index_within(self.fs.as_ref(), turn, limit)
     }
 }
 
