@@ -31,27 +31,33 @@ pub enum ExtrasError {
     PlatformMismatch,
 }
 
+impl ExtrasError {
+    /// Machine-readable snake_case key for this error.
+    pub fn key(self) -> &'static str {
+        match self {
+            ExtrasError::TooLarge => "too_large",
+            ExtrasError::CorruptCompression => "corrupt_compression",
+            ExtrasError::InvalidUtf8 => "invalid_utf8",
+            ExtrasError::BadSignature => "bad_signature",
+            ExtrasError::HashMismatch => "hash_mismatch",
+            ExtrasError::BadHeader => "bad_header",
+            ExtrasError::MalformedRow => "malformed_row",
+            ExtrasError::UnsortedKeys => "unsorted_keys",
+            ExtrasError::DuplicateKey => "duplicate_key",
+            ExtrasError::OutOfBounds => "out_of_bounds",
+            ExtrasError::InvalidUrl => "invalid_url",
+            ExtrasError::InvalidFolder => "invalid_folder",
+            ExtrasError::InvalidCommit => "invalid_commit",
+            ExtrasError::InvalidText => "invalid_text",
+            ExtrasError::LimitExceeded => "limit_exceeded",
+            ExtrasError::PlatformMismatch => "platform_mismatch",
+        }
+    }
+}
+
 impl fmt::Display for ExtrasError {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let label = match self {
-            ExtrasError::TooLarge => "payload too large",
-            ExtrasError::CorruptCompression => "corrupt compressed stream",
-            ExtrasError::InvalidUtf8 => "invalid UTF-8",
-            ExtrasError::BadSignature => "bad signature",
-            ExtrasError::HashMismatch => "SHA-256 mismatch",
-            ExtrasError::BadHeader => "bad header",
-            ExtrasError::MalformedRow => "malformed row",
-            ExtrasError::UnsortedKeys => "keys not sorted",
-            ExtrasError::DuplicateKey => "duplicate key",
-            ExtrasError::OutOfBounds => "index out of bounds",
-            ExtrasError::InvalidUrl => "invalid URL",
-            ExtrasError::InvalidFolder => "invalid folder",
-            ExtrasError::InvalidCommit => "invalid commit SHA",
-            ExtrasError::InvalidText => "invalid text",
-            ExtrasError::LimitExceeded => "limit exceeded",
-            ExtrasError::PlatformMismatch => "platform mismatch",
-        };
-        fmt.write_str(label)
+        fmt.write_str(self.key())
     }
 }
 
