@@ -168,9 +168,13 @@ const FS_PATTERNS: &[&str] = &[
     "shelf.games(",
     "shelf.marks(",
     "shelf.listed(",
+    "shelf.load_index(",
+    "shelf.load_index_within(",
     "seed_from_cache(",
     "rows.window(",
+    "rows.window_on(",
     "rows.read(",
+    "rows.read_on(",
 ];
 
 /// Direct card, storage, settings or undo calls stay zero.

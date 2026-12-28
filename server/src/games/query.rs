@@ -1,11 +1,13 @@
 //! Queries over the index, and windows of what they keep.
 
+use std::sync::Arc;
 use std::{io, vec};
 
 use lang::search::{FOLD_GROWTH, SEARCH_CHARS, Terms};
 
 use super::index::{
-    Catalogue, EDITION_BYTES, Edition, FACTS_AT, FACTS_BYTES, Head, PLACE_BYTES, Place, RANK_BYTES, changed, section,
+    Catalogue, EDITION_BYTES, Edition, FACTS_AT, FACTS_BYTES, Head, Loaded, PLACE_BYTES, Place, RANK_BYTES, changed,
+    section,
 };
 use super::lookup::Lines;
 use super::marks::{RowMarks, RowSet};
@@ -89,33 +91,55 @@ impl Catalogue {
     ) -> io::Result<Matches> {
         marks.check(self)?;
         let mut index = self.open(fs)?;
+        self.run_on(index.as_mut(), (query, older), marks, scratch)
+    }
+
+    pub(super) fn run_on(
+        &self,
+        index: &mut dyn FileRead,
+        (query, older): (&Query, Option<&Matches>),
+        marks: &RowMarks,
+        scratch: &mut Scratch,
+    ) -> io::Result<Matches> {
+        marks.check(self)?;
         let filter = Filter::of(query);
         let older = older.filter(|older| older.catalogue == *self).map(|older| &older.basis);
-        let is_text_met = match older.filter(|older| older.holds(filter, &scratch.terms)) {
-            Some(older) => {
-                scratch.kept = older.rows.clone();
-                older.terms == scratch.terms
-            }
-            None => {
-                keep_by_facts(index.as_mut(), self.head, filter, scratch)?;
-                scratch.terms.is_empty()
-            }
+        let is_text_met = if let Some(older) = older.filter(|older| older.holds(filter, &scratch.terms)) {
+            scratch.kept = older.rows.clone();
+            older.terms == scratch.terms
+        } else {
+            keep_by_facts(index, self.head, filter, scratch)?;
+            scratch.terms.is_empty()
         };
         if !is_text_met {
-            keep_by_texts(index.as_mut(), self.head, scratch)?;
+            keep_by_texts(index, self.head, scratch)?;
         }
         let basis = Basis { filter, terms: scratch.terms.clone(), rows: scratch.kept.clone() };
         if query.is_one_per_game {
             let regions = regions_shown(query.region_first);
-            one_per_game(index.as_mut(), self.head, &regions, marks, scratch)?;
+            one_per_game(index, self.head, &regions, marks, scratch)?;
         }
         let (any, installed) = (scratch.kept.len(), scratch.kept.shared(&marks.installed));
         let counts = Counts { any, installed, not_installed: any - installed };
         if query.presence != Presence::Any {
             scratch.kept.keep(&marks.installed, query.presence == Presence::Installed);
         }
-        let rows = ordered(index.as_mut(), self.head, query.sort, scratch)?;
+        let rows = ordered(index, self.head, query.sort, scratch)?;
         Ok(Matches { catalogue: *self, basis, rows, counts })
+    }
+}
+
+impl Loaded {
+    /// Queries the index in memory, narrowing `older` where possible.
+    pub fn query_from(
+        self: &Arc<Loaded>,
+        query: &Query,
+        marks: &RowMarks,
+        older: Option<&Matches>,
+    ) -> io::Result<Matches> {
+        let catalogue = self.catalogue();
+        let mut scratch = Scratch::new(catalogue.rows(), &query.text);
+        catalogue.run_on(&mut self.reader(), (query, older), marks, &mut scratch)
     }
 }
 
@@ -272,6 +296,10 @@ impl Matches {
         self.rows.capacity() * size_of::<u16>() + self.basis.rows.bytes() + self.basis.terms.bytes()
     }
 
+    pub fn catalogue(&self) -> Catalogue {
+        self.catalogue
+    }
+
     /// Up to `count` games from place `first`; none past it.
     pub fn window(&self, fs: &dyn Fs, marks: &RowMarks, first: usize, count: usize) -> io::Result<Vec<Shown>> {
         self.read(fs, marks, first, count)?.collect()
@@ -279,13 +307,29 @@ impl Matches {
 
     /// The same, read one by one as they are taken.
     pub fn read(&self, fs: &dyn Fs, marks: &RowMarks, first: usize, count: usize) -> io::Result<Reading> {
+        self.read_with(fs, None, marks, first, count)
+    }
+
+    /// As `read`, taking row places from `loaded` when fresh.
+    pub fn read_with(
+        &self,
+        fs: &dyn Fs,
+        loaded: Option<&Arc<Loaded>>,
+        marks: &RowMarks,
+        first: usize,
+        count: usize,
+    ) -> io::Result<Reading> {
         let rest = self.rows.get(first..).unwrap_or_default();
         let rows = &rest[..count.min(rest.len())];
         if rows.is_empty() {
             return Ok(Reading { files: None, rows: Vec::new().into_iter() });
         }
         marks.check(&self.catalogue)?;
-        let files = Files { index: self.catalogue.open(fs)?, table: Lines::open(fs, self.catalogue.head)? };
+        let index: Box<dyn FileRead> = match loaded.filter(|loaded| loaded.catalogue() == self.catalogue) {
+            Some(loaded) => Box::new(loaded.reader()),
+            None => self.catalogue.open(fs)?,
+        };
+        let files = Files { index, table: Lines::open(fs, self.catalogue.head)? };
         let marked = |row: &u16| {
             let at = usize::from(*row);
             (*row, marks.installed.contains(at), marks.listed.contains(at))

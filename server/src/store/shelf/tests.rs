@@ -145,3 +145,36 @@ fn the_state_holds_one_shelf() {
     state.shelf().publish(Share { games: CheckState::Checking, ..Share::default() });
     assert_eq!(state.shelf().share().games, CheckState::Checking);
 }
+
+#[test]
+fn a_held_index_loads_and_goes_when_released_or_stale() {
+    let (fs, root, catalogue) = indexed("shelf-index", fixture::table().as_bytes());
+    let index_bytes = std::fs::metadata(on_card(&root, crate::storage::GAMES_INDEX_FILE)).unwrap().len() as usize;
+    let shelf = Arc::new(Shelf::default());
+    assert_eq!(shelf.index_bytes(), 0);
+
+    let hold = shelf.hold_index();
+    let stale_turn = hold.turn();
+    assert!(shelf.load_index(&fs, stale_turn).unwrap());
+    assert_eq!(shelf.index_bytes(), index_bytes);
+    assert!(shelf.loaded(&catalogue).is_some());
+
+    drop(hold);
+    assert_eq!(shelf.index_bytes(), 0, "freed at once on release");
+    assert!(shelf.loaded(&catalogue).is_none());
+    assert!(!shelf.load_index(&fs, stale_turn).unwrap(), "stale turn lands nothing");
+    assert_eq!(shelf.index_bytes(), 0);
+
+    let hold = shelf.hold_index();
+    assert!(shelf.load_index(&fs, hold.turn()).unwrap());
+    shelf.forget_games();
+    assert_eq!(shelf.index_bytes(), 0, "dropped on forget");
+    assert!(!shelf.load_index(&fs, hold.turn()).unwrap(), "old turn after forget");
+    drop(hold);
+
+    let hold = shelf.hold_index();
+    assert!(shelf.load_index(&fs, hold.turn()).unwrap());
+    place(&root, (fixture::table() + &fixture::line(400)).as_bytes());
+    assert_eq!(shelf.games(&fs).unwrap(), Found::Unindexed);
+    assert_eq!(shelf.index_bytes(), 0, "dropped once table changed");
+}

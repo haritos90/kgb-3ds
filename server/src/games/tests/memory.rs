@@ -81,6 +81,9 @@ fn every_reader_fits_a_workers_stack() {
         let query = Query { text: "zorbel".into(), is_one_per_game: true, ..Query::default() };
         let matches = catalogue.query(&fs, &query, &marks).unwrap();
         assert!(!matches.window(&fs, &marks, 0, 20).unwrap().is_empty());
+        let loaded = std::sync::Arc::new(catalogue.load(&fs).unwrap());
+        let in_memory = loaded.query_from(&query, &marks, Some(&matches)).unwrap();
+        assert!(in_memory.read_with(&fs, Some(&loaded), &marks, 0, 20).unwrap().next().is_some());
         let ids = TitleIds::new([fixture::id(1), fixture::id(2)]);
         assert_eq!(play_later::listing(&fs, Some(&catalogue), &ids).unwrap().marked.len(), 0);
         for catalogue in [Some(&catalogue), None] {

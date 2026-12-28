@@ -21,7 +21,7 @@ use crate::time;
 #[cfg(test)]
 pub(crate) use self::facts::tests::{known, table as known_table};
 pub use self::facts::{Fact, Facts};
-pub use self::index::{Catalogue, find, glance};
+pub use self::index::{Catalogue, LOAD_MAX_BYTES, Loaded, find, glance};
 pub use self::lookup::lookup;
 pub use self::making::{TABLE_MAX_BYTES, build, build_scratch_bytes};
 pub use self::marks::RowMarks;

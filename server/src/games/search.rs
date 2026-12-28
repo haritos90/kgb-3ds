@@ -1,4 +1,4 @@
-//! A search's card: reads that end once a newer search is wanted.
+//! A search's card: reads that stop once overtaken.
 
 #[cfg(test)]
 mod tests;
@@ -63,6 +63,7 @@ fn refused<T>() -> io::Result<T> {
 
 impl Fs for SearchFs {
     fn stat(&self, path: &str) -> io::Result<Entry> {
+        self.overtaken.check()?;
         self.card.stat(path)
     }
 

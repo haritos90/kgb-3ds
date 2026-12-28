@@ -1,6 +1,7 @@
 //! The index file: facts, places, orders, groups and texts.
 
 use std::io;
+use std::sync::Arc;
 
 use lang::search::FOLD_GROWTH;
 
@@ -32,6 +33,8 @@ pub(super) const INDEX_ROW_BYTES: usize = FACTS_BYTES + PLACE_BYTES + SortKey::A
 pub(super) const TEXTS_LINE_MAX_BYTES: usize = FOLD_GROWTH * LINE_MAX_BYTES;
 /// Ends the file: the CRC-32 of all before it.
 pub(super) const SUM_BYTES: usize = 4;
+/// Largest index kept in memory while search keys are open.
+pub const LOAD_MAX_BYTES: usize = 4 << 20;
 
 /// The error for a table changed under its reader.
 pub(super) fn changed() -> io::Error {
@@ -304,6 +307,84 @@ impl Catalogue {
             opened => opened?,
         };
         Ok((Head::read(file.as_mut())? == Some(self.head)).then_some(file))
+    }
+
+    /// Reads the whole index into memory, up to `LOAD_MAX_BYTES`.
+    pub fn load(&self, fs: &dyn Fs) -> io::Result<Loaded> {
+        self.load_within(fs, LOAD_MAX_BYTES)
+    }
+
+    /// Reads the whole index into memory, up to `limit` bytes.
+    pub fn load_within(&self, fs: &dyn Fs, limit: usize) -> io::Result<Loaded> {
+        let total = usize::try_from(self.head.file_bytes())
+            .ok()
+            .filter(|size| *size <= limit)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+        let mut bytes = reserve_bytes(total)?;
+        let mut file = self.open(fs)?;
+        bytes.resize(total, 0);
+        let mut done = 0;
+        while done < total {
+            let end = (done + CHUNK_BYTES).min(total);
+            read_exact_at(file.as_mut(), done as u64, &mut bytes[done..end])?;
+            done = end;
+        }
+        let sum_at = self.head.sum_at() as usize;
+        let stored = bytes.get(sum_at..sum_at + SUM_BYTES).and_then(|tail| <[u8; SUM_BYTES]>::try_from(tail).ok());
+        let is_same = bytes.get(..HEAD_BYTES).and_then(Head::of_bytes) == Some(self.head);
+        let is_sound = stored.is_some_and(|stored| crc32fast::hash(&bytes[..sum_at]) == u32::from_le_bytes(stored));
+        if is_same && is_sound { Ok(Loaded { catalogue: *self, bytes }) } else { Err(changed()) }
+    }
+}
+
+/// Fallible exact allocation for the in-memory index buffer.
+pub(super) fn reserve_bytes(size: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    Ok(bytes)
+}
+
+/// The whole index file kept in memory while searching.
+#[derive(Debug)]
+pub struct Loaded {
+    catalogue: Catalogue,
+    bytes: Vec<u8>,
+}
+
+/// A `FileRead` over a loaded index in memory.
+pub(super) struct Slice(Arc<Loaded>);
+
+impl FileRead for Slice {
+    fn size(&self) -> u64 {
+        self.0.bytes.len() as u64
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        let bytes = &self.0.bytes;
+        let at = usize::try_from(offset).unwrap_or(bytes.len()).min(bytes.len());
+        let take = buffer.len().min(bytes.len() - at);
+        buffer[..take].copy_from_slice(&bytes[at..at + take]);
+        Ok(take)
+    }
+}
+
+impl Loaded {
+    pub fn catalogue(&self) -> Catalogue {
+        self.catalogue
+    }
+
+    /// The heap bytes held besides its own size.
+    pub fn bytes(&self) -> usize {
+        self.bytes.capacity()
+    }
+
+    /// Whether the card's table still matches what this indexes.
+    pub fn is_table_fresh(&self, fs: &dyn Fs) -> io::Result<bool> {
+        Ok(Stamp::of_table(fs)? == Some(self.catalogue.head.table))
+    }
+
+    pub(super) fn reader(self: &Arc<Loaded>) -> Slice {
+        Slice(self.clone())
     }
 }
 

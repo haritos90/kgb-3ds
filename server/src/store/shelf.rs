@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use super::CheckState;
 use super::homebrew::Apps;
-use crate::games::{self, Catalogue, Found, Matches, Query, RowMarks, TitleIds, play_later};
+use crate::games::{self, Catalogue, Found, LOAD_MAX_BYTES, Loaded, Matches, Query, RowMarks, TitleIds, play_later};
 use crate::lock::LockExt;
 use crate::period::STORE_QUERY_KEPT;
 use crate::platform::Fs;
@@ -43,6 +43,16 @@ struct Slot {
     used: Instant,
 }
 
+/// The index file kept in memory while search keys open.
+#[derive(Default)]
+struct HeldIndex {
+    /// Open holds wanting the index in memory.
+    holds: u32,
+    /// Moves on each hold, release or table change.
+    turn: u32,
+    loaded: Option<Arc<Loaded>>,
+}
+
 /// What is known of the games table on the card.
 #[derive(Default)]
 struct Kept {
@@ -52,6 +62,25 @@ struct Kept {
     listed: Option<(u32, Arc<TitleIds>)>,
     marks: Option<KeptMarks>,
     slot: Option<Slot>,
+    index: HeldIndex,
+}
+
+/// Keeps the games index in memory until dropped.
+pub struct IndexHold {
+    shelf: Arc<Shelf>,
+    turn: u32,
+}
+
+impl IndexHold {
+    pub fn turn(&self) -> u32 {
+        self.turn
+    }
+}
+
+impl Drop for IndexHold {
+    fn drop(&mut self) {
+        self.shelf.release_index();
+    }
 }
 
 /// Its locks are never held while the card is read.
@@ -98,14 +127,25 @@ impl Shelf {
 
     /// Forgets the games after a new table or index.
     pub fn forget_games(&self) {
-        let dropped = std::mem::take(&mut *self.kept.locked());
+        let mut kept = self.kept.locked();
+        let index = HeldIndex { holds: kept.index.holds, turn: kept.index.turn.wrapping_add(1), loaded: None };
+        let dropped = std::mem::replace(&mut *kept, Kept { index, ..Kept::default() });
+        drop(kept);
         drop(dropped);
         self.moved();
     }
 
     /// The games table, looked for again only once changed.
     pub fn games(&self, fs: &dyn Fs) -> io::Result<Found> {
-        let kept = self.kept.locked().found;
+        let (kept, loaded) = {
+            let held = self.kept.locked();
+            (held.found, held.index.loaded.clone())
+        };
+        if let Some(loaded) = loaded
+            && loaded.is_table_fresh(fs)?
+        {
+            return Ok(Found::Ready(loaded.catalogue()));
+        }
         if let Some(Found::Ready(catalogue)) = kept
             && catalogue.is_fresh(fs)?
         {
@@ -113,7 +153,15 @@ impl Shelf {
         }
         let found = games::find(fs)?;
         if kept != Some(found) {
-            *self.kept.locked() = Kept { found: Some(found), ..Kept::default() };
+            let mut held = self.kept.locked();
+            let index = if kept.is_some() {
+                HeldIndex { holds: held.index.holds, turn: held.index.turn.wrapping_add(1), loaded: None }
+            } else {
+                std::mem::take(&mut held.index)
+            };
+            let dropped = std::mem::replace(&mut *held, Kept { found: Some(found), index, ..Kept::default() });
+            drop(held);
+            drop(dropped);
         }
         if kept.is_some_and(|kept| kept != found) {
             self.moved();
@@ -145,7 +193,11 @@ impl Shelf {
         {
             return Ok(kept.marks.clone());
         }
-        let marks = Arc::new(catalogue.marks(fs, installed, &listed)?);
+        let marks = match self.loaded(catalogue) {
+            Some(loaded) => loaded.marks(installed, &listed)?,
+            None => catalogue.marks(fs, installed, &listed)?,
+        };
+        let marks = Arc::new(marks);
         let kept = KeptMarks { catalogue: *catalogue, installed: installed.clone(), listed, marks: marks.clone() };
         self.kept.locked().marks = Some(kept);
         Ok(marks)
@@ -192,6 +244,62 @@ impl Shelf {
     /// Drops a page's query, as when the server stops.
     pub fn drop_query(&self) {
         self.kept.locked().slot = None;
+    }
+
+    /// Holds the games index in memory until dropped.
+    pub fn hold_index(self: &Arc<Shelf>) -> IndexHold {
+        let mut kept = self.kept.locked();
+        kept.index.holds = kept.index.holds.saturating_add(1);
+        kept.index.turn = kept.index.turn.wrapping_add(1);
+        let turn = kept.index.turn;
+        drop(kept);
+        IndexHold { shelf: self.clone(), turn }
+    }
+
+    fn release_index(&self) {
+        let mut kept = self.kept.locked();
+        kept.index.holds = kept.index.holds.saturating_sub(1);
+        kept.index.turn = kept.index.turn.wrapping_add(1);
+        let dropped = (kept.index.holds == 0).then(|| kept.index.loaded.take()).flatten();
+        drop(kept);
+        drop(dropped);
+    }
+
+    /// Reads the games index into memory for `turn`.
+    pub fn load_index(&self, fs: &dyn Fs, turn: u32) -> io::Result<bool> {
+        self.load_index_within(fs, turn, LOAD_MAX_BYTES)
+    }
+
+    /// As `load_index`, refusing indexes past `limit` bytes.
+    pub fn load_index_within(&self, fs: &dyn Fs, turn: u32, limit: usize) -> io::Result<bool> {
+        {
+            let kept = self.kept.locked();
+            if kept.index.holds == 0 || kept.index.turn != turn {
+                return Ok(false);
+            }
+        }
+        let Found::Ready(catalogue) = self.games(fs)? else { return Ok(false) };
+        if self.loaded(&catalogue).is_some() {
+            return Ok(true);
+        }
+        let loaded = Arc::new(catalogue.load_within(fs, limit)?);
+        let mut kept = self.kept.locked();
+        let is_wanted = kept.index.holds > 0 && kept.index.turn == turn && kept.found == Some(Found::Ready(catalogue));
+        let dropped = if is_wanted { kept.index.loaded.replace(loaded) } else { Some(loaded) };
+        drop(kept);
+        drop(dropped);
+        Ok(is_wanted)
+    }
+
+    /// The held index for `catalogue`, if loaded.
+    pub fn loaded(&self, catalogue: &Catalogue) -> Option<Arc<Loaded>> {
+        let kept = self.kept.locked();
+        kept.index.loaded.as_ref().filter(|loaded| loaded.catalogue() == *catalogue).cloned()
+    }
+
+    /// Heap bytes of the held index; zero when dropped.
+    pub fn index_bytes(&self) -> usize {
+        self.kept.locked().index.loaded.as_ref().map_or(0, |loaded| loaded.bytes())
     }
 
     /// The bytes a page's kept query holds.

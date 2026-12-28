@@ -1,10 +1,11 @@
 //! Sets of rows: the installed and the listed.
 
 use std::io;
+use std::sync::Arc;
 
-use super::index::{Catalogue, PLACE_BYTES, Place, changed, section};
+use super::index::{Catalogue, Loaded, PLACE_BYTES, Place, changed, section};
 use super::{CHUNK_BYTES, TitleIds};
-use crate::platform::Fs;
+use crate::platform::{FileRead, Fs};
 
 /// Rows a word of a set marks.
 const WORD_BITS: usize = u64::BITS as usize;
@@ -91,11 +92,15 @@ impl RowMarks {
 impl Catalogue {
     /// Finds the rows of `installed` and of `listed` titles.
     pub fn marks(&self, fs: &dyn Fs, installed: &TitleIds, listed: &TitleIds) -> io::Result<RowMarks> {
+        let mut index = self.open(fs)?;
+        self.marks_from(index.as_mut(), installed, listed)
+    }
+
+    fn marks_from(&self, index: &mut dyn FileRead, installed: &TitleIds, listed: &TitleIds) -> io::Result<RowMarks> {
         let rows = self.rows();
         let mut marks = RowMarks { table: self.sha256(), installed: RowSet::new(rows), listed: RowSet::new(rows) };
-        let mut index = self.open(fs)?;
         let mut chunk = vec![0; CHUNK_BYTES];
-        section(index.as_mut(), self.head.places_at(), rows, PLACE_BYTES, &mut chunk, |row, record| {
+        section(index, self.head.places_at(), rows, PLACE_BYTES, &mut chunk, |row, record| {
             let Some(place) = Place::of_bytes(record) else { return };
             if installed.contains(place.id) {
                 marks.installed.insert(row);
@@ -105,5 +110,12 @@ impl Catalogue {
             }
         })?;
         Ok(marks)
+    }
+}
+
+impl Loaded {
+    /// Finds the rows of `installed` and `listed` in memory.
+    pub fn marks(self: &Arc<Loaded>, installed: &TitleIds, listed: &TitleIds) -> io::Result<RowMarks> {
+        self.catalogue().marks_from(&mut self.reader(), installed, listed)
     }
 }

@@ -10,6 +10,7 @@ use crate::storage::{GAMES_FILE, GAMES_INDEX_FILE};
 mod broken;
 pub(crate) mod fixture;
 mod lists;
+mod loaded;
 mod lookups;
 mod memory;
 mod narrowing;

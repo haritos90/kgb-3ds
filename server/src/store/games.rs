@@ -211,10 +211,27 @@ impl Rows {
         self.read(fs, first, count)?.collect()
     }
 
+    /// Up to `count` rows, taking places from `shelf` when held.
+    pub fn window_on(&self, shelf: &Shelf, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Vec<Row>> {
+        self.read_on(shelf, fs, first, count)?.collect()
+    }
+
     /// The same, read one by one as they are taken.
     pub fn read(&self, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Reading> {
+        self.read_from(None, fs, first, count)
+    }
+
+    /// As `read`, taking places from `shelf` when held.
+    pub fn read_on(&self, shelf: &Shelf, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Reading> {
+        self.read_from(Some(shelf), fs, first, count)
+    }
+
+    fn read_from(&self, shelf: Option<&Shelf>, fs: &dyn Fs, first: usize, count: usize) -> io::Result<Reading> {
         Ok(match &self.source {
-            Source::Table { matches, marks } => Reading::Table(matches.read(fs, marks, first, count)?),
+            Source::Table { matches, marks } => {
+                let loaded = shelf.and_then(|shelf| shelf.loaded(&matches.catalogue()));
+                Reading::Table(matches.read_with(fs, loaded.as_ref(), marks, first, count)?)
+            }
             Source::List(marked) => {
                 let end = first.saturating_add(count).min(marked.len());
                 Reading::List { marked: marked.clone(), places: first..end }
@@ -255,7 +272,11 @@ pub fn browse_from(
 ) -> io::Result<Rows> {
     let older = older.and_then(Rows::matches);
     let find = |catalogue: &Catalogue, query: Query, marks: &Arc<RowMarks>| {
-        Ok(Arc::new(catalogue.query_from(fs, &query, marks, older)?))
+        let matches = match shelf.loaded(catalogue) {
+            Some(loaded) => loaded.query_from(&query, marks, older)?,
+            None => catalogue.query_from(fs, &query, marks, older)?,
+        };
+        Ok(Arc::new(matches))
     };
     rows(shelf, fs, view, installed, find)
 }
