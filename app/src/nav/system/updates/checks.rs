@@ -9,6 +9,7 @@ use ui::model::Tone;
 use crate::app::App;
 use crate::homebrew::CheckState;
 use crate::language;
+use crate::nav::store::HomebrewUpdates;
 
 /// Withdrawn, or not what was signed: only a check helps.
 pub(super) fn is_gone(fault: &Fault) -> bool {
@@ -107,12 +108,12 @@ pub(super) enum Act {
 }
 
 impl Act {
-    pub(super) fn on(app: &App, check: Check, outdated: Option<usize>) -> Option<Act> {
+    pub(super) fn on(app: &App, check: Check, updates: HomebrewUpdates) -> Option<Act> {
         if app.homebrew.is_busy(check) {
             return None;
         }
-        match Known::of(app, check, outdated) {
-            Known::Outdated(..) => Some(Act::Open),
+        match Known::of(app, check, updates.count) {
+            Known::Outdated(..) if updates.can_open => Some(Act::Open),
             Known::Newer(_) if app.can_update() => Some(Act::Download),
             Known::NotDownloaded(fault) if !is_gone(&fault) && app.can_update() => Some(Act::Download),
             _ => Some(Act::Check),

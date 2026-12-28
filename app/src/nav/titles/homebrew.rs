@@ -237,6 +237,7 @@ impl State {
 
     /// Outdated SD apps when NAND titles are unread.
     pub fn outdated_sd_apps(&self) -> Vec<crate::nav::store::OutdatedApp> {
+        let mut seen: Vec<usize> = Vec::new();
         let mut found: Vec<crate::nav::store::OutdatedApp> = Vec::new();
         for row in &self.every {
             let (news, version) = match row {
@@ -248,14 +249,15 @@ impl State {
                 Row::Firm { firm, news } => (news, firm.version().map(|ver| ver.to_string())),
                 Row::Rom { .. } | Row::Section { .. } => continue,
             };
-            let Some(release) =
-                self.release(news).filter(|_| news.standing == server::homebrew::standing::Standing::Outdated)
+            let Some(index) = news.release.filter(|_| news.standing == server::homebrew::standing::Standing::Outdated)
             else {
                 continue;
             };
-            if found.iter().any(|seen| seen.name == release.name) {
+            let Some(release) = self.cached.table.releases.releases.get(index) else { continue };
+            if seen.contains(&index) {
                 continue;
             }
+            seen.push(index);
             let installed = self.recorded(row).version.map(super::release::in_full).or(version).unwrap_or_default();
             let latest = super::release::latest(release).unwrap_or_default();
             found.push(crate::nav::store::OutdatedApp { name: release.name.clone(), installed, latest });

@@ -379,7 +379,7 @@ impl Nav {
             Tab::Files => self.files.input(frame, keys),
             Tab::Music => self.music.input(frame, keys),
             Tab::Homebrew | Tab::Store => self.store.input(frame, keys),
-            Tab::System => self.system.input(frame, keys, self.store.homebrew_updates_count(&self.titles)),
+            Tab::System => self.system.input(frame, keys, self.store.homebrew_updates(&self.titles)),
         }
     }
 

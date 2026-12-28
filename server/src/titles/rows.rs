@@ -436,16 +436,22 @@ pub fn totals(rows: &[Row]) -> (usize, u64) {
     titles.fold((0, 0), |(count, size), row| (count + 1, size + row.size()))
 }
 
-/// How many homebrew rows have a newer release.
+/// How many distinct homebrew releases have a newer version.
 pub fn outdated(rows: &[Row]) -> usize {
-    rows.iter()
-        .filter(|row| match row {
-            Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. } => {
-                news.standing == Standing::Outdated
-            }
-            Row::Section { .. } | Row::Rom { .. } => false,
-        })
-        .count()
+    let mut seen: Vec<usize> = Vec::new();
+    let mut extra = 0;
+    for row in rows {
+        let (Row::Title { news, .. } | Row::File { news, .. } | Row::Firm { news, .. }) = row else { continue };
+        if news.standing != Standing::Outdated {
+            continue;
+        }
+        match news.release {
+            Some(release) if !seen.contains(&release) => seen.push(release),
+            Some(_) => {}
+            None => extra += 1,
+        }
+    }
+    seen.len() + extra
 }
 
 #[cfg(test)]

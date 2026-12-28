@@ -15,7 +15,7 @@ use crate::app::App;
 use crate::homebrew::{self, CheckState, Kept};
 use crate::language;
 use crate::nav::release::Release;
-use crate::nav::store::OutdatedApp;
+use crate::nav::store::{HomebrewUpdates, OutdatedApp};
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
 
 mod checks;
@@ -197,7 +197,7 @@ impl Updates {
         }
     }
 
-    pub(super) fn input(&mut self, frame: &Frame, keys: &Keys, defaults: Formats, outdated: Option<usize>) -> Outcome {
+    pub(super) fn input(&mut self, frame: &Frame, keys: &Keys, defaults: Formats, updates: HomebrewUpdates) -> Outcome {
         if let Some(place) = self.pick {
             self.pick_input(frame, keys, place, defaults);
             return Outcome::Stay;
@@ -235,7 +235,7 @@ impl Updates {
                 }
             }
             Row::Check(check) => {
-                match Act::on(frame.app, check, outdated) {
+                match Act::on(frame.app, check, updates) {
                     Some(Act::Open) => return Outcome::Effect(Effect::ShowHomebrewUpdates),
                     Some(Act::Download) => frame.app.download_update(),
                     Some(Act::Check) => {
@@ -278,14 +278,14 @@ impl Updates {
         };
     }
 
-    pub(super) fn controls(&self, frame: &Frame, outdated: Option<usize>) -> Vec<Control> {
+    pub(super) fn controls(&self, frame: &Frame, updates: HomebrewUpdates) -> Vec<Control> {
         if self.pick.is_some() {
             return pick::CONTROLS.to_vec();
         }
         let always = [Control::named(&[Key::X], CHECK_ALL), Control::named(&[Key::B], Label::ControlBack)];
         let action = match self.current(frame.app) {
             Row::Install => frame.app.update_to_install().map(|_| Label::ControlInstall),
-            Row::Check(check) => Act::on(frame.app, check, outdated).map(Act::label),
+            Row::Check(check) => Act::on(frame.app, check, updates).map(Act::label),
             Row::Setting(0) => Some(Label::ControlChoose),
             Row::Setting(_) => Some(Label::ControlChange),
         };
@@ -296,7 +296,7 @@ impl Updates {
         &self,
         frame: &Frame,
         defaults: Formats,
-        outdated: Option<usize>,
+        updates: HomebrewUpdates,
         outdated_apps: impl FnOnce() -> Vec<OutdatedApp>,
     ) -> Top {
         if let Some(page_row) = Self::setting_of(self.current(frame.app)) {
@@ -304,7 +304,7 @@ impl Updates {
             return setting_card(frame, page_row, Label::HeadUpdates, &frame.settings, &defaults);
         }
         let rows = if self.current(frame.app) == Row::Check(Check::List)
-            && matches!(Known::of(frame.app, Check::List, outdated), Known::Outdated(..))
+            && matches!(Known::of(frame.app, Check::List, updates.count), Known::Outdated(..))
         {
             homebrew_facts(frame, &outdated_apps())
         } else {
@@ -313,8 +313,8 @@ impl Updates {
         Top::Readings(Readings { title: language::string(Label::HeadUpdates), rows })
     }
 
-    /// `outdated` counts the installed homebrew with updates.
-    pub(super) fn bottom(&self, frame: &Frame, defaults: Formats, outdated: Option<usize>) -> Bottom {
+    /// `updates` gives the homebrew count and openability.
+    pub(super) fn bottom(&self, frame: &Frame, defaults: Formats, updates: HomebrewUpdates) -> Bottom {
         let (rows, settings, defaults) = (rows(frame.app), &frame.settings, Settings::defaults(defaults));
         let is_new_3ds = frame.app.plat.is_new_3ds();
         let update = frame.app.homebrew.ready().map(|ready| (ready.version, frame.app.update_to_install().is_some()));
@@ -333,8 +333,8 @@ impl Updates {
             }
             Row::Check(check) => {
                 let opens =
-                    if Act::on(frame.app, check, outdated) == Some(Act::Open) { Opens::Page } else { Opens::Nothing };
-                plain(homebrew::name(check), Known::of(frame.app, check, outdated).value(settings), opens, true)
+                    if Act::on(frame.app, check, updates) == Some(Act::Open) { Opens::Page } else { Opens::Nothing };
+                plain(homebrew::name(check), Known::of(frame.app, check, updates.count).value(settings), opens, true)
             }
             Row::Setting(i) => menu_row(UPDATES[i], (settings, is_new_3ds, 0), (settings, settings), &defaults),
         });

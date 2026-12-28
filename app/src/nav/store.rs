@@ -47,7 +47,7 @@ use self::details::Details;
 use self::extras::Extras;
 use self::games::Games;
 use self::homebrew::Homebrew;
-pub use self::homebrew::OutdatedApp;
+pub use self::homebrew::{HomebrewUpdates, OutdatedApp};
 use self::icons::RowIcons;
 use self::known::state_of;
 use self::options::{Options, Target};

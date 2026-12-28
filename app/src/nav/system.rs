@@ -185,14 +185,14 @@ impl State {
     }
 
     /// What the open page shows beyond every tab.
-    pub fn stamp(&self, app: &App, shown: Stamp, outdated_homebrew: Option<usize>) -> Stamp {
+    pub fn stamp(&self, app: &App, shown: Stamp, updates: crate::nav::store::HomebrewUpdates) -> Stamp {
         match self.page {
             // Uptime to the second, devices and update state.
             Page::Menu => shown
                 .with(app.state.uptime().as_secs())
                 .with(app.state.device_count() as u64)
                 .with(u64::from(app.homebrew.stamp())),
-            Page::Updates => shown.with(u64::from(app.homebrew.stamp())).with_hashed(&outdated_homebrew),
+            Page::Updates => shown.with(u64::from(app.homebrew.stamp())).with_hashed(&updates),
             Page::Settings | Page::Log | Page::Debug | Page::Diag | Page::Clocks | Page::Tickets | Page::Mods => shown,
         }
     }
@@ -213,10 +213,10 @@ impl State {
     }
 
     /// Hands the input to the page on screen.
-    pub fn input(&mut self, frame: &Frame, keys: &Keys, outdated_homebrew: Option<usize>) -> Effect {
+    pub fn input(&mut self, frame: &Frame, keys: &Keys, updates: crate::nav::store::HomebrewUpdates) -> Effect {
         match self.page {
             Page::Menu => self.menu_input(frame, keys),
-            Page::Updates => match self.updates.input(frame, keys, self.defaults, outdated_homebrew) {
+            Page::Updates => match self.updates.input(frame, keys, self.defaults, updates) {
                 updates::Outcome::Stay => Effect::None,
                 updates::Outcome::Close => {
                     self.page = Page::Menu;
@@ -264,10 +264,10 @@ impl State {
         None
     }
 
-    pub fn controls(&self, frame: &Frame, outdated_homebrew: Option<usize>) -> Vec<Control> {
+    pub fn controls(&self, frame: &Frame, updates: crate::nav::store::HomebrewUpdates) -> Vec<Control> {
         match self.page {
             Page::Menu => self.menu_controls(frame),
-            Page::Updates => self.updates.controls(frame, outdated_homebrew),
+            Page::Updates => self.updates.controls(frame, updates),
             Page::Settings => self.setting_controls(frame),
             Page::Log => log::CONTROLS.to_vec(),
             Page::Debug => self.debug_controls(),
@@ -282,12 +282,12 @@ impl State {
         &self,
         frame: &Frame,
         meter: &Meter,
-        outdated_homebrew: Option<usize>,
+        updates: crate::nav::store::HomebrewUpdates,
         outdated_apps: impl FnOnce() -> Vec<crate::nav::store::OutdatedApp>,
     ) -> Top {
         match self.page {
             Page::Menu | Page::Tickets | Page::Mods => Self::menu_top(frame, meter),
-            Page::Updates => self.updates.top(frame, self.defaults, outdated_homebrew, outdated_apps),
+            Page::Updates => self.updates.top(frame, self.defaults, updates, outdated_apps),
             Page::Settings => self.setting_top(frame),
             Page::Log => self.log_top(frame),
             Page::Debug => debug::top(frame),
@@ -296,10 +296,10 @@ impl State {
         }
     }
 
-    pub fn bottom(&self, frame: &Frame, meter: &Meter, outdated_homebrew: Option<usize>) -> Bottom {
+    pub fn bottom(&self, frame: &Frame, meter: &Meter, updates: crate::nav::store::HomebrewUpdates) -> Bottom {
         match self.page {
             Page::Menu => self.menu_bottom(frame),
-            Page::Updates => self.updates.bottom(frame, self.defaults, outdated_homebrew),
+            Page::Updates => self.updates.bottom(frame, self.defaults, updates),
             Page::Settings => self.setting_bottom(frame),
             Page::Log => self.log_bottom(frame),
             Page::Debug => self.debug_bottom(frame),

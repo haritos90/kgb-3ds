@@ -236,3 +236,61 @@ fn more_than_nine_outdated_homebrew_apps_cap_with_and_more() {
     assert_eq!(top.len(), ui::screens::FACT_ROWS);
     assert_eq!(top.last().unwrap().label, "… and 3 more");
 }
+
+#[test]
+fn unmarked_homebrew_never_reports_up_to_date_before_titles_read() {
+    let table = row("Relay", "v3.2.1", &format!("{HOMEBREW_ID:X}"), "");
+    let first = page("rows-unmarked-init", full_site(server::VERSION, &table));
+    first.app.check_by_hand(Checks::of(|check| check == Check::List).unwrap());
+    let mut next = restarted(&first, full_site(server::VERSION, &table));
+    online(&next);
+    open_updates(&mut next);
+    next.press(Button::Down);
+    next.press(Button::A);
+    let loaded = || {
+        next.nav.tick(&next.app, true);
+        next.nav.titles.apps().is_some_and(|apps| apps.is_unmarked() && !apps.is_empty())
+    };
+    wait_until(loaded, "unmarked table loaded");
+    let (value, tone) = shown_on(&mut next, "Homebrew");
+    assert!(value.starts_with("Checked "), "unread titles must not say up to date: {value}");
+    assert_eq!(tone, Tone::Muted);
+    assert_eq!(a_hint(&mut next).as_deref(), Some("Check"));
+}
+
+#[test]
+fn unread_nand_deduplicates_homebrew_updates_and_waits_to_open() {
+    let second = HOMEBREW_ID + 0x100;
+    let table = row("Alpha", "v2.0.0", &format!("{HOMEBREW_ID:X}|{second:X}"), "");
+    let titles = [
+        Installed { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" },
+        Installed { id: second, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" },
+    ];
+    let mut bench = page("rows-unread-nand-dedup", full_site(server::VERSION, &table));
+    bench.relist_without_nand(&titles);
+    bench.press(Button::Down);
+    bench.press(Button::A);
+    let ready = || {
+        bench.nav.tick(&bench.app, true);
+        bench.nav.titles.apps().is_some_and(|apps| !apps.is_empty())
+    };
+    wait_until(ready, "table read");
+    let (value, tone) = shown_on(&mut bench, "Homebrew");
+    assert!(value.starts_with("1 update · "), "deduplicated SD update count: {value}");
+    assert_eq!(tone, Tone::Good);
+    let top = readings(&mut bench);
+    assert_eq!(top.iter().filter(|row| row.tone == Tone::Good).count(), 1);
+    assert_eq!(fact(&top, "Alpha").value, "1.0.0 → 2.0.0");
+    // Unmarked Homebrew waits for NAND before offering Open.
+    assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"));
+    let hb_row = menu(&mut bench).rows.rows.into_iter().find(|row| row.name == "Homebrew").unwrap();
+    assert_eq!(hb_row.opens, Opens::Nothing);
+    // Once NAND loads, A opens Tab::Homebrew on Updates.
+    bench.read_titles(&titles);
+    assert!(homebrew_counted(&mut bench, 1).starts_with("1 update · "));
+    assert_eq!(a_hint(&mut bench).as_deref(), Some("Open"));
+    bench.press(Button::A);
+    assert_eq!(bench.nav.tab, Tab::Homebrew);
+    let Top::Store(shown) = bench.screens().0.body else { panic!("not Homebrew") };
+    assert_eq!((shown.filter, shown.rows.total), (ui::model::StoreFilter::Updates, 1));
+}

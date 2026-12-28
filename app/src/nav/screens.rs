@@ -287,7 +287,7 @@ impl Nav {
             Tab::Files => self.files.controls(frame),
             Tab::Music => self.music.controls(frame),
             Tab::Homebrew | Tab::Store => self.store.controls(frame),
-            Tab::System => self.system.controls(frame, self.store.homebrew_updates_count(&self.titles)),
+            Tab::System => self.system.controls(frame, self.store.homebrew_updates(&self.titles)),
         }
     }
 
@@ -328,7 +328,7 @@ impl Nav {
             Tab::Files => self.files.top(frame),
             Tab::Music => self.music.top(frame),
             Tab::Homebrew | Tab::Store => self.store.top(frame),
-            Tab::System => self.system.top(frame, &self.meter, self.store.homebrew_updates_count(&self.titles), || {
+            Tab::System => self.system.top(frame, &self.meter, self.store.homebrew_updates(&self.titles), || {
                 self.store.homebrew_outdated(&self.titles)
             }),
         }
@@ -361,7 +361,7 @@ impl Nav {
             Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),
             Tab::Music => self.music.bottom(frame),
             Tab::Homebrew | Tab::Store => self.store.bottom(frame),
-            Tab::System => self.system.bottom(frame, &self.meter, self.store.homebrew_updates_count(&self.titles)),
+            Tab::System => self.system.bottom(frame, &self.meter, self.store.homebrew_updates(&self.titles)),
         };
         BottomScreen { tab: self.tab, body, prompt, flow: self.flow(frame), held: None }
     }

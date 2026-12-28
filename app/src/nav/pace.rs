@@ -50,7 +50,7 @@ impl Nav {
         let shown = self.shown(app, view);
         let stamp = match self.tab {
             Tab::Home => home::stamp(app, shown),
-            Tab::System => self.system.stamp(app, shown, self.store.homebrew_updates_count(&self.titles)),
+            Tab::System => self.system.stamp(app, shown, self.store.homebrew_updates(&self.titles)),
             Tab::Music => self.music.stamp(shown),
             Tab::Homebrew | Tab::Store => store::stamp(app, shown),
             Tab::Titles | Tab::Files => shown,

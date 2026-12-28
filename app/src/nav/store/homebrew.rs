@@ -28,6 +28,27 @@ pub struct OutdatedApp {
     pub latest: String,
 }
 
+/// Homebrew update count and whether Updates can open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct HomebrewUpdates {
+    pub count: Option<usize>,
+    pub can_open: bool,
+}
+
+fn outdated_in(apps: &Apps) -> Vec<OutdatedApp> {
+    let mut found: Vec<OutdatedApp> = (0..apps.len() as u16)
+        .filter_map(|at| apps.app(at))
+        .filter(|app| app.standing == Standing::Update)
+        .map(|app| OutdatedApp {
+            name: app.release.name.clone(),
+            installed: app.found.and_then(|found| found.version.as_deref()).map_or_default(in_full),
+            latest: latest(app.release).unwrap_or_default(),
+        })
+        .collect();
+    found.sort_by_key(|app| app.name.to_ascii_lowercase());
+    found
+}
+
 /// The apps shown, and what chose them.
 pub struct Homebrew {
     pub chosen: Chosen,
@@ -238,18 +259,8 @@ impl Homebrew {
         self.every().filter(|app| app.standing == Standing::Update)
     }
 
-    /// Outdated apps sorted by name, for System > Updates.
-    pub fn outdated_apps(&self) -> Vec<OutdatedApp> {
-        let mut apps: Vec<OutdatedApp> = self
-            .updates()
-            .map(|app| OutdatedApp {
-                name: app.release.name.clone(),
-                installed: app.found.and_then(|found| found.version.as_deref()).map_or_default(in_full),
-                latest: latest(app.release).unwrap_or_default(),
-            })
-            .collect();
-        apps.sort_by_key(|app| app.name.to_ascii_lowercase());
-        apps
+    pub fn apps(&self) -> Option<&Arc<Apps>> {
+        self.built.as_ref().map(|(apps, _)| apps)
     }
 
     pub fn narrowed(&self) -> &Narrowed {
@@ -288,19 +299,26 @@ impl State {
         self.homebrew.follow(titles.apps().map(|apps| self.work.correct(apps)));
     }
 
-    /// Outdated homebrew count matching the Homebrew tab's Updates filter.
-    pub fn homebrew_updates_count(&self, titles: &titles::State) -> Option<usize> {
+    fn marked_homebrew<'a>(&'a self, titles: &'a titles::State) -> Option<&'a Apps> {
+        let from_store = self.homebrew.apps().map(Arc::as_ref).filter(|apps| !apps.is_unmarked());
+        from_store.or_else(|| titles.apps().map(Arc::as_ref).filter(|apps| !apps.is_unmarked()))
+    }
+
+    /// Outdated homebrew state matching the Homebrew tab's Updates filter.
+    pub fn homebrew_updates(&self, titles: &titles::State) -> HomebrewUpdates {
         if !titles.is_table_ready() {
-            return None;
+            return HomebrewUpdates::default();
         }
         if titles.is_nand_unread() {
-            return titles.outdated_homebrew();
+            return HomebrewUpdates { count: titles.outdated_homebrew(), can_open: false };
         }
-        if self.homebrew.has_table().is_some() {
-            Some(self.homebrew.updates().count())
-        } else {
-            titles.outdated_homebrew()
-        }
+        let Some(apps) = self.marked_homebrew(titles) else {
+            return HomebrewUpdates::default();
+        };
+        let count = (0..apps.len() as u16)
+            .filter(|at| apps.app(*at).is_some_and(|app| app.standing == Standing::Update))
+            .count();
+        HomebrewUpdates { count: Some(count), can_open: count > 0 }
     }
 
     /// Outdated homebrew apps matching the Homebrew tab's Updates filter.
@@ -311,7 +329,7 @@ impl State {
         if titles.is_nand_unread() {
             return titles.outdated_sd_apps();
         }
-        self.homebrew.outdated_apps()
+        self.marked_homebrew(titles).map_or_else(Vec::new, outdated_in)
     }
 
     /// Opens Homebrew on Universal-DB filtered to Updates.
