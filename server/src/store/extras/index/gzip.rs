@@ -18,6 +18,9 @@ const FLG_FCOMMENT: u8 = 0x10;
 const FLG_RESERVED: u8 = 0xE0;
 const SCRATCH_BYTES: usize = 2048;
 
+/// Maximum concatenated RFC 1952 gzip members accepted in one stream.
+pub const MAX_GZIP_MEMBERS: usize = 16;
+
 /// Inflates a gzip stream within strict packed and raw limits.
 pub fn decompress_gzip_bounded(packed: &[u8], max_packed: usize, max_raw: usize) -> Result<Vec<u8>, ExtrasError> {
     if packed.len() > max_packed {
@@ -27,15 +30,21 @@ pub fn decompress_gzip_bounded(packed: &[u8], max_packed: usize, max_raw: usize)
         return Err(ExtrasError::CorruptCompression);
     }
     let mut state = InflateState::new_boxed(DataFormat::Raw);
+    let mut scratch = vec![0u8; SCRATCH_BYTES];
     let mut out = Vec::new();
     let mut pos = 0usize;
+    let mut members = 0usize;
     while pos < packed.len() {
-        if pos > 0 {
+        if members >= MAX_GZIP_MEMBERS {
+            return Err(ExtrasError::LimitExceeded);
+        }
+        if members > 0 {
             state.reset(DataFormat::Raw);
         }
+        members += 1;
         let body_start = parse_gzip_header(packed, pos)?;
         let out_start = out.len();
-        let consumed = inflate_member(&mut state, &packed[body_start..], max_raw, &mut out)?;
+        let consumed = inflate_member(&mut state, &packed[body_start..], &mut scratch, max_raw, &mut out)?;
         let trailer_at = body_start.checked_add(consumed).ok_or(ExtrasError::CorruptCompression)?;
         let trailer_end = trailer_at.checked_add(GZIP_TRAILER_BYTES).ok_or(ExtrasError::CorruptCompression)?;
         if trailer_end > packed.len() {
@@ -50,6 +59,18 @@ pub fn decompress_gzip_bounded(packed: &[u8], max_packed: usize, max_raw: usize)
         pos = trailer_end;
     }
     Ok(out)
+}
+
+/// Reserves capacity for `needed` bytes without exceeding `max_raw`.
+pub(crate) fn grow_bounded(out: &mut Vec<u8>, needed: usize, max_raw: usize) -> Result<(), ExtrasError> {
+    if needed > max_raw {
+        return Err(ExtrasError::TooLarge);
+    }
+    if needed > out.capacity() {
+        let target = out.capacity().saturating_mul(2).max(needed).min(max_raw);
+        out.try_reserve_exact(target - out.len()).map_err(|_| ExtrasError::TooLarge)?;
+    }
+    Ok(())
 }
 
 fn parse_gzip_header(packed: &[u8], start: usize) -> Result<usize, ExtrasError> {
@@ -92,22 +113,21 @@ fn skip_cstr(bytes: &[u8], start: usize) -> Result<usize, ExtrasError> {
     Ok(start + offset + 1)
 }
 
+#[inline(never)]
 fn inflate_member(
     state: &mut InflateState,
     body: &[u8],
+    scratch: &mut [u8],
     max_raw: usize,
     out: &mut Vec<u8>,
 ) -> Result<usize, ExtrasError> {
-    let mut scratch = [0u8; SCRATCH_BYTES];
     let mut in_pos = 0usize;
     loop {
-        let step = inflate(state, &body[in_pos..], &mut scratch, MZFlush::None);
+        let step = inflate(state, &body[in_pos..], scratch, MZFlush::None);
         in_pos += step.bytes_consumed;
         if step.bytes_written > 0 {
             let next_len = out.len().checked_add(step.bytes_written).ok_or(ExtrasError::TooLarge)?;
-            if next_len > max_raw {
-                return Err(ExtrasError::TooLarge);
-            }
+            grow_bounded(out, next_len, max_raw)?;
             out.extend_from_slice(&scratch[..step.bytes_written]);
         }
         match step.status {

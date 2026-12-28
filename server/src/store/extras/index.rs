@@ -4,7 +4,7 @@ mod gzip;
 mod retro;
 mod shots;
 
-pub use gzip::decompress_gzip_bounded;
+pub use gzip::{MAX_GZIP_MEMBERS, decompress_gzip_bounded};
 pub use retro::{RetroIndex, RetroIndexEntry};
 pub use shots::{MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES, ShotsTable};
 

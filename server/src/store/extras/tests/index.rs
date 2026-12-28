@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use super::super::ExtrasError;
 use super::super::index::{
-    MAX_INDEX_BYTES, MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES, RetroIndex, ShotsTable, StoreIndex,
+    MAX_GZIP_MEMBERS, MAX_INDEX_BYTES, MAX_SHOTS_PACKED_BYTES, MAX_SHOTS_RAW_BYTES, RetroIndex, ShotsTable, StoreIndex,
     decompress_gzip_bounded,
 };
 use super::super::shard::{ShotFolder, ShotPointer};
@@ -83,6 +83,24 @@ fn bounded_gzip_handles_flags_multimember_and_rejects_bombs_and_corruption() {
 
     assert_eq!(decompress_gzip_bounded(b"", 1024, 1024), Err(ExtrasError::CorruptCompression));
     assert_eq!(decompress_gzip_bounded(&simple[..10], 1024, 1024), Err(ExtrasError::CorruptCompression));
+}
+
+#[test]
+fn bounded_gzip_caps_capacity_at_max_raw_and_member_count() {
+    let max_raw = 1_048_576;
+    let mut stream = pack_gzip(&vec![b'A'; 2047]);
+    stream.extend(pack_gzip(&vec![b'B'; max_raw - 2047]));
+    let out = decompress_gzip_bounded(&stream, 4096, max_raw).unwrap();
+    assert_eq!(out.len(), max_raw);
+    assert!(out.capacity() <= max_raw, "capacity {} exceeded max_raw {max_raw}", out.capacity());
+
+    let member = pack_gzip(b"x");
+    let ok_multi = member.repeat(MAX_GZIP_MEMBERS);
+    assert_eq!(decompress_gzip_bounded(&ok_multi, 4096, 1024).unwrap().len(), MAX_GZIP_MEMBERS);
+
+    let empty_member = pack_gzip(b"");
+    let too_many = empty_member.repeat(MAX_GZIP_MEMBERS + 1);
+    assert_eq!(decompress_gzip_bounded(&too_many, 4096, 1024), Err(ExtrasError::LimitExceeded));
 }
 
 #[test]
