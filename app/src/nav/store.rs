@@ -403,7 +403,9 @@ impl State {
             Page::View { at } => self.view_input(keys, at),
             Page::Values { of, at } => return self.values_input(frame.app, keys, of, at),
             Page::Details { is_from_options } if keys.is_pressed(Key::B) => {
-                self.games.clear_seek();
+                if self.section == StoreSection::Games {
+                    self.games.clear_seek();
+                }
                 self.page = Page::behind(is_from_options);
             }
             Page::Details { .. } if keys.is_pressed(Key::A) => return self.run_sheet(frame.app),

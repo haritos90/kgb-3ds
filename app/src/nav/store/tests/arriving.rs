@@ -148,3 +148,37 @@ fn show_game_never_flashes_previous_game_details_while_seeking() {
         "target game details",
     );
 }
+
+#[test]
+fn closing_homebrew_details_keeps_pending_store_seek_alive() {
+    let mut bench = gamed("arriving-seek-cross-tab");
+    stock(&bench, &ROWS);
+    relist(&bench, &[app(DUSK, "1.0.0")]);
+    bench.nav.titles.reload_homebrew();
+    settle(&mut bench);
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    list(&mut bench);
+    bench.tap(Touch::Tab(Tab::Store));
+    show(&mut bench, StoreFilter::NotInstalled);
+    search(&mut bench, "amber");
+    list(&mut bench);
+    bench.tap(Touch::Tab(Tab::Titles));
+    settle(&mut bench);
+    bench.press(Key::A);
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    bench.tap(Touch::Row(1));
+    assert_eq!(bench.nav.tab, Tab::Store);
+    // Visit Homebrew Details and press B while Store still seeks.
+    bench.tap(Touch::Tab(Tab::Homebrew));
+    bench.press(Key::A);
+    bench.press(Key::A);
+    assert!(matches!(bench.screens().1.body, Bottom::Pager(_)), "Homebrew Details opened");
+    bench.press(Key::B);
+    bench.fake.is_full.store(false, Ordering::Relaxed);
+    bench.tap(Touch::Tab(Tab::Store));
+    assert!(matches!(bench.screens().1.body, Bottom::Pager(_)), "Store Details stays open while seeking");
+    crate::tests::wait_until(
+        || matches!(bench.screens().1.body, Bottom::Pager(page) if page.name == "Dusk Ferry"),
+        "Store seek resolves after Homebrew Details closes",
+    );
+}
