@@ -18,30 +18,31 @@ const MAX_YEAR_LEN: usize = 16;
 const MIN_YEAR: u32 = 1950;
 const MAX_YEAR: u32 = 2100;
 const BYTE_ORDER_MARK: char = '\u{FEFF}';
+const NO_COL: u8 = u8::MAX;
 
 #[derive(Clone, Copy)]
 struct Columns {
     count: usize,
-    key: usize,
-    name: usize,
-    region: Option<usize>,
-    year: Option<usize>,
-    publisher: Option<usize>,
-    developer: Option<usize>,
-    is_hack: Option<usize>,
-    product: Option<usize>,
-    box_url: Option<usize>,
-    snap_url: Option<usize>,
-    code: Option<usize>,
-    size: Option<usize>,
-    disc: Option<usize>,
-    rev: Option<usize>,
-    tags: Option<usize>,
-    genres: Option<usize>,
-    players: Option<usize>,
-    kinds: Option<usize>,
-    hack_kind: Option<usize>,
-    hack_src: Option<usize>,
+    key: u8,
+    name: u8,
+    region: u8,
+    year: u8,
+    publisher: u8,
+    developer: u8,
+    is_hack: u8,
+    product: u8,
+    box_url: u8,
+    snap_url: u8,
+    code: u8,
+    size: u8,
+    disc: u8,
+    rev: u8,
+    tags: u8,
+    genres: u8,
+    players: u8,
+    kinds: u8,
+    hack_kind: u8,
+    hack_src: u8,
     is_hacks_table: bool,
 }
 
@@ -49,78 +50,78 @@ impl Columns {
     #[inline(never)]
     fn parse(header: &str, platform: &str) -> Result<Columns, ExtrasError> {
         let trimmed = header.trim_start_matches(BYTE_ORDER_MARK).trim_end_matches('\r');
-        let mut count = 0usize;
-        let (mut key, mut name, mut region, mut year) = (None, None, None, None);
-        let (mut publisher, mut developer, mut is_hack, mut product) = (None, None, None, None);
-        let (mut box_url, mut snap_url, mut code, mut size) = (None, None, None, None);
-        let (mut disc, mut rev, mut tags, mut genres) = (None, None, None, None);
-        let (mut players, mut kinds, mut hack_kind, mut hack_src) = (None, None, None, None);
+        let mut cols = Columns {
+            count: 0,
+            key: NO_COL,
+            name: NO_COL,
+            region: NO_COL,
+            year: NO_COL,
+            publisher: NO_COL,
+            developer: NO_COL,
+            is_hack: NO_COL,
+            product: NO_COL,
+            box_url: NO_COL,
+            snap_url: NO_COL,
+            code: NO_COL,
+            size: NO_COL,
+            disc: NO_COL,
+            rev: NO_COL,
+            tags: NO_COL,
+            genres: NO_COL,
+            players: NO_COL,
+            kinds: NO_COL,
+            hack_kind: NO_COL,
+            hack_src: NO_COL,
+            is_hacks_table: false,
+        };
         let mut has_md5_key = false;
 
         for (idx, col) in trimmed.split('\t').enumerate() {
-            count = idx + 1;
+            if idx >= usize::from(NO_COL) {
+                return Err(ExtrasError::BadHeader);
+            }
+            let pos = idx as u8;
+            cols.count = idx + 1;
             let slot = match col {
-                "key" | "id" | "crc" | "serial" | "romset" => Some(&mut key),
+                "key" | "id" | "crc" | "serial" | "romset" => Some(&mut cols.key),
                 "md5" => {
                     has_md5_key = true;
-                    Some(&mut key)
+                    Some(&mut cols.key)
                 }
-                "name" | "title" => Some(&mut name),
-                "region" => Some(&mut region),
-                "year" => Some(&mut year),
-                "publisher" => Some(&mut publisher),
-                "developer" => Some(&mut developer),
-                "is_hack" | "hack" => Some(&mut is_hack),
-                "product" => Some(&mut product),
-                "box_url" | "box" => Some(&mut box_url),
-                "snap_url" | "snap" => Some(&mut snap_url),
-                "code" => Some(&mut code),
-                "size" => Some(&mut size),
-                "disc" => Some(&mut disc),
-                "rev" => Some(&mut rev),
-                "tags" => Some(&mut tags),
-                "genres" => Some(&mut genres),
-                "players" => Some(&mut players),
-                "kinds" => Some(&mut kinds),
-                "kind" => Some(&mut hack_kind),
-                "src" => Some(&mut hack_src),
+                "name" | "title" => Some(&mut cols.name),
+                "region" => Some(&mut cols.region),
+                "year" => Some(&mut cols.year),
+                "publisher" => Some(&mut cols.publisher),
+                "developer" => Some(&mut cols.developer),
+                "is_hack" | "hack" => Some(&mut cols.is_hack),
+                "product" => Some(&mut cols.product),
+                "box_url" | "box" => Some(&mut cols.box_url),
+                "snap_url" | "snap" => Some(&mut cols.snap_url),
+                "code" => Some(&mut cols.code),
+                "size" => Some(&mut cols.size),
+                "disc" => Some(&mut cols.disc),
+                "rev" => Some(&mut cols.rev),
+                "tags" => Some(&mut cols.tags),
+                "genres" => Some(&mut cols.genres),
+                "players" => Some(&mut cols.players),
+                "kinds" => Some(&mut cols.kinds),
+                "kind" => Some(&mut cols.hack_kind),
+                "src" => Some(&mut cols.hack_src),
                 _ => None,
             };
             if let Some(target) = slot {
-                if target.is_some() {
+                if *target != NO_COL {
                     return Err(ExtrasError::BadHeader);
                 }
-                *target = Some(idx);
+                *target = pos;
             }
         }
 
-        let key = key.ok_or(ExtrasError::BadHeader)?;
-        let name = name.ok_or(ExtrasError::BadHeader)?;
-        let is_hacks_table = platform.ends_with("-hacks") || (has_md5_key && hack_kind.is_some());
-        Ok(Columns {
-            count,
-            key,
-            name,
-            region,
-            year,
-            publisher,
-            developer,
-            is_hack,
-            product,
-            box_url,
-            snap_url,
-            code,
-            size,
-            disc,
-            rev,
-            tags,
-            genres,
-            players,
-            kinds,
-            hack_kind,
-            hack_src,
-            is_hacks_table,
-        })
+        if cols.key == NO_COL || cols.name == NO_COL {
+            return Err(ExtrasError::BadHeader);
+        }
+        cols.is_hacks_table = platform.ends_with("-hacks") || (has_md5_key && cols.hack_kind != NO_COL);
+        Ok(cols)
     }
 }
 
@@ -168,52 +169,56 @@ fn parse_row(
 ) -> Result<(), ExtrasError> {
     let trimmed = line.trim_end_matches('\r');
     let mut fields = [""; FIELD_COUNT];
-    let (mut dev_col, mut year_col, mut hack_col, mut size_col, mut players_col, mut kinds_col) =
-        ("", "", "", "", "", "");
+    let mut scalars = RowScalars { is_hack: columns.is_hacks_table, ..RowScalars::default() };
+    let mut dev_col = "";
     let mut count = 0usize;
 
     for (idx, cell) in trimmed.split('\t').enumerate() {
         count = idx + 1;
-        if idx == columns.key {
+        if idx >= usize::from(NO_COL) {
+            continue;
+        }
+        let pos = idx as u8;
+        if pos == columns.key {
             fields[F_KEY] = cell;
-        } else if idx == columns.name {
+        } else if pos == columns.name {
             fields[F_NAME] = cell;
-        } else if columns.region == Some(idx) {
+        } else if pos == columns.region {
             fields[F_REGION] = cell;
-        } else if columns.publisher == Some(idx) {
+        } else if pos == columns.publisher {
             fields[F_PUBLISHER] = cell;
-        } else if columns.developer == Some(idx) {
+        } else if pos == columns.developer {
             dev_col = cell;
-        } else if columns.product == Some(idx) {
+        } else if pos == columns.product {
             fields[F_PRODUCT] = cell;
-        } else if columns.box_url == Some(idx) {
+        } else if pos == columns.box_url {
             fields[F_BOX_URL] = cell;
-        } else if columns.snap_url == Some(idx) {
+        } else if pos == columns.snap_url {
             fields[F_SNAP_URL] = cell;
-        } else if columns.code == Some(idx) {
+        } else if pos == columns.code {
             fields[F_CODE] = cell;
-        } else if columns.disc == Some(idx) {
+        } else if pos == columns.disc {
             fields[F_DISC] = cell;
-        } else if columns.rev == Some(idx) {
+        } else if pos == columns.rev {
             fields[F_REV] = cell;
-        } else if columns.tags == Some(idx) {
+        } else if pos == columns.tags {
             fields[F_TAGS] = cell;
-        } else if columns.genres == Some(idx) {
+        } else if pos == columns.genres {
             fields[F_GENRES] = cell;
-        } else if columns.hack_kind == Some(idx) {
+        } else if pos == columns.hack_kind {
             fields[F_HACK_KIND] = cell;
-        } else if columns.hack_src == Some(idx) {
+        } else if pos == columns.hack_src {
             fields[F_HACK_SRC] = cell;
-        } else if columns.year == Some(idx) {
-            year_col = cell;
-        } else if columns.is_hack == Some(idx) {
-            hack_col = cell;
-        } else if columns.size == Some(idx) {
-            size_col = cell;
-        } else if columns.players == Some(idx) {
-            players_col = cell;
-        } else if columns.kinds == Some(idx) {
-            kinds_col = cell;
+        } else if pos == columns.year {
+            scalars.year = parse_opt_year(cell)?;
+        } else if pos == columns.is_hack {
+            scalars.is_hack = columns.is_hacks_table || parse_opt_flag(cell)?;
+        } else if pos == columns.size {
+            scalars.size = parse_opt_u64(cell)?;
+        } else if pos == columns.players {
+            scalars.players = parse_opt_u8(cell)?;
+        } else if pos == columns.kinds {
+            scalars.thumb_kinds = ThumbKinds::parse(cell)?;
         }
     }
     if count != columns.count {
@@ -224,17 +229,10 @@ fn parse_row(
     }
 
     validate_row_fields(&fields)?;
-    let scalars = RowScalars {
-        year: parse_opt_year(year_col)?,
-        size: parse_opt_u64(size_col)?,
-        players: parse_opt_u8(players_col)?,
-        thumb_kinds: ThumbKinds::parse(kinds_col)?,
-        is_hack: columns.is_hacks_table || parse_opt_flag(hack_col)?,
-    };
-    out.push(PackedRetroRow::pack(arena, fields, scalars)?);
-    Ok(())
+    PackedRetroRow::push_into(arena, out, &fields, &scalars)
 }
 
+#[inline(never)]
 fn validate_row_fields(fields: &[&str; FIELD_COUNT]) -> Result<(), ExtrasError> {
     validate_row_key(fields[F_KEY])?;
     validate_clean_text(fields[F_NAME], true, MOST_NAME_BYTES)?;
@@ -276,6 +274,7 @@ fn validate_clean_text(text: &str, required: bool, max_bytes: usize) -> Result<(
     Ok(())
 }
 
+#[inline(never)]
 fn parse_opt_year(text: &str) -> Result<Option<u16>, ExtrasError> {
     if text.is_empty() {
         return Ok(None);

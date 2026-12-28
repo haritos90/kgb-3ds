@@ -78,8 +78,8 @@ impl RetroTable {
                 thumb_kinds: row.thumb_kinds,
                 is_hack: row.is_hack,
             };
-            if let Ok(item) = PackedRetroRow::pack(&mut arena, fields, scalars) {
-                packed.push(item);
+            if PackedRetroRow::push_into(&mut arena, &mut packed, &fields, &scalars).is_err() {
+                break;
             }
         }
         RetroTable {
@@ -161,8 +161,8 @@ impl RetroTable {
                 thumb_kinds: hrow.thumb_kinds(),
                 is_hack: true,
             };
-            if let Ok(item) = PackedRetroRow::pack(&mut arena, fields, scalars) {
-                rows.push(item);
+            if PackedRetroRow::push_into(&mut arena, &mut rows, &fields, &scalars).is_err() {
+                break;
             }
         }
         RetroTable {

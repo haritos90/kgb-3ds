@@ -113,14 +113,16 @@ impl PackedRetroRow {
         (!val.is_empty()).then_some(val)
     }
 
-    pub(super) fn pack(
+    #[inline(never)]
+    pub(super) fn push_into(
         arena: &mut String,
-        fields: [&str; FIELD_COUNT],
-        scalars: RowScalars,
-    ) -> Result<PackedRetroRow, ExtrasError> {
+        out: &mut Vec<PackedRetroRow>,
+        fields: &[&str; FIELD_COUNT],
+        scalars: &RowScalars,
+    ) -> Result<(), ExtrasError> {
         let base = u32::try_from(arena.len()).map_err(|_| ExtrasError::TooLarge)?;
         let mut lens = [0u16; FIELD_COUNT];
-        for (slot, text) in lens.iter_mut().zip(fields) {
+        for (slot, text) in lens.iter_mut().zip(fields.iter()) {
             *slot = u16::try_from(text.len()).map_err(|_| ExtrasError::LimitExceeded)?;
             arena.push_str(text);
         }
@@ -137,14 +139,15 @@ impl PackedRetroRow {
         if scalars.players.is_some() {
             flags |= FLAG_HAS_PLAYERS;
         }
-        Ok(PackedRetroRow {
+        out.push(PackedRetroRow {
             base,
             lens,
             size: scalars.size.unwrap_or(0),
             year: scalars.year.unwrap_or(0),
             players: scalars.players.unwrap_or(0),
             flags,
-        })
+        });
+        Ok(())
     }
 }
 
