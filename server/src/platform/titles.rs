@@ -73,15 +73,74 @@ impl Named {
     }
 }
 
-/// The SD game file a forwarder's HOME Menu icon starts.
+/// How a forwarder or icon runs its RetroArch core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreMode {
+    /// The title carries its own copy of the core.
+    Own,
+    /// The title jumps to a shared core title.
+    Shared,
+}
+
+/// Core metadata read from a title's `kgb-core.txt`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Starts {
-    /// Such as `/roms/nds/Game.nds`.
+pub struct CoreInfo {
+    /// Its key, such as `gambatte`.
+    pub key: String,
+    /// Its build revision, when stated.
+    pub version: Option<u16>,
+    pub mode: CoreMode,
+}
+
+/// What runs a forwarder's or icon's game.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Runner {
+    /// A forwarder naming its game file on the card.
+    #[default]
+    Card,
+    /// A RetroArch core title naming its core in `kgb-core.txt`.
+    Core(CoreInfo),
+    /// A Red Viper title with a ROM in RomFS.
+    RedViper,
+}
+
+/// What a forwarder's or icon's own files tell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Probed {
+    /// Card path such as `/roms/nds/Game.nds`; empty when bundled.
     pub path: String,
-    /// Whether the file is there; none until looked for.
+    pub runner: Runner,
+}
+
+impl Probed {
+    /// A forwarder naming `path` on the SD card.
+    pub fn card(path: String) -> Probed {
+        Probed { path, runner: Runner::Card }
+    }
+}
+
+/// What a forwarder's or icon's HOME Menu title starts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Starts {
+    /// Card path such as `/roms/nds/Game.nds`; empty when bundled.
+    pub path: String,
+    /// Whether the card file is there; none until looked for.
     pub is_there: Option<bool>,
     /// Such as `AMCE`, from its header; empty unless read.
     pub code: String,
+    pub runner: Runner,
+}
+
+impl Starts {
+    /// A probed target before the SD card is looked at.
+    pub fn probed(probed: Probed) -> Starts {
+        Starts { path: probed.path, is_there: None, code: String::new(), runner: probed.runner }
+    }
+
+    /// Its game file on the SD card; none when bundled.
+    pub fn card_path(&self) -> Option<&str> {
+        (!self.path.is_empty()).then_some(self.path.as_str())
+    }
 }
 
 #[derive(Clone, Debug, Default)]

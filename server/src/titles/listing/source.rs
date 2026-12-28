@@ -4,7 +4,7 @@ use std::io;
 use std::sync::Arc;
 
 use super::super::kept::Build;
-use crate::platform::{FileRead, Fs, Items, Media, Named, Stage};
+use crate::platform::{FileRead, Fs, Items, Media, Named, Probed, Stage};
 
 /// What the console tells of its titles, stage by stage.
 pub trait TitleSource {
@@ -59,8 +59,8 @@ pub enum Found {
     Details {
         details: Details,
         installed: Option<u64>,
-        /// The game a forwarder's files name.
-        starts: Option<String>,
+        /// What a forwarder or icon starts.
+        starts: Option<Probed>,
     },
 }
 

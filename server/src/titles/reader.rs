@@ -11,7 +11,8 @@ use super::forwarder::{self, Nand, Probe};
 use super::home_icons::HomeIcons;
 use super::listing::{Details, Found, Listed, Listing, Task, TitleSource};
 use crate::failure::{Failure, Fault};
-use crate::platform::{Fs, Media, Stage, Title};
+use crate::games::Facts;
+use crate::platform::{Fs, Media, Probed, Stage, Title};
 use crate::state::{JobEnd, Note, State, Transfer};
 use crate::storage::container::Unread;
 use crate::title_id;
@@ -70,9 +71,16 @@ struct Means<'a> {
 }
 
 impl Run {
-    /// The game a forwarder's files name; none for other titles.
-    fn starts(&mut self, source: &dyn TitleSource, nand: &Nand, task: &Task, details: &Details) -> Option<String> {
-        let probe = Probe::of(&task.build, &details.product)?;
+    /// What a forwarder's or icon's files name; none for others.
+    fn starts(
+        &mut self,
+        source: &dyn TitleSource,
+        nand: &Nand,
+        facts: &Facts,
+        task: &Task,
+        details: &Details,
+    ) -> Option<Probed> {
+        let probe = Probe::of(&task.build, &details.product, facts)?;
         let began = Instant::now();
         let read = forwarder::read(source, nand, &task.build, probe);
         self.probed.add(began);
@@ -80,7 +88,14 @@ impl Run {
     }
 
     /// Reads `task` into its row; what it found, unless dropped.
-    fn take(&mut self, listing: &Listing, source: &dyn TitleSource, means: &Means, task: &Task) -> Option<Found> {
+    fn take(
+        &mut self,
+        listing: &Listing,
+        source: &dyn TitleSource,
+        means: &Means,
+        facts: &Facts,
+        task: &Task,
+    ) -> Option<Found> {
         let began = Instant::now();
         let found = if task.stage == Stage::Named {
             let named = match source.named(&task.build) {
@@ -97,7 +112,7 @@ impl Run {
             let details = source.details(&task.build);
             let listed = Title { id: task.build.id, media: Some(task.build.media), ..Title::default() };
             let installed = means.dates.as_ref().and_then(|dates| dates.of(&listed));
-            let starts = self.starts(source, &means.nand, task, &details);
+            let starts = self.starts(source, &means.nand, facts, task, &details);
             self.detailed.add(began);
             Found::Details { details, installed, starts }
         };
@@ -159,11 +174,12 @@ fn read_then(
     };
     loop {
         listing.check_facts(fs);
+        let facts = listing.facts();
         count(read);
         while !is_stopped()
             && let Some(task) = listing.next()
         {
-            let found = run.take(listing, source, &means, &task);
+            let found = run.take(listing, source, &means, &facts, &task);
             if let (Some(job), Some(Found::Details { installed, .. })) = (job, found) {
                 job.add_done(1);
                 read += 1;

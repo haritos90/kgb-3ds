@@ -343,7 +343,7 @@ fn an_icon_is_warned_about_though_the_title_list_is_being_read() {
     let note = b"run\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/tool.nds\n".to_vec();
     let card = [table(&[OWN, "/tool.nds"]), (TOOL, program()), ("/tool.nds", vec![0; 4]), (STORE_FILE, note)];
     let mut bench = on_card("listed-icons", &card, "Tool");
-    let starts = Starts { path: "/tool.nds".into(), is_there: Some(true), code: String::new() };
+    let starts = Starts { path: "/tool.nds".into(), is_there: Some(true), ..Starts::default() };
     let icon = Title { id: 0x0004_0000_0FF4_0001, starts: Some(Arc::new(starts)), ..Title::default() };
     bench.fake.host.add_title(Title { media: Some(Media::Sd), ..icon });
     bench.fake.lanes_apart.store(true, Ordering::Relaxed);

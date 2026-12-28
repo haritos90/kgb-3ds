@@ -38,6 +38,14 @@ fn on_home(title: &Title) -> Option<&'static str> {
     })
 }
 
+/// A forwarder's card path and state; none when bundled.
+fn starts_fields(title: &Title, obj: Object) -> Object {
+    match title.starts.as_ref().and_then(|starts| Some((starts, starts.card_path()?))) {
+        Some((starts, path)) => obj.string("starts", path).bool("game_missing", starts.is_there == Some(false)),
+        None => obj,
+    }
+}
+
 /// What is known now; a `POST` relists every title first.
 pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     if request.method == Method::Post {
@@ -64,11 +72,7 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
                 region::label(title.named.as_ref().map(|named| named.region), Some(&title.product)).as_deref(),
             );
         let obj = if is_debug { obj.optional_string("on_home", on_home(&title)) } else { obj };
-        // A forwarder names the game file it starts.
-        match &title.starts {
-            Some(starts) => obj.string("starts", &starts.path).bool("game_missing", starts.is_there == Some(false)),
-            None => obj,
-        }
+        starts_fields(&title, obj)
     };
     Ok(Reply::rows(head(runtime.system.reading_titles()), titles, row))
 }
@@ -181,6 +185,28 @@ mod tests {
     fn the_list_says_how_many_titles_are_still_read() {
         let frame = head(12);
         assert_eq!((frame.open.as_str(), frame.close), ("{\"reading\":12,\"titles\":[", "]}"));
+    }
+
+    #[test]
+    fn forwarder_json_emits_card_paths_and_skips_bundled_runners() {
+        let render = |starts| {
+            let title = Title { starts: Some(Arc::new(starts)), ..Title::default() };
+            starts_fields(&title, Object::new()).end()
+        };
+        let retro = crate::platform::Starts {
+            path: "/roms/gb/Pocket Lantern.gbc".into(),
+            is_there: Some(true),
+            runner: crate::platform::Runner::Core(crate::platform::CoreInfo {
+                key: "gambatte".into(),
+                version: Some(1),
+                mode: crate::platform::CoreMode::Own,
+            }),
+            ..crate::platform::Starts::default()
+        };
+        assert_eq!(render(retro), "{\"starts\":\"/roms/gb/Pocket Lantern.gbc\",\"game_missing\":false}");
+        let vb =
+            crate::platform::Starts { runner: crate::platform::Runner::RedViper, ..crate::platform::Starts::default() };
+        assert_eq!(render(vb), "{}");
     }
 
     #[test]

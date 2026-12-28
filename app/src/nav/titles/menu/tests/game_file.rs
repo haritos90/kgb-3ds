@@ -27,7 +27,7 @@ const KART: &str = "Dash Karts DS";
 const KART_PATH: &str = "/roms/nds/Dash Karts DS (Europe).nds";
 /// The icon, its update, and whether its file is there.
 fn icon(is_there: bool) -> Family {
-    let starts = Starts { path: KART_PATH.into(), is_there: Some(is_there), code: String::new() };
+    let starts = Starts { path: KART_PATH.into(), is_there: Some(is_there), ..Starts::default() };
     let base = Title { id: ICON, media: Some(Media::Sd), size: 1, starts: Some(Arc::new(starts)), ..Title::default() };
     let update = Title { id: UPDATE, media: Some(Media::Sd), size: 1, ..Title::default() };
     Family { id: ICON, name: KART.into(), base: Some(base), update: Some(update), ..Family::default() }

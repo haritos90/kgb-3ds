@@ -8,11 +8,11 @@ use super::forwarder;
 use crate::bytes::{u16_le, u32_le, u64_le};
 use crate::card;
 use crate::lock::LockExt;
-use crate::platform::{Fs, Items, Media, Named, Stage, Title};
+use crate::platform::{CoreInfo, CoreMode, Fs, Items, Media, Named, Probed, Runner, Stage, Title};
 use crate::storage::TITLES_FILE;
 
-/// The file's first bytes; earlier files lack forwarders' games.
-const MAGIC: [u8; 4] = *b"H3T2";
+/// The file's first bytes; earlier files lack runner details.
+const MAGIC: [u8; 4] = *b"H3T3";
 /// The checksum that ends the file.
 const SUM_BYTES: usize = 4;
 /// Pixels of a kept icon: 24 by 24.
@@ -26,6 +26,13 @@ const HAS_DATE: u8 = 4;
 const HAS_FULL_NAME: u8 = 8;
 const HAS_ICON: u8 = 16;
 const HAS_GAME: u8 = 32;
+/// Encoded runner kinds for forwarder rows.
+const RUNNER_CARD: u8 = 0;
+const RUNNER_RED_VIPER: u8 = 1;
+const RUNNER_CORE: u8 = 2;
+/// Flags packed beside a core runner.
+const CORE_SHARED: u8 = 1;
+const CORE_HAS_VERSION: u8 = 2;
 
 /// One installed build; an update or reinstall changes it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -51,8 +58,8 @@ pub struct Reading {
     pub region: u32,
     /// 24 by 24; empty without an icon.
     pub small: Arc<[u16]>,
-    /// The game file a forwarder starts.
-    pub starts: Option<String>,
+    /// What a forwarder or icon starts.
+    pub starts: Option<Probed>,
 }
 
 impl Build {
@@ -75,7 +82,10 @@ impl Reading {
             publisher: named.publisher,
             region: named.region,
             small: named.small,
-            starts: title.starts.as_ref().map(|starts| starts.path.clone()),
+            starts: title
+                .starts
+                .as_ref()
+                .map(|starts| Probed { path: starts.path.clone(), runner: starts.runner.clone() }),
         })
     }
 
@@ -103,7 +113,7 @@ impl Reading {
             items: self.items,
             installed: self.installed,
             named: self.named().map(Arc::new),
-            starts: self.starts.clone().map(forwarder::starts),
+            starts: self.starts.clone().map(forwarder::probed),
             on_home: None,
             stage: Stage::Detailed,
         }
@@ -121,6 +131,25 @@ fn media_byte(media: Media) -> Option<u8> {
 fn put_text(out: &mut Vec<u8>, text: &str) -> Option<()> {
     out.extend(u16::try_from(text.len()).ok()?.to_le_bytes());
     out.extend(text.as_bytes());
+    Some(())
+}
+
+fn put_starts(out: &mut Vec<u8>, starts: &Probed) -> Option<()> {
+    put_text(out, &starts.path)?;
+    match &starts.runner {
+        Runner::Card => out.push(RUNNER_CARD),
+        Runner::RedViper => out.push(RUNNER_RED_VIPER),
+        Runner::Core(info) => {
+            out.push(RUNNER_CORE);
+            let mode = if info.mode == CoreMode::Shared { CORE_SHARED } else { 0 };
+            let version = if info.version.is_some() { CORE_HAS_VERSION } else { 0 };
+            out.push(mode | version);
+            if let Some(core_ver) = info.version {
+                out.extend(core_ver.to_le_bytes());
+            }
+            put_text(out, &info.key)?;
+        }
+    }
     Some(())
 }
 
@@ -153,7 +182,9 @@ fn row(build: &Build, reading: &Reading) -> Option<Vec<u8>> {
     if has_icon {
         out.extend(reading.small.iter().flat_map(|pixel| pixel.to_le_bytes()));
     }
-    put_text(&mut out, reading.starts.as_deref().unwrap_or_default())?;
+    if let Some(starts) = &reading.starts {
+        put_starts(&mut out, starts)?;
+    }
     Some(out)
 }
 
@@ -202,6 +233,25 @@ impl<'a> Cursor<'a> {
         String::from_utf8(self.take(count)?.to_vec()).ok()
     }
 
+    fn starts(&mut self) -> Option<Probed> {
+        let path = self.text()?;
+        let runner = match self.u8()? {
+            RUNNER_CARD => Runner::Card,
+            RUNNER_RED_VIPER => Runner::RedViper,
+            RUNNER_CORE => {
+                let bits = self.u8()?;
+                if bits & !(CORE_SHARED | CORE_HAS_VERSION) != 0 {
+                    return None;
+                }
+                let mode = if bits & CORE_SHARED == 0 { CoreMode::Own } else { CoreMode::Shared };
+                let version = if bits & CORE_HAS_VERSION != 0 { Some(self.u16()?) } else { None };
+                Runner::Core(CoreInfo { key: self.text()?, version, mode })
+            }
+            _ => return None,
+        };
+        Some(Probed { path, runner })
+    }
+
     fn row(&mut self) -> Option<(Build, Arc<Reading>)> {
         let id = self.u64()?;
         let media = [Media::Sd, Media::Nand]
@@ -225,7 +275,7 @@ impl<'a> Cursor<'a> {
         } else {
             self.take(ICON_PIXELS * 2)?.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect()
         };
-        let starts = (flags & HAS_GAME != 0).then_some(self.text()?);
+        let starts = if flags & HAS_GAME == 0 { None } else { Some(self.starts()?) };
         let reading = Reading { product, items, installed, name, full_name, publisher, region, small, starts };
         Some((build, Arc::new(reading)))
     }

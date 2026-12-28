@@ -29,7 +29,7 @@ fn titles_name_their_region_from_the_icon_else_the_product_code() {
 #[test]
 fn a_forwarder_names_its_game_and_the_folder_list_counts_icons() {
     let fixture = Fixture::new();
-    let starts = |path: &str, is_there| Some(Arc::new(Starts { path: path.into(), is_there, code: String::new() }));
+    let starts = |path: &str, is_there| Some(Arc::new(Starts { path: path.into(), is_there, ..Starts::default() }));
     let racer = Title {
         id: 0x0004_0000_0FF4_0100,
         media: Some(Media::Sd),
@@ -42,10 +42,21 @@ fn a_forwarder_names_its_game_and_the_folder_list_counts_icons() {
         starts: starts("/roms/nds/more/Puzzle Town.nds", Some(false)),
         ..Title::default()
     };
-    [racer, puzzle].into_iter().for_each(|title| fixture.system.add_title(title));
+    let vb = Title {
+        id: 0x0004_0000_0931_0200,
+        media: Some(Media::Sd),
+        starts: Some(Arc::new(Starts {
+            path: String::new(),
+            runner: server::platform::Runner::RedViper,
+            ..Starts::default()
+        })),
+        ..Title::default()
+    };
+    [racer, puzzle, vb].into_iter().for_each(|title| fixture.system.add_title(title));
     let text = fixture.call("GET", "/:api/titles", &[], b"").text().to_string();
     assert!(text.contains("\"starts\":\"/roms/nds/Star Racer.nds\",\"game_missing\":false"), "{text}");
     assert!(text.contains("\"starts\":\"/roms/nds/more/Puzzle Town.nds\",\"game_missing\":true"), "{text}");
+    assert!(!text.contains("\"starts\":\"\""), "{text}");
     fixture.call("MKCOL", "/roms", &[], b"");
     fixture.call("MKCOL", "/roms/nds", &[], b"");
     fixture.call("PUT", "/roms/nds/Star%20Racer.nds", &[], b"game");

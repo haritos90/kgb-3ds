@@ -158,7 +158,7 @@ struct Tables {
 }
 
 impl Tables {
-    fn read(file: &mut dyn FileRead) -> io::Result<Tables> {
+    fn read(file: &mut dyn FileRead, max_tables: u64) -> io::Result<Tables> {
         let mut header = [0u8; HEADER_BYTES];
         read_exact_at(file, 0, &mut header)?;
         let word = |index: usize| u32_le(&header, index * 4).unwrap_or_default();
@@ -167,7 +167,7 @@ impl Tables {
         }
         let span = |index: usize| (u64::from(word(index)), u64::from(word(index + 1)));
         let ((folders_at, folders_size), (files_at, files_size)) = (span(DIR_TABLE_WORD), span(FILE_TABLE_WORD));
-        if folders_size + files_size > TABLES_MAX_BYTES {
+        if folders_size + files_size > max_tables {
             let tables = detail_size(folders_size + files_size);
             return Err(Failure::CardUnreadable.io_with(io::ErrorKind::OutOfMemory, tables));
         }
@@ -241,13 +241,19 @@ impl FileRead for Window {
 /// A title's RomFS, read-only, from its level-3 file.
 pub struct RomFs {
     file: Shared,
+    max_tables: u64,
     /// Read at the first look inside, kept until dropped.
     tables: Mutex<Option<Arc<Tables>>>,
 }
 
 impl RomFs {
     pub fn new(file: Box<dyn FileRead>) -> RomFs {
-        RomFs { file: Arc::new(Mutex::new(file)), tables: Mutex::new(None) }
+        RomFs::with_max_tables(file, TABLES_MAX_BYTES)
+    }
+
+    /// As `new`, refusing metadata tables larger than `max_tables`.
+    pub fn with_max_tables(file: Box<dyn FileRead>, max_tables: u64) -> RomFs {
+        RomFs { file: Arc::new(Mutex::new(file)), max_tables, tables: Mutex::new(None) }
     }
 
     /// Level 3 whole, through the one open file.
@@ -261,7 +267,7 @@ impl RomFs {
         if let Some(tables) = slot.as_ref() {
             return Ok(tables.clone());
         }
-        let tables = Arc::new(Tables::read(self.file.locked().as_mut())?);
+        let tables = Arc::new(Tables::read(self.file.locked().as_mut(), self.max_tables)?);
         *slot = Some(tables.clone());
         Ok(tables)
     }

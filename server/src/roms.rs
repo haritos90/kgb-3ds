@@ -371,9 +371,9 @@ pub fn large_icon(fs: &dyn Fs, path: &str) -> Option<Arc<[u16]>> {
 
 /// The game code in `path`'s header; empty when unreadable.
 pub fn game_code(fs: &dyn Fs, path: &str) -> String {
-    let kind = if RomKind::Gba.holds(path) { RomKind::Gba } else { RomKind::Ds };
-    let header = fs.open(path).and_then(|mut file| header::read(file.as_mut(), kind));
-    header.map_or_else(|_| String::new(), |header| header.code)
+    let kind = [RomKind::Gba, RomKind::Ds].into_iter().find(|kind| kind.holds(paths::name(path)));
+    let header = kind.and_then(|kind| fs.open(path).and_then(|mut file| header::read(file.as_mut(), kind)).ok());
+    header.map_or_else(String::new, |header| header.code)
 }
 
 /// A file an uninstall removes.

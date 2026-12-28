@@ -56,7 +56,10 @@ fn title(id: u64, media: Media) -> Title {
 /// An icon starting `KART_PATH`; its code is read while there.
 fn icon(is_there: Option<bool>) -> Title {
     let code = if is_there == Some(true) { KART_CODE } else { "" }.to_string();
-    Title { starts: Some(Arc::new(Starts { path: KART_PATH.into(), is_there, code })), ..title(ICON, Media::Sd) }
+    Title {
+        starts: Some(Arc::new(Starts { path: KART_PATH.into(), is_there, code, ..Starts::default() })),
+        ..title(ICON, Media::Sd)
+    }
 }
 
 fn card_of(titles: Vec<Title>) -> TitleDetail {

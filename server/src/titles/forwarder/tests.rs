@@ -46,7 +46,7 @@ fn ds_image(at: u64, text: &[u8]) -> Vec<u8> {
     bytes
 }
 
-fn from_image(bytes: Vec<u8>) -> Result<Option<String>, Failure> {
+fn from_image(bytes: Vec<u8>) -> Result<Option<Probed>, Failure> {
     from_ds_image(memory_file(bytes).as_mut())
 }
 
@@ -63,9 +63,12 @@ fn place(root: &Path, at: &str, bytes: &[u8]) {
 #[test]
 fn a_3ds_forwarder_names_its_game_in_its_romfs() {
     let read = |text: &[u8]| from_romfs(memory_file(romfs(text)));
-    assert_eq!(read(b"sd:/roms/nds/Star Racer.nds"), Ok(Some(GAME.into())));
-    assert_eq!(read(b"sd:/roms/nds/Star Racer.nds\r\nleft over"), Ok(Some(GAME.into())));
-    assert_eq!(read("\u{FEFF}sd:/roms//nds/./Star Racer.nds\n".as_bytes()), Ok(Some(GAME.into())));
+    let card = |path: &str| Ok(Some(Probed::card(path.into())));
+    assert_eq!(read(b"sd:/roms/nds/Star Racer.nds"), card(GAME));
+    assert_eq!(read(b"sdmc:/roms/nds/Star Racer.nds"), card(GAME));
+    assert_eq!(read(b"sd:/roms/nds/Star Racer.nds\r\nleft over"), card(GAME));
+    assert_eq!(read("\u{FEFF}sd:/roms//nds/./Star Racer.nds\n".as_bytes()), card(GAME));
+    assert_eq!(read("\u{FEFF}sdmc:/roms/gb/Pocket Lantern.gbc\r\n".as_bytes()), card("/roms/gb/Pocket Lantern.gbc"));
     let elsewhere = romfs_image(&[("data", 0)], &[("path.txt", 1, b"sd:/roms/nds/x.nds")]);
     assert_eq!(from_romfs(memory_file(elsewhere)), Ok(None));
     assert_eq!(from_romfs(memory_file(romfs_image(&[], &[("code.bin", 0, b"x")]))), Ok(None));
@@ -75,9 +78,71 @@ fn a_3ds_forwarder_names_its_game_in_its_romfs() {
 }
 
 #[test]
+fn kgb_core_metadata_identifies_own_and_shared_core_icons_safely() {
+    let own = b"schema=1\ncore=gambatte\ncore_ver=3\nmode=own\nra=25c2945\n";
+    let with_own =
+        romfs_image(&[], &[("path.txt", 0, b"sdmc:/roms/gb/Pocket Lantern.gbc\n"), ("kgb-core.txt", 0, own)]);
+    assert_eq!(
+        from_romfs(memory_file(with_own)),
+        Ok(Some(Probed {
+            path: "/roms/gb/Pocket Lantern.gbc".into(),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(3), mode: CoreMode::Own }),
+        }))
+    );
+    let shared = "\u{FEFF}# comment\r\nschema = 1\r\ncore = snes9x2010\r\nmode = shared\r\n";
+    let with_shared =
+        romfs_image(&[], &[("path.txt", 0, b"sd:/roms/snes/Sky Racer.sfc"), ("kgb-core.txt", 0, shared.as_bytes())]);
+    assert_eq!(
+        from_romfs(memory_file(with_shared)),
+        Ok(Some(Probed {
+            path: "/roms/snes/Sky Racer.sfc".into(),
+            runner: Runner::Core(CoreInfo { key: "snes9x2010".into(), version: None, mode: CoreMode::Shared }),
+        }))
+    );
+    for bad in [
+        b"".as_slice(),
+        b"schema=2\ncore=gambatte\nmode=own\n",
+        b"core=gambatte\nmode=own\n",
+        b"schema=1\ncore=gambatte\nmode=other\n",
+        b"schema=1\ncore=gambatte\ncore_ver=bad\nmode=own\n",
+        b"schema=1\ncore=gambatte\ncore_ver=70000\nmode=own\n",
+        b"schema=1\ncore=../evil\nmode=own\n",
+        b"schema=1\ncore=\nmode=own\n",
+        b"garbage without equals\n",
+        &[0xFF, 0xFE, 0x00, 0x80],
+    ] {
+        assert_eq!(parse_core(bad), None, "{bad:?}");
+        let image = romfs_image(&[], &[("path.txt", 0, b"sd:/roms/gb/Game.gb"), ("kgb-core.txt", 0, bad)]);
+        assert_eq!(from_romfs(memory_file(image)), Ok(Some(Probed::card("/roms/gb/Game.gb".into()))));
+    }
+    let oversized = vec![b'a'; CORE_BYTES_MAX as usize + 10];
+    let image = romfs_image(&[], &[("path.txt", 0, b"sd:/roms/gb/Game.gb"), ("kgb-core.txt", 0, &oversized)]);
+    assert_eq!(from_romfs(memory_file(image)), Ok(Some(Probed::card("/roms/gb/Game.gb".into()))));
+}
+
+#[test]
+fn red_viper_forwarders_require_their_bundled_rom_in_romfs() {
+    let forwarder = romfs_image(&[], &[("filename.txt", 0, b"Star Volley.vb\r\n"), ("Star Volley.vb", 0, b"rom")]);
+    assert_eq!(from_romfs(memory_file(forwarder)), Ok(Some(Probed { path: String::new(), runner: Runner::RedViper })));
+    // Standalone Red Viper ships a placeholder filename with no ROM.
+    let standalone = romfs_image(&[], &[("filename.txt", 0, b"your-rom-name.vb")]);
+    assert_eq!(from_romfs(memory_file(standalone)), Ok(None));
+    let other_ext = romfs_image(&[], &[("filename.txt", 0, b"data.bin"), ("data.bin", 0, b"bytes")]);
+    assert_eq!(from_romfs(memory_file(other_ext)), Ok(None));
+    let folder = romfs_image(&[("Star.vb", 0)], &[("filename.txt", 0, b"Star.vb")]);
+    assert_eq!(from_romfs(memory_file(folder)), Ok(None));
+    let escape = romfs_image(&[], &[("filename.txt", 0, b"../Star.vb")]);
+    assert_eq!(from_romfs(memory_file(escape)), Ok(None));
+}
+
+#[test]
 fn a_dsiware_forwarder_names_its_game_at_either_templates_field() {
     for at in PATH_FIELDS {
-        assert_eq!(from_image(ds_image(at, b"roms/nds/Star Racer.nds")), Ok(Some(GAME.into())), "{at:#x}");
+        assert_eq!(
+            from_image(ds_image(at, b"roms/nds/Star Racer.nds")),
+            Ok(Some(Probed::card(GAME.into()))),
+            "{at:#x}"
+        );
     }
     let unfilled = ds_image(PATH_FIELDS[0], b"<<<Start NDS Path                      End NDS Path>>>");
     assert_eq!(from_image(unfilled), Ok(None));
@@ -94,7 +159,7 @@ fn a_dsiware_forwarder_names_its_game_at_either_templates_field() {
 #[test]
 fn paths_off_the_card_or_out_of_shape_are_refused() {
     assert_eq!(from_line(b"fat:/roms/nds/x.nds"), Err(Failure::NotOnCard));
-    assert_eq!(from_line(b"sdmc:/roms/nds/x.nds"), Err(Failure::NotOnCard));
+    assert_eq!(from_line(b"sdmc:/roms/nds/x.nds"), Ok("/roms/nds/x.nds".into()));
     assert_eq!(from_line(b"/roms/nds/x.nds"), Err(Failure::NotOnCard));
     assert_eq!(from_line(b""), Err(Failure::NotOnCard));
     for escape in ["sd:/../x.nds", "sd:/roms/../../x.nds", "sd:/:twlnand/sys/x", "sd:/", "sd:/a\u{7}b.nds"] {
@@ -107,17 +172,26 @@ fn paths_off_the_card_or_out_of_shape_are_refused() {
 
 #[test]
 fn small_3ds_titles_marked_ones_and_dsiware_are_probed() {
-    let probe =
-        |id: u64, size: u64, product: &str| Probe::of(&Build { id, media: Media::Sd, version: 0, size }, product);
+    let bare = Facts::default();
+    let probe = |facts: &Facts, id: u64, size: u64, product: &str| {
+        Probe::of(&Build { id, media: Media::Sd, version: 0, size }, product, facts)
+    };
     let big = 2 * PROBE_BYTES_MAX;
-    assert_eq!(probe(0x0004_0000_0012_6300, 1 << 20, "CTR-P-ABCE"), Some(Probe::RomFs));
-    assert_eq!(probe(0x0004_0000_0012_6300, big, "CTR-P-ABCE"), None);
-    assert_eq!(probe(STARTER, big, ""), Some(Probe::RomFs));
-    assert_eq!(probe(0x0004_0000_0012_6300, big, "CTR-H-ABCE"), Some(Probe::RomFs));
-    assert_eq!(probe(DSI_STARTER, big, ""), Some(Probe::DsImage));
+    assert_eq!(probe(&bare, 0x0004_0000_0012_6300, 1 << 20, "CTR-P-ABCE"), Some(Probe::RomFs));
+    assert_eq!(probe(&bare, 0x0004_0000_0012_6300, big, "CTR-P-ABCE"), None);
+    assert_eq!(probe(&bare, 0x0004_0000_0012_6300, big, "CTR-P-CTAP"), Some(Probe::RomFs));
+    assert_eq!(probe(&bare, STARTER, big, ""), Some(Probe::RomFs));
+    assert_eq!(probe(&bare, 0x0004_0000_0012_6300, big, "CTR-H-ABCE"), Some(Probe::RomFs));
+    assert_eq!(probe(&bare, DSI_STARTER, big, ""), Some(Probe::DsImage));
     for other in [0x0004_000E_0012_6300, 0x0004_008C_0012_6300, 0x0004_0010_0002_1800] {
-        assert_eq!(probe(other, 1 << 20, ""), None, "{other:016X}");
+        assert_eq!(probe(&bare, other, 1 << 20, ""), None, "{other:016X}");
     }
+    // With the table, unlisted titles probe and listed skip.
+    let listed = 0x0004_0000_0003_0600;
+    let unlisted = 0x0004_0000_0912_3400;
+    let table = crate::games::known([listed, unlisted]);
+    assert_eq!(probe(&table, listed, big, "CTR-P-AMKJ"), None);
+    assert_eq!(probe(&table, unlisted, big, "CTR-P-ABCE"), Some(Probe::RomFs));
 }
 
 #[test]
@@ -224,6 +298,57 @@ fn a_forwarders_game_code_comes_from_its_files_header_and_goes_with_it() {
         (codes(&listing), games(&listing)[0].clone()),
         (vec![String::new(); 3], Some((GAME.into(), Some(false))))
     );
+}
+
+#[test]
+fn retro_and_red_viper_titles_cache_runners_and_skip_fake_ds_codes() {
+    let root = fresh("retro-scan");
+    let console = Console::default();
+    const OWN: u64 = 0x0004_0000_0931_0100;
+    const VB: u64 = 0x0004_0000_0931_0200;
+    *console.builds.locked() = vec![build(OWN, Media::Sd, 1), build(VB, Media::Sd, 0)];
+    let gb_rom = "/roms/gb/Pocket Lantern.gbc";
+    let own_romfs = romfs_image(
+        &[],
+        &[
+            ("path.txt", 0, b"sdmc:/roms/gb/Pocket Lantern.gbc\n"),
+            ("kgb-core.txt", 0, b"schema=1\ncore=gambatte\ncore_ver=2\nmode=own\n"),
+        ],
+    );
+    let vb_romfs = romfs_image(&[], &[("filename.txt", 0, b"Star Volley.vb\n"), ("Star Volley.vb", 0, b"vb")]);
+    console.romfs.locked().insert(OWN, own_romfs);
+    console.romfs.locked().insert(VB, vb_romfs);
+    // A DS-like header in a GBC ROM yields no code.
+    place(&root, &format!("sd{gb_rom}"), &header(*b"FAKE"));
+    let sd = HostFs::new(root.join("sd")).unwrap();
+    let first = Listing::new(1);
+    first.list(&console, Some(&sd)).unwrap();
+    read_all(&first, &console, Some(&sd), None);
+    let snap = |listing: &Listing| {
+        listing.with(|titles| titles.iter().map(|title| title.starts.as_deref().cloned()).collect::<Vec<_>>()).unwrap()
+    };
+    let expected = vec![
+        Some(Starts {
+            path: gb_rom.into(),
+            is_there: Some(true),
+            code: String::new(),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(2), mode: CoreMode::Own }),
+        }),
+        Some(Starts { path: String::new(), is_there: None, code: String::new(), runner: Runner::RedViper }),
+    ];
+    assert_eq!(snap(&first), expected);
+    // Bundled Red Viper title is unaffected by deleting SD files.
+    let listed = first.with(<[Title]>::to_vec).unwrap();
+    assert_eq!(
+        broken_by(&listed, &Change::Delete { paths: vec!["/roms".into(), String::new()], pace: Pace::Short }),
+        1
+    );
+    // Cached in H3T3: the next run skips RomFS reads.
+    let next = Listing::new(1);
+    next.list(&console, Some(&sd)).unwrap();
+    let run = read_all(&next, &console, Some(&sd), None);
+    assert_eq!((run.probed.count, console.romfs_opened.locked().len()), (0, 2));
+    assert_eq!(snap(&next), expected);
 }
 
 #[test]

@@ -24,8 +24,8 @@ pub use sockets::{Sockets, Wire};
 pub use threads::{Placement, Threads};
 pub use titles::SAVE_HEADER_BYTES;
 pub use titles::{
-    Covers, ExefsPart, Issuer, Items, Media, Named, OwnedItems, PlayEvent, PlayKind, RawTicket, SaveArchive,
-    SaveFormat, Stage, Starts, Ticket, TicketCopy, Tie, Title, Titles,
+    CoreInfo, CoreMode, Covers, ExefsPart, Issuer, Items, Media, Named, OwnedItems, PlayEvent, PlayKind, Probed,
+    RawTicket, Runner, SaveArchive, SaveFormat, Stage, Starts, Ticket, TicketCopy, Tie, Title, Titles,
 };
 pub use worker::{Role, Worker};
 

@@ -145,7 +145,7 @@ impl Held {
     }
 
     fn has_forwarders(&self) -> bool {
-        self.titles.iter().any(|title| title.starts.is_some())
+        self.titles.iter().any(|title| title.starts.as_ref().and_then(|starts| starts.card_path()).is_some())
     }
 
     /// Drops the rows but the card's; a scan starts over.
@@ -394,7 +394,7 @@ impl Listing {
             }
             Found::Details { details, installed, starts } => {
                 (title.product, title.items, title.installed) = (details.product, details.items, installed);
-                title.starts = starts.map(forwarder::starts);
+                title.starts = starts.map(forwarder::probed);
             }
         }
         title.stage = task.stage;
@@ -414,7 +414,7 @@ impl Listing {
         let held = self.held.locked();
         let rows = held.titles.iter().zip(&held.turns);
         let games: Vec<(u32, String)> =
-            rows.filter_map(|(title, turn)| Some((*turn, title.starts.as_ref()?.path.clone()))).collect();
+            rows.filter_map(|(title, turn)| Some((*turn, title.starts.as_ref()?.card_path()?.to_string()))).collect();
         drop(held);
         let Some(fs) = fs.filter(|_| !games.is_empty()) else { return };
         let look = |(turn, path): (u32, String)| {

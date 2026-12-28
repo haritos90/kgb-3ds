@@ -234,7 +234,7 @@ fn the_long_deletes_question_keeps_the_promise_too() {
 
 /// A title that starts `/Kart.nds`.
 fn kart_icon() -> Title {
-    let starts = Starts { path: "/Kart.nds".into(), is_there: Some(true), code: String::new() };
+    let starts = Starts { path: "/Kart.nds".into(), is_there: Some(true), ..Starts::default() };
     Title { id: 0x0004_0000_0FF4_0001, starts: Some(Arc::new(starts)), ..Title::default() }
 }
 

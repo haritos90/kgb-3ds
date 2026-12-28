@@ -40,10 +40,40 @@ fn dlc() -> (Build, Arc<Reading>) {
 fn forwarder() -> (Build, Arc<Reading>) {
     let reading = Reading {
         name: "Puzzle Town".into(),
-        starts: Some("/roms/nds/Puzzle Town.nds".into()),
+        starts: Some(Probed::card("/roms/nds/Puzzle Town.nds".into())),
         ..dlc().1.as_ref().clone()
     };
     (Build { id: 0x0004_8004_4B5A_5A41, media: Media::Nand, version: 0, size: 1 << 20 }, Arc::new(reading))
+}
+
+/// A RetroArch own-core icon and a Red Viper forwarder.
+fn emu_icons() -> Vec<(Build, Arc<Reading>)> {
+    let own = Reading {
+        name: "Pocket Lantern".into(),
+        starts: Some(Probed {
+            path: "/roms/gb/Pocket Lantern.gbc".into(),
+            runner: Runner::Core(CoreInfo { key: "gambatte".into(), version: Some(2), mode: CoreMode::Own }),
+        }),
+        ..Reading::default()
+    };
+    let shared = Reading {
+        name: "Sky Racer".into(),
+        starts: Some(Probed {
+            path: "/roms/snes/Sky Racer.sfc".into(),
+            runner: Runner::Core(CoreInfo { key: "snes9x2010".into(), version: None, mode: CoreMode::Shared }),
+        }),
+        ..Reading::default()
+    };
+    let vb = Reading {
+        name: "Star Volley".into(),
+        starts: Some(Probed { path: String::new(), runner: Runner::RedViper }),
+        ..Reading::default()
+    };
+    vec![
+        (Build { id: 0x0004_0000_0931_0000, media: Media::Sd, version: 2, size: 4 << 20 }, Arc::new(own)),
+        (Build { id: 0x0004_0000_0931_0100, media: Media::Sd, version: 0, size: 300 << 10 }, Arc::new(shared)),
+        (Build { id: 0x0004_0000_0931_0200, media: Media::Sd, version: 0, size: 2 << 20 }, Arc::new(vb)),
+    ]
 }
 
 struct BlockingOpenFs {
@@ -100,7 +130,8 @@ impl Fs for BlockingOpenFs {
 
 #[test]
 fn a_packed_file_reads_back_the_same() {
-    let rows = vec![game(), dlc(), forwarder()];
+    let mut rows = vec![game(), dlc(), forwarder()];
+    rows.extend(emu_icons());
     let title = forwarder().1.title(&forwarder().0);
     assert_eq!(
         title.starts.as_ref().map(|starts| (starts.path.as_str(), starts.is_there)),
@@ -109,6 +140,24 @@ fn a_packed_file_reads_back_the_same() {
     assert_eq!(Reading::of(&title).and_then(|reading| reading.starts), forwarder().1.starts.clone());
     assert_eq!(unpack(LANGUAGE, &pack(LANGUAGE, &rows)), Some(rows));
     assert_eq!(unpack(LANGUAGE, &pack(LANGUAGE, &[])), Some(Vec::new()));
+}
+
+#[test]
+fn an_older_h3t2_cache_upgrades_quietly_on_restore() {
+    let fs = fresh("upgrade-h3t2").unwrap();
+    let mut old = b"H3T2".to_vec();
+    old.push(LANGUAGE);
+    old.extend(0u32.to_le_bytes());
+    old.extend(crc32fast::hash(&old).to_le_bytes());
+    card::write_whole(&fs, TITLES_FILE, &old).unwrap();
+    assert_eq!(unpack(LANGUAGE, &old), None);
+    let kept = Kept::default();
+    kept.begin(&fs, LANGUAGE);
+    assert_eq!(kept.of(&game().0), None);
+    kept.keep(&fs, LANGUAGE, vec![game()]).unwrap();
+    let fresh_kept = Kept::default();
+    fresh_kept.restore(&fs, LANGUAGE);
+    assert_eq!(fresh_kept.of(&game().0), Some(game().1));
 }
 
 #[test]
