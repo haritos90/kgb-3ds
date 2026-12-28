@@ -385,3 +385,31 @@ fn a_cancel_that_does_something_waits_for_the_guard() {
     bench.press(Key::B);
     assert!(bench.nav.ask.is_none(), "a plain cancel answers at once");
 }
+
+#[test]
+fn an_uninstall_holds_leaving_and_cancels_when_leaving_now() {
+    use server::platform::Power;
+    use server::state::{Job, Kind, Leave, Reach, Subject};
+
+    use crate::nav::confirm::{Ask, guard};
+
+    let mut bench = on("uninstall-hold", Tab::Home);
+    let uninstall = bench.app.state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+    let id = uninstall.transfer.id();
+    assert!(bench.nav.update.is_held(&bench.app));
+    assert!(matches!(guard(&bench.app, Ask::Power(Power::Reboot)), Ask::Hold { leave: Leave::Restart, .. }));
+    assert!(matches!(guard(&bench.app, Ask::Power(Power::Off)), Ask::Hold { leave: Leave::PowerOff, .. }));
+    assert!(matches!(bench.press(Key::Start), Flow::Stay));
+    let Some(Ask::Hold { leave: Leave::Exit, jobs, active }) = &bench.nav.ask else { panic!("exit not held") };
+    assert!(jobs.len() == 1 && jobs[0].id() == id && *active == 1);
+    assert!(matches!(answer(&mut bench, Key::Y), Flow::Note(_)));
+    assert!(!bench.nav.is_leaving(&bench.app));
+    drop(uninstall);
+    assert!(bench.nav.is_leaving(&bench.app) && !bench.nav.update.is_held(&bench.app));
+    let mut now = on("uninstall-leave-now", Tab::Home);
+    let uninstall = now.app.state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+    assert!(matches!(now.press(Key::Start), Flow::Stay));
+    assert!(matches!(answer(&mut now, Key::X), Flow::Exit));
+    assert!(now.app.state.is_closing() && uninstall.transfer.is_cancelled());
+    drop(uninstall);
+}

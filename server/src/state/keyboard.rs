@@ -82,8 +82,7 @@ impl State {
         let mut door = self.keyboard.door.locked();
         let is_between = door.written.is_some_and(|at| now.saturating_duration_since(at) < WRITE_GAP);
         // In one step: a start counts until it is listed.
-        let is_busy = |row: &Arc<Transfer>| row.writes() || row.job().kind == Kind::Uninstall && !row.is_queued();
-        let runs = || self.transfers.locked().iter().any(is_busy);
+        let runs = || self.transfers.locked().iter().any(|row| row.writes());
         if door.is_open || is_between || door.requests + door.starting + door.others > 0 || runs() {
             return None;
         }
@@ -121,7 +120,7 @@ impl State {
         }
         // Fetched by the console itself, a file or a list.
         let is_fetch = matches!(kind, Kind::Download | Kind::Check) && transfer.peer().is_none();
-        if !writes && !is_fetch && kind != Kind::Uninstall {
+        if !writes && !is_fetch {
             return None;
         }
         let (shut, has_waited) = self.shut(writes);

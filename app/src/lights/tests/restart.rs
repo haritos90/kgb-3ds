@@ -133,3 +133,21 @@ fn a_closing_restart_serves_again_once_the_lid_shuts_or_text_is_typed() {
     bench.later(RESTART_SETTLE);
     assert!(bench.frame(NO_INPUT, None));
 }
+
+#[test]
+fn a_restart_waits_for_an_uninstall_and_goes_after() {
+    let mut bench = Bench::new(&Settings::default());
+    let uninstall = bench.state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+    assert!(!bench.frame(NO_INPUT, Some(Power::Restart)));
+    bench.later(UPDATE_RESTART_PAUSE);
+    assert!(!bench.frame(NO_INPUT, None) && !bench.frame(NO_INPUT, None));
+    assert!(!bench.state.is_closing(), "new work is still taken");
+    let told = bench
+        .state
+        .with_log_since(0, |since| since.lines.filter(|line| line.note == Note::restart_waits_for_work()).count());
+    assert_eq!(told, 1);
+    drop(uninstall);
+    assert!(!bench.frame(NO_INPUT, None) && bench.state.is_closing());
+    bench.later(RESTART_SETTLE);
+    assert!(bench.frame(NO_INPUT, None));
+}

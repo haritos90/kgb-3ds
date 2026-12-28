@@ -204,6 +204,33 @@ mod tests {
     }
 
     #[test]
+    fn an_uninstall_refuses_every_way_a_page_closes_the_console() {
+        use crate::state::{Job, Kind, Reach, Subject};
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/api-titles-unit/uninstall");
+        std::fs::create_dir_all(&root).unwrap();
+        let sd: Arc<dyn crate::platform::Fs> = Arc::new(HostFs::new(&root).unwrap());
+        let (system, state) = (Arc::new(HostSystem::default()), State::new(Settings::default()));
+        let installer = Installer::start(system.clone(), sd.clone(), state.clone()).unwrap();
+        let runtime = Runtime::new(system, Arc::new(Storages::new(sd)), state.clone(), installer, 8080);
+        let game = Power::Launch(0x0004_0000_0005_5D00, Media::Sd);
+        let uninstall = state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+        for action in [game.clone(), Power::Reboot, Power::Off] {
+            let refused = power(&runtime, action.clone(), Note::reboot_requested()).err().map(|fault| fault.failure);
+            assert_eq!(refused, Some(Failure::TransfersRunning), "{action:?} cut the uninstall");
+            assert!(!state.is_closing());
+        }
+        uninstall.transfer.cancel();
+        let stopping = power(&runtime, Power::Reboot, Note::reboot_requested()).err().map(|fault| fault.failure);
+        assert_eq!(stopping, Some(Failure::TransfersRunning));
+        drop(uninstall);
+        for action in [game, Power::Reboot, Power::Off] {
+            assert!(power(&runtime, action, Note::reboot_requested()).is_ok());
+            state.reopen();
+        }
+    }
+
+    #[test]
     fn api_launch_settles_waiting_jumps_before_starting_a_title() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/api-titles-unit/settle");
         std::fs::remove_dir_all(&root).ok();

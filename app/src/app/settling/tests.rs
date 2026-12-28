@@ -81,3 +81,15 @@ fn a_writing_job_counts_and_an_open_page_only_as_the_app_closes() {
     bench.app.state.connection_closed();
     assert!(!bench.app.is_settling());
 }
+
+#[test]
+fn an_uninstall_holds_closing_until_it_ends() {
+    let mut bench = Bench::new("at-work-uninstall", Some(&answered()));
+    bench.app.should_serve = false;
+    let uninstall = bench.app.state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+    assert!(bench.app.is_at_work() && bench.app.is_settling());
+    uninstall.transfer.cancel();
+    assert!(bench.app.is_at_work() && bench.app.is_settling());
+    drop(uninstall);
+    assert!(!bench.app.is_at_work() && !bench.app.is_settling());
+}

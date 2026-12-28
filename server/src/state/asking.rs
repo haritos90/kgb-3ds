@@ -34,3 +34,24 @@ impl State {
             && transfers.iter().filter(|transfer| transfer.writes()).all(|transfer| waits(transfer))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Settings;
+    use crate::state::{Job, Reach, Subject};
+
+    #[test]
+    fn an_uninstall_prevents_sleep_while_a_script_waits_for_an_answer() {
+        let state = State::new(Settings::default());
+        let install = state.begin(Job::new(Kind::Install, Subject::Name("app.cia".into())), 1, Reach::Anywhere);
+        install.transfer.set_asking(true);
+        assert!(state.is_writing() && state.is_only_asking());
+        let uninstall = state.begin(Job::new(Kind::Uninstall, Subject::Title("Game".into())), 1, Reach::Anywhere);
+        assert!(state.is_writing() && !state.is_only_asking());
+        drop(uninstall);
+        assert!(state.is_writing() && state.is_only_asking());
+        drop(install);
+        assert!(!state.is_writing() && !state.is_only_asking());
+    }
+}

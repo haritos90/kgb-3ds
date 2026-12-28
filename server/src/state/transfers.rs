@@ -364,7 +364,8 @@ impl Transfer {
         let kind = self.job.kind;
         !self.is_queued
             && !self.is_held()
-            && (matches!(kind, Kind::Install | Kind::Queued | Kind::Upload | Kind::Replace) || kind.is_file_work())
+            && (matches!(kind, Kind::Install | Kind::Queued | Kind::Upload | Kind::Replace | Kind::Uninstall)
+                || kind.is_file_work())
     }
 
     /// A cancelled job stays listed, stopping, until cleaned up.
