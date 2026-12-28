@@ -26,6 +26,8 @@ pub struct Core {
     pub key: &'static str,
     /// As the HOME Menu shows its title.
     pub name: &'static str,
+    /// Compact name that fits a title card's Via cell.
+    pub short: &'static str,
     /// Such as `RARCH-FCEUMM`.
     pub product: &'static str,
     pub unique: u32,
@@ -39,9 +41,9 @@ impl Core {
         System::ALL.into_iter().flat_map(System::cores).copied().find(|core| core.key == key)
     }
 
-    /// Its display name without a trailing Libretro suffix.
+    /// Its compact name for a title card's Via cell.
     pub fn short_name(self) -> &'static str {
-        self.name.strip_suffix(" Libretro").unwrap_or(self.name)
+        self.short
     }
 
     pub fn title_id(self) -> u64 {

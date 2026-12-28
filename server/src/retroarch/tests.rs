@@ -249,6 +249,12 @@ fn every_core_has_the_name_title_id_and_product_retroarch_builds() {
     assert_eq!(Core::by_key("gambatte").map(Core::short_name), Some("Gambatte"));
     assert_eq!(Core::by_key("mgba").map(Core::short_name), Some("mGBA"));
     assert_eq!(Core::by_key("snes9x2010").map(Core::short_name), Some("Snes9x 2010"));
+    assert_eq!(Core::by_key("snes9x2005_plus").map(Core::short_name), Some("Snes9x 2005+"));
+    assert_eq!(Core::by_key("genesis_plus_gx").map(Core::short_name), Some("GenPlus GX"));
+    assert_eq!(Core::by_key("genesis_plus_gx_wide").map(Core::short_name), Some("GenPlus Wide"));
+    assert_eq!(Core::by_key("mednafen_pce_fast").map(Core::short_name), Some("Beetle PCE"));
+    assert_eq!(Core::by_key("mednafen_wswan").map(Core::short_name), Some("Beetle WSwan"));
+    assert_eq!(Core::by_key("doublecherrygb").map(Core::short_name), Some("DoubleCherry"));
     assert_eq!(Core::by_key("unknown"), None);
 }
 

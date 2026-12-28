@@ -11,7 +11,7 @@ use crate::tsv;
 const SYSTEMS: &str = "systems.tsv";
 const SYSTEM_COLUMNS: [&str; 6] = ["key", "form", "name", "endings", "folder", "cores"];
 const CORES: &str = "cores.tsv";
-const CORE_COLUMNS: [&str; 5] = ["key", "name", "product", "unique", "endings"];
+const CORE_COLUMNS: [&str; 6] = ["key", "name", "short", "product", "unique", "endings"];
 /// Joins the parts of one cell.
 const SEPARATOR: char = '|';
 /// RetroArch's core titles have these unique IDs and product start.
@@ -40,18 +40,18 @@ fn cores() -> HashMap<String, Core> {
     tsv::check_keys(&rows);
     let mut uniques = HashSet::new();
     let mut core = |row: &tsv::Row| {
-        let [key, name, product, unique, endings] =
-            <[&String; 5]>::try_from(row.cells.iter().collect::<Vec<_>>()).unwrap();
+        let [key, name, short, product, unique, endings] =
+            <[&String; 6]>::try_from(row.cells.iter().collect::<Vec<_>>()).unwrap();
         let unique = u32::from_str_radix(unique, 16).ok().filter(|unique| CORE_UNIQUES.contains(unique));
         let unique = unique.unwrap_or_else(|| panic!("{}: the unique ID is not one of RetroArch's cores", row.at));
         assert!(uniques.insert(unique), "{}: the unique ID {unique:X} is taken", row.at);
         assert!(product.starts_with(CORE_PRODUCT), "{}: the product does not start {CORE_PRODUCT}", row.at);
         let fits = product.len() <= PRODUCT_MAX_BYTES;
         assert!(fits, "{}: a title keeps only {PRODUCT_MAX_BYTES} bytes of the product", row.at);
-        assert!(!name.is_empty(), "{}: the core has no name", row.at);
+        assert!(!name.is_empty() && !short.is_empty(), "{}: the core has no name", row.at);
         let endings = parts(&row.at, endings, is_ending);
         let quoted: Vec<String> = endings.iter().map(|part| format!("{part:?}")).collect();
-        let (named, quoted) = (format!("{key:?}, name: {name:?}"), quoted.join(", "));
+        let (named, quoted) = (format!("{key:?}, name: {name:?}, short: {short:?}"), quoted.join(", "));
         let code = format!("Core {{ key: {named}, product: {product:?}, unique: 0x{unique:X}, endings: &[{quoted}] }}");
         (key.clone(), Core { code, endings: endings.iter().map(ToString::to_string).collect() })
     };

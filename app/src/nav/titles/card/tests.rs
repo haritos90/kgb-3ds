@@ -454,3 +454,48 @@ fn retro_gba_and_red_viper_home_icons_show_their_true_system_and_runner() {
     let paired_gb = bench.nav.titles.family_card(&frame, family, &News::default(), Recorded::default());
     assert_eq!(value(&paired_gb, Attribute::Via), plain("Gambatte"));
 }
+
+#[test]
+fn every_retro_core_fits_unclipped_in_the_older_card_via_cell() {
+    use server::platform::{CoreInfo, CoreMode, Runner};
+    use ui::canvas::record;
+    use ui::model::{BottomScreen, TitleFilter, TitlePanel};
+    use ui::screens::{BOTTOM, draw_bottom};
+    use ui::{Canvas, Language};
+
+    let (mut seen, mut clipped) = (BTreeSet::new(), Vec::new());
+    for system in System::ALL {
+        let path = format!("{}/Pocket.{}", system.folder(), system.endings()[0]);
+        for core in system.cores().iter().filter(|core| seen.insert(core.key)) {
+            assert!(!core.short_name().contains("Libretro"), "{}: {}", core.key, core.short_name());
+            let runner = Runner::Core(CoreInfo { key: core.key.into(), version: Some(1), mode: CoreMode::Own });
+            let starts = Starts { path: path.clone(), is_there: Some(true), runner, ..Starts::default() };
+            let item = Some(card_of(vec![Title { starts: Some(Arc::new(starts)), ..title(ICON, Media::Sd) }]));
+            let panel = TitlePanel {
+                item,
+                position: "1 of 1".into(),
+                filter: TitleFilter::RetroGames,
+                shift: 0,
+                actions: Vec::new(),
+                is_searched: false,
+            };
+            let screen = BottomScreen {
+                tab: Tab::Titles,
+                body: Bottom::TitlePanel(panel),
+                prompt: None,
+                flow: None,
+                held: None,
+            };
+            let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
+            canvas.set_language(Language::DEFAULT);
+            record::start();
+            draw_bottom(&mut canvas, &screen);
+            let lost: Vec<_> = record::finish().into_iter().filter(|clip| clip.whole == core.short_name()).collect();
+            if !lost.is_empty() {
+                clipped.push(format!("{}: {:?}", core.key, lost[0].shown));
+            }
+        }
+    }
+    assert_eq!(seen.len(), 28);
+    assert!(clipped.is_empty(), "cores clipped in Via:\n{}", clipped.join("\n"));
+}
