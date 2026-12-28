@@ -1,6 +1,7 @@
 //! On-console core template reader and self-contained CIA wrapper builder.
 
 pub mod banner;
+pub mod cache_fs;
 pub mod cia;
 pub mod install;
 pub mod kct;
