@@ -2,12 +2,12 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Attribute, BottomScreen, CardType, Command, FactGroup, Focus, Hint, Key, Line, Prompt, TitleFilter, TitleLine,
-    Tone, Top, TopScreen,
+    Attribute, BottomScreen, CardType, Command, FactGroup, Focus, Hint, Key, Line, Part, Prompt, TitleFilter,
+    TitleLine, Tone, Top, TopScreen,
 };
 
 use super::browse_bottom::{grid, one_item};
-use super::lists::{focused, pills_at, titles_bottom};
+use super::lists::{focused, game_row, pills_at, titles_bottom};
 use super::roms::{COUNTS, WRITTEN, list, rom_row};
 use super::title_more::{asking, cancelled, question};
 use super::title_pages::{properties_bottom, properties_top};
@@ -114,6 +114,34 @@ fn card(game: &Game) -> BottomScreen {
     card_with(game, (game.form == Label::FormSnes).then_some(CORE))
 }
 
+/// A retro HOME icon: system, runner and play.
+fn icon_card(name: &str, system: Label, via: &str, publisher: &str, position: &str, is_there: bool) -> BottomScreen {
+    let table = Card::new(CardType::Older, name)
+        .said(Attribute::Type, system)
+        .said(Attribute::Form, Label::FormTitleSd)
+        .with(Attribute::Via, plain(via))
+        .said(Attribute::Runs, Label::RunsEmulated)
+        .with(Attribute::Publisher, plain(publisher))
+        .said(Attribute::Encryption, Label::EncryptionDecrypted)
+        .played(is_there.then_some((95, 7, "2026-11-28")));
+    let table = if is_there { table } else { table.state(Label::StateGameFileMissing, Tone::Warn) };
+    titles_bottom(panel(table, TitleFilter::RetroGames, position))
+}
+
+/// The section with HOME icons and bare ROMs.
+fn icon_lines() -> Vec<TitleLine> {
+    let whole = [Part::Whole, Part::Absent, Part::Absent];
+    vec![
+        section(Label::SectionRetroGames, COUNTS[4]),
+        rom_row(None, "Brick Breaker", Label::FormA26, "", 4.0 * 1024.0),
+        rom_row(None, "Pocket Garden", Label::FormGb, "", 0.5 * MB),
+        game_row(Some(1), "Pocket Lantern Color", "", &bytes(1.6 * MB), whole),
+        rom_row(None, BLASTER.name, BLASTER.form, "", BLASTER.size),
+        rom_row(None, RACER.name, RACER.form, "", RACER.size),
+        game_row(Some(2), "Star Volley 3D", "", &bytes(2.4 * MB), whole),
+    ]
+}
+
 /// Details: type and system, then the file.
 fn groups() -> Vec<FactGroup> {
     let title =
@@ -123,6 +151,19 @@ fn groups() -> Vec<FactGroup> {
         fact(Label::FactSize, &bytes(RACER.size)),
         fact(Label::FactModified, &format!("{}, 16:20", dates::full(WRITTEN))),
     ];
+    [(Label::GroupTitle, title), (Label::GroupPackage, package)]
+        .map(|(heading, facts)| FactGroup { heading: text(heading), facts, ..FactGroup::default() })
+        .into()
+}
+
+/// Details for a bundled Red Viper icon.
+fn red_viper_groups() -> Vec<FactGroup> {
+    let title = vec![
+        fact(Label::FactType, &text(Label::TitleTypeRetroGame)),
+        fact(Label::FactTitleId, "0004000009310200"),
+        fact(Label::FactSystem, &text(Label::SystemVb)),
+    ];
+    let package = vec![fact(Label::FactSize, &bytes(2.4 * MB)), fact(Label::FactStorage, &text(Label::StorageSd))];
     [(Label::GroupTitle, title), (Label::GroupPackage, package)]
         .map(|(heading, facts)| FactGroup { heading: text(heading), facts, ..FactGroup::default() })
         .into()
@@ -202,6 +243,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let key = |key, label| Hint::new(vec![key], text(label));
     vec![
         ("titles-list-retro-games", retro_list()),
+        ("titles-list-retro-icons", list(icon_lines(), TitleFilter::RetroGames, (0, COUNTS[4] + 1, 3), 7.5 * MB)),
         ("titles-list-retro-cut", cut_list()),
         ("titles-list-retro-unread", unread_list(TitleFilter::RetroGames, [300, 0, 0, 300, 0, 0, 0])),
         ("titles-list-gba-unread", unread_list(TitleFilter::GbaGames, [300, 0, 300, 0, 0, 0, 0])),
@@ -209,6 +251,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("titles-list-retro-refused", asked(vec![key(Key::B, Label::ButtonBack)])),
         ("titles-properties-retro", properties_top(&groups(), 0)),
         ("titles-properties-retro-played", properties_top(&played_groups(), 0)),
+        ("titles-properties-retro-red-viper", properties_top(&red_viper_groups(), 0)),
     ]
 }
 
@@ -216,6 +259,18 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     vec![
         ("titles-panel-retro", card(&RACER)),
         ("titles-panel-retro-bare", card_with(&RACER, None)),
+        (
+            "titles-panel-retro-icon",
+            icon_card("Pocket Lantern Color", Label::SystemGbc, "Gambatte", "Owlfeather", "3 of 6", true),
+        ),
+        (
+            "titles-panel-retro-icon-missing",
+            icon_card("Pocket Lantern Color", Label::SystemGbc, "Gambatte", "Owlfeather", "3 of 6", false),
+        ),
+        (
+            "titles-panel-retro-red-viper",
+            icon_card("Star Volley 3D", Label::SystemVb, &text(Label::ViaRedViper), "Brindle Works", "6 of 6", true),
+        ),
         ("titles-actions-rom-retro", actions()),
         ("titles-panel-retro-launch", launch(&RACER, Label::PromptLaunchCore, CORE, 0)),
         ("titles-panel-retro-launch-busy", launch(&RACER, Label::PromptLaunchCore, CORE, 2)),
@@ -228,6 +283,10 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("titles-panel-retro-name-unreadable", refused(Label::ErrorCorePathUnreadable, Label::FixRenamePath)),
         ("titles-properties-retro", properties_bottom(RACER.name, "", None, &groups())),
         ("titles-properties-retro-played", properties_bottom(RACER.name, "", None, &played_groups())),
+        (
+            "titles-properties-retro-red-viper",
+            properties_bottom("Star Volley 3D", "Brindle Works", Some(2), &red_viper_groups()),
+        ),
         ("browse-grid-retro-game", files_item()),
     ]
 }

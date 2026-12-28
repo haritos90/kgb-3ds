@@ -980,21 +980,21 @@ form_ws	TINY	26	5	WS
 form_a26	TINY	26	5	2600
 form_a78	TINY	26	5	7800
 form_min	TINY	26	5	MIN
-system_nes	SMALL	124	20	NES
-system_snes	SMALL	124	20	Super NES
-system_md	SMALL	124	20	Mega Drive
-system_sms	SMALL	124	20	Master System
-system_gg	SMALL	124	20	Game Gear
-system_sg	SMALL	124	20	SG-1000
-system_gb	SMALL	124	20	Game Boy
-system_gbc	SMALL	124	20	Game Boy Color
-system_pce	SMALL	124	20	PC Engine
-system_vb	SMALL	124	20	Virtual Boy
-system_ngp	SMALL	124	20	Neo Geo Pocket
-system_ws	SMALL	124	20	WonderSwan
-system_a26	SMALL	124	20	Atari 2600
-system_a78	SMALL	124	20	Atari 7800
-system_min	SMALL	124	20	Pokémon mini
+system_nes	BOLD	170	23	NES
+system_snes	BOLD	170	23	Super NES
+system_md	BOLD	170	23	Mega Drive
+system_sms	BOLD	170	23	Master System
+system_gg	BOLD	170	23	Game Gear
+system_sg	BOLD	170	23	SG-1000
+system_gb	BOLD	170	23	Game Boy
+system_gbc	BOLD	170	23	Game Boy Color
+system_pce	BOLD	170	23	PC Engine
+system_vb	BOLD	170	23	Virtual Boy
+system_ngp	BOLD	170	23	Neo Geo Pocket
+system_ws	BOLD	170	23	WonderSwan
+system_a26	BOLD	170	23	Atari 2600
+system_a78	BOLD	170	23	Atari 7800
+system_min	BOLD	170	23	Pokémon mini
 fact_save_data	SMALL	60	10	Save data
 fact_product	SMALL	60	10	Product
 fact_storage	SMALL	60	10	Storage
