@@ -7,3 +7,5 @@ mod platforms;
 mod query;
 mod retro;
 mod shots;
+mod sync;
+mod sync_web;

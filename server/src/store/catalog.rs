@@ -5,6 +5,7 @@ pub mod cache_fs;
 pub mod query;
 pub mod retro;
 pub mod shots;
+pub mod sync;
 mod url;
 
 pub use bookmarks::{BookmarkError, BookmarkKey, Bookmarks, MAX_BOOKMARKS};
