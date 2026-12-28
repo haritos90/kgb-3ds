@@ -265,6 +265,27 @@ fn icons_are_counted_once_the_title_list_is_read() {
 }
 
 #[test]
+fn unread_delete_warns_and_refreshes_for_all_icon_targetable_rom_files() {
+    let roms = ["App.dsi", "Blast.md", "Break.bin", "Cart.rom", "Pocket.dmg", "Disc.chd", "Pack.zip"];
+    let mut bench = files("ask-delete-all-roms", &roms);
+    let unread = line("HOME Menu icons not checked yet", Tone::Muted);
+    for name in roms {
+        assert!(asked(&mut bench, &[name]).contains(&unread), "{name}");
+        if name != "Pack.zip" {
+            bench.press(Key::B);
+        }
+    }
+    let starts = Starts { path: "/Pack.zip".into(), is_there: Some(true), ..Starts::default() };
+    let icon = Title { id: 0x0004_0000_0931_0500, starts: Some(Arc::new(starts)), ..Title::default() };
+    bench.list_titles([], Media::Sd);
+    bench.fake.listing().set_card(Some(icon));
+    bench.nav.tick(&bench.app, true);
+    let lines = said(&mut bench);
+    assert!(lines.contains(&(language::counted(Label::PromptIconsBreak, 1), Tone::Warn)), "{lines:?}");
+    assert!(!lines.contains(&unread));
+}
+
+#[test]
 fn the_options_name_a_file_by_how_it_ends_and_count_several() {
     let name = "Harbor Lights - The Keeper of the Northern Road (Europe) (Rev 12).cia";
     let mut bench = files("options-long-name", &[name, "a.cia"]);

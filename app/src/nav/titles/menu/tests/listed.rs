@@ -354,3 +354,29 @@ fn an_icon_is_warned_about_though_the_title_list_is_being_read() {
     let warning = language::counted(Label::PromptIconsBreak, 1);
     assert_eq!(lines(&opened(&mut bench)), [warning.as_str(), TOOL, "/tool.nds"]);
 }
+
+#[test]
+fn a_side_retro_rom_warns_of_its_broken_icon_on_uninstall() {
+    let note = b"run\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/Blast.md\n".to_vec();
+    let card = [table(&[OWN, "/Blast.md"]), (TOOL, program()), ("/Blast.md", vec![0; 4]), (STORE_FILE, note)];
+    let mut bench = on_card("listed-retro-icon", &card, "Tool");
+    let starts = Starts { path: "/Blast.md".into(), is_there: Some(true), ..Starts::default() };
+    let icon = Title { id: 0x0004_0000_0931_0500, starts: Some(Arc::new(starts)), ..Title::default() };
+    bench.fake.host.add_title(Title { media: Some(Media::Sd), ..icon });
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    choose_delete(&mut bench);
+    bench.fake.listing().forget();
+    drop(held);
+    let warning = language::counted(Label::PromptIconsBreak, 1);
+    assert_eq!(lines(&opened(&mut bench)), [warning.as_str(), TOOL, "/Blast.md"]);
+    // A loaded list catches even an unlisted side file extension.
+    let odd_note = b"run\t\tTool\ta\tv1\t2026-01-01\t5\n+\t/custom.dat\n".to_vec();
+    let odd_card =
+        [table(&[OWN, "/custom.dat"]), (TOOL, program()), ("/custom.dat", vec![0; 4]), (STORE_FILE, odd_note)];
+    let mut loaded = on_card("listed-loaded-icon", &odd_card, "Tool");
+    let odd_starts = Starts { path: "/custom.dat".into(), is_there: Some(true), ..Starts::default() };
+    let odd_icon = Title { id: 0x0004_0000_0931_0501, starts: Some(Arc::new(odd_starts)), ..Title::default() };
+    loaded.fake.listing().set_card(Some(odd_icon));
+    assert_eq!(lines(&asked(&mut loaded)), [warning.as_str(), TOOL, "/custom.dat"]);
+}

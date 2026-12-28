@@ -129,10 +129,10 @@ impl State {
         let (launch, rest) = self.kind_rows().split_at(1);
         let listed: &[Row] = if self.published().is_some() { &[Row::ShowInStore] } else { &[] };
         // An icon shows its game file, and its loss.
-        let game: &[Row] = match self.current().and_then(Family::starts) {
+        let game: &[Row] = match self.current().and_then(Family::starts).filter(|starts| starts.card_path().is_some()) {
             Some(starts) if starts.is_there == Some(false) => &[Row::ShowInFiles, Row::GameFile],
-            Some(starts) if starts.card_path().is_some() => &[Row::ShowInFiles],
-            _ => &[],
+            Some(_) => &[Row::ShowInFiles],
+            None => &[],
         };
         launch.iter().chain(listed).chain(game).chain(rest).copied().collect()
     }

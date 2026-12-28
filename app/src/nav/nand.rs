@@ -80,7 +80,12 @@ fn icons_warning(count: usize) -> Line {
 
 /// How many icons start a game in `paths`, once read.
 pub fn icons_now(app: &App, paths: &[String]) -> Option<usize> {
-    app.plat.with_titles_now(|titles| forwarder::icons(titles, paths)).flatten()
+    icons_known(app.plat.as_ref(), paths)
+}
+
+/// Non-blocking icon check against already listed titles.
+pub fn icons_known(plat: &dyn Platform, paths: &[String]) -> Option<usize> {
+    plat.with_titles_now(|titles| forwarder::icons(titles, paths)).flatten()
 }
 
 /// `icons_now` for a worker: it waits for the list.

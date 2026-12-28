@@ -192,7 +192,7 @@ impl Sheet {
 
     /// The icon `family` alone, its game file gone.
     pub fn of_icon(family: &Family, icon: Option<Icon>) -> Option<Sheet> {
-        let path = family.starts()?.path.clone();
+        let path = family.starts()?.card_path()?.to_string();
         let title = family.base.clone()?;
         let ticks = vec![Tick { target: Target::Part { slot: Slot::Game, title }, is_on: true }];
         Some(Sheet { name: family.name.clone(), icon, ticks, game: None, icons: Some(0), expected: Some(path) })
@@ -454,7 +454,8 @@ impl State {
             let taken = Taken::read(sd.as_ref(), plat.as_ref(), &state, &file.path, app, &others, noted);
             let paths: Vec<String> = taken.listed.iter().map(|file| file.path.clone()).collect();
             let may_start = paths.iter().any(|path| kinds::is_game_file(path));
-            let icons = if may_start { nand::icons_read(plat.as_ref(), &paths) } else { Some(0) };
+            let icons = nand::icons_known(plat.as_ref(), &paths)
+                .or_else(|| if may_start { nand::icons_read(plat.as_ref(), &paths) } else { Some(0) });
             // The app's name stands for all its files.
             let named = listed_by.filter(|_| !taken.listed.is_empty());
             let sheet = Sheet::of_program(&file, taken, icon, undo_room);

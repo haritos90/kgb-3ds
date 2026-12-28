@@ -26,10 +26,18 @@ pub fn is_ds_game(name: &str) -> bool {
     file_type::destination(name) == Some(Destination::DsSoftware)
 }
 
+/// Extra DS ending beyond the file-type table.
+const DS_EXTRA: [&str; 1] = ["ids"];
+/// Archive and disc ROM endings a core icon may start.
+const ARCHIVE_ROMS: [&str; 8] = ["zip", "7z", "chd", "pbp", "cue", "iso", "cso", "m3u"];
+
 /// A game file that a HOME Menu icon may start.
 pub fn is_game_file(path: &str) -> bool {
     let name = paths::name(path);
-    is_ds_game(name) || file_type::destination(name) == Some(Destination::GbaGame) || System::of(path).is_some()
+    matches!(file_type::destination(name), Some(Destination::DsSoftware | Destination::DsiWare | Destination::GbaGame))
+        || paths::has_extension(name, &DS_EXTRA)
+        || System::ALL.into_iter().any(|system| system.holds(name))
+        || paths::has_extension(name, &ARCHIVE_ROMS)
 }
 
 /// A playable audio file supported by the Music player.

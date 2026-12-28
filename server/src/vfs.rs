@@ -102,10 +102,12 @@ pub(crate) fn listing(runtime: &Runtime, path: &str, entry: &Entry) -> Result<Re
 /// The games forwarder titles start, as listed now.
 fn forwarder_games(runtime: &Runtime) -> Vec<String> {
     let mut games = Vec::new();
-    runtime.system.listed(&mut |titles| {
-        games = titles.iter().filter_map(|title| Some(title.starts.as_ref()?.path.clone())).collect();
-    });
+    runtime.system.listed(&mut |titles| games = forwarder_paths(titles));
     games
+}
+
+fn forwarder_paths(titles: &[crate::platform::Title]) -> Vec<String> {
+    titles.iter().filter_map(|title| title.starts.as_ref()?.card_path().map(str::to_string)).collect()
 }
 
 /// One line of a listing.
@@ -172,4 +174,29 @@ fn walk_below(
         return each(path, Step::Unread(&fault));
     }
     folders.iter().try_for_each(|folder| walk_below(runtime, folder, depth - 1, each))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::platform::{Media, Runner, Starts, Title};
+
+    #[test]
+    fn forwarder_games_skips_bundled_runners_without_a_card_path() {
+        let card = Title {
+            id: 0x0004_0000_0FF4_0100,
+            media: Some(Media::Sd),
+            starts: Some(Arc::new(Starts { path: "/roms/gb/Game.gb".into(), ..Starts::default() })),
+            ..Title::default()
+        };
+        let bundled = Title {
+            id: 0x0004_0000_0931_0200,
+            media: Some(Media::Sd),
+            starts: Some(Arc::new(Starts { runner: Runner::RedViper, ..Starts::default() })),
+            ..Title::default()
+        };
+        assert_eq!(forwarder_paths(&[card, bundled]), vec!["/roms/gb/Game.gb".to_string()]);
+    }
 }
