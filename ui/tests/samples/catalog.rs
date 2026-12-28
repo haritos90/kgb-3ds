@@ -6,11 +6,11 @@ use ui::model::{BottomScreen, Flowing, Top, TopScreen};
 
 use super::{
     browse, browse_bottom, clocks, convert, dates, debug, diag, ds_launch, dump, editor, firms, font_test, forwarders,
-    game_card, game_patching, held, home, job_options, lists, log, long_names, motion, music, nand, notes, notice,
-    pager, paste, picking, picture, qr, reader, refusals, restart, retro_games, roms, save_storage, scan, search,
-    settings, settings_top, setup, status_marks, store, sweep, system, system_bottom, system_old_top, system_top,
-    tickets, title_describe, title_game_file, title_menus, title_more, title_pages, title_reading, title_remove,
-    title_saves, title_table, titles, top, undo, updates, with_status,
+    game_card, game_patching, held, home, job_options, launch_as, lists, log, long_names, motion, music, nand, notes,
+    notice, pager, paste, picking, picture, qr, reader, refusals, restart, retro_games, roms, save_storage, scan,
+    search, settings, settings_top, setup, status_marks, store, sweep, system, system_bottom, system_old_top,
+    system_top, tickets, title_describe, title_game_file, title_menus, title_more, title_pages, title_reading,
+    title_remove, title_saves, title_table, titles, top, undo, updates, with_status,
 };
 
 type TopGroup = fn() -> Vec<(&'static str, TopScreen)>;
@@ -46,6 +46,7 @@ const TOP_GROUPS: &[TopGroup] = &[
     titles::tops,
     roms::tops,
     title_menus::tops,
+    launch_as::tops,
     title_game_file::tops,
     title_more::tops,
     ds_launch::tops,
@@ -100,6 +101,7 @@ const BOTTOM_GROUPS: &[BottomGroup] = &[
     roms::bottoms,
     forwarders::bottoms,
     title_menus::bottoms,
+    launch_as::bottoms,
     title_game_file::bottoms,
     title_more::bottoms,
     ds_launch::bottoms,

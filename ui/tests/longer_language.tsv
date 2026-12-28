@@ -1,7 +1,9 @@
 key	seen	room
 action_forget	home-options	option button
 amount_of	titles-ticket-no-match	ticket fact value
+button_build_anyway	titles-launch-as-limit	notice button
 button_cancel_change	settings-restart-ask	question button
+button_keep_in_folder	titles-launch-as-limit	notice button
 button_restart_at_once	settings-restart-ask	question button
 card_encryption	titles-panel	label in the title card's table
 card_form	titles-panel-game-boy	label in the title card's table
@@ -46,6 +48,7 @@ job_ready	update-ready	job end in the list
 key_delete_to_end	editor-move	key on the Move page
 key_file_start	editor-move	key on the Move page
 key_line_start	editor-move	key on the Move page
+launch_as_home_icon	titles-launch-as-picker	picker row beside default mark
 menu_home_limits	system-limits-near	menu row beside its slot summary tag
 menu_unused_mods	sweep-system	menu row beside its count
 menu_unused_tickets	sweep-tickets-waiting	page title beside its note

@@ -2625,9 +2625,9 @@ launch_as_note_standalone_separate	SMALL	1068	180	Uses this installed standalone
 launch_as_note_menu_only	SMALL	712	120	Opens the emulator menu; choose the game inside it.
 launch_as_note_slow_old	SMALL	712	120	May run slowly on Old 3DS.
 prompt_home_limit_title	TITLE	260	29	HOME Menu full
-prompt_home_limit_count	BODY	260	36	{} of {} HOME Menu titles
-prompt_home_limit_max	BODY	260	36	Only {} show on HOME Menu
-prompt_launch_as_keeps	BODY	260	36	ROM and save stay untouched
+prompt_home_limit_count	BODY	260	37	{} of {} HOME Menu titles
+prompt_home_limit_max	BODY	260	37	Max {} on HOME Menu
+prompt_launch_as_keeps	BODY	260	37	ROM and save stay untouched
 button_build_anyway	BOLD	150	20	Build anyway
 button_keep_in_folder	BOLD	150	20	Keep in folder
 job_core_updates	TITLE	260	29	Core updates

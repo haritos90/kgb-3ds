@@ -23,6 +23,7 @@ mod home;
 mod install_counts;
 mod job_options;
 mod jobs;
+mod launch_as;
 mod links;
 mod lists;
 pub mod log;
