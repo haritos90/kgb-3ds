@@ -38,11 +38,12 @@ function storeDrawn([first, last], matched) {
   return { from, to, above: from, below: matched - to };
 }
 
+const isStoreView = (v = S.v) => v === "homebrew" || v === "store";
+const storeSection = (v = S.v) => (v === "homebrew" ? "homebrew" : "games");
 const storePlaces = {
   homebrew: { filter: "all", category: "" },
   games: { filter: "all", kind: "", genre: "", copies: "one", region: "console" },
 };
-S.store = "homebrew";
 S.q.homebrew = S.q.games = "";
 Object.assign(S.sort, { homebrew: ["stars", -1], games: ["name", 1], later: ["added", -1] });
 // The choices as this browser kept them; unknown ones start anew.
@@ -55,14 +56,13 @@ function storeRecall() {
   games.genre = keptOne(kept.games?.genre, Object.keys(genreNames), "");
   games.copies = keptOne(kept.copies, ["all"], "one");
   games.region = keptOne(kept.region, storeRegions, "console");
-  S.store = keptOne(kept.section, ["games"], "homebrew");
   for (const list of Object.keys(storeOrders)) S.sort[list] = keptSort(kept.sort?.[list], storeOrders[list].map(([key]) => key), S.sort[list]);
 }
 function storeKeep() {
   const { copies, region, ...games } = storePlaces.games,
     sort = { homebrew: S.sort.homebrew, games: S.sort.games, later: S.sort.later },
     choices = ({ filter, category, kind, genre }) => ({ filter, category, kind, genre });
-  keepIn(storeKey, { section: S.store, copies, region, homebrew: choices(storePlaces.homebrew), games: choices(games), sort });
+  keepIn(storeKey, { copies, region, homebrew: choices(storePlaces.homebrew), games: choices(games), sort });
 }
 let storeTurn = null,
   // Measured once rows are drawn.
@@ -70,8 +70,8 @@ let storeTurn = null,
   storeTyping = 0,
   storeScrolling = 0;
 
-const storePlace = () => storePlaces[S.store];
-const storeOrder = () => (S.store === "games" && storePlace().filter === "play_later" ? "later" : S.store);
+const storePlace = () => storePlaces[storeSection()];
+const storeOrder = () => (storeSection() === "games" && storePlace().filter === "play_later" ? "later" : storeSection());
 const storeRow = (list, n) => list.windows.get(Math.floor(n / storeWindow))?.[n % storeWindow];
 const storeId = (row) => row && (row.id || row.key);
 const isSameRow = (a, b) => storeId(a) === storeId(b);
@@ -82,10 +82,11 @@ const storePicked = () => {
 };
 // What the choices ask for, without the place of a window.
 function storeQuery() {
-  const { filter, category, kind, genre, copies, region } = storePlace(),
+  const section = storeSection(),
+    { filter, category, kind, genre, copies, region } = storePlace(),
     [sort, d] = S.sort[storeOrder()],
-    asked = { filter, category, kind, genre, copies, region: copies === "one" ? region : "", sort, desc: d < 0 ? 1 : 0, q: S.q[S.store].trim() };
-  return "store/" + S.store + "?" + Object.keys(asked).filter((key) => asked[key] !== "" && asked[key] != null).map((key) => key + "=" + encodeURIComponent(asked[key])).join("&");
+    asked = { filter, category, kind, genre, copies, region: copies === "one" ? region : "", sort, desc: d < 0 ? 1 : 0, q: S.q[section].trim() };
+  return "store/" + section + "?" + Object.keys(asked).filter((key) => asked[key] !== "" && asked[key] != null).map((key) => key + "=" + encodeURIComponent(asked[key])).join("&");
 }
 
 // Starts the list over; the rows shown stay until its answer.
@@ -103,10 +104,10 @@ function storeRenew() {
 const storeNeeded = (place, list) => storeNeeds(list === place.next && !list.keeps ? 0 : place.top || 0, $("list").clientHeight, storeRowPx, list.matched);
 // One request at a time: the next window the visible rows lack.
 async function storeAsk() {
-  const section = S.store,
+  const section = storeSection(),
     place = storePlaces[section],
     list = place.next || place.shown;
-  if (S.v !== "store" || !list || list.ask || place.failed) return;
+  if (!isStoreView() || !list || list.ask || place.failed) return;
   const [first, last] = storeNeeded(place, list);
   let missing = first;
   while (missing <= last && list.windows.has(missing)) missing++;
@@ -124,7 +125,7 @@ async function storeAsk() {
   } finally {
     if (list.ask === ask) list.ask = null;
   }
-  if (S.v !== "store" || S.store !== section) return;
+  if (!isStoreView() || storeSection() !== section) return;
   if (list === place.shown) storeRows();
   storeAsk();
 }
@@ -164,21 +165,22 @@ function storeFailed(section, list, e) {
   // A table replaced meanwhile answers when asked anew.
   if (e.failure === F.file_changed && !place.renewed) {
     place.renewed = place.stale = true;
-    if (S.v === "store" && S.store === section) storeRenew();
+    if (isStoreView() && storeSection() === section) storeRenew();
     return;
   }
   // The rows of another question do not answer this one.
   if (place.shown && place.shown.query !== list.query) place.shown = null;
   place.next = null;
   place.failed = e.brief || T.web_unreachable;
-  if (S.v !== "store" || S.store !== section) return;
+  if (!isStoreView() || storeSection() !== section) return;
   // One notice per failure streak; each new info asks again.
   if (!place.told && place.shown) notice(e.brief ? e.message : place.failed);
   place.told = true;
   storePaint();
 }
-// The tab opens, or its section changes.
+// The Homebrew or Store view opens.
 function storeOpen() {
+  clearTimeout(storeTyping);
   const place = storePlace();
   if (place.next) storeAsk();
   else if (!place.shown || place.stale || place.failed) storeRenew();
@@ -190,7 +192,7 @@ function storeFollow(turn) {
   storeTurn = turn;
   if (isMoved) for (const place of Object.values(storePlaces)) place.stale = true;
   const place = storePlace();
-  if (S.v === "store" && !place.next && (place.stale || place.failed)) storeRenew();
+  if (isStoreView() && !place.next && (place.stale || place.failed)) storeRenew();
 }
 
 // The cursor is a place among every matched row.
@@ -217,7 +219,7 @@ function storeMove(step) {
 }
 function storeScrolled() {
   storeScrolling = 0;
-  if (S.v !== "store") return;
+  if (!isStoreView()) return;
   storePlace().top = $("list").scrollTop;
   storeRows();
   storeAsk();
@@ -262,8 +264,8 @@ function storeTyped() {
   storeTyping = setTimeout(storeSearch, storeTypingMs);
 }
 function storeSeek(words) {
-  S.q[S.store] = words;
-  $("bar").innerHTML = bars.store();
+  S.q[storeSection()] = words;
+  $("bar").innerHTML = bars[S.v]();
   storeSearch();
 }
 // Phones have no search box in the bar.
@@ -277,17 +279,11 @@ function storeAskWords() {
     },
     "p",
   );
-  const where = S.store === "homebrew" ? T.fact_author : T.fact_publisher;
-  showDialog(T.store_search, "", [go], { label: T.view_key_name + " · " + where, value: S.q[S.store] });
+  const section = storeSection(),
+    where = section === "homebrew" ? T.fact_author : T.fact_publisher;
+  showDialog(T.store_search, "", [go], { label: T.view_key_name + " · " + where, value: S.q[section] });
 }
 Object.assign(clicks, {
-  section(v) {
-    clearTimeout(storeTyping);
-    S.store = v;
-    storeKeep();
-    renderMain();
-    storeOpen();
-  },
   filter(v) {
     storeChoose({ filter: v });
     // Phones scroll the choices; the one taken shows whole.
@@ -304,5 +300,5 @@ $("storeTools").addEventListener("change", (e) => {
   else if (pick) storeChoose({ [pick]: e.target.value });
 });
 // Enter searches at once.
-$("bar").addEventListener("change", (e) => S.v === "store" && e.target.dataset.filter && storeSearch());
-$("list").addEventListener("scroll", () => S.v === "store" && (storeScrolling ||= setTimeout(storeScrolled, storeScrollMs)), { passive: true });
+$("bar").addEventListener("change", (e) => isStoreView() && e.target.dataset.filter && storeSearch());
+$("list").addEventListener("scroll", () => isStoreView() && (storeScrolling ||= setTimeout(storeScrolled, storeScrollMs)), { passive: true });

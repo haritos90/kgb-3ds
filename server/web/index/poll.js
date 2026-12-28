@@ -1,5 +1,5 @@
 // Requests: one status read for every view; lists and the log only on screen.
-const docked = () => !narrow.matches && !S.min && ["files", "titles", "store"].includes(S.v);
+const docked = () => !narrow.matches && !S.min && ["files", "titles", "homebrew", "store"].includes(S.v);
 const activityShown = () => S.v === "activity" || (narrow.matches ? S.v === "home" : docked() && S.dock === "activity");
 const logShown = () => S.v === "log" || (docked() && S.dock === "log");
 function takeInfo(i) {

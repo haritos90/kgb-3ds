@@ -84,7 +84,8 @@ const storeChoice = (pick, label, now, options, cls = "") =>
 // The answer once its numbers are known.
 const storeCounted = ({ shown }) => (shown && shown.answer.state !== "loading" ? shown.answer : null);
 function storeTools() {
-  const place = storePlace(),
+  const section = storeSection(),
+    place = storePlace(),
     answer = storeCounted(place),
     order = storeOrder(),
     [sort, d] = S.sort[order],
@@ -96,7 +97,7 @@ function storeTools() {
       return storeStarts(key) > 0 ? both : both.reverse();
     });
   let choices;
-  if (S.store === "homebrew") {
+  if (section === "homebrew") {
     const found = answer?.categories || [],
       named = found.some((c) => c.name === place.category) || !place.category ? found : [...found, { name: place.category, apps: 0 }];
     choices = storeChoice("category", T.view_category, place.category, [all, ...named.map((c) => [c.name, capital(c.name) + (answer ? " · " + count(c.apps) : "")])]);
@@ -110,7 +111,7 @@ function storeTools() {
         `<button class="chip" data-a="copies" aria-pressed="${isOne}">${esc(T.view_one_per_game)}</button>` +
         (isOne ? storeChoice("region", T.view_region_first, place.region, [["console", T.view_region_console], ...storeRegions.map((r) => [r, r])]) : "");
   }
-  const html = `<div class="chips">${storeFilters[S.store].map(chip).join("")}</div>${choices}${storeChoice("sort", T.view_order, sort + " " + d, orders, " so")}`,
+  const html = `<div class="chips">${storeFilters[section].map(chip).join("")}</div>${choices}${storeChoice("sort", T.view_order, sort + " " + d, orders, " so")}`,
     bar = $("storeTools");
   if (html !== storeToolsHtml) {
     // The choice in use keeps its focus and place.
@@ -122,34 +123,37 @@ function storeTools() {
   }
   for (const span of bar.querySelectorAll("[data-count]")) span.textContent = answer ? count(answer.counts[span.dataset.count]) : "";
 }
-bars.store = () => {
-  const isGames = S.store === "games",
-    section = (v, label) => `<button data-a="section" data-v="${v}" aria-pressed="${S.store === v}">${esc(label)}</button>`;
+const storeBar = (section) => {
+  const isGames = section === "games";
   return (
-    `<div class="seg" role="group" aria-label="${esc(T.view_section)}">${section("homebrew", T.strip_homebrew)}${section("games", T.strip_games)}</div><span class="gap"></span>` +
+    `<h2>${esc(isGames ? T.tab_store : T.tab_homebrew)}</h2><span class="gap"></span>` +
     (isGames ? `<button class="b lb" data-a="lookups" aria-label="${esc(T.web_lookup_links)}">${icon("link")}<span class="wide">${esc(T.web_lookup_links)}</span></button>` : "") +
-    `<label class="filter wide">${icon("search")}<input type="search" data-filter="${S.store}" value="${esc(S.q[S.store])}" placeholder="${esc(T.store_search)}" aria-label="${esc(T.store_search)}" autocomplete="off" spellcheck="false" /></label>` +
-    (S.q[S.store].trim() ? iconButton("unseek", "x", T.store_clear_search, " narrow") : iconButton("seek", "search", T.store_search, " narrow"))
+    `<label class="filter wide">${icon("search")}<input type="search" data-filter="${section}" value="${esc(S.q[section])}" placeholder="${esc(T.store_search)}" aria-label="${esc(T.store_search)}" autocomplete="off" spellcheck="false" /></label>` +
+    (S.q[section].trim() ? iconButton("unseek", "x", T.store_clear_search, " narrow") : iconButton("seek", "search", T.store_search, " narrow"))
   );
 };
+bars.homebrew = () => storeBar("homebrew");
+bars.store = () => storeBar("games");
 function storeEmpty({ shown, failed, kind, genre }) {
-  if (!shown) return failed ? empty("warn", failed, true) : empty("store", T.empty_loading);
+  const section = storeSection(),
+    ic = section === "homebrew" ? "homebrew" : "store";
+  if (!shown) return failed ? empty("warn", failed, true) : empty(ic, T.empty_loading);
   const { state, table } = shown.answer,
     isLater = shown.order === "later",
-    words = S.q[S.store].trim(),
+    words = S.q[section].trim(),
     clear = words ? `<button class="b" data-a="unseek">${esc(T.store_clear_search)}</button>` : "";
   if (isLater && !words && !kind && !genre) return empty("later", T.empty_play_later);
-  if (isLater || table) return empty("search", S.store === "games" ? T.empty_no_match : T.empty_no_apps, false, clear);
-  if (state === "loading") return empty("store", T.empty_loading);
+  if (isLater || table) return empty("search", section === "games" ? T.empty_no_match : T.empty_no_apps, false, clear);
+  if (state === "loading") return empty(ic, T.empty_loading);
   if (state === "failed") return empty("warn", T.empty_store_failed, true);
-  return empty("store", state === "checking" ? T.empty_store_checking : T.empty_store_never);
+  return empty(ic, state === "checking" ? T.empty_store_checking : T.empty_store_never);
 }
 function storeFoot() {
   const place = storePlace(),
     { state, table, matched } = place.shown?.answer || {},
     hasRows = table || matched > 0,
     note = !hasRows ? "" : state === "checking" ? T.store_checking : state === "failed" ? T.store_check_failed : "",
-    words = S.q[S.store].trim();
+    words = S.q[storeSection()].trim();
   $("foot").hidden = false;
   $("foot").innerHTML =
     `<span>${storeCounted(place) ? esc(counted(T.count_items, matched)) : ""}</span>` +
@@ -162,7 +166,7 @@ function storePaint() {
     { shown } = place,
     box = $("list");
   rows = [];
-  box.dataset.at = "store";
+  box.dataset.at = S.v;
   box.classList.remove("ticks");
   storeTools();
   storeRowsHtml = "";
@@ -240,10 +244,10 @@ function gameCard(g) {
     lookupHtml(g)
   );
 }
-panes.store = () => {
+const storePane = () => {
   const row = storePicked(),
     { shown } = storePlace();
-  if (!row) return { title: S.store === "games" ? T.head_games : T.head_homebrew, card: "", acts: [] };
+  if (!row) return { title: storeSection() === "games" ? T.head_games : T.head_homebrew, card: "", acts: [] };
   const name = row.name || row.id;
   return {
     title: name,
@@ -252,6 +256,7 @@ panes.store = () => {
     acts: storeActs(row),
   };
 };
+panes.homebrew = panes.store = storePane;
 // The console refuses to mark an installed game.
 function storeActs(row) {
   if (!row || row.key) return [];

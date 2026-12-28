@@ -47,7 +47,7 @@ const context = {
   setTimeout: (fn, ms = 0) => (timers.push({ id: ++timerId, at: now + ms, fn }), timerId),
   clearTimeout: (id) => (timers = timers.filter((timer) => timer.id !== id)),
   document: { activeElement: null }, location: { host: "192.168.1.20" }, narrow: { matches: false },
-  S: { v: "store", q: {}, sort: {} }, rows: [], bars: {}, panes: {}, lists: {}, clicks: {}, innerWidth: 0, innerHeight: 0,
+  S: { v: "homebrew", q: {}, sort: {} }, rows: [], bars: {}, panes: {}, lists: {}, clicks: {}, innerWidth: 0, innerHeight: 0,
   $: (id) => (elements[id] ||= element()),
   localStorage: { getItem: (key) => storage[key] ?? null, setItem: (key, value) => void (storage[key] = value) },
   stored: (read) => { try { return read(); } catch { return null; } },
@@ -91,24 +91,26 @@ async function rest() {
   now = end;
 }
 const shown = () => {
-  const place = page.storePlaces[context.S.store], list = place.shown;
+  const section = context.S.v === "homebrew" ? "homebrew" : "games",
+    place = page.storePlaces[section], list = place.shown;
   return list && { matched: list.matched, windows: [...list.windows.keys()], at: list.at, picked: list.picked, row: list.row && (list.row.id || list.row.key), top: place.top, failed: place.failed,
     ends: elements.list.ends.map((end) => parseFloat(end.style.height) || 0), drawn: (elements.list.body.innerHTML.match(/data-n="\d+"/g) || []).length };
 };
 const calls = {
-  open: (section) => { context.S.store = section; page.storeOpen(); },
+  open: (section) => { context.S.v = section === "homebrew" ? "homebrew" : "store"; page.storeOpen(); },
   scroll: (top) => { elements.list.scrollTop = top; page.storeScrolled(); },
   follow: (turn) => page.storeFollow(turn),
   table: (change) => Object.assign(table, change),
   narrow: (is) => (context.narrow.matches = is),
   later: async () => { const sent = page.storeLater(page.storePlaces.games.shown.row, "DELETE"); await rest(); return sent; },
   html: () => elements.list.innerHTML,
+  bar: (view) => { context.S.v = view; return context.bars[view](); },
+  pane: (view) => { context.S.v = view; return context.panes[view](); },
+  hasSectionClick: () => Boolean(context.clicks.section),
   numbers: () => ({ filters: elements.storeTools.counts.map((span) => span.textContent), category: elements.storeTools.innerHTML.match(/ selected>([^<]*)/)[1], foot: elements.foot.innerHTML }),
   asked: () => asked.splice(0),
   notices: () => notices.splice(0),
   kept: () => storage,
-  left: () => context.S.store,
-  section: (section) => context.clicks.section(section),
   acts: () => page.storeActs(page.storePlaces.games.shown.row).map((act) => [act[0], act[1], !!act[4]]),
   shown, rest,
 };
@@ -247,7 +249,7 @@ class Choices(unittest.TestCase):
     def test_every_list_opens_with_the_choices_it_was_left_with(self):
         *_, kept = run(
             ("open", "homebrew"), ("rest",), ("storeSort", "newest"), ("storeChoose", {"filter": "installed"}), ("storeChoose", {"category": "utility"}),
-            ("section", "games"), ("storeChoose", {"genre": "rpg", "kind": "demo"}), ("storeSort", "released", 1), ("storeChoose", {"filter": "play_later"}), ("storeSort", "name"),
+            ("open", "games"), ("rest",), ("storeChoose", {"genre": "rpg", "kind": "demo"}), ("storeSort", "released", 1), ("storeChoose", {"filter": "play_later"}), ("storeSort", "name"),
             ("kept",),
         )
         *_, asked = run(("open", "homebrew"), ("rest",), ("open", "games"), ("rest",), ("storeChoose", {"filter": "all"}), ("rest",), ("asked",), kept=kept)
@@ -259,7 +261,6 @@ class Choices(unittest.TestCase):
                 "games?filter=all&kind=demo&genre=rpg&copies=one&region=console&sort=released&desc=0",
             ],
         )
-        self.assertEqual(run(("left",), kept=kept), ["games"])
 
     def test_kept_words_this_page_does_not_know_start_anew(self):
         odd = {"section": "arcade", "homebrew": {"filter": "play_later"}, "games": {"filter": 5, "kind": "theme", "genre": "chess"}, "sort": {"homebrew": ["size", 1], "games": ["name", 7], "later": "x"}}
@@ -267,7 +268,22 @@ class Choices(unittest.TestCase):
             *_, asked = run(("open", "homebrew"), ("rest",), ("open", "games"), ("rest",), ("asked",), kept={"store": kept})
             self.assertIn("homebrew?filter=all&sort=stars&desc=1", asked[0], kept)
             self.assertIn("games?filter=all&copies=one&region=console&sort=name&desc=0", asked[1], kept)
-            self.assertEqual(run(("left",), kept={"store": kept}), ["homebrew"], kept)
+
+    def test_homebrew_and_store_are_separate_top_level_views(self):
+        hb_bar, store_bar, hb_pane, store_pane, has_section = run(
+            ("bar", "homebrew"), ("bar", "store"), ("pane", "homebrew"), ("pane", "store"), ("hasSectionClick",)
+        )
+        self.assertIn("<h2>tab_homebrew</h2>", hb_bar)
+        self.assertIn('data-filter="homebrew"', hb_bar)
+        self.assertNotIn("seg", hb_bar)
+        self.assertNotIn("lookups", hb_bar)
+        self.assertIn("<h2>tab_store</h2>", store_bar)
+        self.assertIn('data-filter="games"', store_bar)
+        self.assertIn('data-a="lookups"', store_bar)
+        self.assertNotIn("seg", store_bar)
+        self.assertEqual(hb_pane["title"], "head_homebrew")
+        self.assertEqual(store_pane["title"], "head_games")
+        self.assertFalse(has_section)
 
 
 class Failures(unittest.TestCase):

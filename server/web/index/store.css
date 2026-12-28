@@ -1,13 +1,8 @@
-/* store: two sections, their choices, a list drawn in windows, lookup links */
-main:not([data-v="store"]) #storeTools { display: none }
+/* homebrew and store: their choices, windowed lists, lookup links */
+main:not([data-v="homebrew"]):not([data-v="store"]) #storeTools { display: none }
 #storeTools { flex-wrap: wrap; height: auto; min-height: 44px; padding: 7px 10px }
 #storeTools .chips { flex: none }
 #storeTools .chip { scroll-margin-inline: 8px }
-.seg { display: flex; flex: none; border: 1px solid var(--outline); border-radius: 6px; overflow: hidden }
-.seg button { height: 26px; padding: 0 14px; border: 0; background: var(--panel); cursor: pointer }
-.seg button + button { border-left: 1px solid var(--outline) }
-.seg [aria-pressed="true"] { background: var(--chosen); color: var(--on-chosen); font-weight: 600 }
-.seg button:focus-visible { outline-offset: -3px }
 .par { display: flex; align-items: center; gap: 6px; flex: none; margin-left: 6px; color: var(--muted-text); font-size: 12px; white-space: nowrap }
 .par select { max-width: 170px; font-size: 13px }
 .wt { table-layout: fixed }
@@ -55,10 +50,7 @@ main:not([data-v="store"]) #storeTools { display: none }
 }
 @media (max-width: 899px) {
   #storeTools { flex-wrap: nowrap; min-height: 52px; padding: 7px 8px; overflow-x: auto; scrollbar-width: none }
-  .seg { flex: 1 }
   .lb { width: 28px; padding: 0 }
-  .seg button { flex: 1; height: 34px; padding: 0 8px }
-  main[data-v="store"] .tb .gap { display: none }
   .wt th:not(.c-mk, .c-nm, .fact), .wt td[class]:not(.c-mk, .c-nm, .fact) { display: none }
   .wt .fact { display: table-cell; width: 38%; text-align: right; color: var(--muted-text) }
   .lut .chip { height: 34px }

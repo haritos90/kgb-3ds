@@ -163,7 +163,6 @@ logpage_range	SMALL	110	18	{first}–{last} / {total}
 home_and_more	SMALL	120	20	… and {} more
 hint_tabs	SMALL	60	10	Tabs
 hint_screenshot	SMALL	80	13	Screenshot
-hint_section	SMALL	100	16	Section
 hint_store	SMALL	100	16	Store
 pad_depth	SMALL	60	10	3D
 pad_volume	SMALL	60	10	Volume
@@ -1303,7 +1302,6 @@ view_key_stars	BODY	170	24	Popularity (stars)
 view_short_stars	SMALL	60	10	Popularity
 view_key_newest	BOLD	170	23	Newest
 view_category	BODY	170	24	Category
-view_section	BODY	170	24	{hint_section}
 view_store	BODY	170	24	Store
 store_universal_db	BODY	170	24	Universal-DB
 view_key_publisher	BOLD	170	23	{fact_publisher}
