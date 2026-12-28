@@ -102,7 +102,7 @@ pub fn hit(bottom_screen: &BottomScreen, locale: Locale, x: i32, y: i32) -> Opti
     if let Some(picker) = modal {
         return picker::hit(picker, x, y);
     }
-    if let Some(tab) = tab_bar::hit(x, y).filter(|_| page.frame() == Frame::Tabs) {
+    if let Some(tab) = tab_bar::hit(locale.language, x, y).filter(|_| page.frame() == Frame::Tabs) {
         return Some(tab);
     }
     if let Some(Layer::Values { picker, .. }) = layer {
