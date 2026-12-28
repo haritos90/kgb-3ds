@@ -85,19 +85,11 @@ impl StoreCacheFs {
     }
 
     pub fn index_path(&self) -> String {
-        format!("{}/store.index.tsv", self.root)
-    }
-
-    pub fn index_sig_path(&self) -> String {
-        format!("{}/store.index.tsv.sig", self.root)
+        format!("{}/store.index.signed", self.root)
     }
 
     pub fn retro_index_path(&self) -> String {
-        format!("{}/retro/index.tsv", self.root)
-    }
-
-    pub fn retro_index_sig_path(&self) -> String {
-        format!("{}/retro/index.tsv.sig", self.root)
+        format!("{}/retro/index.signed", self.root)
     }
 
     pub fn retro_table_path(&self, sys: &str) -> Option<String> {

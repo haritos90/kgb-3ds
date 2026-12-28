@@ -2,14 +2,14 @@
 
 use std::io;
 
-use super::super::super::extras::index::{MAX_INDEX_BYTES, StoreIndex};
+use super::super::super::extras::index::MAX_INDEX_BYTES;
 use super::super::super::extras::shard::{MAX_MANIFEST_BYTES, ShardCache, ShardEntry, ShardManifest};
 use super::super::super::extras::{ExtrasError, sha256_matches};
 use super::super::cache_fs::{StoreCacheFs, read_bounded, remove_if_exists, write_atomic};
 use super::super::url::is_safe_https_url;
 use super::{StoreFetcher, SyncError};
 use crate::platform::Fs;
-use crate::signature::{Key, SIGNATURE_BYTES};
+use crate::signature::SIGNATURE_BYTES;
 
 const MAX_REL_PATH_LEN: usize = 128;
 
@@ -79,57 +79,12 @@ pub(super) fn fetch_signed_pair(
     fetcher: &dyn StoreFetcher,
     stop: &dyn Fn() -> bool,
 ) -> Result<SignedPair, SyncError> {
+    check_stop(stop)?;
     let body_url = safe_join_url(base_url, body_rel)?;
     let sig_url = safe_join_url(base_url, sig_rel)?;
     let body = fetch_bounded(fetcher, &body_url, MAX_INDEX_BYTES, stop)?;
     let sig = fetch_bounded(fetcher, &sig_url, SIGNATURE_BYTES, stop)?;
     Ok(SignedPair { body, sig })
-}
-
-#[inline(never)]
-pub(super) fn read_signed_pair(fs: &dyn Fs, body_path: &str, sig_path: &str) -> Result<Option<SignedPair>, SyncError> {
-    let body = match read_bounded(fs, body_path, MAX_INDEX_BYTES) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return Ok(None),
-        Err(err) if err.kind() == io::ErrorKind::FileTooLarge => return Ok(None),
-        Err(err) => return Err(SyncError::Io(err)),
-    };
-    let sig = match read_bounded(fs, sig_path, SIGNATURE_BYTES) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return Ok(None),
-        Err(err) if err.kind() == io::ErrorKind::FileTooLarge => return Ok(None),
-        Err(err) => return Err(SyncError::Io(err)),
-    };
-    Ok(Some(SignedPair { body, sig }))
-}
-
-#[inline(never)]
-pub(super) fn write_signed_pair(
-    fs: &dyn Fs,
-    body_path: &str,
-    sig_path: &str,
-    pair: &SignedPair,
-) -> Result<(), SyncError> {
-    write_atomic(fs, body_path, &pair.body)?;
-    write_atomic(fs, sig_path, &pair.sig)?;
-    Ok(())
-}
-
-#[inline(never)]
-pub(super) fn parse_store_index_opt(pair: &SignedPair, pubkey: [u8; 32]) -> Option<StoreIndex> {
-    StoreIndex::parse_signed(&pair.body, &pair.sig, &Key(pubkey)).ok()
-}
-
-#[inline(never)]
-pub(super) fn cached_index_signed_at(
-    cache: &StoreCacheFs,
-    fs: &dyn Fs,
-    pubkey: [u8; 32],
-) -> Result<Option<u64>, SyncError> {
-    let Some(pair) = read_signed_pair(fs, &cache.index_path(), &cache.index_sig_path())? else {
-        return Ok(None);
-    };
-    Ok(parse_store_index_opt(&pair, pubkey).map(|index| index.signed_at))
 }
 
 #[inline(never)]
@@ -143,9 +98,11 @@ pub(super) fn ensure_gz_artifact<T, F>(
 where
     F: Fn(&[u8], Option<&[u8; 32]>) -> Result<T, ExtrasError>,
 {
+    check_stop(stop)?;
     match read_bounded(fs, spec.cache_path, spec.packed_cap) {
         Ok(Some(cached)) => {
-            let packed_ok = spec.packed_sha256.is_none_or(|want| sha256_matches(&cached, want));
+            let size_ok = cached.len() == spec.packed_cap;
+            let packed_ok = size_ok && spec.packed_sha256.is_none_or(|want| sha256_matches(&cached, want));
             if packed_ok && let Ok(parsed) = parse(&cached, Some(spec.raw_sha256)) {
                 return Ok(parsed);
             }
@@ -158,6 +115,9 @@ where
     check_stop(stop)?;
     let url = safe_join_url(spec.base_url, spec.rel_path)?;
     let packed = fetch_bounded(fetcher, &url, spec.packed_cap, stop)?;
+    if packed.len() != spec.packed_cap {
+        return Err(SyncError::Extras(ExtrasError::HashMismatch));
+    }
     if let Some(want) = spec.packed_sha256
         && !sha256_matches(&packed, want)
     {
@@ -180,6 +140,7 @@ pub(super) fn ensure_manifest_cached(
     stop: &dyn Fn() -> bool,
 ) -> Result<ShardManifest, SyncError> {
     let cache_path = cache.shard_manifest_path(shard_platform).ok_or(SyncError::InvalidInput)?;
+    check_stop(stop)?;
     match read_bounded(fs, &cache_path, MAX_MANIFEST_BYTES) {
         Ok(Some(cached)) => {
             if let Ok(manifest) = ShardManifest::parse_verified(&cached, expected_sha256) {
@@ -214,6 +175,7 @@ pub(super) fn ensure_shard_entry(
     lookup_key: &str,
     stop: &dyn Fn() -> bool,
 ) -> Result<Option<ShardEntry>, SyncError> {
+    check_stop(stop)?;
     let row = manifest.entry(bucket);
     if let Some(shard) = cache.load_manifest_shard(fs, shard_cache, manifest, shard_platform, bucket)? {
         return Ok(shard.lookup(lookup_key));

@@ -49,9 +49,8 @@ fn cache_root_and_path_builders_validate_strictly_and_block_traversal() {
     assert_eq!(default.shard_budget(), SHARD_CACHE_BUDGET);
 
     let cache = StoreCacheFs::new("/3ds/kgb/store").unwrap();
-    assert_eq!(cache.index_path(), "/3ds/kgb/store/store.index.tsv");
-    assert_eq!(cache.index_sig_path(), "/3ds/kgb/store/store.index.tsv.sig");
-    assert_eq!(cache.retro_index_path(), "/3ds/kgb/store/retro/index.tsv");
+    assert_eq!(cache.index_path(), "/3ds/kgb/store/store.index.signed");
+    assert_eq!(cache.retro_index_path(), "/3ds/kgb/store/retro/index.signed");
     assert_eq!(cache.retro_table_path("gba").as_deref(), Some("/3ds/kgb/store/retro/gba.tsv.gz"));
     assert_eq!(cache.retro_table_path("gba-hacks").as_deref(), Some("/3ds/kgb/store/retro/gba-hacks.tsv.gz"));
     assert_eq!(cache.ranks_path("snes").as_deref(), Some("/3ds/kgb/store/ranks/snes.ranks.tsv.gz"));

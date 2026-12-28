@@ -9,4 +9,5 @@ mod query;
 mod retro;
 mod shots;
 mod sync;
+mod sync_review;
 mod sync_web;

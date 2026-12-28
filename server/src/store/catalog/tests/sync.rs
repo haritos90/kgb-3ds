@@ -97,16 +97,27 @@ fn build_manifest(platform: &str, bucket: u8, raw: &str, packed: &[u8]) -> Vec<u
     out.into_bytes()
 }
 
-fn make_sync(pubkey: [u8; 32]) -> StoreSync {
-    let sources = StoreSources { extras_base_url: EXTRAS_BASE.into(), retro_base_url: RETRO_BASE.into(), pubkey };
+fn make_sync(extras_pubkey: [u8; 32], retro_pubkey: [u8; 32]) -> StoreSync {
+    let sources = StoreSources {
+        extras_base_url: EXTRAS_BASE.into(),
+        retro_base_url: RETRO_BASE.into(),
+        extras_pubkey,
+        retro_pubkey,
+    };
     StoreSync::new(sources, StoreCacheFs::new("/3ds/kgb/store").unwrap())
+}
+
+fn retro_stamp(body: &[u8], signed_at: u64, sk: &ed25519_compact::SecretKey) -> (Vec<u8>, Vec<u8>) {
+    let stamp = format!("{}  index.tsv\nsigned\t{signed_at}\n", sha_hex(body));
+    let sig = sk.sign(stamp.as_bytes(), None);
+    (stamp.into_bytes(), sig.as_ref().to_vec())
 }
 
 #[test]
 fn refresh_index_verifies_ed25519_and_blocks_rollback() {
     let fs = MockFs::new();
     let (pair, pk) = test_keys();
-    let sync = make_sync(pk);
+    let sync = make_sync(pk, pk);
     let mut fetcher = MockFetcher::new();
     let never = || false;
 
@@ -153,7 +164,8 @@ fn refresh_index_verifies_ed25519_and_blocks_rollback() {
 fn verified_artifacts_use_cache_with_zero_network_and_refuse_tampered_sha256() {
     let fs = MockFs::new();
     let (pair, pk) = test_keys();
-    let sync = make_sync(pk);
+    let retro_pair = KeyPair::from_seed(Seed::new([0x43; Seed::BYTES]));
+    let sync = make_sync(pk, *retro_pair.pk);
     let mut fetcher = MockFetcher::new();
     let never = || false;
 
@@ -166,9 +178,10 @@ fn verified_artifacts_use_cache_with_zero_network_and_refuse_tampered_sha256() {
         retro_tsv.len(),
         retro_gz.len()
     );
-    let retro_sig = pair.sk.sign(retro_idx_text.as_bytes(), None);
+    let (stamp, stamp_sig) = retro_stamp(retro_idx_text.as_bytes(), 1_700_000_300, &retro_pair.sk);
     fetcher.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx_text.as_bytes().to_vec());
-    fetcher.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
+    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256"), stamp);
+    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256.sig"), stamp_sig);
 
     let ranks_tsv = "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n\
                      88dab27f\t1\t90\t500\t20\t200\t150\t0\n";
@@ -211,10 +224,11 @@ fn verified_artifacts_use_cache_with_zero_network_and_refuse_tampered_sha256() {
     let store_idx = sync.refresh_index(&fs, &fetcher, &never).unwrap();
 
     // Tampered retro table fails SHA-256 and skips SD writes.
-    let bad_retro_gz = pack_gzip(b"key\tname\n88dab27f\tTampered\n");
+    let mut bad_retro_gz = retro_gz.clone();
+    *bad_retro_gz.last_mut().unwrap() ^= 0x01;
     fetcher.set(format!("{RETRO_BASE}/tables/gba.tsv.gz"), bad_retro_gz);
     let bad_err = sync.ensure_retro_table(&fs, &fetcher, &retro_idx, "gba", &never).unwrap_err();
-    assert!(matches!(bad_err, SyncError::Extras(ExtrasError::HashMismatch)));
+    assert!(matches!(bad_err, SyncError::Extras(ExtrasError::CorruptCompression | ExtrasError::HashMismatch)));
     assert!(!fs.exists(&sync.cache().retro_table_path("gba").unwrap()));
 
     // Tampered packed ranks fails SHA-256 and skips SD writes.
@@ -252,7 +266,7 @@ fn verified_artifacts_use_cache_with_zero_network_and_refuse_tampered_sha256() {
 fn desc_shard_fetches_verifies_recovers_corrupt_sd_and_hits_cache() {
     let fs = MockFs::new();
     let (pair, pk) = test_keys();
-    let sync = make_sync(pk);
+    let sync = make_sync(pk, pk);
     let mut fetcher = MockFetcher::new();
     let never = || false;
 
@@ -317,7 +331,7 @@ fn desc_shard_fetches_verifies_recovers_corrupt_sd_and_hits_cache() {
 fn custom_feeds_traversal_unsafe_urls_and_stop_cancellation_are_enforced() {
     let fs = MockFs::new();
     let (_, pk) = test_keys();
-    let sync = make_sync(pk);
+    let sync = make_sync(pk, pk);
     let mut fetcher = MockFetcher::new();
     let never = || false;
 

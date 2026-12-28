@@ -1,22 +1,29 @@
 //! Verified on-demand catalog sync over `StoreCacheFs`.
 
+mod bundle;
 mod error;
 mod transfer;
 mod web;
 
+use std::io;
+
+use self::bundle::{
+    check_index_rollback, fetch_verified_retro_stamp, parse_store_index_opt, read_signed_bundle,
+    read_verified_retro_bundle, write_retro_bundle, write_signed_bundle,
+};
 pub use self::error::SyncError;
 pub use self::transfer::safe_join_url;
 use self::transfer::{
-    GzSpec, cached_index_signed_at, check_stop, checked_cap, ensure_gz_artifact, ensure_manifest_cached,
-    ensure_shard_entry, fetch_bounded, fetch_signed_pair, parse_store_index_opt, read_signed_pair, write_signed_pair,
+    GzSpec, check_stop, checked_cap, ensure_gz_artifact, ensure_manifest_cached, ensure_shard_entry, fetch_bounded,
+    fetch_signed_pair,
 };
 pub use self::web::WebFetcher;
-use super::super::extras::ExtrasError;
 use super::super::extras::collections::{Collections, MAX_COLLECTIONS_PACKED_BYTES, MAX_CUSTOM_RAW_BYTES};
-use super::super::extras::index::{MAX_SHOTS_PACKED_BYTES, RetroIndex, ShotsTable, StoreIndex};
+use super::super::extras::index::{MAX_INDEX_BYTES, MAX_SHOTS_PACKED_BYTES, RetroIndex, ShotsTable, StoreIndex};
 use super::super::extras::ranks::{MAX_RANKS_PACKED_BYTES, RanksTable};
 use super::super::extras::shard::{ShardCache, ShardEntry, ShardManifest, shard_bucket, shard_key};
-use super::cache_fs::{StoreCacheFs, is_valid_platform_key, read_bounded, write_atomic};
+use super::super::extras::{ExtrasError, sha256_matches};
+use super::cache_fs::{StoreCacheFs, is_valid_platform_key, read_bounded, remove_if_exists, write_atomic};
 use super::url::is_safe_https_url;
 use super::{DescShardTarget, MAX_RETRO_PACKED_BYTES, RetroTable, sanitize_safe_key};
 use crate::platform::Fs;
@@ -27,12 +34,13 @@ pub trait StoreFetcher {
     fn fetch_capped(&self, url: &str, max_bytes: usize, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, SyncError>;
 }
 
-/// Trusted base URLs and Ed25519 verifying key for store sync.
+/// Trusted base URLs and per-repo Ed25519 verifying keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreSources {
     pub extras_base_url: String,
     pub retro_base_url: String,
-    pub pubkey: [u8; 32],
+    pub extras_pubkey: [u8; 32],
+    pub retro_pubkey: [u8; 32],
 }
 
 /// Verified on-demand store catalog sync coordinator.
@@ -61,10 +69,10 @@ impl StoreSync {
     /// Loads a verified cached `StoreIndex` without network.
     #[inline(never)]
     pub fn load_cached_index(&self, fs: &dyn Fs) -> Result<Option<StoreIndex>, SyncError> {
-        let Some(pair) = read_signed_pair(fs, &self.cache.index_path(), &self.cache.index_sig_path())? else {
+        let Some(pair) = read_signed_bundle(fs, &self.cache.index_path())? else {
             return Ok(None);
         };
-        Ok(parse_store_index_opt(&pair, self.sources.pubkey))
+        Ok(parse_store_index_opt(&pair, self.sources.extras_pubkey))
     }
 
     /// Downloads, verifies and caches `store.index.tsv` with rollback checks.
@@ -75,30 +83,27 @@ impl StoreSync {
         fetcher: &dyn StoreFetcher,
         stop: &dyn Fn() -> bool,
     ) -> Result<StoreIndex, SyncError> {
+        check_stop(stop)?;
         let pair =
             fetch_signed_pair(&self.sources.extras_base_url, "store.index.tsv", "store.index.tsv.sig", fetcher, stop)?;
-        let parsed = StoreIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.pubkey))?;
-        if let Some(previous_ts) = cached_index_signed_at(&self.cache, fs, self.sources.pubkey)?
-            && parsed.signed_at < previous_ts
-        {
-            return Err(SyncError::Rollback);
-        }
+        let parsed = StoreIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.extras_pubkey))?;
+        check_index_rollback(&self.cache, fs, self.sources.extras_pubkey, parsed.signed_at, &pair.body)?;
         check_stop(stop)?;
-        write_signed_pair(fs, &self.cache.index_path(), &self.cache.index_sig_path(), &pair)?;
+        write_signed_bundle(fs, &self.cache.index_path(), &pair)?;
         Ok(parsed)
     }
 
     /// Loads a verified cached `RetroIndex` without network.
     #[inline(never)]
     pub fn load_cached_retro_index(&self, fs: &dyn Fs) -> Result<Option<RetroIndex>, SyncError> {
-        let Some(pair) = read_signed_pair(fs, &self.cache.retro_index_path(), &self.cache.retro_index_sig_path())?
+        let Some(bundle) = read_verified_retro_bundle(fs, &self.cache.retro_index_path(), self.sources.retro_pubkey)?
         else {
             return Ok(None);
         };
-        Ok(RetroIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.pubkey)).ok())
+        Ok(RetroIndex::parse(&bundle.body).ok())
     }
 
-    /// Downloads, verifies and caches `tables/index.tsv`.
+    /// Downloads, verifies and caches `tables/index.tsv` with rollback checks.
     #[inline(never)]
     pub fn refresh_retro_index(
         &self,
@@ -106,11 +111,34 @@ impl StoreSync {
         fetcher: &dyn StoreFetcher,
         stop: &dyn Fn() -> bool,
     ) -> Result<RetroIndex, SyncError> {
-        let pair =
-            fetch_signed_pair(&self.sources.retro_base_url, "tables/index.tsv", "tables/index.tsv.sig", fetcher, stop)?;
-        let parsed = RetroIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.pubkey))?;
         check_stop(stop)?;
-        write_signed_pair(fs, &self.cache.retro_index_path(), &self.cache.retro_index_sig_path(), &pair)?;
+        let verified =
+            fetch_verified_retro_stamp(&self.sources.retro_base_url, self.sources.retro_pubkey, fetcher, stop)?;
+        let cached = read_verified_retro_bundle(fs, &self.cache.retro_index_path(), self.sources.retro_pubkey)?;
+        if let Some(prev) = cached {
+            let is_older = verified.stamp.signed_at < prev.stamp.signed_at;
+            let is_equiv =
+                verified.stamp.signed_at == prev.stamp.signed_at && verified.stamp.sha256 != prev.stamp.sha256;
+            if is_older || is_equiv {
+                return Err(SyncError::Rollback);
+            }
+            if verified.stamp.sha256 == prev.stamp.sha256 {
+                let parsed = RetroIndex::parse(&prev.body)?;
+                if verified.stamp.signed_at > prev.stamp.signed_at {
+                    check_stop(stop)?;
+                    write_retro_bundle(fs, &self.cache.retro_index_path(), &verified, &prev.body)?;
+                }
+                return Ok(parsed);
+            }
+        }
+        let body_url = safe_join_url(&self.sources.retro_base_url, "tables/index.tsv")?;
+        let body = fetch_bounded(fetcher, &body_url, MAX_INDEX_BYTES, stop)?;
+        if !sha256_matches(&body, &verified.stamp.sha256) {
+            return Err(SyncError::Extras(ExtrasError::HashMismatch));
+        }
+        let parsed = RetroIndex::parse(&body)?;
+        check_stop(stop)?;
+        write_retro_bundle(fs, &self.cache.retro_index_path(), &verified, &body)?;
         Ok(parsed)
     }
 
@@ -322,13 +350,24 @@ impl StoreSync {
         Ok(parsed)
     }
 
-    /// Loads a previously cached custom collection feed from SD.
+    /// Loads a cached custom collection feed, purging corrupt files.
     #[inline(never)]
     pub fn load_cached_custom_collection(&self, fs: &dyn Fs, slug: &str) -> Result<Option<Collections>, SyncError> {
         let cache_path = self.cache.custom_collection_path(slug).ok_or(SyncError::InvalidInput)?;
-        let Some(bytes) = read_bounded(fs, &cache_path, MAX_CUSTOM_RAW_BYTES)? else {
-            return Ok(None);
+        let bytes = match read_bounded(fs, &cache_path, MAX_CUSTOM_RAW_BYTES) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(None),
+            Err(err) if err.kind() == io::ErrorKind::FileTooLarge => {
+                remove_if_exists(fs, &cache_path)?;
+                return Ok(None);
+            }
+            Err(err) => return Err(SyncError::Io(err)),
         };
-        Ok(Some(Collections::parse_custom(&bytes)?))
+        if let Ok(parsed) = Collections::parse_custom(&bytes) {
+            Ok(Some(parsed))
+        } else {
+            remove_if_exists(fs, &cache_path)?;
+            Ok(None)
+        }
     }
 }
