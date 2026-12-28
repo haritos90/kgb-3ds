@@ -183,3 +183,50 @@ fn opening_search_after_an_external_table_update_still_holds_the_index() {
     assert_eq!(found(&mut bench), ("quartz".into(), vec!["Quartz Signal".into()]));
     assert_eq!(spy.index_io(), (0, 0), "typing scans updated index in memory");
 }
+
+#[test]
+fn done_after_scrolled_empty_backspace_always_reloads_the_whole_list() {
+    let mut bench = gamed_on(&SlowFs::new(folder("typing-done-scrolled")));
+    select(&mut bench, "Game 15");
+    bench.tap(Touch::Search);
+    list_over_keys(&mut bench);
+    let held = bench.fake.lane_pause.hold();
+    type_by_touch(&mut bench, "g");
+    bench.screens();
+    put(&mut bench, "");
+    answer(&mut bench, Key::A);
+    for _ in 0..12 {
+        bench.press(Key::Down);
+    }
+    drop(held);
+    let shown = list(&mut bench);
+    assert_eq!(shown.rows.total, ALL, "full list reloaded, not stuck at 24");
+    assert_eq!(shown.counts[0], ALL);
+    assert_eq!(shown.rows.rows[0].name, "Amber Hollow");
+    assert!(!panel(&mut bench).position.is_empty());
+}
+
+#[test]
+fn reloading_an_unsettled_view_after_scrolled_backspace_starts_at_row_zero() {
+    let mut bench = gamed_on(&SlowFs::new(folder("typing-done-top")));
+    select(&mut bench, "Game 40");
+    bench.tap(Touch::Search);
+    list_over_keys(&mut bench);
+    let held = bench.fake.lane_pause.hold();
+    type_by_touch(&mut bench, "g");
+    bench.screens();
+    put(&mut bench, "");
+    answer(&mut bench, Key::A);
+    for _ in 0..14 {
+        bench.press(Key::Down);
+    }
+    drop(held);
+    bench.fake.workers.settle_lanes(&bench.fake.lane_pause);
+    bench.screens();
+    bench.fake.workers.settle_lanes(&bench.fake.lane_pause);
+    let Top::Store(shown) = bench.screens().0.body else { panic!("expected Store list") };
+    assert_eq!(shown.rows.cursor, Some(0));
+    assert!(shown.rows.rows.iter().all(|row| !row.name.is_empty()), "no blank top rows: {:?}", shown.rows.rows);
+    assert_eq!(shown.rows.rows[0].name, "Amber Hollow");
+    assert_eq!(shown.rows.total, ALL);
+}

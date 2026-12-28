@@ -204,12 +204,13 @@ impl Games {
     fn start_search(&mut self, app: &App, view: View, installed: Option<Arc<TitleIds>>) {
         let key = Key { view, installed: installed.clone(), later: play_later::turn(), table: self.table };
         let shown = self.shown.as_ref().filter(|shown| shown.key == key);
-        if !(shown.is_none() || self.is_near_edge()) || !self.lane.is_free() {
+        let is_settled = shown.is_some_and(Shown::is_whole);
+        if (is_settled && !self.is_near_edge()) || !self.lane.is_free() {
             return;
         }
         // Rows without Play later's marks are asked for anew.
         let known = shown.filter(|shown| shown.answer.unlisted.is_none()).map(|shown| shown.answer.rows.clone());
-        let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
+        let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view && shown.is_whole());
         let back = self.back.as_ref().filter(|(view, _)| *view == key.view).map(|(_, cursor)| *cursor);
         let at = if is_same_view { self.chosen.cursor } else { back.unwrap_or_default() }.cursor();
         let overtaken = Overtaken::default();
