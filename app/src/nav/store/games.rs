@@ -1,6 +1,5 @@
 //! The Games section: a window of rows around the cursor.
 
-use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -9,13 +8,13 @@ use server::config::{Check, RegionFirst};
 use server::games::play_later::ENTRIES_MAX;
 use server::games::{Overtaken, TitleIds, play_later};
 use server::state::Note;
+use server::storage::GAMES_FILE;
 use server::store::games::{IS_ONE_PER_GAME, Rows, View};
-use server::store::shelf::IndexHold;
 use server::store::{self, CheckState, Counts, Filter, Section, Sort};
 use ui::screens::STORE_LIST_ROWS;
 
 use super::Chosen;
-use super::answered::{Key, Shown, leads_to};
+use super::answered::{IndexLoad, Key, Shown, leads_to};
 use super::known::state_of;
 use super::marks::Marks;
 use super::reading::{Answer, Line, Source, Unread};
@@ -46,16 +45,8 @@ pub struct Games {
     lane: Lane<(Key, Result<Answer, Unread>)>,
     /// The view that the lane reads, and its end.
     asked: Option<(View, Overtaken)>,
-    /// Whether the search keys are open on Games.
-    is_searching: bool,
-    /// Keeps the index in memory while keys stay open.
-    index_hold: Option<IndexHold>,
-    /// Reads the index into memory while keys open.
-    load: Lane<io::Result<bool>>,
-    /// Ends an unfinished index load once keys close.
-    load_stop: Option<Overtaken>,
-    /// The table generation last tried for loading.
-    load_tried: Option<u32>,
+    /// Holds and loads the index while search keys open.
+    pub(super) index: IndexLoad,
     marks: Marks,
     shown: Option<Shown>,
     /// The game under the cursor, once read.
@@ -68,9 +59,6 @@ pub struct Games {
     told: Option<&'static str>,
     /// The earliest the next reading starts.
     pause: Option<Instant>,
-    /// Test cap on loading the index into memory.
-    #[cfg(test)]
-    pub(super) index_limit: Option<usize>,
 }
 
 impl Default for Games {
@@ -87,11 +75,7 @@ impl Default for Games {
             table: 0,
             lane: Lane::default(),
             asked: None,
-            is_searching: false,
-            index_hold: None,
-            load: Lane::default(),
-            load_stop: None,
-            load_tried: None,
+            index: IndexLoad::default(),
             marks: Marks::default(),
             shown: None,
             selected: None,
@@ -99,8 +83,6 @@ impl Default for Games {
             failed: None,
             told: None,
             pause: None,
-            #[cfg(test)]
-            index_limit: None,
         }
     }
 }
@@ -139,32 +121,27 @@ impl Games {
     /// Reads again, as after another table or index.
     pub fn reload(&mut self) {
         self.table = self.table.wrapping_add(1);
-        self.index_hold = None;
-        if let Some(stop) = self.load_stop.take() {
-            stop.raise();
-        }
+        self.index.reset();
+    }
+
+    /// Whether the search keys are open on Games.
+    pub fn is_searching(&self) -> bool {
+        self.index.is_open()
     }
 
     /// Notes that the search keys opened on Games.
     pub fn open_search(&mut self) {
-        self.is_searching = true;
-        self.load_tried = None;
+        self.index.open();
     }
 
     /// Drops the in-memory index and stops any running load.
     pub fn close_search(&mut self) {
-        self.is_searching = false;
-        self.index_hold = None;
-        self.load_tried = None;
-        if let Some(stop) = self.load_stop.take() {
-            stop.raise();
-        }
-        drop(self.load.take());
+        self.index.close();
     }
 
     /// When a failed reading is tried again.
     pub fn until(&self) -> Option<Instant> {
-        self.pause
+        [self.pause, self.index.until()].into_iter().flatten().min()
     }
 
     /// Follows the installed titles; the last known stay while busy.
@@ -204,7 +181,7 @@ impl Games {
             self.pause = None;
         }
         self.take_answer(app, &view);
-        self.take_index();
+        self.index.take();
         if let Some((asked, overtaken)) = &self.asked
             && *asked != view
         {
@@ -213,70 +190,38 @@ impl Games {
         if self.shown.as_mut().is_some_and(|shown| shown.hold_against(&self.chosen.search)) {
             self.select();
         }
-        if self.pause.is_some_and(|until| Instant::now() < until) {
-            return;
+        if self.pause.is_none_or(|until| Instant::now() >= until) {
+            self.pause = None;
+            let installed = self.listed();
+            // A busy list is asked for again.
+            if installed.is_some() || !app.plat.has_titles() {
+                self.start_search(app, view, installed);
+            }
         }
-        self.pause = None;
-        let installed = self.listed();
-        // A busy list is asked for again.
-        if installed.is_none() && app.plat.has_titles() {
-            return;
-        }
+        self.index.start(app, self.table);
+    }
+
+    fn start_search(&mut self, app: &App, view: View, installed: Option<Arc<TitleIds>>) {
         let key = Key { view, installed: installed.clone(), later: play_later::turn(), table: self.table };
         let shown = self.shown.as_ref().filter(|shown| shown.key == key);
-        if (shown.is_none() || self.is_near_edge()) && self.lane.is_free() {
-            // Rows without Play later's marks are asked for anew.
-            let known = shown.filter(|shown| shown.answer.unlisted.is_none()).map(|shown| shown.answer.rows.clone());
-            let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
-            let back = self.back.as_ref().filter(|(view, _)| *view == key.view).map(|(_, cursor)| *cursor);
-            let at = if is_same_view { self.chosen.cursor } else { back.unwrap_or_default() }.cursor();
-            let overtaken = Overtaken::default();
-            let asked_view = key.view.clone();
-            let source = Source::of(app, installed).until(overtaken.clone());
-            let older = self.shown.as_ref().map(|shown| shown.answer.rows.clone());
-            let job = move || {
-                let answer = source.read(&key.view, (known, older.as_ref()), at, WINDOW_ROWS);
-                (key, answer)
-            };
-            if self.lane.start(app, job) {
-                self.asked = Some((asked_view, overtaken));
-            } else {
-                self.pause = Some(Instant::now() + RETRY_PAUSE);
-            }
-        }
-        if self.pause.is_none() {
-            self.start_index(app);
-        }
-    }
-
-    fn take_index(&mut self) {
-        if let Some(result) = self.load.take() {
-            self.load_stop = None;
-            // Refused memory or errors fall back to card search.
-            drop(result);
-        }
-    }
-
-    fn start_index(&mut self, app: &App) {
-        if !self.is_searching || self.load_tried == Some(self.table) || !self.load.is_free() {
+        if !(shown.is_none() || self.is_near_edge()) || !self.lane.is_free() {
             return;
         }
-        let shelf = app.state.shelf();
-        let turn = self.index_hold.get_or_insert_with(|| shelf.hold_index()).turn();
-        let stop = Overtaken::default();
-        let source = Source::of(app, None).until(stop.clone());
-        #[cfg(test)]
-        let limit = self.index_limit;
+        // Rows without Play later's marks are asked for anew.
+        let known = shown.filter(|shown| shown.answer.unlisted.is_none()).map(|shown| shown.answer.rows.clone());
+        let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
+        let back = self.back.as_ref().filter(|(view, _)| *view == key.view).map(|(_, cursor)| *cursor);
+        let at = if is_same_view { self.chosen.cursor } else { back.unwrap_or_default() }.cursor();
+        let overtaken = Overtaken::default();
+        let asked_view = key.view.clone();
+        let source = Source::of(app, installed).until(overtaken.clone());
+        let older = self.shown.as_ref().map(|shown| shown.answer.rows.clone());
         let job = move || {
-            #[cfg(test)]
-            if let Some(limit) = limit {
-                return source.load_index_within(turn, limit);
-            }
-            source.load_index(turn)
+            let answer = source.read(&key.view, (known, older.as_ref()), at, WINDOW_ROWS);
+            (key, answer)
         };
-        if self.load.start(app, job) {
-            self.load_tried = Some(self.table);
-            self.load_stop = Some(stop);
+        if self.lane.start(app, job) {
+            self.asked = Some((asked_view, overtaken));
         } else {
             self.pause = Some(Instant::now() + RETRY_PAUSE);
         }
@@ -312,7 +257,9 @@ impl Games {
             Err(_) if !is_asked => return,
             Err(unread) => {
                 // The files may have changed: browse anew, once at once.
-                self.reload();
+                if unread.file == GAMES_FILE {
+                    self.reload();
+                }
                 let tries = self.failed.take().map_or(1, |(_, tries)| tries.saturating_add(1));
                 self.failed = Some((key.view, tries));
                 if self.has_failed() {
@@ -327,7 +274,7 @@ impl Games {
         if answer.is_unindexed && key.table == self.table && !app.homebrew.is_running() {
             app.homebrew.library().want_index();
         }
-        let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view);
+        let is_same_view = self.shown.as_ref().is_some_and(|shown| shown.key.view == key.view && shown.is_whole());
         let back = self.back.take_if(|_| is_asked).filter(|(view, _)| *view == key.view).map(|(_, cursor)| cursor);
         self.shown = Some(Shown::new(key, answer));
         self.show_marks();
@@ -353,9 +300,13 @@ impl Games {
     /// Goes back to `cursor`, once its rows are read.
     pub fn go_back(&mut self, cursor: RowCursor) {
         let view = self.view();
-        match &self.shown {
+        match &mut self.shown {
             Some(shown) if shown.key.view != view => self.back = Some((view, cursor)),
-            Some(_) => self.chosen.cursor = cursor,
+            Some(shown) => {
+                shown.restore();
+                self.chosen.cursor = cursor;
+                self.select();
+            }
             None => {}
         }
     }

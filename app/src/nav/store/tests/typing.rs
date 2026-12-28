@@ -14,7 +14,7 @@ use crate::nav::tests::answer;
 use crate::tests::{Fake, GuardedFs, Pause, SlowFs, card as folder, wait_until};
 
 /// The Games section over `card`, its readings on threads apart.
-fn gamed_on(card: &Arc<SlowFs>) -> Bench {
+pub(super) fn gamed_on(card: &Arc<SlowFs>) -> Bench {
     let bench = Bench::on_card(card.clone(), &unchecked(), Fake::new());
     place(&bench);
     bench.list_versioned([(DUSK, 0)], Media::Sd);
@@ -25,7 +25,7 @@ fn gamed_on(card: &Arc<SlowFs>) -> Bench {
 }
 
 /// Each row's name, and the text searched for.
-fn found(bench: &mut Bench) -> (String, Vec<String>) {
+pub(super) fn found(bench: &mut Bench) -> (String, Vec<String>) {
     let shown = list_over_keys(bench);
     (shown.search, shown.rows.rows.into_iter().map(|row| row.name).collect())
 }
@@ -62,7 +62,7 @@ fn searching(name: &str) -> Bench {
 }
 
 /// Puts `text` on the open line, letters and digits alike.
-fn put(bench: &mut Bench, text: &str) {
+pub(super) fn put(bench: &mut Bench, text: &str) {
     bench.nav.typed(Some(text.into()));
 }
 
@@ -139,11 +139,11 @@ fn cancel_before_an_answer_is_back_at_the_row_at_once() {
 }
 
 /// Counts index opens and reads; optionally pauses index loads.
-struct IndexSpy {
+pub(super) struct IndexSpy {
     inner: Arc<dyn Fs>,
     index_opens: Arc<AtomicUsize>,
     index_reads: Arc<AtomicUsize>,
-    load_pause: Pause,
+    pub(super) load_pause: Pause,
 }
 
 struct SpyFile {
@@ -177,12 +177,12 @@ impl IndexSpy {
         })
     }
 
-    fn reset(&self) {
+    pub(super) fn reset(&self) {
         self.index_opens.store(0, Ordering::Relaxed);
         self.index_reads.store(0, Ordering::Relaxed);
     }
 
-    fn index_io(&self) -> (usize, usize) {
+    pub(super) fn index_io(&self) -> (usize, usize) {
         (self.index_opens.load(Ordering::Relaxed), self.index_reads.load(Ordering::Relaxed))
     }
 }
@@ -235,7 +235,7 @@ impl Fs for IndexSpy {
 }
 
 /// The Games section on a guarded `IndexSpy` card.
-fn spied(name: &str) -> (Arc<IndexSpy>, Bench) {
+pub(super) fn spied(name: &str) -> (Arc<IndexSpy>, Bench) {
     let spy = IndexSpy::new(folder(name));
     let fake = Fake::new();
     let sd = GuardedFs::wrapping(spy.clone(), fake.guard.clone());
@@ -332,7 +332,7 @@ fn typing_while_the_index_loads_falls_back_to_the_card() {
 #[test]
 fn a_refused_index_allocation_falls_back_to_the_card_quietly() {
     let (spy, mut bench) = spied("typing-oom");
-    bench.nav.store.games.index_limit = Some(0);
+    bench.nav.store.games.index.limit = Some(0);
     let shelf = bench.app.state.shelf();
     let begun = Begun::from_now(&bench);
     bench.tap(Touch::Search);

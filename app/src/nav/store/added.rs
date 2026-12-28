@@ -293,6 +293,7 @@ impl State {
             self.rest_filters();
         }
         if self.page == Page::Panel
+            && !self.games.is_searching()
             && let Some(id) = self.added.awaited.take_if(|id| self.added.sources.iter().any(|source| source.id == *id))
         {
             self.open_added(id);
@@ -321,6 +322,9 @@ impl State {
             return;
         }
         self.section = own.unwrap_or_default();
+        if self.section != StoreSection::Games {
+            self.games.close_search();
+        }
         self.added.open(added);
         self.rest_filters();
     }
@@ -328,6 +332,7 @@ impl State {
     /// Shows the section of a store that just joined.
     pub(super) fn open_added(&mut self, id: StoreId) {
         (self.section, self.page) = (StoreSection::Homebrew, Page::Panel);
+        self.games.close_search();
         self.added.open(Some(id));
         self.rest_filters();
     }

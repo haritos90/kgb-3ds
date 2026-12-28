@@ -13,6 +13,7 @@ mod placing;
 mod sections;
 mod shared;
 mod typing;
+mod typing_index;
 mod unlisted;
 mod unread;
 mod unscanned;
