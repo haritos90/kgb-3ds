@@ -2,6 +2,8 @@
 
 use std::{fmt, io};
 
+use sha2::{Digest, Sha256};
+
 use super::kct::is_valid_key;
 use super::manifest::Manifest;
 use crate::card;
@@ -16,10 +18,14 @@ pub const DEFAULT_CACHE_ROOT: &str = card::app_path!("/cores");
 pub const MANIFEST_FILE: &str = "cores.index.tsv";
 /// File name of the detached Ed25519 manifest signature.
 pub const MANIFEST_SIG_FILE: &str = "cores.index.tsv.sig";
+/// Single-file atomic SD bundle `[64 B sig || raw_tsv]`.
+pub const MANIFEST_BUNDLE_FILE: &str = "cores.index.signed";
 /// Maximum accepted byte length of `cores.index.tsv`.
 pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 /// Exact byte length of a detached Ed25519 signature.
 pub const MANIFEST_SIG_BYTES: usize = signature::SIGNATURE_BYTES;
+/// Maximum accepted byte length of `cores.index.signed`.
+pub const MAX_MANIFEST_BUNDLE_BYTES: usize = MANIFEST_SIG_BYTES + MAX_MANIFEST_BYTES;
 
 const MAX_ROOT_BYTES: usize = 128;
 const MAX_CORE_KEY_BYTES: usize = 64;
@@ -82,6 +88,13 @@ pub(super) fn io_err(err: &io::Error) -> SyncError {
 
 pub(super) fn io_fail<T>(res: io::Result<T>) -> Result<T, SyncError> {
     res.map_err(|err| io_err(&err))
+}
+
+#[inline(never)]
+pub(super) fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    let mut sha = Box::new(Sha256::new());
+    sha.update(bytes);
+    sha.finalize().into()
 }
 
 fn is_control_or_bidi(character: char) -> bool {
@@ -185,14 +198,9 @@ impl CoreCacheFs {
         &self.root
     }
 
-    /// Path to `cores.index.tsv` inside this cache root.
-    pub fn manifest_path(&self) -> String {
-        paths::join(&self.root, MANIFEST_FILE)
-    }
-
-    /// Path to `cores.index.tsv.sig` inside this cache root.
-    pub fn manifest_sig_path(&self) -> String {
-        paths::join(&self.root, MANIFEST_SIG_FILE)
+    /// Path to `cores.index.signed` bundle inside this cache root.
+    pub fn manifest_bundle_path(&self) -> String {
+        paths::join(&self.root, MANIFEST_BUNDLE_FILE)
     }
 
     /// Traversal-proof path to `<core_key>.kct` inside this cache root.
@@ -203,20 +211,27 @@ impl CoreCacheFs {
         Ok(format!("{}/{core_key}{KCT_SUFFIX}", self.root))
     }
 
-    /// Loads and verifies the cached signed manifest if present.
+    /// Loads, verifies, and hashes the cached manifest bundle.
     #[inline(never)]
-    pub fn load_cached_manifest(&self, fs: &dyn Fs, pubkey: &[u8; 32]) -> Result<Option<Manifest>, SyncError> {
-        let tsv = read_bounded_cached_file(fs, &self.manifest_path(), MAX_MANIFEST_BYTES)?;
-        let sig = read_bounded_cached_file(fs, &self.manifest_sig_path(), MANIFEST_SIG_BYTES)?;
-        let (Some(tsv), Some(sig)) = (tsv, sig) else {
+    pub(super) fn load_cached_manifest_with_sha(
+        &self,
+        fs: &dyn Fs,
+        pubkey: &[u8; 32],
+    ) -> Result<Option<(Manifest, [u8; 32])>, SyncError> {
+        let Some(bundle) = read_bounded_cached_file(fs, &self.manifest_bundle_path(), MAX_MANIFEST_BUNDLE_BYTES)?
+        else {
             return Ok(None);
         };
-        if sig.len() != MANIFEST_SIG_BYTES {
+        if bundle.len() < MANIFEST_SIG_BYTES {
             return Err(SyncError::BadSignature);
         }
+        if bundle.len() == MANIFEST_SIG_BYTES {
+            return Err(SyncError::InvalidManifest);
+        }
+        let (sig, raw_tsv) = bundle.split_at(MANIFEST_SIG_BYTES);
         let key = signature::Key(*pubkey);
-        match Manifest::parse_signed(&key, &tsv, &sig) {
-            Ok(manifest) => Ok(Some(manifest)),
+        match Manifest::parse_signed(&key, raw_tsv, sig) {
+            Ok(manifest) => Ok(Some((manifest, sha256_bytes(raw_tsv)))),
             Err(err) if Failure::carried(&err) == Some(Failure::PublishedSignatureWrong) => {
                 Err(SyncError::BadSignature)
             }
@@ -224,7 +239,13 @@ impl CoreCacheFs {
         }
     }
 
-    /// Writes `.sig` and `.tsv` atomically via `card::write_whole`.
+    /// Loads and verifies the cached signed manifest if present.
+    #[inline(never)]
+    pub fn load_cached_manifest(&self, fs: &dyn Fs, pubkey: &[u8; 32]) -> Result<Option<Manifest>, SyncError> {
+        Ok(self.load_cached_manifest_with_sha(fs, pubkey)?.map(|(manifest, _)| manifest))
+    }
+
+    /// Writes `[sig || raw_tsv]` atomically via one `card::write_whole`.
     #[inline(never)]
     pub fn save_manifest(&self, fs: &dyn Fs, raw_tsv: &[u8], sig_bytes: &[u8]) -> Result<(), SyncError> {
         if raw_tsv.is_empty() {
@@ -236,9 +257,16 @@ impl CoreCacheFs {
         if sig_bytes.len() != MANIFEST_SIG_BYTES {
             return Err(SyncError::BadSignature);
         }
+        let bundle_path = self.manifest_bundle_path();
+        if io_fail(card::metadata(fs, &bundle_path))?.is_some_and(|entry| entry.is_folder) {
+            return Err(SyncError::Io(Failure::NotAFile));
+        }
+        let mut bundle = Vec::new();
+        bundle.try_reserve_exact(sig_bytes.len() + raw_tsv.len()).map_err(|_| SyncError::Io(Failure::Failed))?;
+        bundle.extend_from_slice(sig_bytes);
+        bundle.extend_from_slice(raw_tsv);
         io_fail(card::ensure_dirs(fs, &self.root))?;
-        write_whole_clean(fs, &self.manifest_sig_path(), sig_bytes)?;
-        write_whole_clean(fs, &self.manifest_path(), raw_tsv)
+        write_whole_clean(fs, &bundle_path, &bundle)
     }
 
     /// Removes unknown `.kct` files and stale `.part` leftovers.

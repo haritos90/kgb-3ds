@@ -8,10 +8,10 @@ use std::io;
 use sha2::{Digest, Sha256};
 
 pub use super::cache_fs::{
-    CoreCacheFs, DEFAULT_CACHE_ROOT, MANIFEST_FILE, MANIFEST_SIG_BYTES, MANIFEST_SIG_FILE, MAX_MANIFEST_BYTES,
-    SyncError,
+    CoreCacheFs, DEFAULT_CACHE_ROOT, MANIFEST_BUNDLE_FILE, MANIFEST_FILE, MANIFEST_SIG_BYTES, MANIFEST_SIG_FILE,
+    MAX_MANIFEST_BUNDLE_BYTES, MAX_MANIFEST_BYTES, SyncError,
 };
-use super::cache_fs::{io_err, io_fail};
+use super::cache_fs::{io_err, io_fail, sha256_bytes};
 pub use super::install::StopCheck;
 use super::kct::Kct;
 use super::manifest::{CoreEntry, Manifest};
@@ -110,9 +110,13 @@ impl io::Write for HashingPartWriter<'_> {
 }
 
 #[inline(never)]
-fn cached_signed_at(cache: &CoreCacheFs, fs: &dyn Fs, pubkey: &[u8; 32]) -> Result<Option<u64>, SyncError> {
-    match cache.load_cached_manifest(fs, pubkey) {
-        Ok(Some(manifest)) => Ok(Some(manifest.signed_at)),
+fn cached_manifest_state(
+    cache: &CoreCacheFs,
+    fs: &dyn Fs,
+    pubkey: &[u8; 32],
+) -> Result<Option<(u64, [u8; 32])>, SyncError> {
+    match cache.load_cached_manifest_with_sha(fs, pubkey) {
+        Ok(Some((manifest, sha))) => Ok(Some((manifest.signed_at, sha))),
         Ok(None) | Err(SyncError::BadSignature | SyncError::InvalidManifest | SyncError::TooLarge) => Ok(None),
         Err(err) => Err(err),
     }
@@ -290,10 +294,16 @@ impl CoreSync {
         stop: StopCheck<'_>,
     ) -> Result<Manifest, SyncError> {
         check_stop(stop)?;
-        let prev_signed = cached_signed_at(&self.cache, fs, &self.pubkey)?;
         let (raw_tsv, sig_bytes, manifest) = fetch_signed_manifest(&self.base_url, &self.pubkey, fetcher, stop)?;
-        if prev_signed.is_some_and(|prev| manifest.signed_at < prev) {
-            return Err(SyncError::Rollback);
+        let prev = cached_manifest_state(&self.cache, fs, &self.pubkey)?;
+        let new_sha = sha256_bytes(&raw_tsv);
+        if let Some((prev_signed, prev_sha)) = prev {
+            if manifest.signed_at < prev_signed {
+                return Err(SyncError::Rollback);
+            }
+            if manifest.signed_at == prev_signed {
+                return if new_sha == prev_sha { Ok(manifest) } else { Err(SyncError::Rollback) };
+            }
         }
         check_stop(stop)?;
         self.cache.save_manifest(fs, &raw_tsv, &sig_bytes)?;

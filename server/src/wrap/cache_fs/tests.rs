@@ -36,8 +36,7 @@ fn validates_cache_root_and_builds_traversal_proof_paths() {
     let cache = CoreCacheFs::new("/3ds/kgb/cores").unwrap();
     assert_eq!(cache.root(), "/3ds/kgb/cores");
     assert_eq!(CoreCacheFs::default_root(), cache);
-    assert_eq!(cache.manifest_path(), "/3ds/kgb/cores/cores.index.tsv");
-    assert_eq!(cache.manifest_sig_path(), "/3ds/kgb/cores/cores.index.tsv.sig");
+    assert_eq!(cache.manifest_bundle_path(), "/3ds/kgb/cores/cores.index.signed");
     assert_eq!(cache.kct_path("gambatte").unwrap(), "/3ds/kgb/cores/gambatte.kct");
     assert_eq!(cache.kct_path("snes9x_2005").unwrap(), "/3ds/kgb/cores/snes9x_2005.kct");
 
@@ -107,34 +106,28 @@ fn saves_and_loads_verified_manifest_and_handles_missing_or_corrupt_cache() {
     wrong_key[0] ^= 0xFF;
     assert_eq!(cache.load_cached_manifest(&fs, &wrong_key), Err(SyncError::BadSignature));
 
-    // Tampered TSV rejects cached manifest.
-    let tampered = tsv.replace("o3ds_ok=1", "o3ds_ok=0");
-    card::write_whole(&fs, &cache.manifest_path(), tampered.as_bytes()).unwrap();
+    // Tampered bundle rejects cached manifest.
+    let mut tampered = sig.clone();
+    tampered.extend_from_slice(tsv.replace("o3ds_ok=1", "o3ds_ok=0").as_bytes());
+    card::write_whole(&fs, &cache.manifest_bundle_path(), &tampered).unwrap();
     assert_eq!(cache.load_cached_manifest(&fs, &pubkey), Err(SyncError::BadSignature));
 
-    // Oversized TSV is rejected before allocation via cap.
-    let oversized = vec![b'x'; MAX_MANIFEST_BYTES + 1];
-    card::write_whole(&fs, &cache.manifest_path(), &oversized).unwrap();
+    // Oversized bundle is rejected before allocation via cap.
+    let oversized = vec![b'x'; MAX_MANIFEST_BUNDLE_BYTES + 1];
+    card::write_whole(&fs, &cache.manifest_bundle_path(), &oversized).unwrap();
     assert_eq!(cache.load_cached_manifest(&fs, &pubkey), Err(SyncError::TooLarge));
 
-    // Oversized signature is rejected before allocation via cap.
-    card::write_whole(&fs, &cache.manifest_path(), tsv.as_bytes()).unwrap();
-    card::write_whole(&fs, &cache.manifest_sig_path(), &[0u8; MANIFEST_SIG_BYTES + 1]).unwrap();
-    assert_eq!(cache.load_cached_manifest(&fs, &pubkey), Err(SyncError::TooLarge));
-
-    // Short signature fails signature verification.
-    card::write_whole(&fs, &cache.manifest_sig_path(), &[0u8; MANIFEST_SIG_BYTES - 1]).unwrap();
+    // Truncated bundle fails signature check; empty TSV fails InvalidManifest.
+    card::write_whole(&fs, &cache.manifest_bundle_path(), &[0u8; MANIFEST_SIG_BYTES - 1]).unwrap();
     assert_eq!(cache.load_cached_manifest(&fs, &pubkey), Err(SyncError::BadSignature));
-
-    // Missing signature treats cache pair as incomplete.
-    fs.remove_file(&cache.manifest_sig_path()).unwrap();
-    assert_eq!(cache.load_cached_manifest(&fs, &pubkey), Ok(None));
-
-    // Directory standing where manifest belongs reports InvalidManifest safely.
-    fs.remove_file(&cache.manifest_path()).unwrap();
-    fs.mkdir(&cache.manifest_path()).unwrap();
-    card::write_whole(&fs, &cache.manifest_sig_path(), &sig).unwrap();
+    card::write_whole(&fs, &cache.manifest_bundle_path(), &sig).unwrap();
     assert_eq!(cache.load_cached_manifest(&fs, &pubkey), Err(SyncError::InvalidManifest));
+
+    // Directory standing where bundle belongs reports InvalidManifest safely.
+    fs.remove_file(&cache.manifest_bundle_path()).unwrap();
+    fs.mkdir(&cache.manifest_bundle_path()).unwrap();
+    assert_eq!(cache.load_cached_manifest(&fs, &pubkey), Err(SyncError::InvalidManifest));
+    assert_eq!(cache.save_manifest(&fs, tsv.as_bytes(), &sig), Err(SyncError::Io(Failure::NotAFile)));
 }
 
 struct FailOnPartFs {
@@ -168,7 +161,7 @@ impl Fs for FailOnPartFs {
         self.inner.remove_dir(path)
     }
     fn rename(&self, from: &str, to: &str) -> io::Result<()> {
-        if self.fail_rename.load(Ordering::Relaxed) && to.ends_with(MANIFEST_FILE) {
+        if self.fail_rename.load(Ordering::Relaxed) && to.ends_with(MANIFEST_BUNDLE_FILE) {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
         self.inner.rename(from, to)
@@ -193,7 +186,7 @@ fn save_manifest_cleans_part_file_on_write_failure_and_rejects_bad_sizes() {
     // Rename failure deletes the leftover part file.
     let err = cache.save_manifest(&fs, tsv.as_bytes(), &sig).unwrap_err();
     assert_eq!(err, SyncError::Io(Failure::AccessDenied));
-    let part = card::part_path(&cache.manifest_path());
+    let part = card::part_path(&cache.manifest_bundle_path());
     assert!(fs.stat(&part).is_err(), "part file must be cleaned on failure");
 }
 
@@ -213,8 +206,7 @@ fn prunes_unknown_kcts_and_stale_parts_without_touching_others() {
     write("UPPER_OLD.KCT");
     write("gambatte.kct.part");
     write("snes9x.kct.kgb-part");
-    write(MANIFEST_FILE);
-    write(MANIFEST_SIG_FILE);
+    write(MANIFEST_BUNDLE_FILE);
     write("notes.txt");
     fs.mkdir(&format!("{}/subdir.kct", cache.root())).unwrap();
     fs.mkdir(&format!("{}/dir.part", cache.root())).unwrap();
@@ -224,8 +216,7 @@ fn prunes_unknown_kcts_and_stale_parts_without_touching_others() {
 
     // Known KCT, manifest, notes, and subdirectories stay intact.
     assert!(fs.stat(&format!("{}/gambatte.kct", cache.root())).is_ok());
-    assert!(fs.stat(&cache.manifest_path()).is_ok());
-    assert!(fs.stat(&cache.manifest_sig_path()).is_ok());
+    assert!(fs.stat(&cache.manifest_bundle_path()).is_ok());
     assert!(fs.stat(&format!("{}/notes.txt", cache.root())).is_ok());
     assert!(fs.stat(&format!("{}/subdir.kct", cache.root())).unwrap().is_folder);
     assert!(fs.stat(&format!("{}/dir.part", cache.root())).unwrap().is_folder);
@@ -247,8 +238,8 @@ fn recovers_aside_manifest_and_maps_sync_errors_to_failures() {
     cache.save_manifest(&fs, tsv.as_bytes(), &sig).unwrap();
 
     // Simulate a cut swap leaving the manifest set aside.
-    let aside = card::aside_path(&cache.manifest_path());
-    fs.rename(&cache.manifest_path(), &aside).unwrap();
+    let aside = card::aside_path(&cache.manifest_bundle_path());
+    fs.rename(&cache.manifest_bundle_path(), &aside).unwrap();
     let loaded = cache.load_cached_manifest(&fs, &pubkey).unwrap().unwrap();
     assert_eq!(loaded.signed_at, 1_700_000_050);
 
