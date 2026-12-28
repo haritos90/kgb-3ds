@@ -47,6 +47,7 @@ use self::details::Details;
 use self::extras::Extras;
 use self::games::Games;
 use self::homebrew::Homebrew;
+pub use self::homebrew::OutdatedApp;
 use self::icons::RowIcons;
 use self::known::state_of;
 use self::options::{Options, Target};
@@ -253,16 +254,16 @@ impl State {
             region,
         });
         self.has_published = true;
+        self.sync_homebrew(titles);
         // A failed reading waits until the tab shows.
         let is_due = titles.has_read() && self.games.has_installed(app);
         if is_due && !app.state.is_installing() && !self.games.has_failed() {
-            self.follow(app, titles);
+            self.games.follow(app, app.state.settings().store_region);
         }
     }
 
     fn follow(&mut self, app: &App, titles: &titles::State) {
-        self.homebrew.is_misread = titles.has_misread();
-        self.homebrew.follow(titles.apps().map(|apps| self.work.correct(apps)));
+        self.sync_homebrew(titles);
         if self.has_published {
             self.games.follow(app, app.state.settings().store_region);
         }

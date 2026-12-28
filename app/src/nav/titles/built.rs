@@ -82,9 +82,17 @@ impl State {
             self.follow_apps(&every, key);
         }
         self.judge(&mut every);
-        let outdated = (key.homebrew > 0).then(|| rows::outdated(&every));
+        let outdated = if is_nand_unread {
+            (key.homebrew > 0).then(|| rows::outdated(&every)).filter(|count| *count > 0)
+        } else {
+            self.apps.as_ref().map(|apps| {
+                (0..apps.len() as u16)
+                    .filter(|at| apps.app(*at).is_some_and(|app| app.standing == server::store::Standing::Update))
+                    .count()
+            })
+        };
         // A title that was not read may have an update.
-        self.outdated = outdated.filter(|count| *count > 0 || !is_nand_unread);
+        self.outdated = outdated;
         if self.built.is_some_and(|built| built.turn != key.turn) {
             self.forget();
         }

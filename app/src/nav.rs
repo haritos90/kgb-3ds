@@ -379,7 +379,7 @@ impl Nav {
             Tab::Files => self.files.input(frame, keys),
             Tab::Music => self.music.input(frame, keys),
             Tab::Homebrew | Tab::Store => self.store.input(frame, keys),
-            Tab::System => self.system.input(frame, keys),
+            Tab::System => self.system.input(frame, keys, self.store.homebrew_updates_count(&self.titles)),
         }
     }
 
@@ -406,6 +406,7 @@ impl Nav {
             Effect::FilesChanged => self.files.reload(),
             Effect::ShowFile(path) => self.show_file(app, &path),
             Effect::ShowInHomebrew(name) => self.show_in_homebrew(app, name),
+            Effect::ShowHomebrewUpdates => self.show_homebrew_updates(app),
             Effect::ShowInStore(id) => self.show_in_store(app, id),
             Effect::PlayAudio { folder, files, first } => self.play_audio(app, &folder, &files, first),
             Effect::Screenshot => return Flow::Screenshot,

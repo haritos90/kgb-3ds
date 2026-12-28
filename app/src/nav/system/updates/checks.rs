@@ -103,25 +103,27 @@ impl Known {
 pub(super) enum Act {
     Check,
     Download,
+    Open,
 }
 
 impl Act {
-    pub(super) fn on(app: &App, check: Check) -> Option<Act> {
+    pub(super) fn on(app: &App, check: Check, outdated: Option<usize>) -> Option<Act> {
         if app.homebrew.is_busy(check) {
             return None;
         }
-        let is_there = match Known::of(app, check, None) {
-            Known::Newer(_) => true,
-            Known::NotDownloaded(fault) => !is_gone(&fault),
-            _ => false,
-        };
-        Some(if is_there && app.can_update() { Act::Download } else { Act::Check })
+        match Known::of(app, check, outdated) {
+            Known::Outdated(..) => Some(Act::Open),
+            Known::Newer(_) if app.can_update() => Some(Act::Download),
+            Known::NotDownloaded(fault) if !is_gone(&fault) && app.can_update() => Some(Act::Download),
+            _ => Some(Act::Check),
+        }
     }
 
     pub(super) fn label(self) -> Label {
         match self {
             Act::Check => Label::ControlCheck,
             Act::Download => Label::ControlDownload,
+            Act::Open => Label::ControlOpen,
         }
     }
 }

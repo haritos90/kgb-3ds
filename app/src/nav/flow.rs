@@ -71,6 +71,8 @@ pub(super) enum Effect {
     ShowFile(String),
     /// Open Homebrew on this app of its table.
     ShowInHomebrew(String),
+    /// Open Homebrew filtered to Updates.
+    ShowHomebrewUpdates,
     /// Open Store on this game of its table.
     ShowInStore(u64),
     /// Queue playable siblings from Files and open Music Now Playing.

@@ -188,3 +188,51 @@ fn an_earlier_launchs_check_of_kgb_says_when_and_no_more() {
         assert_eq!(fact(&readings(&mut bench), "Checked").value, moment, "the top screen has it whole");
     }
 }
+
+#[test]
+fn homebrew_updates_list_on_top_and_open_homebrew_updates_on_a() {
+    let apps = [
+        row("Alpha", "v2.0.0", &format!("{HOMEBREW_ID:X}"), "%3DSX%/Alpha.3dsx"),
+        row("Beta", "v3.1.0", &format!("{:X}", HOMEBREW_ID + 1), ""),
+    ];
+    let table = apps.concat();
+    let mut bench = page("rows-homebrew-open", full_site(server::VERSION, &table));
+    bench.app.sd.mkdirs("/3ds").unwrap();
+    bench.app.sd.write_all("/3ds/Alpha.3dsx", b"3DSX").unwrap();
+    bench.read_titles(&[
+        Installed { id: HOMEBREW_ID, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" },
+        Installed { id: HOMEBREW_ID + 1, media: Media::Sd, version: 0x0800, product: "CTR-P-CTAP" },
+    ]);
+    bench.press(Button::Down);
+    assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"));
+    bench.press(Button::A);
+    assert!(homebrew_counted(&mut bench, 2).starts_with("2 updates · "));
+    assert_eq!(a_hint(&mut bench).as_deref(), Some("Open"));
+    assert_eq!(menu(&mut bench).header, Some(Command::new(Button::X, "Check all")));
+    let row = menu(&mut bench).rows.rows.into_iter().find(|row| row.name == "Homebrew").unwrap();
+    assert_eq!(row.opens, Opens::Page);
+    let top = readings(&mut bench);
+    assert_eq!(fact(&top, "Alpha").value, "1.0.0 → 2.0.0");
+    assert_eq!(fact(&top, "Beta").value, "2.0.0 → 3.1.0");
+    bench.press(Button::A);
+    assert_eq!(bench.nav.tab, Tab::Homebrew);
+    let Top::Store(shown) = bench.screens().0.body else { panic!("not Homebrew") };
+    assert_eq!((shown.filter, shown.rows.total), (ui::model::StoreFilter::Updates, 2));
+}
+
+#[test]
+fn more_than_nine_outdated_homebrew_apps_cap_with_and_more() {
+    let rows_text: String =
+        (0..11).map(|i| row(&format!("App {i:02}"), "v2.0.0", &format!("{:X}", HOMEBREW_ID + i as u64), "")).collect();
+    let mut bench = page("rows-homebrew-many", full_site(server::VERSION, &rows_text));
+    let titles: Vec<Installed> = (0..11)
+        .map(|i| Installed { id: HOMEBREW_ID + i as u64, media: Media::Sd, version: 0x0400, product: "CTR-P-CTAP" })
+        .collect();
+    bench.read_titles(&titles);
+    bench.press(Button::Down);
+    bench.press(Button::A);
+    assert!(homebrew_counted(&mut bench, 11).starts_with("11 updates · "));
+    let top = readings(&mut bench);
+    assert_eq!(top.len(), ui::screens::FACT_ROWS);
+    assert_eq!(top.last().unwrap().label, "… and 3 more");
+}

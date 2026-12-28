@@ -11,13 +11,22 @@ use server::store::{Counts, Filter, Section, Sort, Standing};
 use server::titles::found::{Installed, Source};
 use server::titles::homebrew;
 use server::titles::ready::Readiness;
+use ui::model::StoreSection;
 use ui::screens::STORE_LIST_ROWS;
 
 use super::orders::{Told, Wanted};
 use super::search::Before;
-use super::{Chosen, Page};
-use crate::nav::RowCursor;
+use super::{Chosen, Page, State};
 use crate::nav::titles::release::{in_full, latest};
+use crate::nav::{RowCursor, titles};
+
+/// One outdated homebrew app, for System > Updates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutdatedApp {
+    pub name: String,
+    pub installed: String,
+    pub latest: String,
+}
 
 /// The apps shown, and what chose them.
 pub struct Homebrew {
@@ -183,6 +192,15 @@ impl Homebrew {
         (self.built, self.selected) = (None, Some(name));
     }
 
+    /// Shows the Updates filter, clearing search and category.
+    pub fn show_updates(&mut self) {
+        self.chosen.filter = Filter::Updates;
+        self.chosen.search.clear();
+        self.category = None;
+        self.go_to_top();
+        self.built = None;
+    }
+
     /// Forgets the selected app, as for a new search.
     pub fn go_to_top(&mut self) {
         (self.chosen.cursor, self.selected) = (RowCursor::default(), None);
@@ -220,6 +238,20 @@ impl Homebrew {
         self.every().filter(|app| app.standing == Standing::Update)
     }
 
+    /// Outdated apps sorted by name, for System > Updates.
+    pub fn outdated_apps(&self) -> Vec<OutdatedApp> {
+        let mut apps: Vec<OutdatedApp> = self
+            .updates()
+            .map(|app| OutdatedApp {
+                name: app.release.name.clone(),
+                installed: app.found.and_then(|found| found.version.as_deref()).map_or_default(in_full),
+                latest: latest(app.release).unwrap_or_default(),
+            })
+            .collect();
+        apps.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        apps
+    }
+
     pub fn narrowed(&self) -> &Narrowed {
         &self.narrowed
     }
@@ -246,5 +278,47 @@ impl Homebrew {
         let names: usize = categories.iter().map(|(name, _)| name.capacity()).sum();
         let apps = self.built.as_ref().map_or_default(|(apps, _)| apps.bytes());
         apps + shown.capacity() * size_of::<u16>() + categories.capacity() * size_of::<(String, usize)>() + names
+    }
+}
+
+impl State {
+    /// Syncs Homebrew's list from loaded titles with no I/O.
+    pub fn sync_homebrew(&mut self, titles: &titles::State) {
+        self.homebrew.is_misread = titles.has_misread();
+        self.homebrew.follow(titles.apps().map(|apps| self.work.correct(apps)));
+    }
+
+    /// Outdated homebrew count matching the Homebrew tab's Updates filter.
+    pub fn homebrew_updates_count(&self, titles: &titles::State) -> Option<usize> {
+        if !titles.is_table_ready() {
+            return None;
+        }
+        if titles.is_nand_unread() {
+            return titles.outdated_homebrew();
+        }
+        if self.homebrew.has_table().is_some() {
+            Some(self.homebrew.updates().count())
+        } else {
+            titles.outdated_homebrew()
+        }
+    }
+
+    /// Outdated homebrew apps matching the Homebrew tab's Updates filter.
+    pub fn homebrew_outdated(&self, titles: &titles::State) -> Vec<OutdatedApp> {
+        if !titles.is_table_ready() {
+            return Vec::new();
+        }
+        if titles.is_nand_unread() {
+            return titles.outdated_sd_apps();
+        }
+        self.homebrew.outdated_apps()
+    }
+
+    /// Opens Homebrew on Universal-DB filtered to Updates.
+    pub fn show_homebrew_updates(&mut self) {
+        self.enter(StoreSection::Homebrew);
+        self.show_at(0);
+        self.homebrew.show_updates();
+        (self.page, self.opened) = (Page::Panel, None);
     }
 }

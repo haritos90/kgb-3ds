@@ -148,7 +148,8 @@ impl State {
             }
             Known::NotDownloaded(label) | Known::Failed(label) => (cause(label), Tone::Warn),
         };
-        menu_row(name, value, tone, Opens::Nothing)
+        let opens = if known == Known::Outdated { Opens::Page } else { Opens::Nothing };
+        menu_row(name, value, tone, opens)
     }
 
     /// What A does on the first row.
@@ -349,6 +350,29 @@ fn failed_offline() -> JobDetail {
     ended(Kind::Check, &fill(Label::JobCheckApp, &[]), 1.0, (&text(Label::JobFailed), Tone::Warn), &words)
 }
 
+fn outdated_homebrew_top(apps: &[(&str, &str)], more: usize) -> TopScreen {
+    let at = CURRENT.moment();
+    let mut rows = vec![fact(Label::FactHomebrew, fill(Label::ValueCheckedAt, &[&at]), Tone::Plain)];
+    for (name, change) in apps {
+        rows.push(Fact { label: own(name), value: own(change), tone: Tone::Good, mark: None });
+    }
+    if more > 0 {
+        rows.push(Fact {
+            label: fill(Label::HomeAndMore, &[&more.to_string()]),
+            value: String::new(),
+            tone: Tone::Muted,
+            mark: None,
+        });
+    }
+    let body = Top::Readings(Readings { title: text(Label::HeadUpdates), rows });
+    let hints = vec![
+        Hint::new(vec![Key::A], text(Label::ControlOpen)),
+        Hint::new(vec![Key::X], text(Label::ControlCheckAll)),
+        Hint::new(vec![Key::B], text(Label::ControlBack)),
+    ];
+    TopScreen { hints, ..top(body, &[]) }
+}
+
 pub fn tops() -> Vec<(&'static str, TopScreen)> {
     let (at_start, from_row) = (ask(false), ask(true));
     let open = || TopScreen { hints: vec![Hint::new(vec![Key::A], text(Label::ControlOpen))], ..system_top() };
@@ -373,6 +397,20 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("updates-games-off", games_top("Off", last)),
         ("updates-games-never", games_top("On", text(Label::SettingNever))),
     ];
+    let three =
+        [("Anvil Backup", "2.3.0 → 2.4.1"), ("Gearbox Saves", "1.8.0 → 2.0.0"), ("Moth Radio", "0.8.2 → 0.9.0")];
+    let eight = [
+        ("Anvil Backup", "2.3.0 → 2.4.1"),
+        ("Compass", "1.0.0 → 1.1.0"),
+        ("Ember Player", "5.0.0 → 5.0.2"),
+        ("Gearbox Saves", "1.8.0 → 2.0.0"),
+        ("Harbor Sync", "3.0.0 → 3.1.2"),
+        ("Lantern Note", "0.9.0 → 1.0.0"),
+        ("Moth Radio", "0.8.2 → 0.9.0"),
+        ("Paper Comet", "1.1.0 → 1.1.3"),
+    ];
+    all.push(("updates-homebrew-outdated", outdated_homebrew_top(&three, 0)));
+    all.push(("updates-homebrew-outdated-many", outdated_homebrew_top(&eight, 4)));
     all.extend(STATES.iter().map(|(name, state, _)| (*name, page_top(*state))));
     all
 }
@@ -398,6 +436,9 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("updates-games-off", page_bottom(CURRENT, Label::ValueDownload, [true, false], 5, None)),
         ("updates-games-never", page_bottom(NEVER, Label::ValueDownload, BOTH, 5, None)),
     ];
+    let outdated = State { list: Known::Outdated, ..CURRENT };
+    all.push(("updates-homebrew-outdated", page_bottom(outdated, Label::ValueDownload, BOTH, 1, None)));
+    all.push(("updates-homebrew-outdated-many", page_bottom(outdated, Label::ValueDownload, BOTH, 1, None)));
     all.extend(STATES.iter().map(|(name, state, choice)| (*name, page_bottom(*state, *choice, BOTH, 0, None))));
     all
 }

@@ -207,11 +207,16 @@ impl State {
         }
     }
 
+    /// Whether the Updates page is open.
+    pub fn is_updates(&self) -> bool {
+        self.page == Page::Updates
+    }
+
     /// Hands the input to the page on screen.
-    pub fn input(&mut self, frame: &Frame, keys: &Keys) -> Effect {
+    pub fn input(&mut self, frame: &Frame, keys: &Keys, outdated_homebrew: Option<usize>) -> Effect {
         match self.page {
             Page::Menu => self.menu_input(frame, keys),
-            Page::Updates => match self.updates.input(frame, keys, self.defaults) {
+            Page::Updates => match self.updates.input(frame, keys, self.defaults, outdated_homebrew) {
                 updates::Outcome::Stay => Effect::None,
                 updates::Outcome::Close => {
                     self.page = Page::Menu;
@@ -259,10 +264,10 @@ impl State {
         None
     }
 
-    pub fn controls(&self, frame: &Frame) -> Vec<Control> {
+    pub fn controls(&self, frame: &Frame, outdated_homebrew: Option<usize>) -> Vec<Control> {
         match self.page {
             Page::Menu => self.menu_controls(frame),
-            Page::Updates => self.updates.controls(frame),
+            Page::Updates => self.updates.controls(frame, outdated_homebrew),
             Page::Settings => self.setting_controls(frame),
             Page::Log => log::CONTROLS.to_vec(),
             Page::Debug => self.debug_controls(),
@@ -273,10 +278,16 @@ impl State {
         }
     }
 
-    pub fn top(&self, frame: &Frame, meter: &Meter) -> Top {
+    pub fn top(
+        &self,
+        frame: &Frame,
+        meter: &Meter,
+        outdated_homebrew: Option<usize>,
+        outdated_apps: impl FnOnce() -> Vec<crate::nav::store::OutdatedApp>,
+    ) -> Top {
         match self.page {
             Page::Menu | Page::Tickets | Page::Mods => Self::menu_top(frame, meter),
-            Page::Updates => self.updates.top(frame, self.defaults),
+            Page::Updates => self.updates.top(frame, self.defaults, outdated_homebrew, outdated_apps),
             Page::Settings => self.setting_top(frame),
             Page::Log => self.log_top(frame),
             Page::Debug => debug::top(frame),

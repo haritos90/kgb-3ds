@@ -18,6 +18,11 @@ impl Nav {
         self.store.show_homebrew(name);
     }
 
+    pub(super) fn show_homebrew_updates(&mut self, app: &mut App) {
+        self.enter(Tab::Homebrew, app);
+        self.store.show_homebrew_updates();
+    }
+
     pub(super) fn show_in_store(&mut self, app: &mut App, id: u64) {
         self.enter(Tab::Store, app);
         self.store.show_game(id);

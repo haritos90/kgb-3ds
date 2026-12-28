@@ -220,10 +220,47 @@ impl State {
         self.homebrew.reload();
     }
 
+    /// Whether the kept table matches the latest scan without errors.
+    pub fn is_table_ready(&self) -> bool {
+        self.homebrew.listed_table == self.homebrew.table_turn && !self.has_misread()
+    }
+
+    /// Whether NAND titles have not been read yet.
+    pub fn is_nand_unread(&self) -> bool {
+        self.is_nand_unread
+    }
+
     /// Outdated homebrew, once counted against the newest readable table.
     pub fn outdated_homebrew(&self) -> Option<usize> {
-        let is_counted = self.homebrew.listed_table == self.homebrew.table_turn && !self.has_misread();
-        self.outdated.filter(|_| is_counted)
+        self.outdated.filter(|_| self.is_table_ready())
+    }
+
+    /// Outdated SD apps when NAND titles are unread.
+    pub fn outdated_sd_apps(&self) -> Vec<crate::nav::store::OutdatedApp> {
+        let mut found: Vec<crate::nav::store::OutdatedApp> = Vec::new();
+        for row in &self.every {
+            let (news, version) = match row {
+                Row::Title { family, news } => {
+                    (news, server::titles::title_type::told_version(family, self.release(news)).map(|v| v.to_string()))
+                }
+                Row::File { news, .. } => (news, None),
+                Row::Firm { firm, news } => (news, firm.version().map(|v| v.to_string())),
+                Row::Rom { .. } | Row::Section { .. } => continue,
+            };
+            let Some(release) =
+                self.release(news).filter(|_| news.standing == server::homebrew::standing::Standing::Outdated)
+            else {
+                continue;
+            };
+            if found.iter().any(|seen| seen.name == release.name) {
+                continue;
+            }
+            let installed = self.recorded(row).version.map(super::release::in_full).or(version).unwrap_or_default();
+            let latest = super::release::latest(release).unwrap_or_default();
+            found.push(crate::nav::store::OutdatedApp { name: release.name.clone(), installed, latest });
+        }
+        found.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        found
     }
 
     /// The kept table's apps; unmarked until titles are listed.
