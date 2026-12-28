@@ -62,7 +62,11 @@ impl CoreUpdatePlan {
     pub fn build(installed: &[InstalledWrapper], manifest: &Manifest, is_new_3ds: bool) -> CoreUpdatePlan {
         let mut order: Vec<usize> = (0..installed.len()).collect();
         order.sort_unstable_by(|left, right| {
-            installed[*left].title_id.cmp(&installed[*right].title_id).then_with(|| left.cmp(right))
+            installed[*left]
+                .title_id
+                .cmp(&installed[*right].title_id)
+                .then_with(|| installed[*right].core_ver.cmp(&installed[*left].core_ver))
+                .then_with(|| left.cmp(right))
         });
 
         let mut batches: Vec<CoreUpdateBatch> = Vec::new();

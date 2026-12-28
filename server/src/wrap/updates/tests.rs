@@ -129,6 +129,29 @@ fn skips_duplicate_title_ids_across_same_and_mixed_cores() {
     assert_eq!(plan.batches[1].games[0].short_name, "First Copy");
 }
 
+#[test]
+fn deduplicates_title_ids_preferring_highest_core_ver_to_prevent_downgrades() {
+    let manifest = manifest_with(300_000, &[0x11; 32], 400_000, &[0x44; 32]);
+    let id_current = 0x0004_0000_0F15_0000;
+    let id_newer = 0x0004_0000_0F16_0000;
+    let id_upgrade = 0x0004_0000_0F17_0000;
+    let installed = vec![
+        wrapper(id_current, "gambatte", 1, "Stale Before Current"),
+        wrapper(id_current, "gambatte", 3, "Current Copy"),
+        wrapper(id_newer, "gambatte", 1, "Stale Before Newer"),
+        wrapper(id_newer, "gambatte", 5, "Newer Copy"),
+        wrapper(id_upgrade, "gambatte", 1, "Older Duplicate"),
+        wrapper(id_upgrade, "gambatte", 2, "Higher Duplicate"),
+    ];
+
+    let plan = CoreUpdatePlan::build(&installed, &manifest, true);
+    assert_eq!(plan.batches.len(), 1);
+    assert_eq!(plan.batches[0].games.len(), 1);
+    assert_eq!(plan.batches[0].games[0].title_id, id_upgrade);
+    assert_eq!(plan.batches[0].games[0].core_ver, 2);
+    assert_eq!(plan.batches[0].games[0].short_name, "Higher Duplicate");
+}
+
 struct CountingRead {
     bytes: Vec<u8>,
     reported_size: u64,
