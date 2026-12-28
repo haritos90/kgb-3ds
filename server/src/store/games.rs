@@ -77,6 +77,7 @@ impl View {
         Query {
             kinds: self.kind.map_or_else(|| KINDS.to_vec(), |kind| vec![kind]),
             platforms: Vec::new(),
+            needs_new_3ds: None,
             genre: self.genre,
             regions: Vec::new(),
             is_one_per_game: self.is_one_per_game,

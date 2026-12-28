@@ -15,6 +15,7 @@ mod lookups;
 mod memory;
 mod narrowing;
 mod regions;
+mod types;
 
 /// An empty card with the app's folder.
 pub(crate) fn card(name: &str) -> (HostFs, PathBuf) {

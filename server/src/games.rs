@@ -2,6 +2,7 @@
 
 pub mod check;
 mod facts;
+mod game_type;
 mod index;
 mod lookup;
 mod making;
@@ -21,6 +22,7 @@ use crate::time;
 #[cfg(test)]
 pub(crate) use self::facts::tests::{known, table as known_table};
 pub use self::facts::{Fact, Facts};
+pub use self::game_type::GameType;
 pub use self::index::{Catalogue, LOAD_MAX_BYTES, Loaded, find, glance};
 pub use self::lookup::lookup;
 pub use self::making::{TABLE_MAX_BYTES, build, build_scratch_bytes};
@@ -54,6 +56,8 @@ pub struct Query {
     pub kinds: Vec<Listed>,
     /// The platforms kept; none keeps every row.
     pub platforms: Vec<Platform>,
+    /// New 3DS games alone or others; none keeps both.
+    pub needs_new_3ds: Option<bool>,
     pub genre: Option<Genre>,
     /// Region codes from `region::CODES`; none keeps every row.
     pub regions: Vec<&'static str>,
@@ -149,6 +153,10 @@ pub struct Game {
 impl Game {
     pub fn year(&self) -> Option<i64> {
         self.released.map(time::year)
+    }
+
+    pub fn needs_new_3ds(&self) -> bool {
+        game_type::needs_new_3ds(&self.product)
     }
 
     /// Alike for a game's regional copies, such as `CTR-P-AMK`.
