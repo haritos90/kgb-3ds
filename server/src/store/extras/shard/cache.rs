@@ -123,11 +123,18 @@ fn parse_manifest_row(idx: usize, line: &str) -> Result<ShardManifestRow, Extras
     Ok(ShardManifestRow { raw_bytes, z_bytes, keys, texts, sha256 })
 }
 
+#[derive(Clone, Debug)]
+struct CachedShard {
+    bucket: u8,
+    sha256: Option<[u8; 32]>,
+    shard: Shard,
+}
+
 /// Bounded LRU cache holding at most `MAX_KEPT` inflated shards.
 #[derive(Clone, Debug)]
 pub struct ShardCache {
     max_kept: usize,
-    entries: Vec<(u8, Shard)>,
+    entries: Vec<CachedShard>,
 }
 
 impl Default for ShardCache {
@@ -149,21 +156,55 @@ impl ShardCache {
 
     /// Looks up a cached shard and marks it most-recent.
     pub fn lookup(&mut self, platform: &str, bucket: u8) -> Option<&Shard> {
-        let pos = self.entries.iter().position(|(bkt, shard)| *bkt == bucket && shard.platform() == platform)?;
+        let pos = self.entries.iter().position(|entry| entry.bucket == bucket && entry.shard.platform() == platform)?;
         let entry = self.entries.remove(pos);
         self.entries.push(entry);
-        self.entries.last().map(|(_, shard)| shard)
+        self.entries.last().map(|entry| &entry.shard)
+    }
+
+    /// Looks up a verified shard matching `expected_sha256` as MRU.
+    pub fn lookup_verified(&mut self, platform: &str, bucket: u8, expected_sha256: &[u8; 32]) -> Option<&Shard> {
+        let pos = self.entries.iter().position(|entry| entry.bucket == bucket && entry.shard.platform() == platform)?;
+        if self.entries[pos].sha256 != Some(*expected_sha256) {
+            self.entries.remove(pos);
+            return None;
+        }
+        let entry = self.entries.remove(pos);
+        self.entries.push(entry);
+        self.entries.last().map(|entry| &entry.shard)
     }
 
     /// Inserts or refreshes a shard keyed by `(shard.platform(), bucket)`.
     pub fn insert(&mut self, bucket: u8, shard: Shard) {
+        self.insert_inner(bucket, None, shard);
+    }
+
+    /// Inserts or refreshes a shard pinned to its verified `sha256`.
+    pub fn insert_verified(&mut self, bucket: u8, sha256: [u8; 32], shard: Shard) {
+        self.insert_inner(bucket, Some(sha256), shard);
+    }
+
+    /// Removes `(platform, bucket)` if cached.
+    pub fn remove(&mut self, platform: &str, bucket: u8) -> bool {
+        let Some(pos) =
+            self.entries.iter().position(|entry| entry.bucket == bucket && entry.shard.platform() == platform)
+        else {
+            return false;
+        };
+        self.entries.remove(pos);
+        true
+    }
+
+    fn insert_inner(&mut self, bucket: u8, sha256: Option<[u8; 32]>, shard: Shard) {
         let platform = shard.platform();
-        if let Some(pos) = self.entries.iter().position(|(bkt, kept)| *bkt == bucket && kept.platform() == platform) {
+        if let Some(pos) =
+            self.entries.iter().position(|entry| entry.bucket == bucket && entry.shard.platform() == platform)
+        {
             self.entries.remove(pos);
         } else if self.entries.len() >= self.max_kept {
             self.entries.remove(0);
         }
-        self.entries.push((bucket, shard));
+        self.entries.push(CachedShard { bucket, sha256, shard });
     }
 
     /// Drops all cached shards and releases their memory.
@@ -184,6 +225,6 @@ impl ShardCache {
 
     /// Total inflated payload bytes currently held in memory.
     pub fn ram_bytes(&self) -> usize {
-        self.entries.iter().map(|(_, shard)| shard.raw_bytes()).sum()
+        self.entries.iter().map(|entry| entry.shard.raw_bytes()).sum()
     }
 }

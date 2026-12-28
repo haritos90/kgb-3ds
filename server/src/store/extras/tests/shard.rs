@@ -275,3 +275,44 @@ fn shard_rejects_trailing_zlib_bytes_hidden_controls_and_oversized_manifest() {
     let oversized_manifest = vec![b'x'; MAX_MANIFEST_BYTES + 1];
     assert_eq!(ShardManifest::parse_verified(&oversized_manifest, &[0u8; 32]), Err(ExtrasError::TooLarge));
 }
+
+#[test]
+fn shard_cache_verifies_sha256_promotes_lru_and_evicts_mismatches() {
+    let mut cache = ShardCache::new();
+    let make = |idx: u8| {
+        let raw = format!("kgb-desc\t1\t3ds\nI\t00040000000000{idx:02X}\t0\t\t\t\nT\t0\t3dsdb\ten\tItem {idx}\n");
+        let packed = pack_zlib(&raw);
+        let digest: [u8; 32] = Sha256::digest(&packed).into();
+        (digest, Shard::from_zlib(&packed).unwrap())
+    };
+
+    let (d0, s0) = make(0);
+    let (d1, s1) = make(1);
+    let (d2, s2) = make(2);
+    let (d3, s3) = make(3);
+    let (d4, s4) = make(4);
+
+    // Unverified insert never satisfies lookup_verified and is evicted.
+    cache.insert(0, s0.clone());
+    assert!(cache.lookup_verified("3ds", 0, &d0).is_none());
+    assert!(cache.is_empty());
+
+    cache.insert_verified(0, d0, s0);
+    cache.insert_verified(1, d1, s1);
+    cache.insert_verified(2, d2, s2);
+    cache.insert_verified(3, d3, s3);
+
+    // Touching bucket 0 promotes it ahead of bucket 1.
+    assert!(cache.lookup_verified("3ds", 0, &d0).is_some());
+    cache.insert_verified(4, d4, s4);
+    assert!(cache.lookup_verified("3ds", 1, &d1).is_none());
+    assert!(cache.lookup_verified("3ds", 0, &d0).is_some());
+
+    // Wrong digest evicts the stale RAM entry immediately.
+    let mut wrong = d0;
+    wrong[0] ^= 0xFF;
+    assert!(cache.lookup_verified("3ds", 0, &wrong).is_none());
+    assert!(cache.lookup("3ds", 0).is_none());
+    assert!(cache.remove("3ds", 4));
+    assert!(!cache.remove("3ds", 4));
+}

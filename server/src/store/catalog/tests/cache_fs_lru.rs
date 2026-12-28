@@ -131,3 +131,76 @@ fn lru_enforces_budget_across_touch_corrupt_index_and_write_failures() {
     fs_d.seed_file(&cache_d.shard_lru_path(), junk.as_bytes());
     assert_eq!(cache_d.tracked_shard_bytes(&fs_d).unwrap(), disk_shard_bytes(&fs_d));
 }
+
+#[test]
+fn cloned_cache_never_cross_matches_stale_ram_and_preserves_lru_hits() {
+    let fs = MockFs::new();
+    let cache_a = StoreCacheFs::new("/3ds/kgb/store").unwrap();
+    let cache_b = cache_a.clone();
+    let mut ram_a = ShardCache::new();
+    let mut ram_b = ShardCache::new();
+
+    // Equal raw_bytes, keys, and texts across two distinct digests.
+    let v1 = shard_with_text("3ds", "0004000000010000", "Version ONE!");
+    let v2 = shard_with_text("3ds", "0004000000010000", "Version TWO!");
+    cache_a.put_shard(&fs, &mut ram_a, "3ds", 0x48, &v1).unwrap();
+    cache_b.put_shard(&fs, &mut ram_b, "3ds", 0x48, &v2).unwrap();
+
+    // Cloned cache_a with stale ram_a must reload v2 from SD.
+    let loaded = cache_a.load_shard(&fs, &mut ram_a, "3ds", 0x48, &sha256(&v2)).unwrap().unwrap();
+    assert_eq!(loaded.lookup("0004000000010000").unwrap().description.unwrap().text, "Version TWO!");
+
+    // Single-cache LRU promotion survives 5th insert with zero SD reads.
+    let mut ram_lru = ShardCache::new();
+    let mut digests = Vec::new();
+    for idx in 1..=5u8 {
+        let bytes = shard_with_text("3ds", &format!("00040000000000{idx:02X}"), &format!("Shard {idx}"));
+        digests.push(sha256(&bytes));
+        if idx <= 4 {
+            cache_a.put_shard(&fs, &mut ram_lru, "3ds", idx, &bytes).unwrap();
+        }
+    }
+    // Promote bucket 1 to MRU; 5th insert evicts bucket 2.
+    assert!(cache_a.load_shard(&fs, &mut ram_lru, "3ds", 1, &digests[0]).unwrap().is_some());
+    let fifth = shard_with_text("3ds", "0004000000000005", "Shard 5");
+    cache_a.put_shard(&fs, &mut ram_lru, "3ds", 5, &fifth).unwrap();
+    fs.reset_counts();
+    let mru_hit = cache_a.load_shard(&fs, &mut ram_lru, "3ds", 1, &digests[0]).unwrap().unwrap();
+    assert_eq!(mru_hit.lookup("0004000000000001").unwrap().description.unwrap().text, "Shard 1");
+    assert_eq!(fs.read_count(), 0, "MRU shard forced unnecessary SD read");
+}
+
+#[test]
+fn lru_cleans_tiny_corrupt_shards_and_removes_aside_on_invalidation() {
+    // Tiny/zero-byte `.z` files are removed once without rescan loops.
+    let fs_a = MockFs::new();
+    let cache = StoreCacheFs::new("/3ds/kgb/store").unwrap();
+    let good = padded_shard("3ds", 0x01, 200);
+    let mut ram = ShardCache::new();
+    cache.put_shard(&fs_a, &mut ram, "3ds", 0x01, &good).unwrap();
+    fs_a.seed_file(&cache.shard_path("3ds", "02").unwrap(), b"");
+    fs_a.seed_file(&cache.shard_path("3ds", "03").unwrap(), b"12345");
+    fs_a.seed_file(&cache.shard_lru_path(), b"corrupt\n");
+
+    assert_eq!(cache.tracked_shard_bytes(&fs_a).unwrap(), good.len());
+    assert!(!fs_a.exists(&cache.shard_path("3ds", "02").unwrap()));
+    assert!(!fs_a.exists(&cache.shard_path("3ds", "03").unwrap()));
+    // Second read must succeed without rewriting lru.tsv.
+    fs_a.fail_writes_ending(Some("lru.tsv.kgb-part"), false);
+    assert_eq!(cache.tracked_shard_bytes(&fs_a).unwrap(), good.len());
+    fs_a.fail_writes_ending(None, false);
+
+    // Failed save_lru removes both lru.tsv and its `.kgb-old` aside.
+    let fs_b = MockFs::new();
+    let mut ram_b = ShardCache::new();
+    let s1 = padded_shard("3ds", 0x01, 200);
+    let s1_big = padded_shard("3ds", 0x01, 350);
+    cache.put_shard(&fs_b, &mut ram_b, "3ds", 0x01, &s1).unwrap();
+    let aside = crate::card::aside_path(&cache.shard_lru_path());
+    fs_b.seed_file(&aside, b"3ds\t01\t999\n");
+    fs_b.fail_writes_ending(Some("lru.tsv.kgb-part"), false);
+    assert!(cache.put_shard(&fs_b, &mut ram_b, "3ds", 0x01, &s1_big).is_err());
+    fs_b.fail_writes_ending(None, false);
+    assert!(!fs_b.exists(&aside), "stale lru aside file survived invalidation");
+    assert_eq!(cache.tracked_shard_bytes(&fs_b).unwrap(), s1_big.len());
+}

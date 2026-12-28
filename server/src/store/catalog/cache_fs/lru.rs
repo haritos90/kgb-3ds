@@ -7,12 +7,13 @@ use sha2::{Digest, Sha256};
 use super::super::super::extras::shard::{MAX_SHARD_COMPRESSED_BYTES, Shard, ShardCache, ShardManifest};
 use super::super::super::extras::{parse_canon_u32, sha256_matches};
 use super::{StoreCacheFs, is_valid_platform_key, parse_bucket_hex, read_bounded, remove_if_exists, write_atomic};
-use crate::card::{self, FOLDER_ENTRIES_MAX};
+use crate::card::FOLDER_ENTRIES_MAX;
 use crate::failure::Failure;
 use crate::platform::Fs;
 
 const MAX_LRU_INDEX_BYTES: usize = 65_536;
 const MAX_LRU_ENTRIES: usize = 1_024;
+const MIN_ZLIB_BYTES: usize = 6;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct LruEntry {
@@ -44,7 +45,7 @@ pub(super) fn store_verified_shard(
     if evict_other_entries(cache, fs, &mut entries, platform, bucket, raw_zlib_bytes.len())?
         && let Err(err) = save_lru(cache, fs, &entries)
     {
-        card::discard(fs, &cache.shard_lru_path());
+        discard_kept(fs, &cache.shard_lru_path());
         return Err(err);
     }
     write_atomic(fs, &target, raw_zlib_bytes)?;
@@ -52,15 +53,14 @@ pub(super) fn store_verified_shard(
     entries.push(LruEntry { platform: platform.into(), bucket, bytes: raw_zlib_bytes.len() });
     if let Err(err) = save_lru(cache, fs, &entries) {
         if had_existing {
-            card::discard(fs, &cache.shard_lru_path());
+            discard_kept(fs, &cache.shard_lru_path());
         } else {
-            card::discard(fs, &target);
+            discard_kept(fs, &target);
         }
         return Err(err);
     }
     let digest: [u8; 32] = Sha256::digest(raw_zlib_bytes).into();
-    cache.record_ram_digest(platform, bucket, digest, &shard);
-    shard_cache.insert(bucket, shard);
+    shard_cache.insert_verified(bucket, digest, shard);
     Ok(())
 }
 
@@ -75,20 +75,18 @@ pub(super) fn load_verified_shard<'a>(
     expected_sha256: &[u8; 32],
 ) -> io::Result<Option<&'a Shard>> {
     let path = cache.shard_bucket_path(platform, bucket).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let ram_ok = shard_cache.lookup(platform, bucket).is_some_and(|shard| {
-        let digest_ok = cache.matches_ram_digest(platform, bucket, expected_sha256, shard);
-        let row_ok = manifest.is_none_or(|man| {
+    let ram_ok = shard_cache.lookup_verified(platform, bucket, expected_sha256).is_some_and(|shard| {
+        manifest.is_none_or(|man| {
             let row = man.entry(bucket);
             shard.raw_bytes() == row.raw_bytes as usize
                 && shard.key_count() == row.keys as usize
                 && shard.text_count() == row.texts as usize
-        });
-        digest_ok && row_ok
+        })
     });
     if ram_ok {
-        return Ok(shard_cache.lookup(platform, bucket));
+        return Ok(shard_cache.lookup_verified(platform, bucket, expected_sha256));
     }
-    cache.forget_ram_digest(platform, bucket);
+    shard_cache.remove(platform, bucket);
     let bytes = match read_bounded(fs, &path, MAX_SHARD_COMPRESSED_BYTES) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return Ok(None),
@@ -107,9 +105,8 @@ pub(super) fn load_verified_shard<'a>(
         return Ok(None);
     }
     touch_lru(cache, fs, platform, bucket, bytes.len())?;
-    cache.record_ram_digest(platform, bucket, *expected_sha256, &shard);
-    shard_cache.insert(bucket, shard);
-    Ok(shard_cache.lookup(platform, bucket))
+    shard_cache.insert_verified(bucket, *expected_sha256, shard);
+    Ok(shard_cache.lookup_verified(platform, bucket, expected_sha256))
 }
 
 #[inline(never)]
@@ -162,7 +159,6 @@ fn evict_other_entries(
         let victim = entries.remove(pos);
         other_bytes = other_bytes.saturating_sub(victim.bytes);
         other_count -= 1;
-        cache.forget_ram_digest(&victim.platform, victim.bucket);
         if let Some(path) = cache.shard_bucket_path(&victim.platform, victim.bucket) {
             remove_if_exists(fs, &path)?;
         }
@@ -178,7 +174,6 @@ fn evict_to_budget(cache: &StoreCacheFs, fs: &dyn Fs, entries: &mut Vec<LruEntry
     while (total > cache.shard_budget() || entries.len() > MAX_LRU_ENTRIES) && !entries.is_empty() {
         let victim = entries.remove(0);
         total = total.saturating_sub(victim.bytes);
-        cache.forget_ram_digest(&victim.platform, victim.bucket);
         if let Some(path) = cache.shard_bucket_path(&victim.platform, victim.bucket) {
             remove_if_exists(fs, &path)?;
         }
@@ -189,7 +184,6 @@ fn evict_to_budget(cache: &StoreCacheFs, fs: &dyn Fs, entries: &mut Vec<LruEntry
 
 #[inline(never)]
 fn drop_corrupt_shard(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, path: &str) -> io::Result<()> {
-    cache.forget_ram_digest(platform, bucket);
     remove_if_exists(fs, path)?;
     let mut entries = load_lru(cache, fs)?;
     let before = entries.len();
@@ -210,9 +204,15 @@ fn touch_lru(cache: &StoreCacheFs, fs: &dyn Fs, platform: &str, bucket: u8, byte
         return Ok(());
     }
     entries.retain(|entry| !(entry.bucket == bucket && entry.platform == platform));
-    evict_other_entries(cache, fs, &mut entries, platform, bucket, bytes)?;
+    let evicted = evict_other_entries(cache, fs, &mut entries, platform, bucket, bytes)?;
     entries.push(LruEntry { platform: platform.into(), bucket, bytes });
-    save_lru(cache, fs, &entries)
+    if let Err(err) = save_lru(cache, fs, &entries) {
+        if evicted {
+            discard_kept(fs, &cache.shard_lru_path());
+        }
+        return Err(err);
+    }
+    Ok(())
 }
 
 #[inline(never)]
@@ -242,10 +242,18 @@ fn load_lru(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntry>> {
 fn reconcile_from_disk(cache: &StoreCacheFs, fs: &dyn Fs, had_lru_file: bool) -> io::Result<Vec<LruEntry>> {
     let mut entries = scan_desc_shards(cache, fs)?;
     let evicted = evict_to_budget(cache, fs, &mut entries)?;
-    if evicted || !entries.is_empty() || had_lru_file {
+    if entries.is_empty() {
+        if had_lru_file || evicted {
+            remove_if_exists(fs, &cache.shard_lru_path())?;
+        }
+    } else {
         save_lru(cache, fs, &entries)?;
     }
     Ok(entries)
+}
+
+fn discard_kept(fs: &dyn Fs, path: &str) {
+    remove_if_exists(fs, path).ok();
 }
 
 #[inline(never)]
@@ -280,19 +288,29 @@ fn scan_desc_shards(cache: &StoreCacheFs, fs: &dyn Fs) -> io::Result<Vec<LruEntr
     for platform in platforms {
         let folder = format!("{desc_root}/{platform}");
         let mut sub_entries = Vec::new();
+        let mut corrupt_buckets = Vec::new();
         match fs.list(&folder, &mut |entry| {
             if !entry.is_folder
                 && let Some(stem) = entry.name.strip_suffix(".z")
                 && let Some(bucket) = parse_bucket_hex(stem)
             {
                 let size = usize::try_from(entry.size).unwrap_or(usize::MAX);
-                sub_entries.push((entry.mtime.unwrap_or(0), bucket, size));
+                if size < MIN_ZLIB_BYTES {
+                    corrupt_buckets.push(bucket);
+                } else {
+                    sub_entries.push((entry.mtime.unwrap_or(0), bucket, size));
+                }
             }
-            sub_entries.len() < FOLDER_ENTRIES_MAX
+            sub_entries.len().saturating_add(corrupt_buckets.len()) < FOLDER_ENTRIES_MAX
         }) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
             Err(err) => return Err(err),
+        }
+        for bucket in corrupt_buckets {
+            if let Some(path) = cache.shard_bucket_path(&platform, bucket) {
+                remove_if_exists(fs, &path)?;
+            }
         }
         for (mtime, bucket, bytes) in sub_entries {
             found.push((mtime, LruEntry { platform: platform.clone(), bucket, bytes }));

@@ -3,13 +3,11 @@
 mod lru;
 
 use std::io;
-use std::sync::{Arc, Mutex};
 
-use super::super::extras::shard::{MAX_KEPT, Shard, ShardCache, ShardManifest};
+use super::super::extras::shard::{Shard, ShardCache, ShardManifest};
 use super::Bookmarks;
 use crate::card::{self, app_path};
 use crate::failure::Failure;
-use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::Fs;
 
@@ -23,39 +21,16 @@ pub const MAX_BOOKMARKS_BYTES: usize = 65_536;
 const MAX_PLATFORM_LEN: usize = 32;
 const MAX_SLUG_LEN: usize = 64;
 
-#[derive(Clone, Debug)]
-struct RamDigest {
-    platform: String,
-    bucket: u8,
-    sha256: [u8; 32],
-    raw_bytes: usize,
-    keys: usize,
-    texts: usize,
-}
-
 /// Validated SD cache root and bounded shard LRU manager.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreCacheFs {
     root: String,
     shard_budget: usize,
-    ram_digests: Arc<Mutex<Vec<RamDigest>>>,
 }
-
-impl PartialEq for StoreCacheFs {
-    fn eq(&self, other: &StoreCacheFs) -> bool {
-        self.root == other.root && self.shard_budget == other.shard_budget
-    }
-}
-
-impl Eq for StoreCacheFs {}
 
 impl Default for StoreCacheFs {
     fn default() -> StoreCacheFs {
-        StoreCacheFs {
-            root: DEFAULT_CACHE_ROOT.into(),
-            shard_budget: SHARD_CACHE_BUDGET,
-            ram_digests: Arc::new(Mutex::new(Vec::new())),
-        }
+        StoreCacheFs { root: DEFAULT_CACHE_ROOT.into(), shard_budget: SHARD_CACHE_BUDGET }
     }
 }
 
@@ -71,7 +46,7 @@ impl StoreCacheFs {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let clean = normalize_root(root).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        Ok(StoreCacheFs { root: clean.into(), shard_budget, ram_digests: Arc::new(Mutex::new(Vec::new())) })
+        Ok(StoreCacheFs { root: clean.into(), shard_budget })
     }
 
     /// Normalized SD root path of this cache.
@@ -223,38 +198,6 @@ impl StoreCacheFs {
     /// Total bytes tracked by the shard LRU on SD.
     pub fn tracked_shard_bytes(&self, fs: &dyn Fs) -> io::Result<usize> {
         lru::tracked_bytes(self, fs)
-    }
-
-    pub(super) fn matches_ram_digest(&self, platform: &str, bucket: u8, expected: &[u8; 32], shard: &Shard) -> bool {
-        let table = self.ram_digests.locked();
-        table.iter().any(|rec| {
-            rec.bucket == bucket
-                && rec.platform == platform
-                && rec.sha256 == *expected
-                && rec.raw_bytes == shard.raw_bytes()
-                && rec.keys == shard.key_count()
-                && rec.texts == shard.text_count()
-        })
-    }
-
-    pub(super) fn record_ram_digest(&self, platform: &str, bucket: u8, sha256: [u8; 32], shard: &Shard) {
-        let mut table = self.ram_digests.locked();
-        table.retain(|rec| !(rec.bucket == bucket && rec.platform == platform));
-        if table.len() >= MAX_KEPT {
-            table.remove(0);
-        }
-        table.push(RamDigest {
-            platform: platform.into(),
-            bucket,
-            sha256,
-            raw_bytes: shard.raw_bytes(),
-            keys: shard.key_count(),
-            texts: shard.text_count(),
-        });
-    }
-
-    pub(super) fn forget_ram_digest(&self, platform: &str, bucket: u8) {
-        self.ram_digests.locked().retain(|rec| !(rec.bucket == bucket && rec.platform == platform));
     }
 }
 
