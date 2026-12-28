@@ -42,6 +42,7 @@ const WIRE_WORDS: &[(&str, &str, &str)] = &[
     ("server/src/auth.rs", "Location", "a header name"),
     ("server/src/net.rs", "HTTP/1.1 503", "the busy reply, written before any handler runs"),
     ("server/src/smdh.rs", "PEGI PRT", "a rating board's own name"),
+    ("server/src/wrap/kct.rs", "Zlib", "a license tag in KCT1 metadata"),
     ("server/src/homebrew/known.rs", "TWiLight Menu++", "an app's own name, as the table writes it"),
     ("server/src/titles/launcher.rs", "Homebrew Menu", "a launcher's own name, as its file states it"),
     ("server/src/titles/launcher.rs", "The Pirate Launcher", "an app's own name, as the table writes it"),

@@ -115,9 +115,9 @@ fn make_cert(sig_type: u32, sig_block: usize, issuer: &[u8], subject: &[u8]) -> 
 /// Minimal 0xA00-byte unsigned CFW certificate chain for host use.
 pub fn unsigned_cert_chain() -> Vec<u8> {
     let mut chain = Vec::with_capacity(CHAIN_BYTES);
-    chain.extend_from_slice(&make_cert(SIG_RSA4096_SHA256, 0x240, b"Root", b"CA00000003"));
-    chain.extend_from_slice(&make_cert(SIG_RSA2048_SHA256, 0x140, b"Root-CA00000003", b"XS0000000c"));
-    chain.extend_from_slice(&make_cert(SIG_RSA2048_SHA256, 0x140, b"Root-CA00000003", b"CP0000000b"));
+    chain.extend_from_slice(&make_cert(SIG_RSA4096_SHA256, 0x240, &TICKET_ISSUER[..4], &TICKET_ISSUER[5..15]));
+    chain.extend_from_slice(&make_cert(SIG_RSA2048_SHA256, 0x140, &TICKET_ISSUER[..15], &TICKET_ISSUER[16..]));
+    chain.extend_from_slice(&make_cert(SIG_RSA2048_SHA256, 0x140, &TMD_ISSUER[..15], &TMD_ISSUER[16..]));
     chain
 }
 
