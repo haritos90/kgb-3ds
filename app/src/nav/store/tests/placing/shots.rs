@@ -18,7 +18,10 @@ fn shown(shots: &[&str]) -> Made {
 
 /// A picture of both screens.
 fn both() -> Vec<u8> {
-    file_of(&Canvas::new(TOP.0, TOP.1), &Canvas::new(BOTTOM.0, BOTTOM.1))
+    let (mut top, mut bottom) = (Canvas::new(TOP.0, TOP.1), Canvas::new(BOTTOM.0, BOTTOM.1));
+    top.clear(0x3070C0);
+    bottom.clear(0x40A040);
+    file_of(&top, &bottom)
 }
 
 fn alone() -> Vec<u8> {

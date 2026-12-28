@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::Picture;
+use crate::canvas::unpack;
 use crate::screens::{BOTTOM, TOP};
 
 const TOP_WIDTH: usize = TOP.0 as usize;
@@ -13,6 +14,18 @@ const BOTTOM_HEIGHT: usize = BOTTOM.1 as usize;
 const BOTTOM_PIXELS: usize = BOTTOM_WIDTH * BOTTOM_HEIGHT;
 /// Each bar beside the narrower bottom screen.
 const BAR_WIDTH: usize = (TOP_WIDTH - BOTTOM_WIDTH) / 2;
+/// Rows below the top screen where chroma may bleed.
+const TOP_SEAM: usize = 2;
+/// Columns beside the bottom screen where chroma may bleed.
+const BAR_SEAM: usize = 9;
+/// Outer bar width inspected clear of the horizontal seam.
+const OUTER_BAR: usize = BAR_WIDTH - BAR_SEAM;
+/// Five outer-bar sample coordinates, clear of every seam.
+const REF_SAMPLES: [(usize, usize); 5] = [(4, 280), (4, 360), (4, 440), (395, 320), (395, 400)];
+/// Largest RGB8 channel gap allowed in outer bars.
+const MAX_BAR_DIFF: u32 = 18;
+/// Largest average RGB8 channel gap across outer bars.
+const MAX_BAR_MEAN: u64 = 1;
 /// A five-times-smaller screenshot of both 3DS screens.
 const THUMB_WIDTH: usize = TOP_WIDTH / 5;
 const THUMB_HEIGHT: usize = TOP_HEIGHT / 5;
@@ -21,6 +34,18 @@ const THUMB_BAR_WIDTH: usize = (THUMB_WIDTH - THUMB_BOTTOM_WIDTH) / 2;
 /// One screen of a stacked DS screenshot.
 const DS_WIDTH: usize = 256;
 const DS_HEIGHT: usize = 192;
+
+/// Median value of five channel readings.
+fn median_of_five(mut values: [u32; 5]) -> u32 {
+    values.sort_unstable();
+    values[2]
+}
+
+/// Largest 8-bit channel gap from a reference colour.
+fn channel_gap(pixel: u16, reference: (u32, u32, u32)) -> u32 {
+    let (red, green, blue) = unpack(pixel);
+    red.abs_diff(reference.0).max(green.abs_diff(reference.1)).max(blue.abs_diff(reference.2))
+}
 
 /// A cropped rectangle within a picture.
 #[derive(Clone, Copy)]
@@ -52,14 +77,43 @@ impl Picture {
         (self.width, self.height) == (w as usize, h as usize)
     }
 
+    /// Per-channel median of five outer-bar samples.
+    fn bar_reference(&self) -> (u32, u32, u32) {
+        let samples = REF_SAMPLES.map(|(x, y)| unpack(self.pixels[y * TOP_WIDTH + x]));
+        (
+            median_of_five(samples.map(|sample| sample.0)),
+            median_of_five(samples.map(|sample| sample.1)),
+            median_of_five(samples.map(|sample| sample.2)),
+        )
+    }
+
     /// Whether it holds both screens as `from_screens` lays them out.
     pub fn is_screens(&self) -> bool {
-        let is_sized = (self.width, self.height) == (TOP_WIDTH, TOP_HEIGHT + BOTTOM_HEIGHT);
-        // Both bars are one colour, as nothing else draws there.
-        let color = self.pixels.get(TOP_PIXELS);
-        let mut bars =
-            self.rows().skip(TOP_HEIGHT).flat_map(|row| [&row[..BAR_WIDTH], &row[BAR_WIDTH + BOTTOM_WIDTH..]]);
-        is_sized && bars.all(|bar| bar.iter().all(|pixel| Some(pixel) == color))
+        if (self.width, self.height) != (TOP_WIDTH, TOP_HEIGHT + BOTTOM_HEIGHT) {
+            return false;
+        }
+        let reference = self.bar_reference();
+        let (mut total, mut count) = (0u64, 0u64);
+        for row in self.rows().skip(TOP_HEIGHT + TOP_SEAM) {
+            for side in [&row[..OUTER_BAR], &row[TOP_WIDTH - OUTER_BAR..]] {
+                for &pixel in side {
+                    let gap = channel_gap(pixel, reference);
+                    if gap > MAX_BAR_DIFF {
+                        return false;
+                    }
+                    total += u64::from(gap);
+                    count += 1;
+                }
+            }
+        }
+        if total > count * MAX_BAR_MEAN {
+            return false;
+        }
+        let differs = |pixel: &u16| channel_gap(*pixel, reference) > MAX_BAR_DIFF;
+        let has_top = self.pixels[..TOP_PIXELS].iter().any(differs);
+        let has_bottom =
+            self.rows().skip(TOP_HEIGHT).any(|row| row[BAR_WIDTH..BAR_WIDTH + BOTTOM_WIDTH].iter().any(differs));
+        has_top || has_bottom
     }
 
     fn crop(&self, area: Area) -> Picture {
@@ -268,5 +322,129 @@ mod tests {
             let back = picture.split_ds(MATTE).unwrap_err();
             assert_eq!((back.width, back.height), (width, height));
         }
+    }
+
+    /// A 4:2:0 JPEG of 400x480 with vivid screens.
+    fn jpeg_dual_screen() -> Vec<u8> {
+        let segment = |marker: u8, body: &[u8]| {
+            let len = u16::try_from(body.len() + 2).unwrap().to_be_bytes();
+            [&[0xFF, marker], len.as_slice(), body].concat()
+        };
+        let table = |class: u8, symbols: &[u8], counts: &[u8]| {
+            let counts = counts.iter().copied().chain(std::iter::repeat(0)).take(16);
+            segment(0xC4, &[class].into_iter().chain(counts).chain(symbols.iter().copied()).collect::<Vec<u8>>())
+        };
+        let mut bits: Vec<bool> = Vec::new();
+        let mut push = |value: u32, count: u32| {
+            (0..count).rev().for_each(|shift| bits.push((value >> shift) & 1 == 1));
+        };
+        let mut prev = [0i32; 3];
+        let mut emit = |component: usize, level: i32| {
+            let diff = level - prev[component];
+            prev[component] = level;
+            if diff == 0 {
+                push(0, 1);
+            } else {
+                let category = 32 - diff.unsigned_abs().leading_zeros();
+                if category < 8 {
+                    push(0b1000 + category - 1, 4);
+                } else {
+                    push(0b11110, 5);
+                }
+                let coded = if diff > 0 { diff as u32 } else { (diff - 1) as u32 & ((1 << category) - 1) };
+                push(coded, category);
+            }
+            push(0, 1);
+        };
+        for mcu_y in 0..30 {
+            for mcu_x in 0..25 {
+                let (luma, chroma) = if mcu_y < 15 {
+                    ([40, 40, 40, 40], [-70, 110])
+                } else if !(2..23).contains(&mcu_x) {
+                    ([-128, -128, -128, -128], [0, 0])
+                } else if mcu_x == 2 {
+                    ([-128, 50, -128, 50], [-60, 90])
+                } else if mcu_x == 22 {
+                    ([50, -128, 50, -128], [-60, 90])
+                } else {
+                    ([50, 50, 50, 50], [-60, 90])
+                };
+                luma.into_iter().for_each(|val| emit(0, val));
+                emit(1, chroma[0]);
+                emit(2, chroma[1]);
+            }
+        }
+        bits.resize(bits.len().next_multiple_of(8), true);
+        let mut scan = Vec::new();
+        for chunk in bits.chunks(8) {
+            let byte = chunk.iter().fold(0u8, |acc, &bit| (acc << 1) | u8::from(bit));
+            scan.push(byte);
+            if byte == 0xFF {
+                scan.push(0x00);
+            }
+        }
+        let steps = [vec![0u8], vec![8; 64]].concat();
+        let frame = [8, 1, 0xE0, 1, 0x90, 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0];
+        [
+            vec![0xFF, 0xD8],
+            segment(0xDB, &steps),
+            segment(0xC0, &frame),
+            table(0x00, &[0, 1, 2, 3, 4, 5, 6, 7, 8], &[1, 0, 0, 7, 1]),
+            table(0x10, &[0], &[1]),
+            segment(0xDA, &[3, 1, 0, 2, 0, 3, 0, 0, 63, 0]),
+            scan,
+            vec![0xFF, 0xD9],
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn jpeg_dual_screen_with_seam_bleed_is_recognized_and_split() {
+        let picture = crate::picture::decode(&jpeg_dual_screen(), MATTE).unwrap();
+        assert_eq!((picture.width, picture.height), (TOP_WIDTH, TOP_HEIGHT + BOTTOM_HEIGHT));
+        // Row 240 bleeds red from the top screen.
+        assert_ne!(picture.pixels[TOP_PIXELS], picture.pixels[(TOP_HEIGHT + BOTTOM_HEIGHT / 2) * TOP_WIDTH + 4]);
+        assert!(picture.is_screens());
+        let split = picture.into_screens().unwrap();
+        assert_eq!((split.top.len(), split.bottom.len()), (TOP_PIXELS, BOTTOM_PIXELS));
+    }
+
+    #[test]
+    fn non_dual_screen_pictures_of_screen_size_stay_whole() {
+        let total = TOP_WIDTH * (TOP_HEIGHT + BOTTOM_HEIGHT);
+        // Solid single-colour pictures are not dual-screen screenshots.
+        for color in [0x000000, MATTE, SKY, 0xFFFFFF] {
+            let solid = Picture::from_pixels(TOP_WIDTH, TOP_HEIGHT + BOTTOM_HEIGHT, vec![pack(color); total]).unwrap();
+            assert!(!solid.is_screens(), "solid {color:06x}");
+        }
+        // Subtle vertical gradient inside the lower half.
+        let mut grad = vec![pack(SKY); total];
+        for y in TOP_HEIGHT..TOP_HEIGHT + BOTTOM_HEIGHT {
+            let shade = ((y - TOP_HEIGHT) * 16 / BOTTOM_HEIGHT) as u32;
+            let pixel = pack(shade << 16 | shade << 8 | shade);
+            grad[y * TOP_WIDTH..(y + 1) * TOP_WIDTH].fill(pixel);
+        }
+        assert!(!Picture::from_pixels(TOP_WIDTH, TOP_HEIGHT + BOTTOM_HEIGHT, grad).unwrap().is_screens());
+        // Different left and right sidebar colours.
+        let (top, bottom) = screens();
+        let mut mismatched = Picture::from_screens(&top, &bottom, MATTE).unwrap();
+        for y in TOP_HEIGHT..TOP_HEIGHT + BOTTOM_HEIGHT {
+            mismatched.pixels[y * TOP_WIDTH + TOP_WIDTH - BAR_WIDTH..y * TOP_WIDTH + TOP_WIDTH].fill(pack(0x282828));
+        }
+        assert!(!mismatched.is_screens());
+    }
+
+    #[test]
+    fn bar_reference_median_tolerates_single_lsb_perturbation() {
+        let (top, bottom) = screens();
+        for (x, y, perturbed) in [(4, 360, 0x000400), (4, 360, 0x080000), (395, 400, 0x000400)] {
+            let mut both = Picture::from_screens(&top, &bottom, 0x000000).unwrap();
+            both.pixels[y * TOP_WIDTH + x] = pack(perturbed);
+            assert!(both.is_screens(), "1-LSB noise at ({x}, {y}) with {perturbed:06x}");
+        }
+        // A drawn mark at the sample point fails.
+        let mut marked = Picture::from_screens(&top, &bottom, 0x000000).unwrap();
+        marked.pixels[360 * TOP_WIDTH + 4] = pack(SKY);
+        assert!(!marked.is_screens());
     }
 }
