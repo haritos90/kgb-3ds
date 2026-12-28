@@ -313,6 +313,15 @@ class Choices(unittest.TestCase):
         self.assertIn("q=abc", asked_return[0])
         self.assertEqual(shown_return["matched"], 10)
 
+    def test_clearing_search_before_switching_discards_stale_next(self):
+        *_, has_next, shown = run(
+            ("open", "homebrew"), ("rest",), ("asked",),
+            ("storeSeek", "xyz"), ("type", "homebrew", ""), ("view", "files"), ("rest", 350),
+            ("open", "homebrew"), ("rest",), ("hasNext", "homebrew"), ("shown",),
+        )
+        self.assertFalse(has_next)
+        self.assertEqual(shown["matched"], 412)
+
 
 class Failures(unittest.TestCase):
     def test_a_replaced_table_is_asked_once_more(self):

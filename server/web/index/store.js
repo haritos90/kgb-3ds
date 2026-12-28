@@ -183,7 +183,11 @@ function storeOpen() {
   clearTimeout(storeTyping);
   const place = storePlace(),
     query = storeQuery();
-  if (place.next && place.next.query === query) storeAsk();
+  if (place.next && place.next.query !== query) {
+    place.next.ask?.abort();
+    place.next = null;
+  }
+  if (place.next) storeAsk();
   else if (!place.shown || place.shown.query !== query || place.stale || place.failed) storeRenew();
   else storeAsk();
 }
