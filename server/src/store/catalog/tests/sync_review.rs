@@ -38,6 +38,14 @@ impl MapFetcher {
     fn set(&mut self, url: impl Into<String>, body: Vec<u8>) {
         self.replies.insert(url.into(), body);
     }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn clear_calls(&self) {
+        self.calls.lock().unwrap().clear();
+    }
 }
 
 impl StoreFetcher for MapFetcher {
@@ -180,40 +188,59 @@ fn retro_index_uses_distinct_pubkey_and_blocks_rollback() {
         sha_hex(b"a"),
         sha_hex(b"b")
     );
-    let stamp_text = |body: &str, ts: u64| format!("{}\nsigned\t{ts}\n", sha_hex(body.as_bytes()));
-
     // Wrong signing key (extras key) is refused for retro index.
-    let s_bad = stamp_text(&body_v2, 1_700_000_200);
-    let wrong_sig = extras.sk.sign(s_bad.as_bytes(), None);
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256"), s_bad.as_bytes().to_vec());
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256.sig"), wrong_sig.as_ref().to_vec());
+    let wrong_sig = extras.sk.sign(body_v2.as_bytes(), None);
     fetcher.set(format!("{RETRO_BASE}/tables/index.tsv"), body_v2.as_bytes().to_vec());
+    fetcher.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), wrong_sig.as_ref().to_vec());
     assert!(matches!(
-        sync.refresh_retro_index(&fs, &fetcher, &never),
+        sync.refresh_retro_index(&fs, &fetcher, None, &never),
         Err(SyncError::Extras(ExtrasError::BadSignature))
     ));
 
     // Valid retro key caches v2 atomically and reloads offline.
-    let good_sig = retro.sk.sign(s_bad.as_bytes(), None);
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256.sig"), good_sig.as_ref().to_vec());
-    assert_eq!(sync.refresh_retro_index(&fs, &fetcher, &never).unwrap().len(), 2);
+    let good_sig = retro.sk.sign(body_v2.as_bytes(), None);
+    let sha_v2: [u8; 32] = Sha256::digest(body_v2.as_bytes()).into();
+    fetcher.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), good_sig.as_ref().to_vec());
+    assert_eq!(sync.refresh_retro_index(&fs, &fetcher, Some(sha_v2), &never).unwrap().len(), 2);
     assert_eq!(sync.load_cached_retro_index(&fs).unwrap().unwrap().len(), 2);
 
-    // Replaying older v1 fails with Rollback and preserves v2.
-    let s_old = stamp_text(&body_v1, 1_700_000_100);
-    let sig_old = retro.sk.sign(s_old.as_bytes(), None);
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256"), s_old.as_bytes().to_vec());
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256.sig"), sig_old.as_ref().to_vec());
+    // Pinned cache hit returns v2 with zero network requests.
+    fetcher.clear_calls();
+    assert_eq!(sync.refresh_retro_index(&fs, &fetcher, Some(sha_v2), &never).unwrap().len(), 2);
+    assert!(fetcher.calls().is_empty());
+
+    // StoreIndex meta pin extracts retro_index_sha256 and blocks v1 replay.
+    let store_idx = format!(
+        "kind\tkey\tsha256\traw_bytes\tpacked_bytes\tcount\textra\n\
+         meta\tschema_version\t1\t0\t0\t0\t\n\
+         meta\tsigned_at\t1700000200\t0\t0\t0\t\n\
+         meta\t3dsdb_commit\t{SAMPLE_COMMIT}\t0\t0\t0\t\n\
+         meta\tretro_index_sha256\t{}\t0\t0\t0\t\n",
+        sha_hex(body_v2.as_bytes())
+    );
+    let store_sig = extras.sk.sign(store_idx.as_bytes(), None);
+    fetcher.set(format!("{EXTRAS_BASE}/store.index.tsv"), store_idx.as_bytes().to_vec());
+    fetcher.set(format!("{EXTRAS_BASE}/store.index.tsv.sig"), store_sig.as_ref().to_vec());
+    sync.refresh_index(&fs, &fetcher, &never).unwrap();
+    assert_eq!(sync.pinned_retro_index_sha256(&fs).unwrap(), Some(sha_v2));
+
+    // Replaying older signed v1 against v2 pin fails HashMismatch.
+    let sig_v1 = retro.sk.sign(body_v1.as_bytes(), None);
     fetcher.set(format!("{RETRO_BASE}/tables/index.tsv"), body_v1.as_bytes().to_vec());
-    assert!(matches!(sync.refresh_retro_index(&fs, &fetcher, &never), Err(SyncError::Rollback)));
-    assert_eq!(sync.load_cached_retro_index(&fs).unwrap().unwrap().len(), 2);
+    fetcher.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), sig_v1.as_ref().to_vec());
+    let fs_fresh = MockFs::new();
+    sync.refresh_index(&fs_fresh, &fetcher, &never).unwrap();
+    assert!(matches!(
+        sync.refresh_retro_index_pinned(&fs_fresh, &fetcher, &never),
+        Err(SyncError::Extras(ExtrasError::HashMismatch))
+    ));
+    assert!(sync.load_cached_retro_index(&fs_fresh).unwrap().is_none());
 
-    // Same timestamp with different hash also fails Rollback.
-    let s_eq = stamp_text(&body_v1, 1_700_000_200);
-    let sig_eq = retro.sk.sign(s_eq.as_bytes(), None);
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256"), s_eq.as_bytes().to_vec());
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256.sig"), sig_eq.as_ref().to_vec());
-    assert!(matches!(sync.refresh_retro_index(&fs, &fetcher, &never), Err(SyncError::Rollback)));
+    // Failed bundle write on upgrade preserves existing cached v2.
+    fs.fail_writes_ending(Some("index.signed.kgb-part"), false);
+    assert!(sync.refresh_retro_index(&fs, &fetcher, None, &never).is_err());
+    fs.fail_writes_ending(None, false);
+    assert_eq!(sync.load_cached_retro_index(&fs).unwrap().unwrap().len(), 2);
 }
 
 #[test]

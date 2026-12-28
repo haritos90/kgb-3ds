@@ -107,12 +107,6 @@ fn make_sync(extras_pubkey: [u8; 32], retro_pubkey: [u8; 32]) -> StoreSync {
     StoreSync::new(sources, StoreCacheFs::new("/3ds/kgb/store").unwrap())
 }
 
-fn retro_stamp(body: &[u8], signed_at: u64, sk: &ed25519_compact::SecretKey) -> (Vec<u8>, Vec<u8>) {
-    let stamp = format!("{}  index.tsv\nsigned\t{signed_at}\n", sha_hex(body));
-    let sig = sk.sign(stamp.as_bytes(), None);
-    (stamp.into_bytes(), sig.as_ref().to_vec())
-}
-
 #[test]
 fn refresh_index_verifies_ed25519_and_blocks_rollback() {
     let fs = MockFs::new();
@@ -178,10 +172,9 @@ fn verified_artifacts_use_cache_with_zero_network_and_refuse_tampered_sha256() {
         retro_tsv.len(),
         retro_gz.len()
     );
-    let (stamp, stamp_sig) = retro_stamp(retro_idx_text.as_bytes(), 1_700_000_300, &retro_pair.sk);
+    let retro_idx_sig = retro_pair.sk.sign(retro_idx_text.as_bytes(), None);
     fetcher.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx_text.as_bytes().to_vec());
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256"), stamp);
-    fetcher.set(format!("{RETRO_BASE}/tables/index.sha256.sig"), stamp_sig);
+    fetcher.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_idx_sig.as_ref().to_vec());
 
     let ranks_tsv = "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n\
                      88dab27f\t1\t90\t500\t20\t200\t150\t0\n";
@@ -220,7 +213,7 @@ fn verified_artifacts_use_cache_with_zero_network_and_refuse_tampered_sha256() {
     fetcher.set(format!("{EXTRAS_BASE}/store.index.tsv"), idx_text.as_bytes().to_vec());
     fetcher.set(format!("{EXTRAS_BASE}/store.index.tsv.sig"), idx_sig.as_ref().to_vec());
 
-    let retro_idx = sync.refresh_retro_index(&fs, &fetcher, &never).unwrap();
+    let retro_idx = sync.refresh_retro_index(&fs, &fetcher, None, &never).unwrap();
     let store_idx = sync.refresh_index(&fs, &fetcher, &never).unwrap();
 
     // Tampered retro table fails SHA-256 and skips SD writes.

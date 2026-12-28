@@ -8,8 +8,8 @@ mod web;
 use std::io;
 
 use self::bundle::{
-    check_index_rollback, fetch_verified_retro_stamp, parse_store_index_opt, read_signed_bundle,
-    read_verified_retro_bundle, write_retro_bundle, write_signed_bundle,
+    cached_retro_index_pin, check_index_rollback, parse_retro_index_opt, parse_store_index_opt, read_signed_bundle,
+    write_signed_bundle,
 };
 pub use self::error::SyncError;
 pub use self::transfer::safe_join_url;
@@ -19,7 +19,7 @@ use self::transfer::{
 };
 pub use self::web::WebFetcher;
 use super::super::extras::collections::{Collections, MAX_COLLECTIONS_PACKED_BYTES, MAX_CUSTOM_RAW_BYTES};
-use super::super::extras::index::{MAX_INDEX_BYTES, MAX_SHOTS_PACKED_BYTES, RetroIndex, ShotsTable, StoreIndex};
+use super::super::extras::index::{MAX_SHOTS_PACKED_BYTES, RetroIndex, ShotsTable, StoreIndex};
 use super::super::extras::ranks::{MAX_RANKS_PACKED_BYTES, RanksTable};
 use super::super::extras::shard::{ShardCache, ShardEntry, ShardManifest, shard_bucket, shard_key};
 use super::super::extras::{ExtrasError, sha256_matches};
@@ -93,53 +93,62 @@ impl StoreSync {
         Ok(parsed)
     }
 
+    /// Reads optional `retro_index_sha256` pinned by cached verified `StoreIndex`.
+    #[inline(never)]
+    pub fn pinned_retro_index_sha256(&self, fs: &dyn Fs) -> Result<Option<[u8; 32]>, SyncError> {
+        cached_retro_index_pin(&self.cache, fs, self.sources.extras_pubkey)
+    }
+
     /// Loads a verified cached `RetroIndex` without network.
     #[inline(never)]
     pub fn load_cached_retro_index(&self, fs: &dyn Fs) -> Result<Option<RetroIndex>, SyncError> {
-        let Some(bundle) = read_verified_retro_bundle(fs, &self.cache.retro_index_path(), self.sources.retro_pubkey)?
-        else {
+        let Some(pair) = read_signed_bundle(fs, &self.cache.retro_index_path())? else {
             return Ok(None);
         };
-        Ok(RetroIndex::parse(&bundle.body).ok())
+        Ok(parse_retro_index_opt(&pair, self.sources.retro_pubkey))
     }
 
-    /// Downloads, verifies and caches `tables/index.tsv` with rollback checks.
+    /// Downloads, verifies and caches `tables/index.tsv` with optional SHA-256 pin.
     #[inline(never)]
     pub fn refresh_retro_index(
+        &self,
+        fs: &dyn Fs,
+        fetcher: &dyn StoreFetcher,
+        expected_sha256: Option<[u8; 32]>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<RetroIndex, SyncError> {
+        check_stop(stop)?;
+        if let Some(want) = expected_sha256
+            && let Some(cached) = read_signed_bundle(fs, &self.cache.retro_index_path())?
+            && sha256_matches(&cached.body, &want)
+            && let Some(parsed) = parse_retro_index_opt(&cached, self.sources.retro_pubkey)
+        {
+            return Ok(parsed);
+        }
+        let pair =
+            fetch_signed_pair(&self.sources.retro_base_url, "tables/index.tsv", "tables/index.tsv.sig", fetcher, stop)?;
+        let parsed = RetroIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.retro_pubkey))?;
+        if let Some(want) = expected_sha256
+            && !sha256_matches(&pair.body, &want)
+        {
+            return Err(SyncError::Extras(ExtrasError::HashMismatch));
+        }
+        check_stop(stop)?;
+        write_signed_bundle(fs, &self.cache.retro_index_path(), &pair)?;
+        Ok(parsed)
+    }
+
+    /// Refreshes `tables/index.tsv`, applying any pin from cached `StoreIndex`.
+    #[inline(never)]
+    pub fn refresh_retro_index_pinned(
         &self,
         fs: &dyn Fs,
         fetcher: &dyn StoreFetcher,
         stop: &dyn Fn() -> bool,
     ) -> Result<RetroIndex, SyncError> {
         check_stop(stop)?;
-        let verified =
-            fetch_verified_retro_stamp(&self.sources.retro_base_url, self.sources.retro_pubkey, fetcher, stop)?;
-        let cached = read_verified_retro_bundle(fs, &self.cache.retro_index_path(), self.sources.retro_pubkey)?;
-        if let Some(prev) = cached {
-            let is_older = verified.stamp.signed_at < prev.stamp.signed_at;
-            let is_equiv =
-                verified.stamp.signed_at == prev.stamp.signed_at && verified.stamp.sha256 != prev.stamp.sha256;
-            if is_older || is_equiv {
-                return Err(SyncError::Rollback);
-            }
-            if verified.stamp.sha256 == prev.stamp.sha256 {
-                let parsed = RetroIndex::parse(&prev.body)?;
-                if verified.stamp.signed_at > prev.stamp.signed_at {
-                    check_stop(stop)?;
-                    write_retro_bundle(fs, &self.cache.retro_index_path(), &verified, &prev.body)?;
-                }
-                return Ok(parsed);
-            }
-        }
-        let body_url = safe_join_url(&self.sources.retro_base_url, "tables/index.tsv")?;
-        let body = fetch_bounded(fetcher, &body_url, MAX_INDEX_BYTES, stop)?;
-        if !sha256_matches(&body, &verified.stamp.sha256) {
-            return Err(SyncError::Extras(ExtrasError::HashMismatch));
-        }
-        let parsed = RetroIndex::parse(&body)?;
-        check_stop(stop)?;
-        write_retro_bundle(fs, &self.cache.retro_index_path(), &verified, &body)?;
-        Ok(parsed)
+        let expected = self.pinned_retro_index_sha256(fs)?;
+        self.refresh_retro_index(fs, fetcher, expected, stop)
     }
 
     /// Ensures a verified retro platform table from cache or network.
