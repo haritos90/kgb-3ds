@@ -427,14 +427,17 @@ impl Games {
             }
             let spec = &SYSTEMS[index - 2];
             let supported = is_supported(spec, model);
-            let value = system_value(spec, &prefs, model);
-            let note = if supported { String::new() } else { language::string(Label::EmuNoteUnsupportedOld) };
+            let value = if supported {
+                system_value(spec, &prefs, model)
+            } else {
+                language::string(Label::EmuNoteUnsupportedOld)
+            };
             MenuRow {
                 name: spec.name.text(),
                 value,
-                note,
-                tone: Tone::Accent,
-                opens: Opens::List,
+                note: String::new(),
+                tone: if supported { Tone::Accent } else { Tone::Muted },
+                opens: if supported { Opens::List } else { Opens::Nothing },
                 is_enabled: supported,
             }
         });

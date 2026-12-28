@@ -2501,7 +2501,7 @@ forget_list	BODY	260	37	Its list and update checks go
 forget_installs	BODY	260	37	{} waiting install is cancelled|{} waiting installs are cancelled
 forget_apps	BODY	260	37	{} installed app stays|{} installed apps stay
 fact_twin	SMALL	133	22	Also in {tab_homebrew}
-gauge_home_titles	SMALL	80	13	HOME titles
+gauge_home_titles	SMALL	80	13	HOME
 gauge_dsiware	SMALL	80	13	DSiWare
 menu_home_limits	BODY	240	34	HOME Menu limits
 head_home_limits	TITLE	220	24	HOME Menu limits
@@ -2517,13 +2517,12 @@ limits_can_move	SMALL	150	25	Can move off HOME
 limits_of_plain	BOLD	150	20	{now} of {limit}
 limits_of_status	BOLD	220	30	{now} of {limit} · {state}
 limits_pair_of	BOLD	220	30	{first} · {second}
-limits_state_near	BOLD	100	14	Nearly full
+limits_state_near	BOLD	100	13	Nearly full
 limits_state_full	BOLD	80	11	Full
-limits_state_over	BOLD	100	14	Over limit
+limits_state_over	BOLD	100	13	Over limit
 limits_not_read	BOLD	140	19	Not read yet
 limits_movable_count	BOLD	140	19	{} game|{} games
-limits_note_can_move	SMALL	120	20	{} can move
-limits_group_offload	FINE	220	38	Safe to move off HOME Menu
+limits_group_offload	FINE	220	39	Safe to move off HOME Menu
 limits_group_guidance	FINE	200	36	Guidance
 limits_tag_rom_icon	SMALL	120	20	ROM icon
 limits_tag_forwarder	SMALL	120	20	Forwarder
@@ -2550,7 +2549,7 @@ setting_games_model_new	SMALL	100	16	New 3DS
 setting_games_model_old_card	BIG	356	26	Old 3DS
 setting_games_model_new_card	BIG	356	26	New 3DS
 emu_mode_home_icons	BODY	220	31	HOME Menu icons
-emu_mode_home_icons_row	BOLD	170	23	HOME Menu icons
+emu_mode_home_icons_row	BOLD	170	23	HOME icons
 emu_mode_home_icons_card	BIG	356	26	HOME Menu icons
 emu_mode_rom_folders	BODY	220	31	ROM folders
 emu_mode_rom_folders_row	BOLD	170	23	ROM folders
@@ -2584,7 +2583,7 @@ emu_value_off	BODY	120	17	Off
 emu_value_off_card	BIG	356	26	Off
 emu_value_rom_folder_core	BOLD	170	23	{} · ROM folder
 emu_value_new_3ds_only	BIG	356	26	New 3DS only
-emu_note_unsupported_old	SMALL	200	33	(Unsupported on Old 3DS)
+emu_note_unsupported_old	SMALL	170	28	Unsupported on Old 3DS
 emu_card_unsupported_old	SMALL	1068	180	Unsupported on Old 3DS. Requires a New 3DS for playable speed.
 emu_status_installed	SMALL	100	16	Installed
 emu_status_not_installed	SMALL	100	16	Not installed

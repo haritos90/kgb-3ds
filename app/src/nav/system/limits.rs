@@ -295,14 +295,9 @@ impl Limits {
         let touched = MENU_WINDOW.touched(offset, total);
         let first = touched.start;
         let rows = all.into_iter().skip(first).take(touched.len()).collect();
-        let note = if self.home.is_some() && !self.candidates.is_empty() {
-            language::fill(Label::LimitsNoteCanMove, &[&language::count(self.candidates.len() as u64)])
-        } else {
-            String::new()
-        };
         Bottom::Menu(Menu {
             title: language::string(Label::HeadHomeLimits),
-            note,
+            note: String::new(),
             has_back: true,
             rows: List { rows, cursor: None, first, total },
             shift: MENU_WINDOW.shift(offset),

@@ -93,7 +93,7 @@ fn old_3ds_shows_hardware_defaults_and_marks_unsupported_systems() {
         go_to_row(&mut bench, unsupported);
         let row = current_row(&mut bench);
         assert!(!row.is_enabled, "{unsupported:?} must be disabled on Old 3DS");
-        assert_eq!(row.note, language::text(Label::EmuNoteUnsupportedOld));
+        assert_eq!(row.value, language::text(Label::EmuNoteUnsupportedOld));
         let card = current_card(&mut bench);
         assert_eq!(card.needs.as_deref(), Some(language::text(Label::SettingNew3ds)));
         assert!(card.note.as_deref().unwrap_or("").contains("Unsupported on Old 3DS"));
