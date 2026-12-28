@@ -119,4 +119,20 @@ fn bookmarks_enforces_cap_and_skips_corrupt_lines_safely() {
     }
     let capped = Bookmarks::parse(&huge);
     assert_eq!(capped.len(), MAX_BOOKMARKS);
+
+    // Leading UTF-8 BOM preserves the first bookmark line.
+    let bom = Bookmarks::parse("\u{FEFF}0004000000055D00\n0004000000010000\n");
+    assert_eq!(bom.len(), 2);
+
+    // FDS, SG-1000 and MAME bookmarks count once per platform.
+    let mut multi = Bookmarks::new();
+    multi.add(BookmarkKey::new("fds", "11223344").unwrap()).unwrap();
+    multi.add(BookmarkKey::new("sg1000", "00ed3970").unwrap()).unwrap();
+    multi.add(BookmarkKey::new("mame2003", "1941").unwrap()).unwrap();
+    assert_eq!(multi.count_for_store_platform(StorePlatform::Fds), 1);
+    assert_eq!(multi.count_for_store_platform(StorePlatform::Nes), 0);
+    assert_eq!(multi.count_for_store_platform(StorePlatform::Sg1000), 1);
+    assert_eq!(multi.count_for_store_platform(StorePlatform::Arcade), 1);
+    let total: usize = StorePlatform::ALL.into_iter().map(|plat| multi.count_for_store_platform(plat)).sum();
+    assert_eq!(total, 3);
 }

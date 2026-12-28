@@ -141,7 +141,7 @@ impl StorePlatform {
             StorePlatform::AtariLynx => "lynx",
             StorePlatform::Sega32x => "32x",
             StorePlatform::SegaCd => "megacd",
-            StorePlatform::Sg1000 => "sg",
+            StorePlatform::Sg1000 => "sg1000",
             StorePlatform::N64 => "n64",
         }
     }
@@ -186,7 +186,7 @@ impl StorePlatform {
             StorePlatform::GameGear => &["gg"],
             StorePlatform::PcEngine => &["pce"],
             StorePlatform::PlayStation => &["psx"],
-            StorePlatform::Arcade => &["arcade", "fbneo"],
+            StorePlatform::Arcade => &["fbneo", "mame2003", "mame2000"],
             StorePlatform::VirtualBoy => &["vb"],
             StorePlatform::Fds => &["fds"],
             StorePlatform::NeoGeoPocket => &["ngp"],
@@ -198,7 +198,7 @@ impl StorePlatform {
             StorePlatform::AtariLynx => &["lynx"],
             StorePlatform::Sega32x => &["32x"],
             StorePlatform::SegaCd => &["megacd"],
-            StorePlatform::Sg1000 => &["sg"],
+            StorePlatform::Sg1000 => &["sg1000"],
             StorePlatform::N64 => &["n64"],
         }
     }
@@ -248,7 +248,7 @@ impl StorePlatform {
             "gg" => Some(StorePlatform::GameGear),
             "pce" => Some(StorePlatform::PcEngine),
             "psx" => Some(StorePlatform::PlayStation),
-            "arcade" | "fbneo" => Some(StorePlatform::Arcade),
+            "arcade" | "fbneo" | "mame2003" | "mame2000" => Some(StorePlatform::Arcade),
             "vb" => Some(StorePlatform::VirtualBoy),
             "fds" => Some(StorePlatform::Fds),
             "ngp" => Some(StorePlatform::NeoGeoPocket),
@@ -260,17 +260,15 @@ impl StorePlatform {
             "lynx" => Some(StorePlatform::AtariLynx),
             "32x" => Some(StorePlatform::Sega32x),
             "megacd" => Some(StorePlatform::SegaCd),
-            "sg" => Some(StorePlatform::Sg1000),
+            "sg1000" | "sg" => Some(StorePlatform::Sg1000),
             "n64" => Some(StorePlatform::N64),
             _ => None,
         }
     }
 
-    /// Whether `raw` names this platform or one of its tables.
+    /// Whether `raw` maps canonically to this platform.
     pub fn matches_platform_key(self, raw: &str) -> bool {
-        raw.eq_ignore_ascii_case(self.key())
-            || self.retro_table_keys().iter().any(|table| raw.eq_ignore_ascii_case(table))
-            || self.extras_shard_keys().iter().any(|shard| raw.eq_ignore_ascii_case(shard))
+        StorePlatform::from_key(raw) == Some(self)
     }
 }
 

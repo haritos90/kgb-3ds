@@ -157,11 +157,9 @@ impl Bookmarks {
 
     /// Serializes bookmarks deterministically with LF line endings.
     pub fn serialize(&self) -> String {
-        let mut refs: Vec<&BookmarkKey> = self.items.iter().collect();
-        refs.sort_unstable();
-        let cap: usize = refs.iter().map(|item| item.platform.len() + item.key.len() + 2).sum();
+        let cap: usize = self.items.iter().map(|item| item.platform.len() + item.key.len() + 2).sum();
         let mut out = String::with_capacity(cap);
-        for item in refs {
+        for item in &self.items {
             out.push_str(&item.platform);
             out.push(':');
             out.push_str(&item.key);
@@ -172,8 +170,9 @@ impl Bookmarks {
 
     /// Parses canonical and legacy bookmark lines, skipping invalid entries.
     pub fn parse(text: &str) -> Bookmarks {
+        let body = text.strip_prefix('\u{FEFF}').unwrap_or(text);
         let mut items: Vec<BookmarkKey> = Vec::new();
-        for line in text.lines() {
+        for line in body.lines() {
             if items.len() >= MAX_BOOKMARKS {
                 break;
             }
@@ -182,7 +181,6 @@ impl Bookmarks {
                 items.insert(pos, key);
             }
         }
-        items.sort_unstable();
         items.shrink_to_fit();
         Bookmarks { items }
     }

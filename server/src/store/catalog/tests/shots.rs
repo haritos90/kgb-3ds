@@ -131,10 +131,9 @@ fn dsdb_template_and_safe_key_sanitizer_reject_traversal_and_injection() {
     let index = sample_index(true);
     let url = expand_dsdb_url(&index, ShotFolder::Dsiware, "000480044b344745", 1).unwrap();
     assert!(url.contains("/dsiware/000480044B344745/screenshots/screenshot_1.jpg"));
-    let nds_code_url = expand_dsdb_url(&index, ShotFolder::Dsiware, "k4ge", 2).unwrap();
-    assert!(nds_code_url.contains("/dsiware/K4GE/screenshots/screenshot_2.jpg"));
 
-    for bad_id in ["../evil", "000480044B344745?x=1", "000480044B344745#top", "K4GE/sub", "abc", "bad_id"] {
+    // Strictly 16-hex Title IDs only; 4-char serials fail.
+    for bad_id in ["../evil", "000480044B344745?x=1", "000480044B344745#top", "K4GE", "k4ge", "K4GE/sub", "abc"] {
         assert_eq!(
             expand_dsdb_url(&index, ShotFolder::Dsiware, bad_id, 1),
             Err(ExtrasError::MalformedRow),
@@ -153,10 +152,21 @@ fn dsdb_template_and_safe_key_sanitizer_reject_traversal_and_injection() {
     );
     assert!(blocked.is_empty());
 
-    // Tampered template in StoreIndex is refused.
-    let mut bad_index = sample_index(false);
-    bad_index.dsdb_url_template = "https://127.0.0.1/{commit}/{folder}/{id}/{n}.jpg".into();
-    assert_eq!(expand_dsdb_url(&bad_index, ShotFolder::Base, "0004000000010000", 1), Err(ExtrasError::InvalidUrl));
+    // Tampered or unpinned templates in StoreIndex are refused.
+    for bad_tpl in [
+        "https://127.0.0.1/{commit}/{folder}/{id}/{n}.jpg",
+        "https://evil.example/static.jpg",
+        "https://evil.example/{id}/{id}/{n}/{n}.jpg?leak={commit}#frag",
+        "https://evil.example/{commit}/db/3ds/{folder}/{id}/screenshots/screenshot_{n}.jpg",
+    ] {
+        let mut bad_index = sample_index(false);
+        bad_index.dsdb_url_template = bad_tpl.into();
+        assert_eq!(
+            expand_dsdb_url(&bad_index, ShotFolder::Base, "0004000000010000", 1),
+            Err(ExtrasError::InvalidUrl),
+            "{bad_tpl:?}"
+        );
+    }
 }
 
 #[test]
@@ -179,10 +189,26 @@ fn desc_shard_resolver_matches_crc32_buckets_and_manifest_platforms() {
     assert_eq!(dsi.shard_platform, "dsi");
     assert_eq!(dsi.lookup_key, "K4G");
 
-    // Arcade resolves to published fbneo manifest entry.
+    // Z-prefixed DSiWare codes route to desc/dsi.
+    let dsi_z = resolve_desc_shard(StorePlatform::DsAndDsi, "Z2AT", None, Some(&index)).unwrap();
+    assert_eq!(dsi_z.shard_platform, "dsi");
+    assert_eq!(dsi_z.lookup_key, "Z2A");
+
+    // 16-hex DSiWare Title IDs route to desc/3ds.
+    let dsi_tid =
+        resolve_desc_shard(StorePlatform::DsAndDsi, "000480044B344745", Some("TWL-N-K4GE"), Some(&index)).unwrap();
+    assert_eq!(dsi_tid.shard_platform, "3ds");
+    assert_eq!(dsi_tid.lookup_key, "K4G");
+
+    // Arcade defaults to fbneo even without a manifest.
     let arcade = resolve_desc_shard(StorePlatform::Arcade, "mslug", None, Some(&index)).unwrap();
     assert_eq!(arcade.shard_platform, "fbneo");
-    assert_eq!(arcade.bucket_hex.len(), 2);
+    let arcade_no_idx = resolve_desc_shard(StorePlatform::Arcade, "mslug", None, None).unwrap();
+    assert_eq!(arcade_no_idx.shard_platform, "fbneo");
+
+    // SG-1000 resolves under canonical sg1000 shard key.
+    let sg = resolve_desc_shard_for_key("sg1000", "00ed3970", None).unwrap();
+    assert_eq!(sg.shard_platform, "sg1000");
 
     // Unpublished platform returns None when manifest is provided.
     assert_eq!(resolve_desc_shard(StorePlatform::Gba, "88dab27f", None, Some(&index)), None);

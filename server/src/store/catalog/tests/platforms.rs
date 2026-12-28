@@ -25,7 +25,7 @@ fn primary_and_secondary_platforms_keep_exact_order_and_keys() {
     let secondary_keys: Vec<&str> = StorePlatform::SECONDARY.iter().map(|plat| plat.key()).collect();
     assert_eq!(
         secondary_keys,
-        ["vb", "fds", "ngp", "ngpc", "ws", "wsc", "a2600", "a7800", "lynx", "32x", "megacd", "sg", "n64"]
+        ["vb", "fds", "ngp", "ngpc", "ws", "wsc", "a2600", "a7800", "lynx", "32x", "megacd", "sg1000", "n64"]
     );
     assert_eq!(StorePlatform::ALL.len(), 26);
     assert!(StorePlatform::PRIMARY.iter().all(|plat| plat.is_primary()));
@@ -38,6 +38,10 @@ fn primary_and_secondary_platforms_keep_exact_order_and_keys() {
     assert_eq!(StorePlatform::from_key("nds"), Some(StorePlatform::DsAndDsi));
     assert_eq!(StorePlatform::from_key("dsi"), Some(StorePlatform::DsAndDsi));
     assert_eq!(StorePlatform::from_key("fbneo"), Some(StorePlatform::Arcade));
+    assert_eq!(StorePlatform::from_key("mame2003"), Some(StorePlatform::Arcade));
+    assert_eq!(StorePlatform::from_key("mame2000"), Some(StorePlatform::Arcade));
+    assert_eq!(StorePlatform::from_key("sg"), Some(StorePlatform::Sg1000));
+    assert_eq!(StorePlatform::from_key("sg1000"), Some(StorePlatform::Sg1000));
     assert_eq!(StorePlatform::from_key("fds"), Some(StorePlatform::Fds));
     assert_eq!(StorePlatform::from_key(""), None);
     assert_eq!(StorePlatform::from_key("unknown"), None);
@@ -67,16 +71,23 @@ fn platform_metadata_flags_tables_shards_and_layouts_match_rules() {
     assert_eq!(StorePlatform::DsAndDsi.extras_shard_keys(), &["nds", "dsi"]);
     assert_eq!(StorePlatform::Nes.retro_table_keys(), &["nes", "fds"]);
     assert_eq!(StorePlatform::Nes.extras_shard_keys(), &["nes", "fds"]);
-    assert_eq!(StorePlatform::Arcade.retro_table_keys(), &["arcade", "fbneo"]);
-    assert_eq!(StorePlatform::Arcade.extras_shard_keys(), &["arcade", "fbneo"]);
+    assert_eq!(StorePlatform::Arcade.retro_table_keys(), &["fbneo", "mame2003", "mame2000"]);
+    assert_eq!(StorePlatform::Arcade.extras_shard_keys(), &["fbneo", "mame2003", "mame2000"]);
+    assert_eq!(StorePlatform::Sg1000.retro_table_keys(), &["sg1000"]);
+    assert_eq!(StorePlatform::Sg1000.extras_shard_keys(), &["sg1000"]);
     assert_eq!(StorePlatform::Fds.retro_table_keys(), &["fds"]);
     assert_eq!(StorePlatform::Gba.retro_table_keys(), &["gba"]);
 
     assert!(StorePlatform::DsAndDsi.matches_platform_key("nds"));
     assert!(StorePlatform::DsAndDsi.matches_platform_key("DSI"));
-    assert!(StorePlatform::Nes.matches_platform_key("fds"));
+    assert!(!StorePlatform::Nes.matches_platform_key("fds"));
+    assert!(StorePlatform::Fds.matches_platform_key("fds"));
     assert!(!StorePlatform::Fds.matches_platform_key("nes"));
     assert!(StorePlatform::Arcade.matches_platform_key("fbneo"));
+    assert!(StorePlatform::Arcade.matches_platform_key("mame2003"));
+    assert!(StorePlatform::Arcade.matches_platform_key("mame2000"));
+    assert!(StorePlatform::Sg1000.matches_platform_key("sg1000"));
+    assert!(StorePlatform::Sg1000.matches_platform_key("sg"));
 }
 
 #[test]

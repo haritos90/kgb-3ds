@@ -10,6 +10,8 @@ use super::{RetroRow, RetroRowRef, StorePlatform};
 const MAX_KEY_LEN: usize = 64;
 const TITLE_ID_LEN: usize = 16;
 const CODE4_LEN: usize = 4;
+const DSDB_URL_TEMPLATE: &str =
+    "https://raw.githubusercontent.com/ghost-land/3dsdb/{commit}/db/3ds/{folder}/{id}/screenshots/screenshot_{n}.jpg";
 
 /// Provenance kind of a resolved screenshot or artwork link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,32 +115,17 @@ pub fn expand_dsdb_url(index: &StoreIndex, folder: ShotFolder, id: &str, number:
     if number == 0 || number > MAX_SHOTS {
         return Err(ExtrasError::OutOfBounds);
     }
+    if !index.dsdb_url_template.is_empty() && index.dsdb_url_template != DSDB_URL_TEMPLATE {
+        return Err(ExtrasError::InvalidUrl);
+    }
     let mut id_buf = [0u8; TITLE_ID_LEN];
     let clean_id = normalize_dsdb_id(id, &mut id_buf).ok_or(ExtrasError::MalformedRow)?;
     let lower_commit = index.dsdb_commit.to_ascii_lowercase();
     let folder_str = folder.as_str();
 
-    let expanded = if index.dsdb_url_template.is_empty() {
-        format!(
-            "https://raw.githubusercontent.com/ghost-land/3dsdb/{lower_commit}/db/3ds/{folder_str}/{clean_id}/screenshots/screenshot_{number}.jpg"
-        )
-    } else {
-        if !index.dsdb_url_template.starts_with("https://") {
-            return Err(ExtrasError::InvalidUrl);
-        }
-        let num_str = number.to_string();
-        let url = index
-            .dsdb_url_template
-            .replace("{commit}", &lower_commit)
-            .replace("{folder}", folder_str)
-            .replace("{id}", clean_id)
-            .replace("{n}", &num_str);
-        if url.contains('{') || url.contains('}') {
-            return Err(ExtrasError::InvalidUrl);
-        }
-        url
-    };
-
+    let expanded = format!(
+        "https://raw.githubusercontent.com/ghost-land/3dsdb/{lower_commit}/db/3ds/{folder_str}/{clean_id}/screenshots/screenshot_{number}.jpg"
+    );
     if !is_safe_https_url(&expanded) {
         return Err(ExtrasError::InvalidUrl);
     }
@@ -216,7 +203,14 @@ fn build_shard_target(shard_platform: &'static str, key: &str, product: Option<&
 
 fn shard_candidates(platform: StorePlatform, clean_key: &str) -> &'static [&'static str] {
     if platform == StorePlatform::DsAndDsi {
-        if is_dsi_key(clean_key) { &["dsi", "nds"] } else { &["nds", "dsi"] }
+        if is_title_id_hex(clean_key) {
+            // KGG5 DSiWare 16-hex Title IDs live in `desc/3ds/`.
+            &["3ds"]
+        } else if is_dsi_code4(clean_key) {
+            &["dsi", "nds"]
+        } else {
+            &["nds", "dsi"]
+        }
     } else {
         platform.extras_shard_keys()
     }
@@ -230,26 +224,26 @@ fn canonical_shard_platform(raw: &str) -> Option<&'static str> {
         .find(|known| known.eq_ignore_ascii_case(raw))
 }
 
-fn is_dsi_key(key: &str) -> bool {
+fn is_title_id_hex(key: &str) -> bool {
     let bytes = key.as_bytes();
-    let is_tid = bytes.len() == TITLE_ID_LEN && bytes.iter().all(u8::is_ascii_hexdigit);
-    let is_dsi_code = bytes.len() == CODE4_LEN
-        && matches!(bytes[0], b'K' | b'k' | b'H' | b'h')
-        && bytes.iter().all(u8::is_ascii_alphanumeric);
-    is_tid || is_dsi_code
+    bytes.len() == TITLE_ID_LEN && bytes.iter().all(u8::is_ascii_hexdigit)
+}
+
+fn is_dsi_code4(key: &str) -> bool {
+    let bytes = key.as_bytes();
+    bytes.len() == CODE4_LEN
+        && matches!(bytes[0], b'H' | b'h' | b'K' | b'k' | b'Z' | b'z')
+        && bytes.iter().all(u8::is_ascii_alphanumeric)
 }
 
 fn normalize_dsdb_id<'a>(id: &str, buf: &'a mut [u8; TITLE_ID_LEN]) -> Option<&'a str> {
-    let bytes = id.as_bytes();
-    let is_tid = bytes.len() == TITLE_ID_LEN && bytes.iter().all(u8::is_ascii_hexdigit);
-    let is_code4 = bytes.len() == CODE4_LEN && bytes.iter().all(u8::is_ascii_alphanumeric);
-    if !is_tid && !is_code4 {
+    if !is_title_id_hex(id) {
         return None;
     }
-    for (slot, byte) in buf.iter_mut().zip(bytes) {
+    for (slot, byte) in buf.iter_mut().zip(id.bytes()) {
         *slot = byte.to_ascii_uppercase();
     }
-    std::str::from_utf8(&buf[..bytes.len()]).ok()
+    std::str::from_utf8(buf).ok()
 }
 
 fn lookup_shot_table(table: &ShotsTable, clean_key: &str) -> Option<ShotPointer> {
