@@ -285,7 +285,7 @@ fn details_name_what_the_table_and_the_console_know() {
     select(&mut bench, "Dusk Ferry");
     let StoreItem::Game(game) = card(&mut bench) else { panic!("no game") };
     assert_eq!((game.kind.as_str(), game.standing), ("Virtual Console", Standing::Installed));
-    assert_eq!(game.tags, ["Game Boy", "Adventure"]);
+    assert_eq!((game.platform.as_str(), game.tags), ("Game Boy", vec!["Adventure".into()]));
     assert_eq!(value(&details(&mut bench), "System"), Some("Game Boy"));
 }
 

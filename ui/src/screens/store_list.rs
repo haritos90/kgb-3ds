@@ -163,7 +163,7 @@ enum Columns {
     Apps,
     /// The same without icons: an added store has none.
     AddedApps,
-    /// Name, a fact and the region.
+    /// Name, platform, a fact and the region.
     Games,
 }
 
@@ -212,7 +212,7 @@ fn row(canvas: &mut Canvas, y: i32, (columns, row): (Columns, &StoreRow), select
             left += ICON_SIDE + COLUMN_GAP;
         }
         let right = facts(canvas, y, columns, row);
-        let tag = if columns == Columns::Games { "" } else { row.region.as_str() };
+        let tag = if columns == Columns::Games { &row.platform } else { &row.region };
         let tagged = if tag.is_empty() { 0 } else { pill::tag_w(tag) + COLUMN_GAP };
         let name = clip(Text::Body, &row.name, right - tagged - left, Cut::Middle);
         let end = canvas.text(Text::Body, left, middle_baseline(Text::Body, y, LIST_ROW_HEIGHT), &name);

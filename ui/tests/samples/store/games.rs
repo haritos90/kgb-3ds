@@ -160,6 +160,7 @@ pub(super) fn card(game: &Sample) -> GameDetail {
         name: own(game.name),
         publisher: own(game.publisher),
         kind: text(Label::TitleTypeGame),
+        platform: text(Label::Platform3ds),
         tags: vec![text(Label::GenreAdventure), text(Label::GenrePuzzle)],
         region: own(game.region),
         product: product(game),
@@ -175,8 +176,9 @@ pub(super) fn card(game: &Sample) -> GameDetail {
 fn console_card() -> GameDetail {
     GameDetail {
         kind: text(Label::TitleTypeVirtualConsole),
-        tags: vec![text(Label::PlatformGameBoy), text(Label::GenrePlatformer), text(Label::GenreAction)],
-        product: own("CTR-N-QBJE"),
+        platform: text(Label::PlatformGameBoy),
+        tags: vec![text(Label::GenrePlatformer), text(Label::GenreAction)],
+        product: own("CTR-N-RBJE"),
         languages: own("EN"),
         ..card(&GAMES[4])
     }
@@ -186,6 +188,7 @@ fn console_card() -> GameDetail {
 fn unknown_card() -> GameDetail {
     GameDetail {
         kind: text(Label::TitleTypeDsiware),
+        platform: text(Label::TitleTypeDsiware),
         tags: vec![text(Label::GenreRacing)],
         product: own("TWL-N-KKRX"),
         languages: String::new(),
@@ -199,7 +202,8 @@ fn long_card() -> GameDetail {
         name: own("Lantern Tactics: The Fourth Crown and the Siege of the Glass Harbor"),
         publisher: own("Northlight Interactive Entertainment Europe"),
         kind: text(Label::TitleTypeVirtualConsole),
-        tags: vec![text(Label::PlatformGameBoyAdvance), text(Label::GenreRolePlaying), text(Label::GenreStrategy)],
+        platform: text(Label::PlatformGameBoyAdvance),
+        tags: [Label::GenreCommunication, Label::GenreRolePlaying, Label::GenreStrategy].map(text).into(),
         languages: own("JA, EN, FR, DE, IT, ES, ZH, KO, NL, PT, RU, TW"),
         ..card(&GAMES[7])
     }

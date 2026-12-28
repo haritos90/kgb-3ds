@@ -1137,6 +1137,7 @@ fact_latest_update	SMALL	124	20	Latest update
 fact_latest_dlc	SMALL	124	20	Latest DLC
 fact_genre	SMALL	124	20	Genre
 fact_languages	SMALL	124	20	Languages
+fact_platform	SMALL	124	20	Platform
 fact_features	SMALL	124	20	Features
 fact_sold_as	SMALL	124	20	Sold as
 fact_system	SMALL	124	20	System
@@ -1217,6 +1218,18 @@ platform_game_boy_color	BOLD	170	23	Game Boy Color
 platform_game_boy_advance	BOLD	170	23	Game Boy Advance
 platform_game_gear	BOLD	170	23	Game Gear
 platform_pc_engine	BOLD	170	23	PC Engine
+platform_3ds	BOLD	170	23	3DS
+platform_new_3ds	BOLD	170	23	{flag_new_3ds}
+tag_new_3ds	SMALL	50	8	New 3DS
+tag_dsiware	SMALL	50	8	{title_type_dsiware}
+tag_demo	SMALL	50	8	{title_type_demo}
+tag_nes	SMALL	50	8	{form_nes}
+tag_snes	SMALL	50	8	{form_snes}
+tag_gb	SMALL	50	8	{form_gb}
+tag_gbc	SMALL	50	8	{form_gbc}
+tag_gba	SMALL	50	8	{form_gba}
+tag_gg	SMALL	50	8	{form_gg}
+tag_pce	SMALL	50	8	{form_pce}
 fact_dictionary_size	SMALL	110	18	Dictionary size
 fact_fits_console	SMALL	110	18	Fits on this console
 fact_archive_size	SMALL	110	18	Archive size

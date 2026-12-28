@@ -181,6 +181,8 @@ pub struct StoreRow {
     pub is_starred: bool,
     /// A game's region, such as "EUR"; an app's tag.
     pub region: String,
+    /// A game's tag, such as "GBA"; empty on 3DS.
+    pub platform: String,
     /// An app's latest version; empty for a game.
     pub version: String,
     /// What its install does now, in place of the facts.
@@ -251,7 +253,9 @@ pub struct GameDetail {
     pub publisher: String,
     /// Such as "3DS game" or "Virtual Console".
     pub kind: String,
-    /// A Virtual Console game's system, then the genres.
+    /// Such as "Game Boy Advance"; empty when untold.
+    pub platform: String,
+    /// The genres.
     pub tags: Vec<String>,
     /// Such as "EUR".
     pub region: String,

@@ -69,6 +69,7 @@ fn bare_card(game: &Sample, standing: Standing) -> GameDetail {
         name: own(game.name),
         publisher: String::new(),
         kind: String::new(),
+        platform: String::new(),
         tags: Vec::new(),
         region: String::new(),
         product: String::new(),

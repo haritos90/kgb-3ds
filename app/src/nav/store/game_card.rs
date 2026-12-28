@@ -1,6 +1,6 @@
 //! A game as its row, card and Details show it.
 
-use server::catalog::{Genre, Listed};
+use server::catalog::{Listed, Platform};
 use server::games::Game;
 use server::store::SortKey;
 use server::time::DateFormat;
@@ -25,6 +25,40 @@ pub fn kind_label(kind: Listed) -> Label {
     }
 }
 
+/// What a game runs on; none when untold.
+fn platform_label(game: &Game) -> Option<Label> {
+    match game.kind {
+        Listed::VirtualConsole => game.store.platform.and_then(system_label),
+        Listed::DsiWare => Some(Label::TitleTypeDsiware),
+        _ if game.needs_new_3ds() => Some(Label::PlatformNew3ds),
+        Listed::Game | Listed::Demo | Listed::Addon => Some(Label::Platform3ds),
+    }
+}
+
+/// An older system's short name.
+fn system_tag(platform: Platform) -> Option<Label> {
+    match platform {
+        Platform::Nes => Some(Label::TagNes),
+        Platform::SuperNes => Some(Label::TagSnes),
+        Platform::GameBoy => Some(Label::TagGb),
+        Platform::GameBoyColor => Some(Label::TagGbc),
+        Platform::GameBoyAdvance => Some(Label::TagGba),
+        Platform::GameGear => Some(Label::TagGg),
+        Platform::PcEngine => Some(Label::TagPce),
+        Platform::CardAndDownload | Platform::Card | Platform::Download => None,
+    }
+}
+
+/// Tag in the list; plain 3DS games have none.
+fn tag(game: &Game) -> Option<Label> {
+    match game.kind {
+        Listed::VirtualConsole => game.store.platform.and_then(system_tag),
+        Listed::DsiWare => Some(Label::TagDsiware),
+        Listed::Demo => Some(Label::TagDemo),
+        Listed::Game | Listed::Addon => game.needs_new_3ds().then_some(Label::TagNew3ds),
+    }
+}
+
 /// Where the game stands; `has_table` tells dropped from unlisted.
 fn standing(line: &Line, has_table: bool) -> Standing {
     let row = &line.row;
@@ -45,7 +79,7 @@ fn region(game: Option<&Game>) -> String {
     game.and_then(|game| game.region).unwrap_or_default().to_string()
 }
 
-/// The row's name, mark, region, and its sort's fact.
+/// The row's name, tag, mark, region, and its sort's fact.
 pub fn row(line: &Line, has_table: bool, sort: SortKey, date: DateFormat) -> StoreRow {
     let game = line.row.game();
     let detail = match sort {
@@ -54,14 +88,8 @@ pub fn row(line: &Line, has_table: bool, sort: SortKey, date: DateFormat) -> Sto
         _ => game.map_or_default(|game| game.publisher.clone()),
     };
     let (name, standing) = (line.row.name().to_string(), standing(line, has_table));
-    StoreRow { name, standing, detail, region: region(game), ..StoreRow::default() }
-}
-
-/// A Virtual Console game's system, then the genres.
-fn tags(game: &Game) -> Vec<String> {
-    let system = game.store.platform.and_then(system_label);
-    let genres = game.store.genres().map(|genre: Genre| genre_label(genre));
-    system.into_iter().chain(genres).map(language::string).collect()
+    let platform = game.and_then(tag).map_or_default(language::string);
+    StoreRow { name, standing, detail, region: region(game), platform, ..StoreRow::default() }
 }
 
 pub fn detail(line: &Line, has_table: bool, date: DateFormat) -> GameDetail {
@@ -71,7 +99,8 @@ pub fn detail(line: &Line, has_table: bool, date: DateFormat) -> GameDetail {
         name: line.row.name().to_string(),
         publisher: game.map_or_default(|game| game.publisher.clone()),
         kind: game.map_or_default(|game| language::string(kind_label(game.kind))),
-        tags: game.map_or_default(tags),
+        platform: game.and_then(platform_label).map_or_default(language::string),
+        tags: game.map_or_default(|game| game.store.genres().map(genre_label).map(language::string).collect()),
         region: region(game),
         product: game.map_or_default(|game| game.product.clone()),
         day: day(game.and_then(|game| game.released), date),

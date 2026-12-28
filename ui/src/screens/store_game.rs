@@ -40,11 +40,11 @@ fn standing(canvas: &mut Canvas, game: &GameDetail) {
     }
 }
 
-/// Languages, and that nothing downloads, in two columns.
+/// Languages and platform, in two columns.
 fn about(canvas: &mut Canvas, game: &GameDetail) {
     let rows = [
         (canvas.label(Label::FactLanguages), game.languages.as_str()),
-        (canvas.label(Label::FactDownload), canvas.label(Label::ValueNotOffered)),
+        (canvas.label(Label::FactPlatform), game.platform.as_str()),
     ];
     let widest = rows.iter().map(|(label, _)| Text::Caption.width(label)).max().unwrap_or_default();
     let left = INSET_LEFT + widest + TEXT_GAP;

@@ -20,6 +20,7 @@ mod pages;
 mod questions;
 mod removals;
 mod sheets;
+mod types;
 
 /// A section's list as the app builds it.
 #[derive(Clone)]
@@ -147,6 +148,7 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         questions::tops(),
         sheets::tops(),
         removals::tops(),
+        types::tops(),
     ]
     .into_iter()
     .flatten()
@@ -164,6 +166,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         questions::bottoms(),
         sheets::bottoms(),
         removals::bottoms(),
+        types::bottoms(),
     ]
     .into_iter()
     .flatten()

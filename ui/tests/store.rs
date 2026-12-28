@@ -378,6 +378,54 @@ fn a_games_region_keeps_its_own_column() {
     }
 }
 
+/// Drawn list texts with their pen and right edge.
+fn placed(name: &str) -> Vec<(String, i32, i32)> {
+    record::start();
+    top(&sample_top(name));
+    record::finish_with_texts().1.into_iter().map(|drawn| (drawn.text, drawn.x, drawn.right)).collect()
+}
+
+#[test]
+fn a_games_tag_follows_its_name_and_takes_room_from_nothing_else() {
+    let (plain, tagged) = (placed("store-games-list"), placed("store-games-list-tags-long"));
+    let Top::Store(list) = sample_top("store-games-list-tags-long").body else { panic!("not the Store") };
+    for row in &list.rows.rows {
+        let tag = tagged.iter().find(|(text, ..)| *text == row.platform);
+        assert_eq!(tag.is_some(), !row.platform.is_empty(), "{}", row.name);
+    }
+    let row = &list.rows.rows[5];
+    let named = |texts: &[(String, i32, i32)]| {
+        texts.iter().find(|(text, ..)| row.name.starts_with(text.split('…').next().unwrap()) && text.len() > 8).cloned()
+    };
+    let (alone, beside) = (named(&plain).unwrap(), named(&tagged).unwrap());
+    assert!(beside.0.contains('…') && beside.2 < alone.2, "{alone:?} {beside:?}");
+    let find = |texts: &[(String, i32, i32)], wanted: &str| texts.iter().find(|(text, ..)| text == wanted).cloned();
+    for fact in [&row.detail, &row.region] {
+        assert_eq!(find(&plain, fact), find(&tagged, fact), "{fact}");
+    }
+    let (_, pen, _) = find(&tagged, &row.platform).unwrap();
+    assert!(beside.2 < pen, "the tag stands after the name");
+}
+
+#[test]
+fn a_games_card_names_its_platform_and_leaves_the_download_to_details() {
+    let language = samples::texts::language();
+    for (name, platform) in [
+        ("store-games-card", Label::Platform3ds),
+        ("store-games-card-gba", Label::PlatformGameBoyAdvance),
+        ("store-games-card-new-3ds", Label::PlatformNew3ds),
+        ("store-games-card-dsiware", Label::TitleTypeDsiware),
+        ("store-games-card-demo", Label::Platform3ds),
+    ] {
+        let words = drawn_words(|| bottom(&sample(name)));
+        let is_said = |label: Label| words.iter().any(|word| word == language.text(label));
+        assert!(is_said(Label::FactPlatform) && is_said(platform), "{name}: {words:?}");
+        assert!(!is_said(Label::FactDownload) && !is_said(Label::ValueNotOffered), "{name}: {words:?}");
+    }
+    let words = drawn_words(|| bottom(&sample("store-games-later-card-missing")));
+    assert!(!words.iter().any(|word| word == language.text(Label::FactPlatform)), "unknown, it takes no line");
+}
+
 #[test]
 fn what_only_kgbs_record_tells_is_marked_on_cards_and_rows() {
     let count = |words: Vec<String>, mark: &str| words.iter().filter(|word| *word == mark).count();
