@@ -51,7 +51,7 @@ fn counts_distinct_base_home_and_dsiware_titles_accurately() {
         title(SYSTEM_APP_UNLISTED, Media::Nand),
     ];
 
-    // Count SD game, demo, NAND DSiWare, and system app.
+    // SD games and demos count toward 300; DSiWare toward 40.
     let incoming = [
         Incoming::Title(game_id(0)),
         Incoming::Title(game_id(2)),
@@ -64,7 +64,7 @@ fn counts_distinct_base_home_and_dsiware_titles_accurately() {
         Incoming::Ticket,
     ];
     let result = budget(&titles, &incoming);
-    assert_eq!((result.home.now, result.home.after), (4, 6));
+    assert_eq!((result.home.now, result.home.after), (2, 3));
     assert_eq!((result.dsiware.now, result.dsiware.after), (1, 2));
     assert_eq!((result.level_now(), result.level_after()), (Level::Normal, Level::Normal));
     assert!(!result.needs_warning());
@@ -72,8 +72,52 @@ fn counts_distinct_base_home_and_dsiware_titles_accurately() {
 
     // ROM-folder installs and updates add zero slots.
     let rom_only = budget(&titles, &[Incoming::RomFolder, Incoming::Ticket, Incoming::Title(UPDATE_BASE + (9 << 8))]);
-    assert_eq!((rom_only.home.now, rom_only.home.after), (4, 4));
+    assert_eq!((rom_only.home.now, rom_only.home.after), (2, 2));
     assert_eq!((rom_only.dsiware.now, rom_only.dsiware.after), (1, 1));
+}
+
+#[test]
+fn separates_sd_home_pool_from_nand_dsiware_and_system_apps() {
+    let mut titles: Vec<Title> = (0..270).map(|n| title(game_id(n), Media::Sd)).collect();
+    titles.extend((0..30).map(|n| title(DSIWARE_BASE + n, Media::Nand)));
+    titles.push(title(PLAZA_EU, Media::Nand));
+
+    let result = budget_for_ids(&titles, &[DSIWARE_BASE + 30]);
+    assert_eq!((result.home.now, result.home.after), (270, 270));
+    assert_eq!((result.dsiware.now, result.dsiware.after), (30, 31));
+    assert_eq!((result.home.now_level(), result.home.after_level()), (Level::Normal, Level::Normal));
+    assert!(!result.needs_warning());
+    assert!(!result.needs_offload_hint());
+    assert!(is_home_base_id(game_id(0)));
+    assert!(is_home_base_id(DEMO_BASE));
+    assert!(!is_home_base_id(DSIWARE_BASE));
+    assert!(!is_home_base_id(PLAZA_EU));
+}
+
+#[test]
+fn needs_offload_hint_reflects_incoming_after_levels() {
+    let sd_280: Vec<Title> = (0..280).map(|n| title(game_id(n), Media::Sd)).collect();
+    let idle = budget(&sd_280, &[]);
+    assert!(!idle.needs_offload_hint());
+
+    let crossing_near: Vec<u64> = (280..290).map(game_id).collect();
+    let near = budget_for_ids(&sd_280, &crossing_near);
+    assert_eq!((near.home.now, near.home.after), (280, 290));
+    assert!(!near.needs_warning());
+    assert!(near.needs_offload_hint());
+
+    let crossing_over: Vec<u64> = (280..305).map(game_id).collect();
+    let over = budget_for_ids(&sd_280, &crossing_over);
+    assert_eq!((over.home.now, over.home.after), (280, 305));
+    assert!(over.needs_warning());
+    assert!(over.needs_offload_hint());
+
+    let dsi_25: Vec<Title> = (0..25).map(|n| title(DSIWARE_BASE + n, Media::Nand)).collect();
+    let dsi_over: Vec<u64> = (25..45).map(|n| DSIWARE_BASE + n).collect();
+    let result = budget_for_ids(&dsi_25, &dsi_over);
+    assert_eq!((result.dsiware.now, result.dsiware.after), (25, 45));
+    assert!(result.needs_warning());
+    assert!(result.needs_offload_hint());
 }
 
 #[test]
@@ -131,6 +175,21 @@ fn offload_filter_accepts_only_verified_rom_outside_icons_and_forwarders() {
         starts: icon_ok.starts.clone(),
         ..Title::default()
     };
+    let standalone_fork = Title {
+        id: SNES9X_STANDALONE,
+        media: Some(Media::Sd),
+        product: "CTR-P-FORK".into(),
+        starts: icon_ok.starts.clone(),
+        ..Title::default()
+    };
+    let bad_root = forwarder(game_id(18), Media::Sd, "/", Some(true));
+    let bad_traversal = forwarder(game_id(19), Media::Sd, "/../escape.gb", Some(true));
+    let bad_spaces = forwarder(game_id(20), Media::Sd, "   ", Some(true));
+    let bad_relative = forwarder(game_id(21), Media::Sd, "roms/gb/Rel.gb", Some(true));
+    let bad_dir = forwarder(game_id(22), Media::Sd, "/roms/gb/", Some(true));
+    let bad_dot = forwarder(game_id(23), Media::Sd, "/roms/gb/.", Some(true));
+    let dup_z = forwarder(game_id(10), Media::Sd, "/roms/gb/Zebra.gb", Some(true));
+    let dup_a = forwarder(game_id(10), Media::Sd, "/roms/gb/Apple.gb", Some(true));
     let gambatte = forwarder(GAMBATTE_CORE, Media::Sd, "/roms/gb/Fake.gb", Some(true));
     let retroarch = forwarder(RETROARCH_APP, Media::Sd, "/roms/gb/Fake.gb", Some(true));
     let twilight = forwarder(TWILIGHT_TITLE, Media::Nand, "/roms/nds/Fake.nds", Some(true));
@@ -138,7 +197,9 @@ fn offload_filter_accepts_only_verified_rom_outside_icons_and_forwarders() {
 
     let items = [
         Candidate { title: &fwd_sd, packaging: Packaging::RomOutsideForwarder, has_backing_rom: true },
+        Candidate { title: &dup_z, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &icon_ok, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &dup_a, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &fwd_dsi, packaging: Packaging::RomOutsideForwarder, has_backing_rom: true },
         Candidate { title: &icon_missing_rom, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &icon_no_backing, packaging: Packaging::RomOutsideIcon, has_backing_rom: false },
@@ -148,6 +209,13 @@ fn offload_filter_accepts_only_verified_rom_outside_icons_and_forwarders() {
         Candidate { title: &system_plaza, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &own_app, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &standalone_snes, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &standalone_fork, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &bad_root, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &bad_traversal, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &bad_spaces, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &bad_relative, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &bad_dir, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
+        Candidate { title: &bad_dot, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &gambatte, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &retroarch, packaging: Packaging::RomOutsideIcon, has_backing_rom: true },
         Candidate { title: &twilight, packaging: Packaging::RomOutsideForwarder, has_backing_rom: true },
@@ -167,7 +235,7 @@ fn offload_filter_accepts_only_verified_rom_outside_icons_and_forwarders() {
             OffloadCandidate {
                 title_id: game_id(10),
                 media: Media::Sd,
-                rom_path: "/roms/gb/Pebble Quest.gb",
+                rom_path: "/roms/gb/Apple.gb",
                 frees_dsiware: false,
             },
             OffloadCandidate {

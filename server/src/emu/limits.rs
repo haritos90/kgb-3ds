@@ -1,8 +1,9 @@
 //! HOME Menu 300-title and 40-DSiWare slot budget and offload filter.
 
-use super::detect;
+use super::StandaloneEmu;
 use crate::catalog;
 use crate::homebrew::known::TWILIGHT_TITLE;
+use crate::paths;
 use crate::platform::{Media, Title};
 use crate::retroarch::System;
 use crate::title_id::{self, DEMO, GAME, Kind};
@@ -86,7 +87,7 @@ impl Budget {
     }
 
     pub fn needs_offload_hint(self) -> bool {
-        self.home.now_level() >= Level::Near || self.dsiware.now_level() >= Level::Near
+        self.home.is_near_or_above() || self.dsiware.is_near_or_above()
     }
 }
 
@@ -138,24 +139,18 @@ pub fn level_of(value: usize, near: usize, limit: usize) -> Level {
     }
 }
 
-/// Whether `id` is a base application occupying a HOME slot.
+/// Whether `id` is an SD base app counted toward 300.
 pub fn is_home_base_id(id: u64) -> bool {
-    match Kind::of(id) {
-        Kind::Game => !title_id::is_system(id),
-        Kind::DsiWare => true,
-        Kind::Update | Kind::Dlc => false,
-        Kind::Other => catalog::is_system_app(id),
-    }
+    Kind::of(id) == Kind::Game && !title_id::is_system(id)
 }
 
-/// Whether installed `title` occupies one HOME Menu slot.
+/// Whether installed `title` occupies one of 300 SD slots.
 pub fn is_home_installed(title: &Title) -> bool {
-    match (title.media, Kind::of(title.id)) {
-        (Some(Media::Sd), Kind::Game) => !title_id::is_system(title.id),
-        (Some(Media::Nand), Kind::DsiWare) => true,
-        (Some(Media::Nand), _) => catalog::is_system_app(title.id),
-        _ => false,
-    }
+    title.media == Some(Media::Sd) && is_home_base_id(title.id)
+}
+
+fn is_dsiware_installed(title: &Title) -> bool {
+    title.media == Some(Media::Nand) && Kind::of(title.id) == Kind::DsiWare
 }
 
 /// Computes HOME Menu and DSiWare counts before and after `incoming`.
@@ -207,20 +202,29 @@ fn is_retroarch_app(title: &Title) -> bool {
     in_range || in_table
 }
 
+fn is_valid_rom_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.ends_with('/')
+        && !path.split('/').any(|part| matches!(part, "." | ".."))
+        && paths::normalize(path).is_some_and(|normalized| normalized != "/" && !paths::name(&normalized).is_empty())
+}
+
 /// Whether `candidate` can safely offload to a ROM folder.
 pub fn is_offload_eligible(candidate: &Candidate<'_>) -> bool {
     let is_rom_outside = matches!(candidate.packaging, Packaging::RomOutsideIcon | Packaging::RomOutsideForwarder);
     let title = candidate.title;
     let starts_ok =
-        title.starts.as_deref().is_some_and(|starts| !starts.path.is_empty() && starts.is_there != Some(false));
+        title.starts.as_deref().is_some_and(|starts| is_valid_rom_path(&starts.path) && starts.is_there != Some(false));
+    let on_home_pool = is_home_installed(title) || is_dsiware_installed(title);
+    let is_standalone = StandaloneEmu::ALL.iter().any(|emu| emu.matches_id(title.id));
     let protected = title.id == title_id::OWN
         || title.id == TWILIGHT_TITLE
         || title_id::high(title.id) == DEMO
         || title_id::is_system(title.id)
         || catalog::is_system_app(title.id)
-        || detect::identify(title).is_some()
+        || is_standalone
         || is_retroarch_app(title);
-    is_rom_outside && candidate.has_backing_rom && starts_ok && is_home_installed(title) && !protected
+    is_rom_outside && candidate.has_backing_rom && starts_ok && on_home_pool && !protected
 }
 
 /// Deterministic list of titles safe to offload off HOME Menu.
@@ -231,12 +235,16 @@ pub fn offload_candidates<'a>(items: &[Candidate<'a>]) -> Vec<OffloadCandidate<'
         .filter_map(|candidate| {
             let media = candidate.title.media?;
             let rom_path = candidate.title.starts.as_deref()?.path.as_str();
-            let frees_dsiware = media == Media::Nand && Kind::of(candidate.title.id) == Kind::DsiWare;
+            let frees_dsiware = is_dsiware_installed(candidate.title);
             Some(OffloadCandidate { title_id: candidate.title.id, media, rom_path, frees_dsiware })
         })
         .collect();
     found.sort_unstable_by(|left, right| {
-        right.frees_dsiware.cmp(&left.frees_dsiware).then_with(|| left.title_id.cmp(&right.title_id))
+        right
+            .frees_dsiware
+            .cmp(&left.frees_dsiware)
+            .then_with(|| left.title_id.cmp(&right.title_id))
+            .then_with(|| left.rom_path.cmp(right.rom_path))
     });
     found.dedup_by(|left, right| left.title_id == right.title_id && left.media == right.media);
     found
