@@ -1,5 +1,6 @@
 //! Parsers and verifiers for optional store extras and retro ranks.
 
+pub mod collections;
 pub mod index;
 pub mod shard;
 
