@@ -73,6 +73,28 @@ pub(crate) fn grow_bounded(out: &mut Vec<u8>, needed: usize, max_raw: usize) -> 
     Ok(())
 }
 
+/// Inflates a single RFC 1950 zlib stream and rejects trailing bytes.
+pub(crate) fn decompress_zlib_bounded(
+    packed: &[u8],
+    max_packed: usize,
+    max_raw: usize,
+) -> Result<Vec<u8>, ExtrasError> {
+    if packed.len() > max_packed {
+        return Err(ExtrasError::TooLarge);
+    }
+    if packed.len() < 6 {
+        return Err(ExtrasError::CorruptCompression);
+    }
+    let mut state = InflateState::new_boxed(DataFormat::Zlib);
+    let mut scratch = vec![0u8; SCRATCH_BYTES];
+    let mut out = Vec::new();
+    let consumed = inflate_member(&mut state, packed, &mut scratch, max_raw, &mut out)?;
+    if consumed != packed.len() {
+        return Err(ExtrasError::CorruptCompression);
+    }
+    Ok(out)
+}
+
 fn parse_gzip_header(packed: &[u8], start: usize) -> Result<usize, ExtrasError> {
     let head = packed.get(start..start + GZIP_HEADER_MIN).ok_or(ExtrasError::CorruptCompression)?;
     let flags = head[3];

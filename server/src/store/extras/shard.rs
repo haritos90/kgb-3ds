@@ -4,10 +4,10 @@ mod cache;
 
 use std::cmp::Ordering;
 
-use miniz_oxide::inflate::{TINFLStatus, decompress_to_vec_zlib_with_limit};
-
 pub use cache::{MAX_KEPT, MAX_MANIFEST_BYTES, ShardCache, ShardManifest, ShardManifestRow};
 
+use super::super::words::is_hidden;
+use super::index::decompress_zlib_bounded;
 use super::{ExtrasError, is_commit_sha, is_slug_ascii, is_title_id, parse_canon_u32};
 
 /// Number of deterministic shards emitted per platform.
@@ -133,16 +133,7 @@ pub struct Shard {
 impl Shard {
     /// Decompresses and validates an RFC 1950 zlib shard.
     pub fn from_zlib(packed: &[u8]) -> Result<Shard, ExtrasError> {
-        if packed.len() > MAX_SHARD_COMPRESSED_BYTES {
-            return Err(ExtrasError::TooLarge);
-        }
-        let inflated = decompress_to_vec_zlib_with_limit(packed, MAX_SHARD_RAW_BYTES).map_err(|err| {
-            if err.status == TINFLStatus::HasMoreOutput {
-                ExtrasError::TooLarge
-            } else {
-                ExtrasError::CorruptCompression
-            }
-        })?;
+        let inflated = decompress_zlib_bounded(packed, MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES)?;
         let raw = String::from_utf8(inflated).map_err(|_| ExtrasError::InvalidUtf8)?;
         Shard::parse_raw(raw)
     }
@@ -341,7 +332,7 @@ fn parse_text_tail(tail: &str) -> Result<ShardText, ExtrasError> {
 
 /// Unescapes `\\`, `\n`, and `\t` from a shard text field.
 pub(crate) fn unescape_tsv_text(escaped: &str) -> Result<String, ExtrasError> {
-    if escaped.bytes().any(|byte| byte < 0x20 || byte == 0x7F) {
+    if escaped.chars().any(|ch| is_hidden(ch) || matches!(ch, '\u{2028}' | '\u{2029}')) {
         return Err(ExtrasError::InvalidText);
     }
     let mut out = String::with_capacity(escaped.len());

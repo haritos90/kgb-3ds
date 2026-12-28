@@ -51,6 +51,9 @@ impl ShardManifest {
 
     /// Verifies `expected_sha256` before parsing the manifest.
     pub fn parse_verified(bytes: &[u8], expected_sha256: &[u8; 32]) -> Result<ShardManifest, ExtrasError> {
+        if bytes.len() > MAX_MANIFEST_BYTES {
+            return Err(ExtrasError::TooLarge);
+        }
         if !sha256_matches(bytes, expected_sha256) {
             return Err(ExtrasError::HashMismatch);
         }
@@ -124,7 +127,7 @@ fn parse_manifest_row(idx: usize, line: &str) -> Result<ShardManifestRow, Extras
 #[derive(Clone, Debug)]
 pub struct ShardCache {
     max_kept: usize,
-    entries: Vec<(String, u8, Shard)>,
+    entries: Vec<(u8, Shard)>,
 }
 
 impl Default for ShardCache {
@@ -146,20 +149,21 @@ impl ShardCache {
 
     /// Looks up a cached shard and marks it most-recent.
     pub fn lookup(&mut self, platform: &str, bucket: u8) -> Option<&Shard> {
-        let pos = self.entries.iter().position(|(plat, bkt, _)| plat == platform && *bkt == bucket)?;
+        let pos = self.entries.iter().position(|(bkt, shard)| *bkt == bucket && shard.platform() == platform)?;
         let entry = self.entries.remove(pos);
         self.entries.push(entry);
-        self.entries.last().map(|(_, _, shard)| shard)
+        self.entries.last().map(|(_, shard)| shard)
     }
 
-    /// Inserts or refreshes a shard, evicting the oldest entry.
-    pub fn insert(&mut self, platform: &str, bucket: u8, shard: Shard) {
-        if let Some(pos) = self.entries.iter().position(|(plat, bkt, _)| plat == platform && *bkt == bucket) {
+    /// Inserts or refreshes a shard keyed by `(shard.platform(), bucket)`.
+    pub fn insert(&mut self, bucket: u8, shard: Shard) {
+        let platform = shard.platform();
+        if let Some(pos) = self.entries.iter().position(|(bkt, kept)| *bkt == bucket && kept.platform() == platform) {
             self.entries.remove(pos);
         } else if self.entries.len() >= self.max_kept {
             self.entries.remove(0);
         }
-        self.entries.push((platform.into(), bucket, shard));
+        self.entries.push((bucket, shard));
     }
 
     /// Drops all cached shards and releases their memory.
@@ -180,6 +184,6 @@ impl ShardCache {
 
     /// Total inflated payload bytes currently held in memory.
     pub fn ram_bytes(&self) -> usize {
-        self.entries.iter().map(|(_, _, shard)| shard.raw_bytes()).sum()
+        self.entries.iter().map(|(_, shard)| shard.raw_bytes()).sum()
     }
 }

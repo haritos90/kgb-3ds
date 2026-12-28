@@ -5,8 +5,8 @@ use sha2::{Digest, Sha256};
 
 use super::super::ExtrasError;
 use super::super::shard::{
-    MAX_KEPT, MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES, MAX_TEXT_BYTES, SHARD_COUNT, Shard, ShardCache,
-    ShardEntry, ShardManifest, ShardText, ShotFolder, ShotPointer, shard_bucket, shard_filename, shard_key,
+    MAX_KEPT, MAX_MANIFEST_BYTES, MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES, MAX_TEXT_BYTES, SHARD_COUNT, Shard,
+    ShardCache, ShardEntry, ShardManifest, ShardText, ShotFolder, ShotPointer, shard_bucket, shard_filename, shard_key,
 };
 use crate::bytes::hex;
 
@@ -236,20 +236,42 @@ fn shard_cache_evicts_least_recently_used_and_clears() {
     };
 
     for idx in 0..4u8 {
-        cache.insert("3ds", idx, make(idx));
+        cache.insert(idx, make(idx));
     }
     assert_eq!(cache.len(), MAX_KEPT);
     assert!(cache.ram_bytes() <= MAX_KEPT * MAX_SHARD_RAW_BYTES);
 
     // Touch bucket 0 so bucket 1 becomes least recently used.
     assert!(cache.lookup("3ds", 0).is_some());
-    cache.insert("3ds", 4, make(4));
+    cache.insert(4, make(4));
     assert_eq!(cache.len(), MAX_KEPT);
     assert!(cache.lookup("3ds", 1).is_none());
     assert!(cache.lookup("3ds", 0).is_some());
     assert!(cache.lookup("3ds", 4).is_some());
 
+    // Cache derives platform from the shard itself.
+    let nds = Shard::from_zlib(&pack_zlib("kgb-desc\t1\tnds\n")).unwrap();
+    cache.insert(0, nds);
+    assert_eq!(cache.lookup("nds", 0).unwrap().platform(), "nds");
+    assert_eq!(cache.lookup("3ds", 0).unwrap().platform(), "3ds");
+
     cache.clear();
     assert!(cache.is_empty());
     assert_eq!(cache.ram_bytes(), 0);
+}
+
+#[test]
+fn shard_rejects_trailing_zlib_bytes_hidden_controls_and_oversized_manifest() {
+    let raw = "kgb-desc\t1\t3ds\nI\t0004000000010000\t0\t\t\t\nT\t0\t3dsdb\ten\tClean text.\n";
+    let mut with_trailing = pack_zlib(raw);
+    with_trailing.extend_from_slice(b"TRAILING");
+    assert_eq!(Shard::from_zlib(&with_trailing), Err(ExtrasError::CorruptCompression));
+
+    for bad in ["\u{009B}31m", "\u{202E}abc", "\u{2066}iso", "a\u{2028}b", "a\u{2029}b", "\u{200B}z"] {
+        let payload = format!("kgb-desc\t1\t3ds\nI\t0004000000010000\t0\t\t\t\nT\t0\t3dsdb\ten\t{bad}\n");
+        assert_eq!(Shard::from_zlib(&pack_zlib(&payload)), Err(ExtrasError::InvalidText), "{bad:?}");
+    }
+
+    let oversized_manifest = vec![b'x'; MAX_MANIFEST_BYTES + 1];
+    assert_eq!(ShardManifest::parse_verified(&oversized_manifest, &[0u8; 32]), Err(ExtrasError::TooLarge));
 }
