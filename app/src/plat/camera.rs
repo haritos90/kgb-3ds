@@ -16,7 +16,7 @@ use ctru_sys::{
 use server::failure::{Failure, Fault};
 use server::lock::LockExt;
 
-use super::result::{check, detail};
+use super::result::{answered, detail};
 use super::{MAIN_CORE, thread};
 use crate::crash;
 use crate::period::{CAMERA_BUSY_PAUSE, CAMERA_STOP_WAIT, CHANGE_WAIT};
@@ -72,7 +72,7 @@ impl Shared {
         state.is_stopping = true;
         if let Some(stop) = state.stop {
             // SAFETY: the open event, closed only under this lock.
-            check(unsafe { svcSignalEvent(stop) }).ok();
+            answered(unsafe { svcSignalEvent(stop) }).ok();
         }
     }
 
@@ -333,7 +333,7 @@ fn checked(call: &str, failure: Failure, code: ctru_sys::Result) -> io::Result<(
 
 fn close(handle: Handle) {
     // SAFETY: an open handle this module owns, closed once.
-    check(unsafe { svcCloseHandle(handle) }).ok();
+    answered(unsafe { svcCloseHandle(handle) }).ok();
 }
 
 /// The handles a capture waits on.
@@ -372,7 +372,7 @@ struct Active;
 impl Drop for Active {
     fn drop(&mut self) {
         // SAFETY: a plain selection: no camera.
-        check(unsafe { CAMU_Activate(u32::from(SELECT_NONE)) }).ok();
+        answered(unsafe { CAMU_Activate(u32::from(SELECT_NONE)) }).ok();
     }
 }
 
@@ -383,7 +383,7 @@ impl Drop for Capturing<'_> {
     fn drop(&mut self) {
         let port = u32::from(PORT_CAM1);
         // SAFETY: a plain port number.
-        check(unsafe { CAMU_StopCapture(port) }).ok();
+        answered(unsafe { CAMU_StopCapture(port) }).ok();
         let mut is_quiet = false;
         for _ in 0..BUSY_CHECKS {
             let mut busy = true;
@@ -399,7 +399,7 @@ impl Drop for Capturing<'_> {
             unsafe { svcSleepThread(BUSY_PAUSE_NS) };
         }
         // SAFETY: a plain port number.
-        check(unsafe { CAMU_ClearBuffer(port) }).ok();
+        answered(unsafe { CAMU_ClearBuffer(port) }).ok();
         *self.0 = is_quiet;
     }
 }
