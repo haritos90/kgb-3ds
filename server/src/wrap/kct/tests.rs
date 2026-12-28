@@ -281,6 +281,23 @@ fn rejects_sac_wildcards_am_family_gaps_and_duplicates() {
 
 #[test]
 fn rejects_exheader_without_sd_app_with_not_use_romfs_nonzero_save_or_huge_code() {
+    struct VirtualHuge {
+        prefix: Vec<u8>,
+        total: u64,
+    }
+    impl FileRead for VirtualHuge {
+        fn size(&self) -> u64 {
+            self.total
+        }
+        fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+            let start = usize::try_from(offset).unwrap_or(usize::MAX);
+            let rest = self.prefix.get(start..).unwrap_or_default();
+            let take = rest.len().min(buffer.len());
+            buffer[..take].copy_from_slice(&rest[..take]);
+            Ok(take)
+        }
+    }
+
     let flags = FLAG_BLZ_COMPRESSED | FLAG_HAS_EXHEADER_ACDESC;
     let meta = valid_meta(1, "ps:ps");
     let code = b"blz";
@@ -305,23 +322,6 @@ fn rejects_exheader_without_sd_app_with_not_use_romfs_nonzero_save_or_huge_code(
     assert!(Kct::read_from(&mut MemFile(raw)).is_err());
 
     // Reject oversized compressed code that would overflow 32-bit math.
-    struct VirtualHuge {
-        prefix: Vec<u8>,
-        total: u64,
-    }
-    impl FileRead for VirtualHuge {
-        fn size(&self) -> u64 {
-            self.total
-        }
-        fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
-            let start = usize::try_from(offset).unwrap_or(usize::MAX);
-            let rest = self.prefix.get(start..).unwrap_or_default();
-            let take = rest.len().min(buffer.len());
-            buffer[..take].copy_from_slice(&rest[..take]);
-            Ok(take)
-        }
-    }
-
     let exheader = sample_exheader(&["ps:ps"], 0x03);
     let mut prefix = build_kct_bytes(1, flags, &meta, &exheader, &[], 64 * 1024 * 1024);
     let huge_blz: u32 = 0xFFFF_F000;

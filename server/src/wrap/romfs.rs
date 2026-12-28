@@ -382,8 +382,8 @@ mod tests {
 
         // Checked alignment fails closed on overflow.
         assert!(align_up(usize::MAX, BLOCK_SIZE).is_err());
-        let a = build(&[("path.txt", b"a"), ("kgb-core.txt", b"b")]).unwrap();
-        let b = build(&[("kgb-core.txt", b"b"), ("path.txt", b"a")]).unwrap();
-        assert_eq!(a, b);
+        let first = build(&[("path.txt", b"a"), ("kgb-core.txt", b"b")]).unwrap();
+        let second = build(&[("kgb-core.txt", b"b"), ("path.txt", b"a")]).unwrap();
+        assert_eq!(first, second);
     }
 }

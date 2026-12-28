@@ -37,10 +37,12 @@ const TICKET_INDEX: [u32; 10] = [0x0001_0014, 0xAC, 0x14, 0x0001_0014, 0, 0x28, 
 const EXHDR_HASHED_BYTES: usize = 0x400;
 const EXEFS_OFFSET_U64: u64 = (MEDIA_UNIT + EXHEADER_BYTES) as u64;
 
-/// Checked NCCH layout offsets and sizes.
+/// Checked NCCH layout offsets, media units, and sizes.
 pub(super) struct Layout {
-    pub exefs_bytes: u64,
-    pub romfs_offset: u64,
+    pub exefs_units: u32,
+    pub romfs_offset_units: u32,
+    pub romfs_units: u32,
+    pub ncch_units: u32,
     pub ncch_bytes: u64,
     pub exefs_romfs_pad: usize,
 }
@@ -76,17 +78,19 @@ pub(super) fn ncch_layout(code_len: u64, banner_len: u64, romfs_len: u64, logo_l
         exefs_body = add_u64(exefs_body, align_up_u64(logo_len, MEDIA_UNIT_U64)?)?;
     }
     // Every ExeFS section offset must fit in 32 bits.
-    let _ = to_u32(exefs_body)?;
+    if exefs_body > u64::from(u32::MAX) {
+        return Err(invalid());
+    }
     let exefs_bytes = add_u64(MEDIA_UNIT_U64, exefs_body)?;
     let exefs_end = add_u64(EXEFS_OFFSET_U64, exefs_bytes)?;
     let romfs_offset = align_up_u64(exefs_end, ROMFS_ALIGN_U64)?;
     let ncch_bytes = align_up_u64(add_u64(romfs_offset, romfs_len)?, MEDIA_UNIT_U64)?;
-    let _ = to_u32(exefs_bytes / MEDIA_UNIT_U64)?;
-    let _ = to_u32(romfs_offset / MEDIA_UNIT_U64)?;
-    let _ = to_u32(romfs_len / MEDIA_UNIT_U64)?;
-    let _ = to_u32(ncch_bytes / MEDIA_UNIT_U64)?;
+    let exefs_units = to_u32(exefs_bytes / MEDIA_UNIT_U64)?;
+    let romfs_offset_units = to_u32(romfs_offset / MEDIA_UNIT_U64)?;
+    let romfs_units = to_u32(romfs_len / MEDIA_UNIT_U64)?;
+    let ncch_units = to_u32(ncch_bytes / MEDIA_UNIT_U64)?;
     let exefs_romfs_pad = usize::try_from(romfs_offset - exefs_end).map_err(|_| invalid())?;
-    Ok(Layout { exefs_bytes, romfs_offset, ncch_bytes, exefs_romfs_pad })
+    Ok(Layout { exefs_units, romfs_offset_units, romfs_units, ncch_units, ncch_bytes, exefs_romfs_pad })
 }
 
 pub(super) fn cia_header(ncch_bytes: u64) -> Header {
@@ -165,7 +169,7 @@ pub(super) fn build_ncch_header(
     let mut header = vec![0u8; MEDIA_UNIT];
     header[0..0x100].fill(UNSIGNED_BYTE);
     put(&mut header, 0x100, b"NCCH");
-    put(&mut header, 0x104, &to_u32(layout.ncch_bytes / MEDIA_UNIT_U64)?.to_le_bytes());
+    put(&mut header, 0x104, &layout.ncch_units.to_le_bytes());
     put(&mut header, 0x108, &spec.title_id.to_le_bytes());
     put(&mut header, 0x110, b"00");
     put(&mut header, 0x112, &2u16.to_le_bytes());
@@ -176,10 +180,10 @@ pub(super) fn build_ncch_header(
     // CTR platform, executable application, 0x200 block, no crypto.
     put(&mut header, 0x188, &[0, 0, 0, 0, 0x01, 0x03, 0x00, 0x05]);
     put(&mut header, 0x1A0, &to_u32(EXEFS_OFFSET_U64 / MEDIA_UNIT_U64)?.to_le_bytes());
-    put(&mut header, 0x1A4, &to_u32(layout.exefs_bytes / MEDIA_UNIT_U64)?.to_le_bytes());
+    put(&mut header, 0x1A4, &layout.exefs_units.to_le_bytes());
     put(&mut header, 0x1A8, &1u32.to_le_bytes());
-    put(&mut header, 0x1B0, &to_u32(layout.romfs_offset / MEDIA_UNIT_U64)?.to_le_bytes());
-    put(&mut header, 0x1B4, &to_u32((romfs.bytes.len() as u64) / MEDIA_UNIT_U64)?.to_le_bytes());
+    put(&mut header, 0x1B0, &layout.romfs_offset_units.to_le_bytes());
+    put(&mut header, 0x1B4, &layout.romfs_units.to_le_bytes());
     put(&mut header, 0x1B8, &(romfs.hash_region_bytes / MEDIA_UNIT as u32).to_le_bytes());
     put(&mut header, 0x1C0, &Sha256::digest(exefs_header));
     put(&mut header, 0x1E0, &Sha256::digest(&romfs.bytes[..romfs.hash_region_bytes as usize]));

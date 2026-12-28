@@ -122,8 +122,7 @@ fn assembles_valid_cia_round_tripping_cia_ncch_smdh_banner_and_romfs() {
 
     // Verify through KGB's own CIA file readers on HostFs.
     let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"));
+        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"), PathBuf::from);
     let root = target.join("wrap-cia-unit");
     std::fs::remove_dir_all(&root).ok();
     std::fs::create_dir_all(&root).unwrap();
