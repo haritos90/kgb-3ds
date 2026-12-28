@@ -371,6 +371,7 @@ fn installer_own_and_expire_cancelled_stay_nonblocking() {
 #[test]
 fn stay_connected_never_runs_on_main_thread() {
     let mut bench = guarded_bench("nonblocking-stay-connected", |_, _| {});
+    bench.app.state.edit_settings(|settings| settings.port = 0);
     bench.app.should_serve = true;
     bench.fake.guard.arm();
 
@@ -383,31 +384,31 @@ fn stay_connected_never_runs_on_main_thread() {
         },
         "server launch outcome",
     );
-    let served = bench.app.server.is_some();
+    let port = bench.app.server.as_ref().expect("server started").port();
+    assert!(port >= 1024, "bound privileged port {port}");
     bench.app.toggle();
     wait_until(|| !bench.app.is_settling(), "server stop");
-    if served {
-        wait_until(|| bench.fake.stay_connected_calls.locked().len() > 1, "the stop's own call");
-    }
+    wait_until(|| bench.fake.stay_connected_calls.locked().len() > 1, "the stop's own call");
 
     bench.fake.guard.disarm();
-    if served {
-        assert_eq!(*bench.fake.stay_connected_calls.locked(), vec![true, false]);
-    }
+    assert_eq!(*bench.fake.stay_connected_calls.locked(), vec![true, false]);
 }
 
 /// A bench whose server runs while no thread is free.
 fn crowded_server(name: &str) -> Bench {
     let mut bench = guarded_bench(name, |_, _| {});
+    bench.app.state.edit_settings(|settings| settings.port = 0);
     bench.app.should_serve = true;
     bench.app.tick(true);
     wait_until(
         || {
             bench.app.tick(true);
-            bench.app.server.is_some()
+            bench.app.server.is_some() || bench.app.next_start.is_some()
         },
         "the server",
     );
+    let port = bench.app.server.as_ref().expect("server started").port();
+    assert!(port >= 1024, "bound privileged port {port}");
     bench.fake.is_full.store(true, Ordering::Relaxed);
     bench
 }

@@ -35,11 +35,16 @@ fn take_start_back(bench: &mut Bench) {
     bench.app.noted_jumps.enqueue_take_back(&bench.app, jump);
 }
 
+fn start_server(bench: &mut Bench) {
+    bench.app.state.edit_settings(|settings| settings.port = 0);
+    bench.app.start();
+}
+
 type Start = fn(&mut Bench);
 
 const WORKS: [(&str, Start); 7] = [
     ("settings", |bench| bench.app.update_settings(|settings| settings.web_theme = WebTheme::ALL[1])),
-    ("server", |bench| bench.app.start()),
+    ("server", start_server),
     ("update", |bench| bench.app.delete_update()),
     ("stores", |bench| bench.app.tick_homebrew(false, Instant::now())),
     ("nand", open_nand),
@@ -60,6 +65,7 @@ fn every_kind_of_short_work_counts_until_it_ends() {
         drop(held);
         wait_until(|| !bench.app.is_settling(), name);
         assert!(!bench.app.is_at_work(), "{name}: after");
+        assert!(bench.app.next_start.is_none(), "{name}: {:?}", bench.app.note);
     }
 }
 
