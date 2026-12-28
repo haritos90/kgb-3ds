@@ -41,7 +41,7 @@ fn assembles_valid_cia_round_tripping_cia_ncch_smdh_banner_and_romfs() {
     let kct_bytes = sample_kct_bytes();
     let mut file = MemFile(kct_bytes);
     let kct = Kct::read_from(&mut file).unwrap();
-    let id = 0x0004_0000_0F12_3456;
+    let id = 0x0004_0000_0F12_3400;
     let pixels = sample_icon();
     let chain = unsigned_cert_chain();
     let spec = Spec {
@@ -97,7 +97,7 @@ fn assembles_valid_cia_round_tripping_cia_ncch_smdh_banner_and_romfs() {
     assert_eq!(u64_le(ncch, 0x118), Some(id));
     assert_eq!(u32_le(ncch, 0x180), Some(0x400));
     assert_eq!(&ncch[0x160..0x180], Sha256::digest(&ncch[0x200..0x600]).as_slice());
-    assert_eq!(&ncch[0x200..0x208], b"GA123456");
+    assert_eq!(&ncch[0x200..0x208], b"GAF1234\0");
     assert_eq!(u64_le(ncch, 0x200 + 0x1C8), Some(id));
     assert_eq!(u64_le(ncch, 0x200 + 0x200), Some(id));
     assert_eq!(u64_le(ncch, 0x200 + 0x600), Some(id));
@@ -125,7 +125,7 @@ fn assembles_valid_cia_round_tripping_cia_ncch_smdh_banner_and_romfs() {
     std::fs::write(root.join("starlight.cia"), &out).unwrap();
     let fs = HostFs::new(&root).unwrap();
     let inside = cia::read_inside(&fs, "/starlight.cia").unwrap();
-    assert_eq!(inside.product_code.as_deref(), Some("CTR-H-GA123456"));
+    assert_eq!(inside.product_code.as_deref(), Some("CTR-H-GAF1234"));
     assert_eq!(inside.encryption, Some(Encryption::Decrypted));
     let meta_icon = cia::read_icon(&fs, "/starlight.cia").unwrap().unwrap();
     let smdh_details = details(&meta_icon, 1).unwrap();
@@ -166,7 +166,7 @@ fn rejects_tampered_code_in_pass_one_before_writing_and_in_pass_two() {
     *tampered.last_mut().unwrap() ^= 0x55;
     let mut file = MemFile(tampered);
     let kct = Kct::read_from(&mut file).unwrap();
-    let id = 0x0004_0000_0F22_2222;
+    let id = 0x0004_0000_0F22_2200;
     let pixels = sample_icon();
     let chain = unsigned_cert_chain();
     let spec = Spec {
@@ -225,7 +225,7 @@ fn streams_identically_through_blocks_install_sink_and_matches_total_size() {
     let kct_bytes = sample_kct_bytes();
     let mut file = MemFile(kct_bytes);
     let kct = Kct::read_from(&mut file).unwrap();
-    let id = 0x0004_0000_0F33_3333;
+    let id = 0x0004_0000_0F33_3300;
     let pixels = sample_icon();
     let bnr = banner::from_icon(&pixels, [20, 40, 80]);
     let chain = unsigned_cert_chain();
