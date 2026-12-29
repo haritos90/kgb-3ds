@@ -191,21 +191,25 @@ impl Field for Switch {
         }
     }
 
+    #[optimize(size)]
     fn read(&self, word: &str) -> Option<Value> {
         let on = ON_WORDS.contains(&word).then_some(true);
         on.or_else(|| OFF_WORDS.contains(&word).then_some(false)).map(Value::Switch)
     }
 
+    #[optimize(size)]
     fn word(&self, value: Value) -> Cow<'static, str> {
         Cow::Borrowed(if is_on(value) { ON_WORDS[0] } else { OFF_WORDS[0] })
     }
 
     /// The default first.
+    #[optimize(size)]
     fn offer(&self, settings: &Settings, default: &Settings) -> Offer<Value> {
         let first = (self.get)(default);
         Offer::listed(vec![Value::Switch(first), Value::Switch(!first)], &self.value(settings), &self.value(default))
     }
 
+    #[optimize(size)]
     fn text(&self, value: Value, _: Spot, locale: Locale) -> String {
         locale.language.text(if is_on(value) { Label::ValueOn } else { Label::ValueOff }).to_string()
     }
@@ -283,6 +287,8 @@ impl<T: Listed> Choice<T> {
     }
 
     /// The sample number in `settings`' marks once `value` is chosen.
+    #[inline(never)]
+    #[optimize(size)]
     fn written(&self, mut settings: Settings, value: T) -> String {
         (self.set)(&mut settings, value);
         sample_number(settings.locale())
@@ -294,30 +300,35 @@ impl<T: Listed> Field for Choice<T> {
         Kind::Choice
     }
 
+    #[optimize(size)]
     fn value(&self, settings: &Settings) -> Value {
         Value::Choice(place((self.get)(settings)))
     }
 
+    #[optimize(size)]
     fn set(&self, settings: &mut Settings, value: Value) {
         if let Some(value) = Self::at(value) {
             (self.set)(settings, value);
         }
     }
 
+    #[optimize(size)]
     fn read(&self, word: &str) -> Option<Value> {
         let named = T::named(word).filter(|value| (self.is_allowed)(*value));
         named.or(self.otherwise).map(|value| Value::Choice(place(value)))
     }
 
+    #[optimize(size)]
     fn word(&self, value: Value) -> Cow<'static, str> {
         Cow::Borrowed(Self::at(value).map_or_default(T::name))
     }
 
+    #[optimize(size)]
     fn offer(&self, settings: &Settings, default: &Settings) -> Offer<Value> {
-        let values = (0..T::VALUES.len()).map(Value::Choice).collect();
-        Offer::listed(values, &self.value(settings), &self.value(default))
+        offer_choices(T::VALUES.len(), place((self.get)(settings)), place((self.get)(default)))
     }
 
+    #[optimize(size)]
     fn text(&self, value: Value, spot: Spot, locale: Locale) -> String {
         let Some(value) = Self::at(value) else { return String::new() };
         let told = match (&self.texts, spot.as_card()) {
@@ -338,14 +349,34 @@ impl<T: Listed> Field for Choice<T> {
     }
 
     /// Labelled options write their sample beside the label.
+    #[optimize(size)]
     fn sample(&self, settings: &Settings, value: Value) -> Option<String> {
         let (Texts::Sampled(spelled), Some(value)) = (&self.texts, Self::at(value)) else { return None };
         spelled(value).map(|_| self.written(*settings, value))
     }
 }
 
+/// Shared offer builder for every listed choice.
+#[inline(never)]
+#[optimize(size)]
+fn offer_choices(len: usize, current: usize, default: usize) -> Offer<Value> {
+    let values = (0..len).map(Value::Choice).collect();
+    Offer { values, selected: (current < len).then_some(current), default: (default < len).then_some(default) }
+}
+
+/// Default settings with `language` selected.
+#[inline(never)]
+#[optimize(size)]
 fn defaults_in(language: Language) -> Settings {
     Settings { language, ..Settings::default() }
+}
+
+/// Number value formatted as a settings file word.
+#[inline(never)]
+#[optimize(size)]
+fn number_word(value: Value) -> Cow<'static, str> {
+    let Value::Number(number) = value else { return Cow::Borrowed("") };
+    Cow::Owned(number.map_or_default(|number| number.to_string()))
 }
 
 /// A number offered from a list.
@@ -368,33 +399,38 @@ where
         Kind::Number
     }
 
+    #[optimize(size)]
     fn value(&self, settings: &Settings) -> Value {
         Value::Number((self.get)(settings).map(Into::into))
     }
 
+    #[optimize(size)]
     fn set(&self, settings: &mut Settings, value: Value) {
         if let Value::Number(number) = value {
             (self.set)(settings, number.and_then(|number| T::try_from(number).ok()));
         }
     }
 
+    #[optimize(size)]
     fn read(&self, word: &str) -> Option<Value> {
         let number = word.parse().ok().filter(|number| (self.is_allowed)(*number));
         (number.is_some() || self.is_optional).then(|| Value::Number(number.map(Into::into)))
     }
 
+    #[optimize(size)]
     fn word(&self, value: Value) -> Cow<'static, str> {
-        let Value::Number(number) = value else { return Cow::Borrowed("") };
-        Cow::Owned(number.map_or_default(|number| number.to_string()))
+        number_word(value)
     }
 
+    #[optimize(size)]
     fn offer(&self, settings: &Settings, default: &Settings) -> Offer<Value> {
         let offer = Offer::sorted(self.offered, (self.get)(settings), (self.get)(default));
         offer.map(|number| Value::Number(Some(number.into())))
     }
 
+    #[optimize(size)]
     fn text(&self, value: Value, _: Spot, _: Locale) -> String {
-        self.word(value).into_owned()
+        number_word(value).into_owned()
     }
 }
 

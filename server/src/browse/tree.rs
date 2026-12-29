@@ -336,7 +336,7 @@ impl DirStatsCache {
 
 #[optimize(speed)]
 pub(super) fn fold_key(path: &str) -> String {
-    if path.is_ascii() { path.to_ascii_lowercase() } else { paths::folded(path).collect() }
+    paths::fold(path)
 }
 
 pub(super) fn parent_of(path: &str) -> Option<&str> {

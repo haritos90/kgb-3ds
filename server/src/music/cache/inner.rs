@@ -117,7 +117,7 @@ pub(super) fn merge_loaded(inner: &mut Inner, rows: Vec<Row>, forgotten: &[Strin
 
 /// Case-folded key matching FAT32 path comparison.
 pub(super) fn fold_key(path: &str) -> String {
-    paths::folded(path).collect()
+    paths::fold(path)
 }
 
 /// Whether `path` is `scope` or inside it.

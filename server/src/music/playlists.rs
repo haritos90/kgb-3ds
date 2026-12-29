@@ -484,7 +484,7 @@ pub fn hydrate_track(path: &str, cache: &SongCache) -> Track {
 
 /// Case-folded key matching FAT32 path comparison.
 pub(super) fn fold_key(text: &str) -> String {
-    paths::folded(text).collect()
+    paths::fold(text)
 }
 
 /// Whether `path` is valid and short enough to persist.

@@ -22,6 +22,8 @@ pub(super) enum Told {
 }
 
 impl Told {
+    #[inline(never)]
+    #[optimize(size)]
     pub(super) fn text(self, spot: Spot, locale: Locale) -> String {
         match self {
             Told::Sample => sample_number(locale),
@@ -35,11 +37,13 @@ impl Told {
 }
 
 /// The number a card writes in `locale`'s marks.
+#[optimize(size)]
 pub(super) fn sample_number(locale: Locale) -> String {
     locale.marks.number(SAMPLE_NUMBER, SAMPLE_PLACES)
 }
 
 /// Megabytes, or even gigabytes, in whole units; zero is off.
+#[optimize(size)]
 fn sized(megabytes: u32, spot: Spot, locale: Locale) -> String {
     let (language, count) = (locale.language, |n: u32| locale.marks.count(u64::from(n)));
     match megabytes {
@@ -52,6 +56,7 @@ fn sized(megabytes: u32, spot: Spot, locale: Locale) -> String {
 }
 
 /// Seconds: two decimals only for hundredths; zero is off.
+#[optimize(size)]
 fn timed(hundredths: u32, spot: Spot, locale: Locale) -> String {
     let places = if hundredths.is_multiple_of(HUNDREDTHS_PER_TENTH) { 1 } else { 2 };
     match hundredths {
@@ -63,6 +68,7 @@ fn timed(hundredths: u32, spot: Spot, locale: Locale) -> String {
 }
 
 /// Minutes: short on the row, counted elsewhere.
+#[optimize(size)]
 fn minuted(minutes: u32, spot: Spot, locale: Locale) -> String {
     match spot {
         Spot::Row => locale.language.fill(Label::UnitMinutes, &[&locale.marks.count(u64::from(minutes))]),

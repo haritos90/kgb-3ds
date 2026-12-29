@@ -9,6 +9,7 @@ const OBJECT_BYTES: usize = 64;
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
 /// Appends `text` as a JSON string, quotes included.
+#[inline(never)]
 #[optimize(speed)]
 fn push_quoted(out: &mut String, text: &str) {
     out.push('"');
@@ -45,11 +46,15 @@ impl Default for Object {
 }
 
 impl Object {
+    #[inline(never)]
+    #[optimize(size)]
     pub fn new() -> Object {
         Object::reusing(String::with_capacity(OBJECT_BYTES))
     }
 
     /// Starts over in `text`, keeping its room.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn reusing(mut text: String) -> Object {
         text.clear();
         text.push('{');
@@ -57,6 +62,8 @@ impl Object {
     }
 
     /// Starts a field: its separator, name and colon.
+    #[inline(never)]
+    #[optimize(size)]
     fn key(&mut self, key: &str) {
         if self.0.len() > 1 {
             self.0.push(',');
@@ -65,24 +72,32 @@ impl Object {
         self.0.push(':');
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn string(mut self, key: &str, value: &str) -> Object {
         self.key(key);
         push_quoted(&mut self.0, value);
         self
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn number(mut self, key: &str, value: u64) -> Object {
         self.key(key);
         write!(self.0, "{value}").unwrap_or_default();
         self
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn bool(mut self, key: &str, value: bool) -> Object {
         self.key(key);
         self.0.push_str(if value { "true" } else { "false" });
         self
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn object(mut self, key: &str, object: Object) -> Object {
         self.key(key);
         self.0.push_str(&object.end());
@@ -90,6 +105,7 @@ impl Object {
     }
 
     /// An array of objects.
+    #[optimize(size)]
     pub fn objects(mut self, key: &str, items: impl IntoIterator<Item = Object>) -> Object {
         self.key(key);
         self.0.push('[');
@@ -103,12 +119,16 @@ impl Object {
         self
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     fn null(mut self, key: &str) -> Object {
         self.key(key);
         self.0.push_str("null");
         self
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn optional_number(self, key: &str, value: Option<u64>) -> Object {
         match value {
             Some(value) => self.number(key, value),
@@ -116,6 +136,8 @@ impl Object {
         }
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn optional_string(self, key: &str, value: Option<&str>) -> Object {
         match value {
             Some(value) => self.string(key, value),
@@ -123,6 +145,8 @@ impl Object {
         }
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn optional_object(self, key: &str, value: Option<Object>) -> Object {
         match value {
             Some(object) => self.object(key, object),
@@ -131,6 +155,7 @@ impl Object {
     }
 
     /// A field of strings.
+    #[optimize(size)]
     pub fn strings<T: AsRef<str>>(mut self, key: &str, items: &[T]) -> Object {
         self.key(key);
         self.0.push('[');
@@ -145,12 +170,16 @@ impl Object {
     }
 
     /// Ends on an array field whose items are streamed.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn array_field(mut self, key: &str) -> Frame {
         self.key(key);
         self.0.push('[');
         Frame { open: self.0, close: "]}" }
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     pub fn end(mut self) -> String {
         self.0.push('}');
         self.0

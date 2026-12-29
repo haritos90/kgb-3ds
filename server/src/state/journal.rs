@@ -5,6 +5,7 @@ use std::collections::vec_deque;
 
 use lang::{Language, Locale};
 
+use crate::failure::Fault;
 use crate::json::Object;
 use crate::message::{Kind, Level, Message, Value};
 use crate::time::{DateFormat, clock_seconds, format_date};
@@ -29,8 +30,58 @@ const _: () = assert!(size_of::<Note>() <= 64);
 
 impl Note {
     /// `message` with its values, in its text's order.
-    pub(crate) fn of(message: Message, values: Vec<Value>) -> Note {
-        Note { message, values: values.into_boxed_slice() }
+    #[optimize(size)]
+    pub(crate) fn of(message: Message, values: Box<[Value]>) -> Note {
+        Note { message, values }
+    }
+
+    /// `message` with no values.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) fn plain(message: Message) -> Note {
+        Note { message, values: Box::default() }
+    }
+
+    /// `message` with one text value.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) fn of_text(message: Message, text: &str) -> Note {
+        Note { message, values: Box::new([Value::Text(text.into())]) }
+    }
+
+    /// `message` with one cause.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) fn of_cause(message: Message, cause: Fault) -> Note {
+        Note { message, values: Box::new([Value::Cause(cause)]) }
+    }
+
+    /// `message` with one text and one cause.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) fn of_text_cause(message: Message, text: &str, cause: Fault) -> Note {
+        Note { message, values: Box::new([Value::Text(text.into()), Value::Cause(cause)]) }
+    }
+
+    /// `message` with two text values.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) fn of_texts(message: Message, first: &str, second: &str) -> Note {
+        Note { message, values: Box::new([Value::Text(first.into()), Value::Text(second.into())]) }
+    }
+
+    /// `message` with one count value.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) fn of_count(message: Message, count: u64) -> Note {
+        Note { message, values: Box::new([Value::Count(count)]) }
+    }
+
+    /// `message` with one text and one byte size.
+    #[inline(never)]
+    #[optimize(size)]
+    pub(crate) fn of_text_size(message: Message, text: &str, size: u64) -> Note {
+        Note { message, values: Box::new([Value::Text(text.into()), Value::Size(size)]) }
     }
 
     pub fn kind(&self) -> Kind {
@@ -42,10 +93,12 @@ impl Note {
     }
 
     /// The values in `language`'s words, in order.
+    #[optimize(size)]
     pub fn words(&self, locale: Locale) -> Vec<String> {
         self.values.iter().map(|value| value.text(locale)).collect()
     }
 
+    #[optimize(size)]
     pub fn text(&self, locale: Locale) -> String {
         let words = self.words(locale);
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -56,6 +109,7 @@ impl Note {
     }
 
     /// The count that picks a counted text's form.
+    #[optimize(size)]
     pub fn count(&self) -> Option<usize> {
         match self.values.get(self.message.plural_at()?) {
             Some(Value::Count(n)) => Some(*n as usize),
@@ -64,12 +118,14 @@ impl Note {
     }
 
     /// The values as fields, by their names.
+    #[optimize(size)]
     pub fn json(&self, locale: Locale) -> Object {
         let fields = self.message.names().iter().zip(&self.values);
         fields.fold(Object::new(), |obj, (name, value)| value.json(obj, name, locale))
     }
 
     /// The bytes its values take beside the log's ring.
+    #[optimize(size)]
     pub fn held_bytes(&self) -> usize {
         size_of_val(&*self.values) + self.values.iter().map(Value::heap_bytes).sum::<usize>()
     }
@@ -106,6 +162,7 @@ impl Line {
     }
 
     /// One tab-separated record, its day in `date`.
+    #[optimize(size)]
     pub fn saved(&self, locale: Locale, date: DateFormat) -> String {
         let language: Language = locale.language;
         let (date, time) = (format_date(self.at, date, language), self.time());
@@ -114,6 +171,7 @@ impl Line {
     }
 
     /// Time, message key, type, level, text and values.
+    #[optimize(size)]
     pub fn json(&self, locale: Locale) -> Object {
         let obj = Object::new().string("time", &self.time()).string("key", self.note.message.key());
         let obj = obj.string("type", self.kind().name()).string("level", self.level().name());

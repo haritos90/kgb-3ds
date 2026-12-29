@@ -104,32 +104,56 @@ impl<'a> Reply<'a> {
     }
 
     /// A refusal: the failure's status, the request's body left unread.
+    #[optimize(size)]
     pub fn refusal(fault: impl Into<Fault>) -> Reply<'a> {
-        let fault = fault.into();
-        Reply { fault: Some(fault.clone()), ..Reply::new(fault.failure.into()) }
+        Reply::refusal_of(fault.into())
+    }
+
+    /// Non-generic refusal builder shared across handlers.
+    #[inline(never)]
+    #[optimize(size)]
+    fn refusal_of(fault: Fault) -> Reply<'a> {
+        let status = fault.failure.into();
+        Reply { fault: Some(fault), ..Reply::new(status) }
     }
 
     /// An object: `obj` is the whole body.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn json(status: Status, obj: Object) -> Reply<'a> {
         Reply::new(status).with(JSON_HEADERS).bytes(obj.end().into_bytes())
     }
 
+    /// A chunked JSON stream built from `write`.
+    #[inline(never)]
+    #[optimize(size)]
+    fn json_stream(write: Writer<'a>) -> Reply<'a> {
+        Reply {
+            status: Status::OK,
+            headers: JSON_HEADERS.iter().map(|&(name, value)| (name, Cow::Borrowed(value))).collect(),
+            body: Body::Stream(None, write),
+            fault: None,
+        }
+    }
+
     /// A list: one JSON object per item, inside `frame`.
+    #[optimize(size)]
     pub fn rows<T>(
         frame: Frame,
         items: impl IntoIterator<Item = T> + 'a,
         row: impl Fn(T, Object) -> Object + 'a,
     ) -> Self {
-        Reply::new(Status::OK).with(JSON_HEADERS).stream(None, move |out| Ok(out.rows(&frame, items, row)?))
+        Reply::json_stream(Box::new(move |out| Ok(out.rows(&frame, items, row)?)))
     }
 
     /// The same of items read while sending; failures cut it.
+    #[optimize(size)]
     pub fn read_rows<T>(
         frame: Frame,
         items: impl IntoIterator<Item = io::Result<T>> + 'a,
         row: impl Fn(T, Object) -> Object + 'a,
     ) -> Self {
-        Reply::new(Status::OK).with(JSON_HEADERS).stream(None, move |out| Ok(out.read_rows(&frame, items, row)?))
+        Reply::json_stream(Box::new(move |out| Ok(out.read_rows(&frame, items, row)?)))
     }
 
     /// Lines: one JSON object per line, written as found.
@@ -193,6 +217,7 @@ impl Out<'_> {
     }
 
     /// `items` as JSON in `frame`; `row` builds each object.
+    #[optimize(size)]
     pub fn rows<T>(
         &mut self,
         frame: &Frame,
@@ -203,6 +228,7 @@ impl Out<'_> {
     }
 
     /// The same of items that may fail to read.
+    #[optimize(size)]
     fn read_rows<T>(
         &mut self,
         frame: &Frame,

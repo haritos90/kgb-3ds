@@ -36,6 +36,7 @@ pub struct Stored {
 
 impl Settings {
     /// The settings file, or the spare a cut save left.
+    #[optimize(size)]
     pub fn load(fs: &dyn Fs, console: Formats) -> Stored {
         let read = |path: &str| read_capped(fs, path, MAX_SETTINGS_BYTES);
         let parsed = |bytes: &[u8], found| {

@@ -34,16 +34,19 @@ pub enum Value {
 }
 
 impl Value {
+    #[optimize(size)]
     pub fn paths(paths: &[String]) -> Value {
         Value::Paths(paths.iter().map(|path| path.as_str().into()).collect())
     }
 
     /// What was said, or the words for silence.
+    #[optimize(size)]
     pub fn said(said: Option<&str>) -> Value {
         said.map_or(Value::Word(Label::SaidNothing), |said| Value::Text(said.into()))
     }
 
     /// The value in `language`'s words.
+    #[optimize(size)]
     pub fn text(&self, locale: Locale) -> String {
         let language = locale.language;
         match self {
@@ -63,6 +66,7 @@ impl Value {
     }
 
     /// The bytes it holds besides itself.
+    #[optimize(size)]
     pub fn heap_bytes(&self) -> usize {
         match self {
             Value::Text(text) => text.len(),
@@ -80,6 +84,7 @@ impl Value {
     }
 
     /// `obj` with the value as field `key`: numbers stay numbers.
+    #[optimize(size)]
     pub fn json(&self, obj: Object, key: &str, locale: Locale) -> Object {
         match self {
             Value::Size(n) | Value::Count(n) | Value::Number(n) => obj.number(key, *n),

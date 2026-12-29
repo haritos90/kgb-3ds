@@ -407,7 +407,7 @@ pub fn fold_rom_key(rom_path: &str) -> Option<String> {
         return None;
     }
     let normalized = paths::normalize(rom_path).filter(|path| path != "/")?;
-    let folded: String = paths::folded(&normalized).collect();
+    let folded = paths::fold(&normalized);
     (folded.len() <= MAX_ROM_KEY_BYTES).then_some(folded)
 }
 

@@ -179,11 +179,10 @@ impl State {
         if both().any(holds_open) {
             return self.forget_rows(|_| true);
         }
-        let folded = |name: &str| -> String { paths::folded(name).collect() };
         let is_here = |path: &&str| paths::is_same(&self.dir, paths::parent(path));
-        let names: HashSet<String> = both().filter(is_here).map(|path| folded(paths::name(path))).collect();
+        let names: HashSet<String> = both().filter(is_here).map(|path| paths::fold(paths::name(path))).collect();
         if !names.is_empty() {
-            self.forget_rows(|name| names.contains(&folded(name)));
+            self.forget_rows(|name| names.contains(&paths::fold(name)));
         }
     }
 

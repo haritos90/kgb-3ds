@@ -161,7 +161,7 @@ impl Io {
 }
 
 pub(in crate::nav::music) fn fold_key(path: &str) -> String {
-    paths::folded(path).collect()
+    paths::fold(path)
 }
 
 /// Whether `path` is confirmed absent or a directory.

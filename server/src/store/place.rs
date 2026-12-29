@@ -213,7 +213,7 @@ impl Output {
 
     /// Whether a file may go to `path`.
     pub fn may_fill(&self, path: &str) -> bool {
-        paths::folded(path).collect::<String>().starts_with(&paths::folded(&self.0).collect::<String>())
+        paths::fold(path).starts_with(&paths::fold(&self.0))
     }
 
     /// Its text, without a slash at its end.

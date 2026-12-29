@@ -212,13 +212,21 @@ fn climbs(path: &str) -> bool {
 
 /// `text` folded, wide forms plain, other letters not ASCII gone.
 fn loosely(text: &str) -> String {
-    let plain = |letter: char| match letter {
-        '\u{FF01}'..='\u{FF5E}' => char::from_u32(u32::from(letter) - 0xFEE0),
-        _ if letter.is_whitespace() => Some(' '),
-        // The names are ASCII: marks and unseen letters go too.
-        _ => Some(letter).filter(char::is_ascii),
-    };
-    paths::folded(text).filter_map(plain).collect()
+    let mut out = String::new();
+    for letter in paths::fold(text).chars() {
+        match letter {
+            '\u{FF01}'..='\u{FF5E}' => {
+                if let Some(plain) = char::from_u32(u32::from(letter) - 0xFEE0) {
+                    out.push(plain);
+                }
+            }
+            _ if letter.is_whitespace() => out.push(' '),
+            // The names are ASCII: marks and unseen letters go too.
+            _ if letter.is_ascii() => out.push(letter),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Whether `name` or what it was made from is `wanted`.

@@ -158,6 +158,22 @@ pub fn free_numbered(path: &str, dir: bool, first: u32, is_free: impl Fn(&str) -
     (first..=NUMBERS_MAX).map(|n| join(folder, &numbered(name, dir, n))).find(|beside| is_free(beside))
 }
 
+/// `text` case-folded as an owned string.
+#[inline(never)]
+#[optimize(size)]
+pub fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(text.len());
+    for letter in text.chars() {
+        for upper in letter.to_uppercase() {
+            out.extend(upper.to_lowercase());
+        }
+    }
+    out
+}
+
 /// `text` with case gone, as the card compares names.
 pub fn folded(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars().flat_map(char::to_uppercase).flat_map(char::to_lowercase)
@@ -455,5 +471,12 @@ mod tests {
         let two_digits = numbered(&format!("\u{1f600}.{}", "x".repeat(248)), false, 10);
         assert_eq!(two_digits, format!("(10).{}", "x".repeat(248)));
         assert!(is_valid_name(&two_digits) && !two_digits.starts_with(' '), "{two_digits}");
+    }
+
+    #[test]
+    fn fold_matches_folded_for_ascii_and_unicode() {
+        for sample in ["", "/3ds/App.3dsx", "/roms/Café/Straße.gba", "/MUSIC/Ёлка/İ.mp3"] {
+            assert_eq!(fold(sample), folded(sample).collect::<String>(), "{sample}");
+        }
     }
 }

@@ -113,7 +113,21 @@ const CAUSE_MARK: &str = ": ";
 /// A count that picks the form of a counted text.
 const PLURAL: &str = "plural";
 /// Methods of `Note` a constructor must not shadow.
-const NOTE_METHODS: [&str; 6] = ["of", "kind", "values", "text", "json", "message"];
+const NOTE_METHODS: [&str; 13] = [
+    "of",
+    "plain",
+    "of_text",
+    "of_cause",
+    "of_text_cause",
+    "of_texts",
+    "of_count",
+    "of_text_size",
+    "kind",
+    "values",
+    "text",
+    "json",
+    "message",
+];
 
 /// One value a message takes.
 struct Gap {
@@ -223,18 +237,49 @@ impl Message {
     fn constructor(&self) -> String {
         let parameter = |gap: &Gap| format!("{}: {}", gap.name, KINDS[gap.kind].1);
         let parameters: Vec<String> = self.gaps.iter().map(parameter).collect();
-        let value = |name: &String| {
-            let gap = self.gaps.iter().find(|gap| gap.name == *name).unwrap();
-            KINDS[gap.kind].2.replace("{}", name)
-        };
-        let values: Vec<String> = self.order.iter().map(value).collect();
         let (key, variant) = (&self.key, tsv::camel(&self.key));
+        let body = self.body(&variant);
         format!(
-            "    /// `{}`\n    pub fn {key}({}) -> Note {{\n        Note::of(Message::{variant}, vec![{}])\n    }}\n",
+            "    /// `{}`\n    #[optimize(size)]\n    pub fn {key}({}) -> Note {{\n        {body}\n    }}\n",
             self.english,
             parameters.join(", "),
-            values.join(", "),
         )
+    }
+
+    /// Body expression building `Message::{variant}` in text order.
+    fn body(&self, variant: &str) -> String {
+        let ordered: Vec<(&str, &str)> = self
+            .order
+            .iter()
+            .map(|name| {
+                let gap = self.gaps.iter().find(|gap| gap.name == *name).unwrap();
+                let shape = match KINDS[gap.kind].0 {
+                    "path" | "name" | "text" => "text",
+                    "count" | PLURAL => "count",
+                    other => other,
+                };
+                (shape, name.as_str())
+            })
+            .collect();
+        match ordered.as_slice() {
+            [] => format!("Note::plain(Message::{variant})"),
+            [("text", text)] => format!("Note::of_text(Message::{variant}, {text})"),
+            [("cause", cause)] => format!("Note::of_cause(Message::{variant}, {cause}.into())"),
+            [("text", text), ("cause", cause)] => {
+                format!("Note::of_text_cause(Message::{variant}, {text}, {cause}.into())")
+            }
+            [("text", first), ("text", second)] => format!("Note::of_texts(Message::{variant}, {first}, {second})"),
+            [("count", count)] => format!("Note::of_count(Message::{variant}, {count})"),
+            [("text", text), ("size", size)] => format!("Note::of_text_size(Message::{variant}, {text}, {size})"),
+            _ => {
+                let value = |name: &String| {
+                    let gap = self.gaps.iter().find(|gap| gap.name == *name).unwrap();
+                    KINDS[gap.kind].2.replace("{}", name)
+                };
+                let values: Vec<String> = self.order.iter().map(value).collect();
+                format!("Note::of(Message::{variant}, Box::new([{}]))", values.join(", "))
+            }
+        }
     }
 }
 
@@ -335,5 +380,21 @@ mod tests {
     #[should_panic(expected = "is a warning, so its level is `key`")]
     fn a_warning_is_always_key() {
         Message::of(row("warning", "normal"), &table::read(TRANSLATIONS));
+    }
+
+    #[test]
+    fn constructors_delegate_common_shapes_in_text_order() {
+        let texts = table::read(TRANSLATIONS);
+        let one_text = Message::of(row("info", "normal"), &texts).constructor();
+        assert!(one_text.contains("Note::of_text(Message::DeviceConnected, device)"), "{one_text}");
+        let text_cause =
+            Message::of(parsed("list_failed\terror\tlog_list_failed\tpath cause\tkey"), &texts).constructor();
+        assert!(text_cause.contains("Note::of_text_cause(Message::ListFailed, path, cause.into())"), "{text_cause}");
+        let plain = Message::of(parsed("autostart_off\tinfo\tlog_autostart_off\t\tnormal"), &texts).constructor();
+        assert!(plain.contains("Note::plain(Message::AutostartOff)"), "{plain}");
+        let reordered =
+            Message::of(parsed("screenshot_saved\tsuccess\tlog_screenshot_saved\ttook:duration paths\tnormal"), &texts)
+                .constructor();
+        assert!(reordered.contains("Box::new([Value::paths(paths), Value::Duration(took)])"), "{reordered}");
     }
 }
