@@ -46,6 +46,7 @@ pub struct Detail {
 }
 
 /// Details and the size they were read at.
+#[derive(Clone, Copy)]
 struct Known {
     size: u64,
     mtime: Option<u64>,
@@ -56,7 +57,8 @@ struct Known {
 
 #[derive(Default)]
 pub struct Details {
-    known: HashMap<String, Known>,
+    index: HashMap<String, usize>,
+    known: Vec<Known>,
     /// What `known` was read for.
     wanted: Wanted,
     /// Every entry off the screen has its details.
@@ -78,9 +80,24 @@ impl Layout {
 }
 
 impl Details {
+    fn clear_known(&mut self) {
+        self.index.clear();
+        self.known.clear();
+    }
+
     /// Forgets the entries `is_forgotten` picks by name.
     pub fn forget(&mut self, is_forgotten: impl Fn(&str) -> bool) {
-        self.known.retain(|name, _| !is_forgotten(name));
+        self.index.retain(|name, _| !is_forgotten(name));
+        if self.index.is_empty() {
+            self.known.clear();
+        } else if self.known.len() > self.index.len() * 2 + 16 {
+            let old = std::mem::take(&mut self.known);
+            for slot in self.index.values_mut() {
+                let next = self.known.len();
+                self.known.push(old[*slot]);
+                *slot = next;
+            }
+        }
         self.is_settled = false;
     }
 
@@ -96,7 +113,7 @@ impl Details {
 
     /// Has rows on screen counted again; their numbers stay meanwhile.
     pub fn look_again(&mut self) {
-        self.known.values_mut().for_each(|known| known.is_old = true);
+        self.known.iter_mut().for_each(|known| known.is_old = true);
     }
 
     /// No job could start at `now`; asks again later.
@@ -105,7 +122,8 @@ impl Details {
     }
 
     fn known_of(&self, entry: &Entry) -> Option<&Known> {
-        self.known.get(&entry.name).filter(|known| known.size == entry.size)
+        let slot = *self.index.get(&entry.name)?;
+        self.known.get(slot).filter(|known| known.size == entry.size)
     }
 
     /// Whether the card was asked and gave no time.
@@ -193,7 +211,7 @@ impl Details {
         now: Instant,
     ) -> Option<Vec<Ask>> {
         if wanted != self.wanted {
-            self.known.clear();
+            self.clear_known();
             self.wanted = wanted;
             self.is_settled = false;
         }
@@ -217,7 +235,7 @@ impl Details {
     /// Up to a batch of entries without their details.
     pub fn missing(&mut self, entries: &[Entry], wanted: Wanted, now: Instant) -> Option<Vec<Ask>> {
         if wanted != self.wanted {
-            self.known.clear();
+            self.clear_known();
             self.wanted = wanted;
             self.is_settled = false;
         }
@@ -245,7 +263,12 @@ impl Details {
                     continue;
                 }
                 let known = Known { size: entry.size, mtime, items: detail.items, is_old: false };
-                self.known.insert(detail.name, known);
+                if let Some(&slot) = self.index.get(&detail.name) {
+                    self.known[slot] = known;
+                } else {
+                    self.index.insert(detail.name, self.known.len());
+                    self.known.push(known);
+                }
             }
         }
     }
@@ -267,7 +290,7 @@ impl Details {
     }
 
     fn length(&self) -> usize {
-        self.known.len()
+        self.index.len()
     }
 }
 

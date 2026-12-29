@@ -3,7 +3,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,15 +27,19 @@ struct Rate {
 }
 
 #[derive(Default)]
-pub struct Rates(HashMap<u32, Rate>);
+pub struct Rates(Vec<(u32, Rate)>);
 
 impl Rates {
     pub fn update(&mut self, list: &[Arc<Transfer>]) {
         let now = Instant::now();
-        self.0.retain(|id, _| list.iter().any(|transfer| transfer.id() == *id));
+        self.0.retain(|(id, _)| list.iter().any(|transfer| transfer.id() == *id));
         for transfer in list {
-            let done = transfer.done();
-            let rate = self.0.entry(transfer.id()).or_insert(Rate { done, at: transfer.started(), smoothed: 0.0 });
+            let (id, done) = (transfer.id(), transfer.done());
+            let at = self.0.iter().position(|(kept, _)| *kept == id).unwrap_or_else(|| {
+                self.0.push((id, Rate { done, at: transfer.started(), smoothed: 0.0 }));
+                self.0.len() - 1
+            });
+            let rate = &mut self.0[at].1;
             let elapsed = now.duration_since(rate.at).as_secs_f64();
             if elapsed >= RATE_STEP.as_secs_f64() {
                 let inst = done.saturating_sub(rate.done) as f64 / elapsed;
@@ -50,7 +53,7 @@ impl Rates {
     }
 
     pub fn get(&self, id: u32) -> f64 {
-        self.0.get(&id).map_or(0.0, |rate| rate.smoothed)
+        self.0.iter().find(|(kept, _)| *kept == id).map_or(0.0, |(_, rate)| rate.smoothed)
     }
 }
 

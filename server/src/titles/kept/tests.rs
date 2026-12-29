@@ -228,7 +228,7 @@ fn an_install_forgets_every_build_of_its_title() {
     let kept = Kept::default();
     let (build, reading) = game();
     let older = Build { version: 0, ..build };
-    kept.held.locked().readings = [(build, reading.clone()), (older, reading), dlc()].into_iter().collect();
+    kept.held.locked().readings = sort_readings(vec![(build, reading.clone()), (older, reading), dlc()]);
     kept.forget(build.id);
     assert_eq!((kept.of(&build), kept.of(&older), kept.of(&dlc().0).is_some()), (None, None, true));
     kept.clear();

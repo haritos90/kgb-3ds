@@ -1,6 +1,6 @@
 //! Internal mutable playlist state and pre-load mutation replay.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::glance::Standing;
 use super::{
@@ -77,9 +77,9 @@ pub(super) struct Inner {
     pub unsaved: Vec<Failure>,
     pub pending: Vec<PendingOp>,
     /// Early IDs, and the ones they were exchanged for.
-    pub exchanged: HashMap<String, String>,
+    pub exchanged: Vec<(String, String)>,
     /// When each list last gained a path, as a count.
-    pub gained: HashMap<String, u64>,
+    pub gained: Vec<(String, u64)>,
     pub gains: u64,
     /// The song a screen last asked about.
     pub standing: Option<Standing>,
@@ -100,8 +100,8 @@ impl Default for Inner {
             refused: None,
             unsaved: Vec::new(),
             pending: Vec::new(),
-            exchanged: HashMap::new(),
-            gained: HashMap::new(),
+            exchanged: Vec::new(),
+            gained: Vec::new(),
             gains: 0,
             standing: None,
         }
@@ -122,7 +122,11 @@ impl Inner {
     /// List `id` holds a path it did not hold before.
     pub(super) fn note_gain(&mut self, id: &str) {
         self.gains += 1;
-        self.gained.insert(id.to_string(), self.gains);
+        if let Some((_, stamp)) = self.gained.iter_mut().find(|(kept, _)| kept == id) {
+            *stamp = self.gains;
+        } else {
+            self.gained.push((id.to_string(), self.gains));
+        }
     }
 
     /// Keeps a later version's file; early edits go.
@@ -363,11 +367,11 @@ impl Inner {
     }
 
     pub(super) fn replay(&mut self, ops: Vec<PendingOp>, max_bytes: usize) -> bool {
-        let mut id_map: HashMap<String, Option<String>> = HashMap::new();
+        let mut id_map: Vec<(String, Option<String>)> = Vec::new();
         let mut changed = false;
-        let resolve = |id: &str, map: &HashMap<String, Option<String>>| -> Option<String> {
-            match map.get(id) {
-                Some(mapped) => mapped.clone(),
+        let resolve = |id: &str, map: &[(String, Option<String>)]| -> Option<String> {
+            match map.iter().find(|(kept, _)| kept == id) {
+                Some((_, mapped)) => mapped.clone(),
                 None => Some(id.to_string()),
             }
         };
@@ -379,7 +383,12 @@ impl Inner {
                     if let Err(error) = made {
                         self.refused.get_or_insert(Refused::Create(error));
                     }
-                    id_map.insert(id, made.ok());
+                    let mapped = made.ok();
+                    if let Some((_, kept)) = id_map.iter_mut().find(|(early, _)| *early == id) {
+                        *kept = mapped;
+                    } else {
+                        id_map.push((id, mapped));
+                    }
                 }
                 PendingOp::Rename { id, name } => {
                     if let Some(target) = resolve(&id, &id_map)

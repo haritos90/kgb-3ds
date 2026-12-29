@@ -302,8 +302,9 @@ impl Placed {
         job: &Transfer,
         written: impl Fn(&str) -> Option<Option<u64>>,
     ) -> Placed {
-        let (mut seen, mut out, mut checked): (HashMap<String, Option<Option<u64>>>, Vec<Placement>, usize) =
-            (HashMap::new(), Vec::new(), 0);
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut results: Vec<Option<Option<u64>>> = Vec::new();
+        let (mut out, mut checked) = (Vec::new(), 0);
         for (release, row) in releases.iter().enumerate() {
             for file in &row.files {
                 let Some(path) = words::card_path(file) else { continue };
@@ -316,7 +317,12 @@ impl Placed {
                 checked += 1;
                 let folded = paths::fold(&path);
                 let is_shared = shared.paths.contains(&folded);
-                if let Some(written) = *seen.entry(folded).or_insert_with(|| written(&path)) {
+                let slot = *seen.entry(folded).or_insert_with(|| {
+                    let slot = results.len();
+                    results.push(written(&path));
+                    slot
+                });
+                if let Some(written) = results[slot] {
                     out.push(Placement { release, path, written, is_shared, told: None });
                 }
             }

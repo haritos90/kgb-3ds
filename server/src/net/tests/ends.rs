@@ -36,7 +36,7 @@ fn hold_up<'a>(pool: &'a Pool, waits: &Receiver<()>) -> impl Drop + use<'a> {
 
 /// The console's own end of its only connection.
 fn only(pool: &Pool) -> Arc<TcpStream> {
-    let served = pool.connections.locked().values().next().unwrap().clone();
+    let served = pool.connections.locked().first().unwrap().1.clone();
     let is_read = || served.peek(&mut [0]).is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock);
     wait_until(is_read, "the worker's first read");
     served

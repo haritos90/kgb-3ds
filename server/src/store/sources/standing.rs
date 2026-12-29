@@ -185,9 +185,12 @@ fn plans(sources: &Sources, store: StoreId, catalogue: &Catalogue, row: usize) -
         .map_or_default(|opened| opened.app.details.scripts.into_iter().filter_map(|script| script.plan.ok()).collect())
 }
 
+/// Marker for a path placed by more than one app.
+const SHARED_PLACER: usize = usize::MAX;
+
 /// Files that scripts place, each with its app's row.
 #[derive(Default)]
-struct Placers(HashMap<String, Option<usize>>);
+struct Placers(HashMap<String, usize>);
 
 impl Placers {
     /// Reads the scripts of each app naming `files`.
@@ -198,15 +201,17 @@ impl Placers {
             let plans = if job.is_cancelled() { Vec::new() } else { plans(row) };
             for (_, path) in named.iter().filter(|(_, path)| plans.iter().any(|plan| plan.places(path))) {
                 // A file that several place shows none of them.
-                let placer = placers.entry(path.clone()).or_insert(Some(row));
-                *placer = placer.filter(|other| *other == row);
+                let placer = placers.entry(path.clone()).or_insert(row);
+                if *placer != row {
+                    *placer = SHARED_PLACER;
+                }
             }
         }
         Placers(placers)
     }
 
     fn is_of(&self, row: usize, path: &str) -> bool {
-        self.0.get(&folded(path)) == Some(&Some(row))
+        row != SHARED_PLACER && self.0.get(&folded(path)) == Some(&row)
     }
 }
 

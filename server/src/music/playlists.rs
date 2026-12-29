@@ -249,7 +249,7 @@ impl Playlists {
         if inner.playlists.len() == before {
             return Err(PlaylistError::NotFound);
         }
-        inner.gained.remove(id);
+        inner.gained.retain(|(kept, _)| kept != id);
         inner.record_pending(PendingOp::Delete { id: id.to_string() });
         inner.note_change();
         Ok(())

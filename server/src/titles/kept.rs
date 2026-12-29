@@ -1,6 +1,5 @@
 //! What a scan read of each title, kept between runs.
 
-use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, Mutex, Once};
 
@@ -306,10 +305,37 @@ pub fn unpack(language: u8, bytes: &[u8]) -> Option<Vec<(Build, Arc<Reading>)>> 
     (cursor.at == body.len()).then_some(rows)
 }
 
+/// Sort key for a build, matching `Build` equality.
+fn build_key(build: &Build) -> (u64, u8, u16, u64) {
+    let media = match build.media {
+        Media::Sd => 0,
+        Media::Nand => 1,
+        Media::GameCard => 2,
+    };
+    (build.id, media, build.version, build.size)
+}
+
+/// Deduplicates and sorts `rows` by build key, keeping last.
+fn sort_readings(rows: Vec<(Build, Arc<Reading>)>) -> Vec<(Build, Arc<Reading>)> {
+    let mut sorted = Vec::with_capacity(rows.len());
+    for (build, reading) in rows {
+        let key = build_key(&build);
+        if sorted.last().is_none_or(|(last, _)| build_key(last) < key) {
+            sorted.push((build, reading));
+            continue;
+        }
+        match sorted.binary_search_by_key(&key, |(kept, _)| build_key(kept)) {
+            Ok(at) => sorted[at].1 = reading,
+            Err(at) => sorted.insert(at, (build, reading)),
+        }
+    }
+    sorted
+}
+
 /// What the store holds, under one lock.
 #[derive(Default)]
 struct Held {
-    readings: HashMap<Build, Arc<Reading>>,
+    readings: Vec<(Build, Arc<Reading>)>,
     /// The checksum of the file as last read or written.
     saved: Option<u32>,
     /// Titles forgotten since the running scan began.
@@ -339,7 +365,8 @@ impl Kept {
                 let mut held = self.held.locked();
                 held.saved = sum_of(&bytes);
                 if !held.is_cleared {
-                    held.readings = rows.into_iter().filter(|(build, _)| !held.dropped.contains(&build.id)).collect();
+                    let kept = rows.into_iter().filter(|(build, _)| !held.dropped.contains(&build.id)).collect();
+                    held.readings = sort_readings(kept);
                 }
             }
         });
@@ -358,13 +385,18 @@ impl Kept {
     }
 
     pub fn of(&self, build: &Build) -> Option<Arc<Reading>> {
-        self.held.locked().readings.get(build).cloned()
+        let key = build_key(build);
+        let held = self.held.locked();
+        held.readings
+            .binary_search_by_key(&key, |(kept, _)| build_key(kept))
+            .ok()
+            .map(|at| Arc::clone(&held.readings[at].1))
     }
 
     /// Drops every build of `id`, as an install does.
     pub fn forget(&self, id: u64) {
         let mut held = self.held.locked();
-        held.readings.retain(|build, _| build.id != id);
+        held.readings.retain(|(build, _)| build.id != id);
         held.dropped.push(id);
     }
 
@@ -381,7 +413,7 @@ impl Kept {
         // What was dropped while the scan ran stays dropped.
         rows.retain(|(build, _)| !held.is_cleared && !held.dropped.contains(&build.id));
         let bytes = pack(language, &rows);
-        held.readings = rows.into_iter().collect();
+        held.readings = sort_readings(rows);
         let sum = sum_of(&bytes);
         if held.saved == sum {
             return Ok(());

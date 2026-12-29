@@ -1,6 +1,5 @@
 //! DNS: a host's IPv4 addresses, asked over the poller.
 
-use std::collections::HashMap;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;
@@ -184,25 +183,27 @@ pub struct Names<'a> {
     servers: Vec<SocketAddrV4>,
     /// How long one lookup may wait.
     timeout: Duration,
-    found: HashMap<String, Vec<Ipv4Addr>>,
+    found: Vec<(String, Vec<Ipv4Addr>)>,
 }
 
 impl<'a> Names<'a> {
     pub fn new(system: &'a dyn Wire, servers: Vec<SocketAddrV4>, timeout: Duration) -> Names<'a> {
-        Names { system, servers, timeout, found: HashMap::new() }
+        Names { system, servers, timeout, found: Vec::new() }
     }
 
     /// `host`'s addresses, heeding `watch`; a failed lookup is tried again.
     pub fn addresses(&mut self, host: &str, watch: &Watch<'_>) -> Result<&[Ipv4Addr], Failure> {
-        if self.found.contains_key(host) {
-            return Ok(&self.found[host]);
+        if let Some(at) = self.found.iter().position(|(name, _)| name == host) {
+            return Ok(&self.found[at].1);
         }
         let found = if let Ok(address) = host.parse::<Ipv4Addr>() {
             vec![address]
         } else {
             lookup(&mut Datagrams::open(self.system, watch)?, &self.servers, host, Deadline::after(self.timeout))?
         };
-        Ok(self.found.entry(host.to_string()).or_insert(found))
+        let at = self.found.len();
+        self.found.push((host.to_string(), found));
+        Ok(&self.found[at].1)
     }
 }
 

@@ -2,6 +2,7 @@
 
 mod eraser;
 mod header;
+mod index;
 pub(crate) mod ini;
 pub mod places;
 
@@ -13,6 +14,7 @@ use std::time::Duration;
 use self::eraser::Eraser;
 pub use self::header::RomKind;
 pub(crate) use self::header::{DSI_ONLY, UNIT_CODE_AT};
+use self::index::{SaveIndex, Texts};
 use self::places::{Places, Saves};
 use crate::banner;
 use crate::card::{self, listed};
@@ -93,27 +95,24 @@ pub struct Scanned {
     texts: Texts,
 }
 
-/// Files read as text, by path: size and time.
-#[derive(Clone, Debug, Default)]
-struct Texts(HashMap<String, (u64, Option<u64>)>);
-
-impl Texts {
-    /// Remembers `path`, unless the memory is full.
-    fn keep(&mut self, path: String, stamp: (u64, Option<u64>)) {
-        if self.0.len() < TEXTS_MAX {
-            self.0.insert(path, stamp);
-        }
-    }
-}
-
 /// What a walk keeps: one kind, or older systems' games.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
     Kind(RomKind),
     Retro,
 }
 
 impl Look {
+    fn key(self, dir: &str) -> String {
+        let tag = match self {
+            Look::Kind(RomKind::Ds) => "d",
+            Look::Kind(RomKind::Gba) => "g",
+            Look::Kind(RomKind::Retro(system)) => system.folder(),
+            Look::Retro => "r",
+        };
+        format!("{tag}\0{dir}")
+    }
+
     fn shelf(self) -> Shelf {
         match self {
             Look::Kind(kind) => Shelf::of(kind),
@@ -180,32 +179,6 @@ impl Rom {
     }
 }
 
-/// Save files by folder and lower-case stem; folders listed once.
-#[derive(Default)]
-struct SaveIndex(HashMap<String, HashMap<String, SaveFile>>);
-
-impl SaveIndex {
-    /// Notes `folder`'s saves from `entries`, a listing already made.
-    fn note(&mut self, folder: &str, entries: &[Entry]) {
-        let is_save = |entry: &&Entry| !entry.is_folder && paths::has_extension(&entry.name, &[SAVE_EXTENSION]);
-        let found = entries.iter().filter(is_save).map(|entry| {
-            let stem = paths::stem(&entry.name).to_lowercase();
-            (stem, SaveFile { path: paths::join(folder, &entry.name), size: entry.size })
-        });
-        self.0.entry(folder.to_string()).or_insert_with(|| found.collect());
-    }
-
-    /// `stem`'s save in the first of `folders` holding one.
-    fn find(&mut self, fs: &dyn Fs, folders: &[String], stem: &str) -> Option<SaveFile> {
-        folders.iter().find_map(|folder| {
-            if !self.0.contains_key(folder) {
-                self.note(folder, &listed(fs, folder));
-            }
-            self.0.get(folder)?.get(stem).cloned()
-        })
-    }
-}
-
 /// `dir`'s subfolders worth reading, past any folder of saves.
 fn subfolders<'a>(saves: Option<&'a Saves>, dir: &'a str, entries: &'a [Entry]) -> impl Iterator<Item = String> + 'a {
     let is_saves = move |name: &str| saves.is_some_and(|saves| saves.is_saves_folder(name));
@@ -230,11 +203,12 @@ fn read(fs: &dyn Fs, kind: RomKind, path: String, entry: &Entry, language: usize
 /// One scan's progress across the launchers' folders.
 struct Scan<'a> {
     fs: &'a dyn Fs,
-    known: HashMap<&'a str, &'a Arc<Rom>>,
+    known_roms: &'a [Arc<Rom>],
+    known: HashMap<String, usize>,
     language: usize,
     job: &'a Transfer,
     /// Folders read, with the games looked for.
-    seen: HashSet<(String, Look)>,
+    seen: HashSet<String>,
     saves: SaveIndex,
     found: Vec<Arc<Rom>>,
     cut: Vec<Shelf>,
@@ -258,7 +232,7 @@ impl<'a> Scan<'a> {
 
     /// `root` and its subfolders, bounded in depth and count.
     #[optimize(size)]
-    fn walk(&mut self, root: &str, look: Look, saves: Option<&Saves>, roots: &HashSet<&str>) {
+    fn walk(&mut self, root: &str, look: Look, saves: Option<&Saves>, roots: &[&str]) {
         if !self.cut.is_empty() {
             return self.leave_out(look);
         }
@@ -268,13 +242,13 @@ impl<'a> Scan<'a> {
             if read >= FOLDERS_MAX || self.is_over() {
                 break;
             }
-            if !self.seen.insert((dir.clone(), look)) {
+            if !self.seen.insert(look.key(&dir)) {
                 continue;
             }
             read += 1;
             let entries = listed(self.fs, &dir);
             if depth < DEPTH_MAX {
-                let deeper = subfolders(saves, &dir, &entries).filter(|sub| !roots.contains(sub.as_str()));
+                let deeper = subfolders(saves, &dir, &entries).filter(|sub| !roots.contains(&sub.as_str()));
                 queue.extend(deeper.map(|sub| (sub, depth + 1)));
             }
             self.folder(look, saves, &dir, &entries);
@@ -283,7 +257,8 @@ impl<'a> Scan<'a> {
 
     /// The reading kept of `path`, when `entry` shows it unchanged.
     fn unchanged(&self, path: &str, entry: &Entry) -> Option<&'a Arc<Rom>> {
-        self.known.get(path).copied().filter(|old| old.size == entry.size && old.written == entry.mtime)
+        let old = &self.known_roms[*self.known.get(path)?];
+        (old.size == entry.size && old.written == entry.mtime).then_some(old)
     }
 
     /// The kind of game `entry` in `dir` is, if one.
@@ -295,7 +270,7 @@ impl<'a> Scan<'a> {
             return Some(kind);
         }
         let stamp = (entry.size, entry.mtime);
-        let is_text = self.known_texts.0.get(&path) == Some(&stamp) || system::is_text(self.fs, &path)?;
+        let is_text = self.known_texts.find(&path) == Some(stamp) || system::is_text(self.fs, &path)?;
         if is_text {
             self.texts.keep(path, stamp);
         }
@@ -347,10 +322,11 @@ impl<'a> Scan<'a> {
 /// Launchers' games, then older systems'; unchanged `known` kept.
 pub fn scan(fs: &dyn Fs, places: &Places, known: &Scanned, language: usize, job: &Transfer) -> Scanned {
     let (known_texts, texts) = (&known.texts, Texts::default());
-    let known = known.roms.iter().map(|rom| (rom.path.as_str(), rom)).collect();
+    let known_roms = known.roms.as_slice();
+    let known = known_roms.iter().enumerate().map(|(at, rom)| (rom.path.clone(), at)).collect();
     let (seen, saves, found, cut) = (HashSet::new(), SaveIndex::default(), Vec::new(), Vec::new());
-    let mut scan = Scan { fs, known, language, job, seen, saves, found, cut, known_texts, texts };
-    let mut roots: HashSet<&str> = places.iter().map(|place| place.path.as_str()).collect();
+    let mut scan = Scan { fs, known_roms, known, language, job, seen, saves, found, cut, known_texts, texts };
+    let mut roots: Vec<&str> = places.iter().map(|place| place.path.as_str()).collect();
     for place in places.iter() {
         scan.walk(&place.path, Look::Kind(RomKind::of(place.holds)), Some(&place.saves), &roots);
     }

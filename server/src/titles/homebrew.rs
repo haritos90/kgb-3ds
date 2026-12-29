@@ -1,6 +1,5 @@
 //! Homebrew `.3dsx` files on the card, and their newest releases.
 
-use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 
@@ -65,7 +64,8 @@ pub fn scan(fs: &dyn Fs, language: usize, known: &[HomebrewFile], job: &Transfer
         .filter(|folder| !folder.eq_ignore_ascii_case(dirs::APP))
         .collect();
     job.add_total(own.len() as u64);
-    let known: HashMap<&str, &HomebrewFile> = known.iter().map(|file| (file.path.as_str(), file)).collect();
+    let mut known: Vec<&HomebrewFile> = known.iter().collect();
+    known.sort_unstable_by(|left, right| left.path.cmp(&right.path));
     let mut found = Vec::new();
     let visit = |found: &mut Vec<HomebrewFile>, path: String, entry: &Entry| -> bool {
         if job.is_cancelled() || found.len() >= FILES_MAX {
@@ -100,17 +100,15 @@ pub fn scan(fs: &dyn Fs, language: usize, known: &[HomebrewFile], job: &Transfer
     found
 }
 
-fn read(
-    fs: &dyn Fs,
-    path: String,
-    entry: &Entry,
-    language: usize,
-    known: &HashMap<&str, &HomebrewFile>,
-) -> HomebrewFile {
+fn read(fs: &dyn Fs, path: String, entry: &Entry, language: usize, known: &[&HomebrewFile]) -> HomebrewFile {
     let written = entry.mtime.or_else(|| fs.stat(&path).ok().and_then(|found| found.mtime));
-    let same = known.get(path.as_str()).filter(|old| old.size == entry.size && old.written == written);
+    let same = known
+        .binary_search_by(|old| old.path.as_str().cmp(path.as_str()))
+        .ok()
+        .map(|at| known[at])
+        .filter(|old| old.size == entry.size && old.written == written);
     if let Some(old) = same {
-        return (*old).clone();
+        return old.clone();
     }
     let icon = read_icon(fs, &path).ok().flatten();
     let names = icon.as_deref().and_then(|bytes| smdh::names(bytes, language));

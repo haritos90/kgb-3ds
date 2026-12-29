@@ -60,12 +60,12 @@ impl Playlists {
 
     /// The ID the load gave to the early list `id`.
     pub fn lasting_id(&self, id: &str) -> Option<String> {
-        self.inner.locked().exchanged.get(id).cloned()
+        self.inner.locked().exchanged.iter().find(|(early, _)| early == id).map(|(_, made)| made.clone())
     }
 
     /// Differs once playlist `id` gained a path.
     pub fn stamp(&self, id: &str) -> u64 {
-        self.inner.locked().gained.get(id).copied().unwrap_or_default()
+        self.inner.locked().gained.iter().find(|(kept, _)| kept == id).map_or(0, |(_, stamp)| *stamp)
     }
 
     /// Whether playlist `id` contains `path` (case-insensitive).

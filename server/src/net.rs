@@ -16,7 +16,6 @@ pub mod udp;
 pub mod waits;
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -85,7 +84,7 @@ struct Pool {
     silence: Silence,
     queue: Mutex<Queue>,
     wake: Condvar,
-    connections: Mutex<HashMap<u64, Arc<TcpStream>>>,
+    connections: Mutex<Vec<(u64, Arc<TcpStream>)>>,
     closing: Closing,
     /// Ends the accept wait early, to tend closing connections.
     rouse: Arc<AtomicBool>,
@@ -190,7 +189,7 @@ impl Server {
             silence: Silence::default(),
             queue: Mutex::default(),
             wake: Condvar::new(),
-            connections: Mutex::new(HashMap::new()),
+            connections: Mutex::new(Vec::new()),
             closing: Closing::default(),
             rouse: Arc::default(),
             next: Counter::new(1),
@@ -274,7 +273,10 @@ impl Drop for Server {
 }
 
 fn release(pool: &Pool, id: u64) {
-    if pool.connections.locked().remove(&id).is_some() {
+    let mut open = pool.connections.locked();
+    if let Some(at) = open.iter().position(|(kept, _)| *kept == id) {
+        open.swap_remove(at);
+        drop(open);
         pool.context.state.connection_closed();
     }
 }
@@ -345,7 +347,7 @@ fn end_connections(pool: &Pool) {
     let mut queue = pool.queue.locked();
     let waiting = std::mem::take(&mut queue.waiting);
     pool.note_crowd(&queue);
-    let open: Vec<_> = pool.connections.locked().values().cloned().collect();
+    let open: Vec<_> = pool.connections.locked().iter().map(|(_, stream)| stream.clone()).collect();
     drop(queue);
     pool.wake.notify_all();
     // A socket call may take long: no lock is held.
@@ -391,7 +393,7 @@ fn queue_up(pool: &Arc<Pool>, stream: TcpStream, peer: IpAddr) -> bool {
         turn_away(pool, stream);
         return true;
     }
-    pool.connections.locked().insert(id, stream.clone());
+    pool.connections.locked().push((id, stream.clone()));
     pool.context.state.connection_opened();
     queue.waiting.push_back(Pending { id, stream, peer, since: Instant::now() });
     let needs_worker = queue.waiting.len() > queue.idle && queue.live < WORKERS;
