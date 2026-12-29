@@ -2,7 +2,8 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Fact, Gauge, Key, List, Menu, MenuRow, Opens, Panel, Readings, Tab, Tone, Top, TopScreen,
+    Bottom, BottomScreen, Command, Fact, Gauge, Key, Line, List, Menu, MenuRow, Notice, Opens, Panel, Readings, Tab,
+    Tone, Top, TopScreen,
 };
 
 use super::texts::{fill, text};
@@ -68,7 +69,7 @@ fn system_limits_over_top() -> TopScreen {
     system_cores(("256 MB", "804"), &cores, slots)
 }
 
-fn system_limits_detail_top() -> TopScreen {
+fn limits_detail_body() -> Top {
     let fact = |label: Label, value: String, tone: Tone| Fact { label: text(label), value, tone, mark: None };
     let near = text(Label::LimitsStateNear);
     let thresholds = fill(
@@ -83,10 +84,22 @@ fn system_limits_detail_top() -> TopScreen {
         fact(Label::LimitsThresholds, thresholds, Tone::Muted),
         fact(Label::LimitsCanMove, own("3 games"), Tone::Good),
     ];
+    Top::Readings(Readings { title: text(Label::PanelHomeLimits), rows })
+}
+
+fn system_limits_detail_top() -> TopScreen {
     top(
-        Top::Readings(Readings { title: text(Label::PanelHomeLimits), rows }),
-        &[(&[Key::Up, Key::Down], &text(Label::ControlScroll)), (&[Key::B], &text(Label::ControlBack))],
+        limits_detail_body(),
+        &[
+            (&[Key::A], &text(Label::ButtonMove)),
+            (&[Key::Up, Key::Down], &text(Label::ControlScroll)),
+            (&[Key::B], &text(Label::ControlBack)),
+        ],
     )
+}
+
+fn system_limits_offload_top() -> TopScreen {
+    top(limits_detail_body(), &[(&[Key::B], &text(Label::ControlCancel))])
 }
 
 fn system_limits_near_bottom() -> BottomScreen {
@@ -129,21 +142,21 @@ fn system_limits_near_bottom() -> BottomScreen {
 }
 
 fn system_limits_detail_bottom() -> BottomScreen {
-    let line = |name: String, value: String| MenuRow {
+    let row = |name: String, value: String, tone: Tone, is_enabled: bool| MenuRow {
         name,
         value,
         note: String::new(),
-        tone: Tone::Muted,
+        tone,
         opens: Opens::Nothing,
-        is_enabled: true,
+        is_enabled,
     };
     let rows = vec![
         MenuRow::heading(text(Label::LimitsGroupOffload), own("3")),
-        line(own("Orbit Runner"), text(Label::LimitsTagForwarder)),
-        line(own("Pixel Quest"), text(Label::LimitsTagRomIcon)),
-        line(own("Sky Drift"), text(Label::LimitsTagDsiware)),
+        row(own("Orbit Runner"), text(Label::LimitsTagForwarder), Tone::Muted, false),
+        row(own("Pixel Quest"), text(Label::LimitsTagRomIcon), Tone::Good, true),
+        row(own("Sky Drift"), text(Label::LimitsTagDsiware), Tone::Muted, false),
         MenuRow::heading(text(Label::LimitsGroupGuidance), String::new()),
-        line(text(Label::LimitsGuideRoms), String::new()),
+        row(text(Label::LimitsGuideRoms), String::new(), Tone::Muted, true),
     ];
     BottomScreen {
         tab: Tab::System,
@@ -151,7 +164,7 @@ fn system_limits_detail_bottom() -> BottomScreen {
             title: text(Label::HeadHomeLimits),
             note: String::new(),
             has_back: true,
-            rows: List { rows, cursor: None, first: 0, total: 8 },
+            rows: List { rows, cursor: Some(2), first: 0, total: 8 },
             shift: 0,
             actions: Vec::new(),
             header: None,
@@ -163,18 +176,41 @@ fn system_limits_detail_bottom() -> BottomScreen {
     }
 }
 
+fn system_limits_offload_bottom() -> BottomScreen {
+    let notice = Notice {
+        title: text(Label::LimitsOffloadTitle),
+        lines: vec![
+            Line::alone(own("Pixel Quest"), Tone::Plain),
+            Line::alone(text(Label::LimitsOffloadIconOnly), Tone::Muted),
+            Line::alone(text(Label::LimitsOffloadKeeps), Tone::Muted),
+        ],
+        progress: None,
+        actions: vec![
+            Command::new(Key::B, text(Label::ButtonCancel)),
+            Command::new(Key::Y, text(Label::ButtonMoveToRomFolder)),
+        ],
+        pressed: None,
+    };
+    BottomScreen { tab: Tab::System, body: Bottom::Notice(notice), prompt: None, flow: None, held: None }
+}
+
 /// Top screens for HOME Menu limits samples.
 pub(super) fn tops() -> Vec<(&'static str, TopScreen)> {
     vec![
         ("system-limits-near", system_limits_near_top()),
         ("system-limits-over", system_limits_over_top()),
         ("system-limits-detail", system_limits_detail_top()),
+        ("system-limits-offload", system_limits_offload_top()),
     ]
 }
 
 /// Bottom screens for HOME Menu limits samples.
 pub(super) fn bottoms() -> Vec<(&'static str, BottomScreen)> {
-    vec![("system-limits-near", system_limits_near_bottom()), ("system-limits-detail", system_limits_detail_bottom())]
+    vec![
+        ("system-limits-near", system_limits_near_bottom()),
+        ("system-limits-detail", system_limits_detail_bottom()),
+        ("system-limits-offload", system_limits_offload_bottom()),
+    ]
 }
 
 /// The console's RAM and clock, then its cores and storage.

@@ -2535,6 +2535,10 @@ limits_none_movable	BODY	280	40	No games can move off HOME safely
 limits_guide_roms	BODY	280	40	ROM files and saves stay on SD
 limits_guide_keep	BODY	280	40	Retail, VC, and emulators stay put
 limits_guide_folders	BODY	280	40	Use ROM folders to save HOME slots
+limits_offload_title	TITLE	260	29	Move off HOME Menu?
+limits_offload_icon_only	BODY	260	37	Removes HOME icon only.
+limits_offload_keeps	BODY	260	37	ROM and saves stay on SD.
+button_move_to_rom_folder	BOLD	150	20	Move to ROM folder
 setting_group_games	SMALL	356	60	{strip_games}
 setting_games_default_mode	BODY	170	24	Default mode
 setting_games_default_mode_note	SMALL	1068	180	HOME Menu icons (Recommended) puts each game on the HOME Menu. ROM folders uses no HOME icons. Shared core forwarders saves space by sharing cores.

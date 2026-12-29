@@ -4,6 +4,7 @@ amount_of	titles-ticket-no-match	ticket fact value
 button_build_anyway	titles-launch-as-limit	notice button
 button_cancel_change	settings-restart-ask	question button
 button_keep_in_folder	titles-launch-as-limit	notice button
+button_move_to_rom_folder	system-limits-offload	notice button
 button_restart_at_once	settings-restart-ask	question button
 card_encryption	titles-panel	label in the title card's table
 card_form	titles-panel-game-boy	label in the title card's table
