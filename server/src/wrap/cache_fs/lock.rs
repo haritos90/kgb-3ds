@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use super::{KCT_SUFFIX, KGB_PART_SUFFIX, SyncError};
 use crate::lock::{CondvarExt, LockExt};
 use crate::net::waits::CANCEL_CHECK;
-use crate::wrap::install::StopCheck;
+use crate::wrap::install::{StopCheck, is_stopped};
 
 struct ActiveParts {
     next: u64,
@@ -27,6 +27,7 @@ pub(crate) struct PartAttemptGuard {
 
 impl PartAttemptGuard {
     #[inline(never)]
+    #[optimize(size)]
     pub(crate) fn new(root: &str, core_key: &str) -> PartAttemptGuard {
         let seq = {
             let mut state = ACTIVE_PARTS.locked();
@@ -86,16 +87,17 @@ impl Drop for CoreGuard {
 
 /// Waits until `core_key` is idle or `stop()` triggers.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn acquire_core(gate: &Arc<CacheGate>, core_key: &str, stop: StopCheck<'_>) -> Result<CoreGuard, SyncError> {
     let key = core_key.to_ascii_lowercase();
     let mut active = gate.active_cores.locked();
     while active.iter().any(|entry| entry == &key) {
-        if stop() {
+        if is_stopped(stop) {
             return Err(SyncError::Cancelled);
         }
         active = gate.core_free.wait_timeout_locked(active, CANCEL_CHECK);
     }
-    if stop() {
+    if is_stopped(stop) {
         return Err(SyncError::Cancelled);
     }
     active.push(key.clone());
@@ -105,6 +107,7 @@ pub(super) fn acquire_core(gate: &Arc<CacheGate>, core_key: &str, stop: StopChec
 
 /// Claims `core_key` immediately if idle; returns `None` when busy.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn try_acquire_core(gate: &Arc<CacheGate>, core_key: &str) -> Option<CoreGuard> {
     let key = core_key.to_ascii_lowercase();
     let mut active = gate.active_cores.locked();

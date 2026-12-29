@@ -5,10 +5,13 @@ mod updates;
 use std::io;
 use std::sync::Arc;
 
-pub use updates::{CoreUpdateOptions, CoreUpdateReport, run_core_updates};
+pub use updates::{CoreUpdateOptions, CoreUpdateReport, collect_installed_wrappers, run_core_updates};
 
 use super::super::cache_fs::{CoreGuard, default_kct_path};
-use super::super::install::{InstalledResult, WrapHooks, WrapRequest, install_with_hooks, open_manifest_kct};
+use super::super::install::{
+    BatchHooks, GameOutcome, GameUpdateResult, InstalledResult, StopRef, WrapHooks, WrapRequest, install_with_hooks,
+    open_manifest_kct,
+};
 use super::super::kct::Kct;
 use super::super::manifest::Manifest;
 use super::super::romfs;
@@ -50,6 +53,18 @@ pub struct CoreSource<'a> {
     pub fetcher: &'a dyn CoreFetcher,
 }
 
+/// Template resolution mode for wrapper installation jobs.
+pub enum CoreTemplateSource<'a> {
+    LocalCache,
+    Manifest(&'a CoreSource<'a>),
+    Live { sync: &'a CoreSync, fetcher: &'a dyn CoreFetcher, allow_network: bool },
+}
+
+/// Shared cancellation check backed by an active job transfer.
+pub fn transfer_stopped(transfer: &Transfer) -> impl Fn() -> bool + Sync + '_ {
+    move || transfer.is_cancelled()
+}
+
 /// Request to uninstall one wrapper title and keep files.
 #[derive(Clone, Debug)]
 pub struct RemoveWrapperRequest {
@@ -82,22 +97,40 @@ pub struct BuildWrapperOutcome {
     pub prefs: Prefs,
 }
 
-struct TransferHooks<'a>(&'a Transfer);
+pub(super) struct TransferHooks<'a> {
+    pub(super) transfer: &'a Transfer,
+    pub(super) tracks_bytes: bool,
+}
 
 impl WrapHooks for TransferHooks<'_> {
     fn is_stopped(&self) -> bool {
-        self.0.is_cancelled()
+        self.transfer.is_cancelled()
+    }
+
+    fn stop_ref(&self) -> StopRef<'_> {
+        StopRef::Atomic(self.transfer.cancel_flag())
     }
 
     #[optimize(size)]
     fn on_total(&self, total: u64) {
-        self.0.set_total(total);
+        if self.tracks_bytes {
+            self.transfer.set_total(total);
+        }
     }
 
     #[optimize(size)]
     fn on_advance(&self, delta: u64, _written: u64, _total: u64) {
-        if delta > 0 {
-            self.0.add_done(delta);
+        if self.tracks_bytes && delta > 0 {
+            self.transfer.add_done(delta);
+        }
+    }
+}
+
+impl BatchHooks for TransferHooks<'_> {
+    #[optimize(size)]
+    fn on_game(&self, res: &GameUpdateResult) {
+        if !matches!(res.outcome, GameOutcome::SkippedCancelled | GameOutcome::Failed(Failure::Cancelled)) {
+            self.transfer.add_done(1);
         }
     }
 }
@@ -278,26 +311,49 @@ struct OpenedKct {
 
 #[inline(never)]
 #[optimize(size)]
+fn open_from_source(
+    fs: &dyn Fs,
+    state: &State,
+    core_key: &str,
+    is_new_3ds: bool,
+    src: &CoreSource<'_>,
+    hooks: &TransferHooks<'_>,
+) -> Result<OpenedKct, Failure> {
+    let stop = transfer_stopped(hooks.transfer);
+    let req = CoreRequest { manifest: src.manifest, core_key, is_new_3ds };
+    let (path, guard) =
+        src.sync.ensure_core_kct_guarded(fs, state, src.fetcher, &req, &stop).map_err(SyncError::failure)?;
+    let entry = src.manifest.core(core_key).ok_or(Failure::CoreMissing)?;
+    let (kct, file) = open_manifest_kct(fs, &path, entry, is_new_3ds, hooks)?;
+    Ok(OpenedKct { kct, file, _guard: Some(guard) })
+}
+
+#[inline(never)]
+#[optimize(size)]
 fn open_job_kct(
     fs: &dyn Fs,
     state: &State,
     core_key: &str,
     is_new_3ds: bool,
-    source: Option<&CoreSource<'_>>,
+    source: &CoreTemplateSource<'_>,
     hooks: &TransferHooks<'_>,
 ) -> Result<OpenedKct, Failure> {
-    if let Some(src) = source {
-        let stop = || hooks.is_stopped();
-        let req = CoreRequest { manifest: src.manifest, core_key, is_new_3ds };
-        let (path, guard) =
-            src.sync.ensure_core_kct_guarded(fs, state, src.fetcher, &req, &stop).map_err(SyncError::failure)?;
-        let entry = src.manifest.core(core_key).ok_or(Failure::CoreMissing)?;
-        let (kct, file) = open_manifest_kct(fs, &path, entry, is_new_3ds, hooks)?;
-        return Ok(OpenedKct { kct, file, _guard: Some(guard) });
+    match source {
+        CoreTemplateSource::Manifest(src) => open_from_source(fs, state, core_key, is_new_3ds, src, hooks),
+        CoreTemplateSource::Live { sync, fetcher, allow_network } => {
+            let stop = transfer_stopped(hooks.transfer);
+            let manifest = sync
+                .resolve_manifest_for_core(fs, *fetcher, core_key, *allow_network, &stop)
+                .map_err(SyncError::failure)?;
+            let src = CoreSource { sync, manifest: &manifest, fetcher: *fetcher };
+            open_from_source(fs, state, core_key, is_new_3ds, &src, hooks)
+        }
+        CoreTemplateSource::LocalCache => {
+            let path = cached_kct_path(fs, core_key)?;
+            let (kct, file) = open_verified_kct(fs, &path, core_key, is_new_3ds)?;
+            Ok(OpenedKct { kct, file, _guard: None })
+        }
     }
-    let path = cached_kct_path(fs, core_key)?;
-    let (kct, file) = open_verified_kct(fs, &path, core_key, is_new_3ds)?;
-    Ok(OpenedKct { kct, file, _guard: None })
 }
 
 #[inline(never)]
@@ -347,16 +403,16 @@ fn end_install_job(
     }
 }
 
-/// Streams a wrapped icon using a deferred cert chain loader.
+/// Streams a wrapped icon with template source and certs.
 #[inline(never)]
 #[optimize(size)]
-pub fn install_wrapper_with_certs<F: FnOnce() -> io::Result<Vec<u8>>>(
+pub fn install_wrapper_with_source<F: FnOnce() -> io::Result<Vec<u8>>>(
     fs: &dyn Fs,
     installs: &dyn Installs,
     titles: &dyn Titles,
     state: &Arc<State>,
     req: &BuildWrapperRequest<'_>,
-    source: Option<&CoreSource<'_>>,
+    source: &CoreTemplateSource<'_>,
     load_certs: F,
 ) -> Result<BuildWrapperOutcome, ConvertError> {
     let job = Job::new(Kind::Install, Subject::Title(req.short_name.clone()));
@@ -365,7 +421,8 @@ pub fn install_wrapper_with_certs<F: FnOnce() -> io::Result<Vec<u8>>>(
         return Err(Failure::SweepRunning.into());
     };
     let transfer = active.transfer.clone();
-    let hooks = TransferHooks(&transfer);
+    let hooks = TransferHooks { transfer: &transfer, tracks_bytes: true };
+    let preverify_code = matches!(source, CoreTemplateSource::LocalCache);
     let result = (|| -> Result<BuildWrapperOutcome, ConvertError> {
         let OpenedKct { kct, file: mut kct_file, _guard: _core_guard } =
             open_job_kct(fs, state, req.core_key, req.is_new_3ds, source, &hooks)?;
@@ -392,7 +449,7 @@ pub fn install_wrapper_with_certs<F: FnOnce() -> io::Result<Vec<u8>>>(
             is_new_3ds: req.is_new_3ds,
             cert_chain,
         };
-        let installed = install_with_hooks(fs, installs, &kct, kct_file.as_mut(), &wrap_req, &hooks, source.is_none())?;
+        let installed = install_with_hooks(fs, installs, &kct, kct_file.as_mut(), &wrap_req, &hooks, preverify_code)?;
         if let Some(old_id) = old_non_safe.filter(|&id| id != title_id)
             && let Err(err) = titles.delete_title(old_id, Media::Sd)
         {
@@ -404,6 +461,22 @@ pub fn install_wrapper_with_certs<F: FnOnce() -> io::Result<Vec<u8>>>(
         Ok(BuildWrapperOutcome { installed, prefs })
     })();
     end_install_job(state, active, &req.short_name, result)
+}
+
+/// Streams a wrapped icon using a deferred cert chain loader.
+#[inline(never)]
+#[optimize(size)]
+pub fn install_wrapper_with_certs<F: FnOnce() -> io::Result<Vec<u8>>>(
+    fs: &dyn Fs,
+    installs: &dyn Installs,
+    titles: &dyn Titles,
+    state: &Arc<State>,
+    req: &BuildWrapperRequest<'_>,
+    source: Option<&CoreSource<'_>>,
+    load_certs: F,
+) -> Result<BuildWrapperOutcome, ConvertError> {
+    let mode = source.map_or(CoreTemplateSource::LocalCache, CoreTemplateSource::Manifest);
+    install_wrapper_with_source(fs, installs, titles, state, req, &mode, load_certs)
 }
 
 /// Streams a wrapped icon into title manager as a job.

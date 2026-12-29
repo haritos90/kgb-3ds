@@ -199,6 +199,10 @@ impl Transfer {
         self.cancel.load(Ordering::Acquire)
     }
 
+    pub(crate) fn cancel_flag(&self) -> &AtomicBool {
+        &self.cancel
+    }
+
     /// Cancels it alone: a link's kept download goes too.
     pub fn cancel_alone(&self) {
         self.is_cancelled_alone.store(true, Ordering::Relaxed);

@@ -10,12 +10,73 @@ use crate::homebrew::fetch::FetchError;
 use crate::install::link::Own;
 use crate::net::waits::{LINK_HEAD_TIMEOUT, SLOW_BYTES, SLOW_TIMEOUT, Watch};
 use crate::platform::{Answer, Internet, STATUS_OK, Said, System, Trust};
+use crate::wrap::install::is_stopped;
 
 /// Heap buffer size used while streaming HTTP bodies.
 pub const STREAM_CHUNK_BYTES: usize = 4 * 1024;
 const MAX_REDIRECTS: usize = 5;
 
-type BodyConsumer<'a> = &'a mut dyn FnMut(Option<u64>, &mut dyn Read) -> Result<(), SyncError>;
+/// Concrete body sink avoiding indirect closure dispatch.
+enum BodyTarget<'a> {
+    Small { max_bytes: usize, out: &'a mut Vec<u8> },
+    Stream { max_bytes: u64, writer: &'a mut dyn io::Write, written: &'a mut u64 },
+}
+
+impl BodyTarget<'_> {
+    #[inline(never)]
+    #[optimize(size)]
+    fn consume(&mut self, length: Option<u64>, body: &mut dyn Read, stop: StopCheck<'_>) -> Result<(), SyncError> {
+        let max_bytes = match self {
+            BodyTarget::Small { max_bytes, .. } => *max_bytes as u64,
+            BodyTarget::Stream { max_bytes, .. } => *max_bytes,
+        };
+        if length.is_some_and(|len| len > max_bytes) {
+            return Err(SyncError::TooLarge);
+        }
+        let chunk_len = match self {
+            BodyTarget::Small { max_bytes, out } => {
+                let reserve = length.map_or(0, |len| (len as usize).min(*max_bytes));
+                out.clear();
+                out.try_reserve_exact(reserve).map_err(|_| SyncError::Io(Failure::Failed))?;
+                STREAM_CHUNK_BYTES.min(max_bytes.saturating_add(1))
+            }
+            BodyTarget::Stream { .. } => STREAM_CHUNK_BYTES,
+        };
+        let mut chunk = vec![0u8; chunk_len];
+        let mut total = 0u64;
+        loop {
+            if is_stopped(stop) {
+                return Err(SyncError::Cancelled);
+            }
+            let remaining = max_bytes - total;
+            let cap = usize::try_from(remaining.saturating_add(1)).map_or(chunk.len(), |left| left.min(chunk.len()));
+            let count = match body.read(&mut chunk[..cap]) {
+                Ok(0) => break,
+                Ok(count) => count,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(map_transport_err(&err, stop)),
+            };
+            if count as u64 > remaining {
+                return Err(SyncError::TooLarge);
+            }
+            match self {
+                BodyTarget::Small { out, .. } => out.extend_from_slice(&chunk[..count]),
+                BodyTarget::Stream { writer, .. } => {
+                    writer.write_all(&chunk[..count]).map_err(|err| map_writer_err(&err))?;
+                }
+            }
+            total += count as u64;
+        }
+        if is_stopped(stop) {
+            return Err(SyncError::Cancelled);
+        }
+        if let BodyTarget::Stream { writer, written, .. } = self {
+            writer.flush().map_err(|err| map_writer_err(&err))?;
+            **written = total;
+        }
+        Ok(())
+    }
+}
 
 /// Streaming HTTPS core fetcher backed by `platform::Internet`.
 pub struct WebCoreFetcher<'a> {
@@ -35,24 +96,24 @@ impl<'a> WebCoreFetcher<'a> {
     }
 
     #[inline(never)]
-    fn fetch_body(&self, url: &str, stop: StopCheck<'_>, take: BodyConsumer<'_>) -> Result<(), SyncError> {
+    #[optimize(size)]
+    fn fetch_body(&self, url: &str, stop: StopCheck<'_>, target: &mut BodyTarget<'_>) -> Result<(), SyncError> {
         let own = Own { ip: self.own_ip, name: None };
         let mut current = url.to_string();
         for hop in 0..=MAX_REDIRECTS {
-            if stop() {
+            if is_stopped(stop) {
                 return Err(SyncError::Cancelled);
             }
             let address =
                 if hop == 0 { validate_core_url(&current, &own)? } else { validate_redirect_url(&current, &own)? };
-            let stop_fn = || stop();
-            let watch = Watch::new(&stop_fn, LINK_HEAD_TIMEOUT).paced(SLOW_TIMEOUT, SLOW_BYTES);
+            let watch = Watch::new(stop, LINK_HEAD_TIMEOUT).paced(SLOW_TIMEOUT, SLOW_BYTES);
             let mut moved: Option<String> = None;
             let mut taken: Option<Result<(), SyncError>> = None;
             let asked = self.internet.link(&current, Trust::Public, None, &watch, &mut |answer| {
                 match answer {
                     Answer::Moved(location) => moved = Some(location),
                     Answer::Body { length, body, said } => {
-                        taken = Some(check_response(&said).and_then(|()| take(length, body)));
+                        taken = Some(check_response(&said).and_then(|()| target.consume(length, body, stop)));
                     }
                 }
                 Ok(0)
@@ -97,8 +158,9 @@ fn map_writer_err(err: &io::Error) -> SyncError {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn map_transport_err(err: &io::Error, stop: StopCheck<'_>) -> SyncError {
-    if stop() {
+    if is_stopped(stop) {
         return SyncError::Cancelled;
     }
     match FetchError::of_io(err) {
@@ -109,90 +171,16 @@ fn map_transport_err(err: &io::Error, stop: StopCheck<'_>) -> SyncError {
     }
 }
 
-#[inline(never)]
-fn read_bounded_vec(
-    length: Option<u64>,
-    body: &mut dyn Read,
-    max_bytes: usize,
-    stop: StopCheck<'_>,
-) -> Result<Vec<u8>, SyncError> {
-    if length.is_some_and(|len| len > max_bytes as u64) {
-        return Err(SyncError::TooLarge);
-    }
-    let reserve = length.map_or(0, |len| (len as usize).min(max_bytes));
-    let mut out = Vec::new();
-    out.try_reserve_exact(reserve).map_err(|_| SyncError::Io(Failure::Failed))?;
-    let mut chunk = vec![0u8; STREAM_CHUNK_BYTES.min(max_bytes.saturating_add(1))];
-    loop {
-        if stop() {
-            return Err(SyncError::Cancelled);
-        }
-        let cap = chunk.len().min((max_bytes - out.len()).saturating_add(1));
-        let count = match body.read(&mut chunk[..cap]) {
-            Ok(0) => break,
-            Ok(count) => count,
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(map_transport_err(&err, stop)),
-        };
-        if out.len().saturating_add(count) > max_bytes {
-            return Err(SyncError::TooLarge);
-        }
-        out.extend_from_slice(&chunk[..count]);
-    }
-    if stop() {
-        return Err(SyncError::Cancelled);
-    }
-    Ok(out)
-}
-
-#[inline(never)]
-fn pump_to_writer(
-    length: Option<u64>,
-    body: &mut dyn Read,
-    max_bytes: u64,
-    writer: &mut dyn io::Write,
-    stop: StopCheck<'_>,
-) -> Result<u64, SyncError> {
-    if length.is_some_and(|len| len > max_bytes) {
-        return Err(SyncError::TooLarge);
-    }
-    let mut chunk = vec![0u8; STREAM_CHUNK_BYTES];
-    let mut total = 0u64;
-    loop {
-        if stop() {
-            return Err(SyncError::Cancelled);
-        }
-        let remaining = max_bytes - total;
-        let cap = usize::try_from(remaining.saturating_add(1)).map_or(chunk.len(), |left| left.min(chunk.len()));
-        let count = match body.read(&mut chunk[..cap]) {
-            Ok(0) => break,
-            Ok(count) => count,
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(map_transport_err(&err, stop)),
-        };
-        if count as u64 > remaining {
-            return Err(SyncError::TooLarge);
-        }
-        writer.write_all(&chunk[..count]).map_err(|err| map_writer_err(&err))?;
-        total += count as u64;
-    }
-    if stop() {
-        return Err(SyncError::Cancelled);
-    }
-    writer.flush().map_err(|err| map_writer_err(&err))?;
-    Ok(total)
-}
-
 impl CoreFetcher for WebCoreFetcher<'_> {
+    #[optimize(size)]
     fn fetch_small(&self, url: &str, max_bytes: usize, stop: StopCheck<'_>) -> Result<Vec<u8>, SyncError> {
         let mut collected = Vec::new();
-        self.fetch_body(url, stop, &mut |length, body| {
-            collected = read_bounded_vec(length, body, max_bytes, stop)?;
-            Ok(())
-        })?;
+        let mut target = BodyTarget::Small { max_bytes, out: &mut collected };
+        self.fetch_body(url, stop, &mut target)?;
         Ok(collected)
     }
 
+    #[optimize(size)]
     fn stream_to_writer(
         &self,
         url: &str,
@@ -201,10 +189,8 @@ impl CoreFetcher for WebCoreFetcher<'_> {
         stop: StopCheck<'_>,
     ) -> Result<u64, SyncError> {
         let mut written = 0u64;
-        self.fetch_body(url, stop, &mut |length, body| {
-            written = pump_to_writer(length, body, max_bytes, writer, stop)?;
-            Ok(())
-        })?;
+        let mut target = BodyTarget::Stream { max_bytes, writer, written: &mut written };
+        self.fetch_body(url, stop, &mut target)?;
         Ok(written)
     }
 }

@@ -39,6 +39,8 @@ pub struct RomFsImage {
     pub data_offset: usize,
 }
 
+#[inline(never)]
+#[optimize(size)]
 fn invalid() -> io::Error {
     Failure::InvalidData.invalid()
 }

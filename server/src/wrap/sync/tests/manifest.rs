@@ -193,3 +193,65 @@ fn failed_manifest_write_never_tears_cache_or_disables_rollback() {
     ]);
     assert_eq!(sync.refresh_manifest(&fs, &f1, &never_stop), Err(SyncError::Rollback));
 }
+
+#[test]
+fn production_cores_url_is_safe_and_key_fails_closed() {
+    assert!(is_safe_core_url(CORES_BASE_URL));
+    assert!(CoreSync::new(CORES_BASE_URL, [1u8; 32], CoreCacheFs::default_root()).is_ok());
+    assert_eq!(signature::CORES_KEY, None);
+}
+
+#[test]
+fn resolve_manifest_uses_verified_cache_offline_and_falls_back_cleanly() {
+    let (_dir, fs) = temp_fs("manifest-resolve");
+    let sync = test_sync();
+    let gb = build_fixture("gambatte", 2, false, 4096);
+    let row = manifest_row("gambatte", &gb, "gambatte.kct", true);
+    let (tsv, sig, _) = signed_manifest(1_700_000_800, &[row]);
+
+    // Empty cache offline returns NoWifi without calling network.
+    let empty_fetcher = MockFetcher::new(Vec::new());
+    assert_eq!(
+        sync.resolve_manifest_for_core(&fs, &empty_fetcher, "gambatte", false, &never_stop),
+        Err(SyncError::Network(Failure::NoWifi))
+    );
+    assert_eq!(empty_fetcher.call_count(), 0);
+
+    // Online fetch populates manifest cache.
+    let online = MockFetcher::new(vec![
+        (format!("{BASE_URL}/{MANIFEST_FILE}"), tsv.clone()),
+        (format!("{BASE_URL}/{MANIFEST_SIG_FILE}"), sig.clone()),
+    ]);
+    let loaded = sync.resolve_manifest_for_core(&fs, &online, "gambatte", true, &never_stop).unwrap();
+    assert_eq!(loaded.signed_at, 1_700_000_800);
+    assert_eq!(online.call_count(), 2);
+
+    // Cached manifest and KCT succeed offline without network.
+    let kct_path = sync.cache().kct_path("gambatte").unwrap();
+    card::write_whole(&fs, &kct_path, &gb.bytes).unwrap();
+    let broken = MockFetcher::new(Vec::new());
+    let offline = sync.resolve_manifest_for_core(&fs, &broken, "gambatte", false, &never_stop).unwrap();
+    assert_eq!(offline.signed_at, 1_700_000_800);
+    assert_eq!(broken.call_count(), 0);
+
+    // Transient manifest failure falls back to verified cache.
+    fs.remove_file(&kct_path).unwrap();
+    let failing = MockFetcher::new(Vec::new());
+    let fallback = sync.resolve_manifest_for_core(&fs, &failing, "gambatte", true, &never_stop).unwrap();
+    assert_eq!(fallback.signed_at, 1_700_000_800);
+    assert_eq!(failing.call_count(), 1);
+
+    // Bad signature during refresh is never bypassed by fallback.
+    let mut bad_sig = sig;
+    bad_sig[0] ^= 0xFF;
+    let bad = MockFetcher::new(vec![
+        (format!("{BASE_URL}/{MANIFEST_FILE}"), tsv),
+        (format!("{BASE_URL}/{MANIFEST_SIG_FILE}"), bad_sig),
+    ]);
+    assert_eq!(sync.resolve_manifest_for_core(&fs, &bad, "gambatte", true, &never_stop), Err(SyncError::BadSignature));
+
+    // Cancellation during resolve is honored immediately.
+    let stop = AtomicBool::new(true);
+    let cancelled = || stop.load(Ordering::Relaxed);
+    assert_eq!(sync.resolve_manifest_for_core(&fs, &online, "gambatte", true, &cancelled), Err(SyncError::Cancelled));
+}

@@ -61,6 +61,25 @@ pub fn fallback_icon_rgb8(system_hint: &str, short_name: &str) -> Vec<u8> {
     rgb
 }
 
+/// Converts a 48x48 RGB565 icon into RGB888 bytes.
+#[inline(never)]
+#[optimize(size)]
+pub fn rgb565_to_rgb888(pixels: &[u16]) -> Option<Vec<u8>> {
+    if pixels.len() * 3 != ICON_RGB8_BYTES {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(ICON_RGB8_BYTES);
+    for &px in pixels {
+        let red = ((px >> 11) & 0x1F) as u8;
+        let green = ((px >> 5) & 0x3F) as u8;
+        let blue = (px & 0x1F) as u8;
+        rgb.push((red << 3) | (red >> 2));
+        rgb.push((green << 2) | (green >> 4));
+        rgb.push((blue << 3) | (blue >> 2));
+    }
+    Some(rgb)
+}
+
 #[inline(never)]
 #[optimize(size)]
 pub(super) fn decode_icon(

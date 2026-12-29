@@ -14,18 +14,34 @@ pub use super::cache_fs::{
 };
 use super::cache_fs::{io_err, io_fail, sha256_bytes};
 pub use super::install::StopCheck;
+use super::install::{StopRef, is_stopped};
 use super::kct::Kct;
 use super::manifest::{CoreEntry, Manifest};
 use super::updates;
 use crate::card;
-use crate::failure::Failure;
+use crate::failure::{Failure, Fault};
 use crate::files::FREE_RESERVE_BYTES;
+use crate::install::link::shown_host;
 use crate::platform::{FileRead, FileWrite, Fs};
 use crate::signature;
 use crate::state::State;
 use crate::undo::{self, Room};
 pub use url::{MAX_CORE_URL_BYTES, MAX_REDIRECT_URL_BYTES, is_safe_core_url};
 pub use web::{STREAM_CHUNK_BYTES, WebCoreFetcher};
+
+/// Production release base URL serving signed core manifests and templates.
+pub const CORES_BASE_URL: &str = "https://github.com/haritos90/kgb-cores/releases/latest/download";
+
+impl SyncError {
+    /// Maps this sync error to a Fault with HTTP status.
+    #[optimize(size)]
+    pub fn fault(self, base_url: Option<&str>) -> Fault {
+        match self {
+            SyncError::HttpStatus(code) => Fault::answered(base_url.and_then(shown_host).as_deref(), code),
+            other => other.failure().into(),
+        }
+    }
+}
 
 /// Streaming HTTPS transport for core manifests and `.kct` templates.
 pub trait CoreFetcher {
@@ -58,8 +74,10 @@ pub struct CoreSync {
     cache: CoreCacheFs,
 }
 
+#[inline(never)]
+#[optimize(size)]
 fn check_stop(stop: StopCheck<'_>) -> Result<(), SyncError> {
-    if stop() { Err(SyncError::Cancelled) } else { Ok(()) }
+    if is_stopped(stop) { Err(SyncError::Cancelled) } else { Ok(()) }
 }
 
 /// Streaming writer that enforces cap, stop checks, and SHA-256.
@@ -73,11 +91,13 @@ struct HashingPartWriter<'a> {
 
 impl<'a> HashingPartWriter<'a> {
     #[inline(never)]
+    #[optimize(size)]
     fn new(file: Box<dyn FileWrite + 'a>, max_bytes: u64, stop: StopCheck<'a>) -> HashingPartWriter<'a> {
         HashingPartWriter { file, sha: Box::new(Sha256::new()), written: 0, max_bytes, stop }
     }
 
     #[inline(never)]
+    #[optimize(size)]
     fn finish(self) -> Result<(u64, [u8; 32]), SyncError> {
         let written = self.written;
         let digest: [u8; 32] = self.sha.finalize().into();
@@ -111,6 +131,7 @@ impl io::Write for HashingPartWriter<'_> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn cached_manifest_state_unlocked(
     cache: &CoreCacheFs,
     fs: &dyn Fs,
@@ -124,6 +145,7 @@ fn cached_manifest_state_unlocked(
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn fetch_signed_manifest(
     base_url: &str,
     pubkey: &[u8; 32],
@@ -164,6 +186,7 @@ struct PartEnv<'a> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn stream_to_part(env: &PartEnv<'_>, url: &str, part: &str, expected_bytes: u64) -> Result<[u8; 32], SyncError> {
     check_stop(env.stop)?;
     let file = io_fail(env.room.open(env.fs, part, 0, expected_bytes).map_err(undo::sd_full))?;
@@ -172,7 +195,7 @@ fn stream_to_part(env: &PartEnv<'_>, url: &str, part: &str, expected_bytes: u64)
         Ok(reported) => reported,
         Err(err) => {
             drop(writer);
-            return Err(if (env.stop)() { SyncError::Cancelled } else { err });
+            return Err(if is_stopped(env.stop) { SyncError::Cancelled } else { err });
         }
     };
     let (written, digest) = writer.finish()?;
@@ -187,6 +210,7 @@ fn stream_to_part(env: &PartEnv<'_>, url: &str, part: &str, expected_bytes: u64)
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn read_boxed_kct(file: &mut dyn FileRead) -> Result<Box<Kct>, SyncError> {
     match Kct::read_from(file) {
         Ok(kct) => Ok(Box::new(kct)),
@@ -199,36 +223,30 @@ fn read_boxed_kct(file: &mut dyn FileRead) -> Result<Box<Kct>, SyncError> {
     }
 }
 
-#[inline(never)]
+#[optimize(size)]
 fn verify_part_code_sha256(kct: &Kct, file: &mut dyn FileRead, stop: StopCheck<'_>) -> Result<(), SyncError> {
     check_stop(stop)?;
     if file.size() != kct.total_bytes() {
         return Err(SyncError::KctMismatch);
     }
-    let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
-    let mut sha = Box::new(Sha256::new());
-    let mut offset = kct.code_offset();
-    let mut remaining = u64::from(kct.header.code_blz_size);
-    while remaining > 0 {
-        check_stop(stop)?;
-        let want = usize::try_from(remaining).map_or(buf.len(), |left| left.min(buf.len()));
-        let count = match io_fail(file.read_at(offset, &mut buf[..want]))? {
-            0 => return Err(SyncError::KctMismatch),
-            count if count > want => return Err(SyncError::KctMismatch),
-            count => count,
-        };
-        sha.update(&buf[..count]);
-        offset += count as u64;
-        remaining -= count as u64;
+    let hashed = updates::hash_file_slice(
+        file,
+        kct.code_offset(),
+        u64::from(kct.header.code_blz_size),
+        0,
+        false,
+        StopRef::Fn(stop),
+    );
+    match hashed {
+        Ok(Some((digest, _))) if digest == kct.header.code_sha256 => Ok(()),
+        Ok(_) | Err(Failure::InvalidData) => Err(SyncError::KctMismatch),
+        Err(Failure::Cancelled) => Err(SyncError::Cancelled),
+        Err(fail) => Err(SyncError::Io(fail)),
     }
-    check_stop(stop)?;
-    if sha.finalize().as_slice() != kct.header.code_sha256 {
-        return Err(SyncError::KctMismatch);
-    }
-    Ok(())
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn verify_part_kct(
     fs: &dyn Fs,
     part: &str,
@@ -250,6 +268,7 @@ fn verify_part_kct(
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn download_and_verify_part(
     env: &PartEnv<'_>,
     url: &str,
@@ -266,6 +285,7 @@ fn download_and_verify_part(
 
 impl CoreSync {
     /// Validates `base_url` and creates a core sync coordinator.
+    #[optimize(size)]
     pub fn new(base_url: impl Into<String>, pubkey: [u8; 32], cache: CoreCacheFs) -> Result<CoreSync, SyncError> {
         let base_url = url::normalize_base_url(&base_url.into())?;
         Ok(CoreSync { base_url, pubkey, cache })
@@ -288,6 +308,7 @@ impl CoreSync {
 
     /// Downloads, verifies, rollback-checks, and atomically caches the manifest.
     #[inline(never)]
+    #[optimize(size)]
     pub fn refresh_manifest(
         &self,
         fs: &dyn Fs,
@@ -312,8 +333,51 @@ impl CoreSync {
         Ok(manifest)
     }
 
+    /// Resolves a verified manifest for `core_key` with offline fallback.
+    #[inline(never)]
+    #[optimize(size)]
+    pub fn resolve_manifest_for_core(
+        &self,
+        fs: &dyn Fs,
+        fetcher: &dyn CoreFetcher,
+        core_key: &str,
+        allow_network: bool,
+        stop: StopCheck<'_>,
+    ) -> Result<Manifest, SyncError> {
+        check_stop(stop)?;
+        let kct_path = self.cache.kct_path(core_key)?;
+        let cached = match self.cache.load_cached_manifest(fs, &self.pubkey) {
+            Ok(manifest) => manifest,
+            Err(SyncError::BadSignature | SyncError::InvalidManifest | SyncError::TooLarge) => None,
+            Err(err) => return Err(err),
+        };
+        let has_verified_kct = match cached.as_ref().and_then(|manifest| manifest.core(core_key)) {
+            Some(entry) => match updates::verify_cached_kct(fs, &kct_path, entry, stop) {
+                Ok(ok) => ok,
+                Err(Failure::Cancelled) => return Err(SyncError::Cancelled),
+                Err(fail) => return Err(SyncError::Io(fail)),
+            },
+            None => false,
+        };
+        if has_verified_kct && let Some(manifest) = cached {
+            return Ok(manifest);
+        }
+        if !allow_network {
+            return Err(SyncError::Network(Failure::NoWifi));
+        }
+        match self.refresh_manifest(fs, fetcher, stop) {
+            Ok(manifest) => Ok(manifest),
+            Err(err @ (SyncError::Cancelled | SyncError::BadSignature | SyncError::Rollback)) => Err(err),
+            Err(err) => match cached {
+                Some(manifest) if manifest.core(core_key).is_some() => Ok(manifest),
+                _ => Err(err),
+            },
+        }
+    }
+
     /// Ensures a verified `.kct` template sits on SD cache.
     #[inline(never)]
+    #[optimize(size)]
     pub fn ensure_core_kct(
         &self,
         fs: &dyn Fs,
@@ -327,6 +391,7 @@ impl CoreSync {
 
     /// Ensures a verified `.kct` template and holds its per-core guard.
     #[inline(never)]
+    #[optimize(size)]
     pub(super) fn ensure_core_kct_guarded(
         &self,
         fs: &dyn Fs,
@@ -345,8 +410,7 @@ impl CoreSync {
         if io_fail(card::metadata(fs, &kct_path))?.is_some_and(|meta| meta.is_folder) {
             return Err(SyncError::Io(Failure::NotAFile));
         }
-        let check = || stop();
-        match updates::verify_cached_kct(fs, &kct_path, entry, &check) {
+        match updates::verify_cached_kct(fs, &kct_path, entry, stop) {
             Ok(true) => return Ok((kct_path, core_guard)),
             Ok(false) => {}
             Err(Failure::Cancelled) => return Err(SyncError::Cancelled),
@@ -364,7 +428,7 @@ impl CoreSync {
             card::discard(fs, part);
             return Err(err);
         }
-        if stop() {
+        if is_stopped(stop) {
             card::discard(fs, part);
             return Err(SyncError::Cancelled);
         }

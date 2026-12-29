@@ -137,6 +137,7 @@ fn parse_kct_artifact(name: &str) -> Option<KctArtifact<'_>> {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn read_bounded_cached_file(fs: &dyn Fs, path: &str, max_bytes: usize) -> Result<Option<Vec<u8>>, SyncError> {
     if io_fail(card::metadata(fs, path))?.is_some_and(|entry| entry.is_folder) {
         return Err(SyncError::InvalidManifest);
@@ -150,6 +151,19 @@ fn read_bounded_cached_file(fs: &dyn Fs, path: &str, max_bytes: usize) -> Result
 }
 
 #[inline(never)]
+#[optimize(size)]
+fn is_stale_core_part(name: &str, is_folder: bool, core_key: &str) -> bool {
+    !is_folder
+        && is_plain_entry_name(name)
+        && matches!(
+            parse_kct_artifact(name),
+            Some(KctArtifact::Part(stem, seq))
+                if stem.eq_ignore_ascii_case(core_key) && !seq.is_some_and(lock::is_active_part_seq)
+        )
+}
+
+#[inline(never)]
+#[optimize(size)]
 fn write_whole_clean(fs: &dyn Fs, path: &str, bytes: &[u8]) -> Result<(), SyncError> {
     let result = card::write_whole(fs, path, bytes);
     if result.is_err() {
@@ -234,17 +248,13 @@ impl CoreCacheFs {
 
     /// Discards dead KCT part leftovers belonging to `core_key`.
     #[inline(never)]
+    #[optimize(size)]
     pub(super) fn discard_stale_core_parts(&self, fs: &dyn Fs, core_key: &str) {
         let mut stale = Vec::new();
         let mut seen = 0usize;
         let listed = fs.list(&self.root, &mut |entry| {
             seen += 1;
-            if !entry.is_folder
-                && is_plain_entry_name(&entry.name)
-                && let Some(KctArtifact::Part(stem, seq)) = parse_kct_artifact(&entry.name)
-                && stem.eq_ignore_ascii_case(core_key)
-                && !seq.is_some_and(lock::is_active_part_seq)
-            {
+            if is_stale_core_part(&entry.name, entry.is_folder, core_key) {
                 stale.push(entry.name);
             }
             seen < card::FOLDER_ENTRIES_MAX
@@ -259,6 +269,7 @@ impl CoreCacheFs {
 
     /// Loads and verifies bundle under manifest lock.
     #[inline(never)]
+    #[optimize(size)]
     pub(super) fn load_cached_manifest_unlocked(
         &self,
         fs: &dyn Fs,
@@ -287,6 +298,7 @@ impl CoreCacheFs {
 
     /// Loads and verifies the cached signed manifest if present.
     #[inline(never)]
+    #[optimize(size)]
     pub fn load_cached_manifest(&self, fs: &dyn Fs, pubkey: &[u8; 32]) -> Result<Option<Manifest>, SyncError> {
         let _guard = self.lock_manifest();
         Ok(self.load_cached_manifest_unlocked(fs, pubkey)?.map(|(manifest, _)| manifest))
@@ -294,6 +306,7 @@ impl CoreCacheFs {
 
     /// Writes `[sig || raw_tsv]` atomically under manifest lock.
     #[inline(never)]
+    #[optimize(size)]
     pub(super) fn save_manifest_unlocked(
         &self,
         fs: &dyn Fs,
@@ -323,6 +336,7 @@ impl CoreCacheFs {
 
     /// Writes `[sig || raw_tsv]` atomically via one `card::write_whole`.
     #[inline(never)]
+    #[optimize(size)]
     pub fn save_manifest(&self, fs: &dyn Fs, raw_tsv: &[u8], sig_bytes: &[u8]) -> Result<(), SyncError> {
         let _guard = self.lock_manifest();
         self.save_manifest_unlocked(fs, raw_tsv, sig_bytes)
@@ -330,6 +344,7 @@ impl CoreCacheFs {
 
     /// Removes unknown `.kct` files and stale managed KCT leftovers.
     #[inline(never)]
+    #[optimize(size)]
     pub fn prune_unknown_kcts(&self, fs: &dyn Fs, manifest: &Manifest) -> io::Result<usize> {
         let mut stale = Vec::new();
         let mut seen = 0usize;

@@ -34,6 +34,9 @@ pub const RETRO_KEY: Key = Key([
     0x91, 0x8f, 0x27, 0x1f, 0x94, 0x98, 0xac, 0xb8, 0xa3, 0xaa, 0x44, 0xe3, 0x0e,
 ]);
 
+/// The key the core template manifest is signed with.
+pub const CORES_KEY: Option<Key> = None;
+
 /// The keys the app trusts.
 pub const KEYS: Keys = Keys { release: RELEASE_KEY, table: TABLE_KEY, games: GAMES_KEY };
 

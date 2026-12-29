@@ -1,11 +1,15 @@
 //! Streaming on-console wrapper CIA installer and batch core updater.
 
+mod hooks;
 mod icon;
 mod validate;
 
 use std::io;
 
-pub use icon::{ICON_RGB8_BYTES, fallback_icon_rgb8};
+pub(crate) use hooks::{BatchHooks, StopRef, WrapHooks, is_stopped};
+use hooks::{DynBatchHooks, DynHooks};
+pub use hooks::{GameProgressCheck, ProgressCheck, StopCheck};
+pub use icon::{ICON_RGB8_BYTES, fallback_icon_rgb8, rgb565_to_rgb888};
 use icon::{decode_icon, system_palette};
 pub(crate) use validate::open_manifest_kct;
 use validate::{open_batch_kct, validate_cert_chain, verify_code_stoppable};
@@ -17,15 +21,6 @@ use crate::failure::Failure;
 use crate::platform::{Blocks, FileRead, Fs, InstallMode, InstallSink, Installs, Media, Package};
 
 const CBMD_MIN_BYTES: usize = 0x88;
-
-/// Cancellation predicate shared across read and write adapters.
-pub type StopCheck<'a> = &'a (dyn Fn() -> bool + Sync);
-
-/// Byte progress callback `(written, total)` for streaming wrapper installs.
-pub type ProgressCheck<'a> = &'a (dyn Fn(u64, u64) + Sync);
-
-/// Per-game callback fired as each batch wrapper finishes.
-pub type GameProgressCheck<'a> = &'a (dyn Fn(&GameUpdateResult) + Sync);
 
 /// Inputs for assembling and installing one wrapped game CIA.
 pub struct WrapRequest<'a> {
@@ -104,37 +99,6 @@ impl BatchOutcome {
             .map(|game| GameUpdateResult { title_id: game.title_id, outcome: outcome.clone() })
             .collect();
         BatchOutcome { core: batch.core.clone(), target_ver: batch.target_ver, template_error, results }
-    }
-}
-
-/// Direct cancellation and progress callbacks without dynamic dispatch.
-pub(crate) trait WrapHooks: Sync {
-    fn is_stopped(&self) -> bool;
-    fn on_total(&self, _total: u64) {}
-    fn on_advance(&self, _delta: u64, _written: u64, _total: u64) {}
-}
-
-#[derive(Clone, Copy)]
-struct DynHooks<'a> {
-    stop: StopCheck<'a>,
-    progress: Option<ProgressCheck<'a>>,
-}
-
-impl WrapHooks for DynHooks<'_> {
-    fn is_stopped(&self) -> bool {
-        (self.stop)()
-    }
-
-    fn on_total(&self, total: u64) {
-        if let Some(on_progress) = self.progress {
-            on_progress(0, total);
-        }
-    }
-
-    fn on_advance(&self, _delta: u64, written: u64, total: u64) {
-        if let Some(on_progress) = self.progress {
-            on_progress(written, total);
-        }
     }
 }
 
@@ -333,19 +297,18 @@ pub fn install_wrapped_with_progress(
     install_with_hooks(fs, installs, kct, kct_file, request, &hooks, true)
 }
 
-struct BatchEnv<'a> {
+struct BatchEnv<'a, H> {
     fs: &'a dyn Fs,
     installs: &'a dyn Installs,
     cert_chain: &'a [u8],
     is_new_3ds: bool,
-    stop: StopCheck<'a>,
-    on_game: Option<GameProgressCheck<'a>>,
+    hooks: &'a H,
 }
 
 #[inline(never)]
 #[optimize(size)]
-fn update_one_game(
-    env: &BatchEnv<'_>,
+fn update_one_game<H: BatchHooks>(
+    env: &BatchEnv<'_, H>,
     kct: &Kct,
     kct_file: &mut dyn FileRead,
     game: &InstalledWrapper,
@@ -354,9 +317,7 @@ fn update_one_game(
 ) -> bool {
     if game.core != kct.meta.core || game.core_ver >= kct.header.core_ver {
         let item = GameUpdateResult { title_id: game.title_id, outcome: GameOutcome::Failed(Failure::InvalidData) };
-        if let Some(on_game) = env.on_game {
-            on_game(&item);
-        }
+        env.hooks.on_game(&item);
         results.push(item);
         return false;
     }
@@ -372,27 +333,28 @@ fn update_one_game(
         is_new_3ds: env.is_new_3ds,
         cert_chain: env.cert_chain,
     };
-    let hooks = DynHooks { stop: env.stop, progress: None };
-    let (cancelled, outcome) = match install_with_hooks(env.fs, env.installs, kct, kct_file, &req, &hooks, false) {
+    let (cancelled, outcome) = match install_with_hooks(env.fs, env.installs, kct, kct_file, &req, env.hooks, false) {
         Ok(installed) => (false, GameOutcome::Updated(installed)),
         Err(Failure::Cancelled) => (true, GameOutcome::Failed(Failure::Cancelled)),
         Err(failure) => (false, GameOutcome::Failed(failure)),
     };
     let item = GameUpdateResult { title_id: game.title_id, outcome };
-    if let Some(on_game) = env.on_game {
-        on_game(&item);
-    }
+    env.hooks.on_game(&item);
     results.push(item);
     cancelled
 }
 
 #[inline(never)]
 #[optimize(size)]
-fn update_core_batch_inner(env: &BatchEnv<'_>, kct_path: &str, batch: &CoreUpdateBatch) -> BatchOutcome {
-    if batch.games.is_empty() || (env.stop)() {
+fn update_core_batch_inner<H: BatchHooks>(
+    env: &BatchEnv<'_, H>,
+    kct_path: &str,
+    batch: &CoreUpdateBatch,
+) -> BatchOutcome {
+    if batch.games.is_empty() || env.hooks.is_stopped() {
         return BatchOutcome::uniform(batch, None, &GameOutcome::SkippedCancelled);
     }
-    let (kct, mut kct_file) = match open_batch_kct(env.fs, kct_path, batch, env.cert_chain, env.is_new_3ds, env.stop) {
+    let (kct, mut kct_file) = match open_batch_kct(env.fs, kct_path, batch, env.cert_chain, env.is_new_3ds, env.hooks) {
         Ok(loaded) => loaded,
         Err(Failure::Cancelled) => return BatchOutcome::uniform(batch, None, &GameOutcome::SkippedCancelled),
         Err(failure) => return BatchOutcome::uniform(batch, Some(failure), &GameOutcome::Failed(failure)),
@@ -401,7 +363,7 @@ fn update_core_batch_inner(env: &BatchEnv<'_>, kct_path: &str, batch: &CoreUpdat
     let mut results = Vec::with_capacity(batch.games.len());
     let mut cancelled = false;
     for game in &batch.games {
-        if cancelled || (env.stop)() {
+        if cancelled || env.hooks.is_stopped() {
             cancelled = true;
             results.push(GameUpdateResult { title_id: game.title_id, outcome: GameOutcome::SkippedCancelled });
         } else if update_one_game(env, &kct, kct_file.as_mut(), game, system_hint, &mut results) {
@@ -409,6 +371,19 @@ fn update_core_batch_inner(env: &BatchEnv<'_>, kct_path: &str, batch: &CoreUpdat
         }
     }
     BatchOutcome { core: batch.core.clone(), target_ver: batch.target_ver, template_error: None, results }
+}
+
+/// Updates all wrappers sharing one core using concrete hooks.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) fn update_core_batch_hooks<H: BatchHooks>(
+    fs: &dyn Fs,
+    installs: &dyn Installs,
+    update: &BatchUpdate<'_>,
+    hooks: &H,
+) -> BatchOutcome {
+    let env = BatchEnv { fs, installs, cert_chain: update.cert_chain, is_new_3ds: update.is_new_3ds, hooks };
+    update_core_batch_inner(&env, update.kct_path, update.batch)
 }
 
 /// Updates all wrappers sharing one core template using overwrite mode.
@@ -421,7 +396,8 @@ pub fn update_core_batch(
     is_new_3ds: bool,
     stop: StopCheck<'_>,
 ) -> BatchOutcome {
-    let env = BatchEnv { fs, installs, cert_chain, is_new_3ds, stop, on_game: None };
+    let hooks = DynBatchHooks { stop, on_game: None };
+    let env = BatchEnv { fs, installs, cert_chain, is_new_3ds, hooks: &hooks };
     update_core_batch_inner(&env, kct_path, batch)
 }
 
@@ -434,14 +410,8 @@ pub fn update_core_batch_with_progress(
     stop: StopCheck<'_>,
     on_game: GameProgressCheck<'_>,
 ) -> BatchOutcome {
-    let env = BatchEnv {
-        fs,
-        installs,
-        cert_chain: update.cert_chain,
-        is_new_3ds: update.is_new_3ds,
-        stop,
-        on_game: Some(on_game),
-    };
+    let hooks = DynBatchHooks { stop, on_game: Some(on_game) };
+    let env = BatchEnv { fs, installs, cert_chain: update.cert_chain, is_new_3ds: update.is_new_3ds, hooks: &hooks };
     update_core_batch_inner(&env, update.kct_path, update.batch)
 }
 

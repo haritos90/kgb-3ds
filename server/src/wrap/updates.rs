@@ -4,6 +4,7 @@ use std::io;
 
 use sha2::{Digest, Sha256};
 
+use super::install::StopRef;
 use super::manifest::{CoreEntry, Manifest};
 use crate::failure::Failure;
 use crate::platform::{FileRead, Fs};
@@ -42,6 +43,7 @@ pub struct CoreUpdatePlan {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn push_batch_game(batches: &mut Vec<CoreUpdateBatch>, entry: &CoreEntry, wrapper: &InstalledWrapper) {
     if let Some(batch) = batches.iter_mut().find(|batch| batch.core == entry.key) {
         batch.games.push(wrapper.clone());
@@ -59,15 +61,26 @@ fn push_batch_game(batches: &mut Vec<CoreUpdateBatch>, entry: &CoreEntry, wrappe
 
 impl CoreUpdatePlan {
     /// Plans updates for eligible wrappers against a verified manifest.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn build(installed: &[InstalledWrapper], manifest: &Manifest, is_new_3ds: bool) -> CoreUpdatePlan {
         let mut order: Vec<usize> = (0..installed.len()).collect();
-        order.sort_unstable_by(|left, right| {
-            installed[*left]
-                .title_id
-                .cmp(&installed[*right].title_id)
-                .then_with(|| installed[*right].core_ver.cmp(&installed[*left].core_ver))
-                .then_with(|| left.cmp(right))
-        });
+        for i in 1..order.len() {
+            let mut at = i;
+            while at > 0 {
+                let (left, right) = (order[at - 1], order[at]);
+                let cmp = installed[left]
+                    .title_id
+                    .cmp(&installed[right].title_id)
+                    .then_with(|| installed[right].core_ver.cmp(&installed[left].core_ver))
+                    .then_with(|| left.cmp(&right));
+                if !cmp.is_gt() {
+                    break;
+                }
+                order.swap(at - 1, at);
+                at -= 1;
+            }
+        }
 
         let mut batches: Vec<CoreUpdateBatch> = Vec::new();
         let mut prev_id: Option<u64> = None;
@@ -89,7 +102,13 @@ impl CoreUpdatePlan {
             push_batch_game(&mut batches, entry, wrapper);
         }
 
-        batches.sort_unstable_by(|left, right| left.core.cmp(&right.core));
+        for i in 1..batches.len() {
+            let mut at = i;
+            while at > 0 && batches[at - 1].core > batches[at].core {
+                batches.swap(at - 1, at);
+                at -= 1;
+            }
+        }
         CoreUpdatePlan { batches }
     }
 
@@ -106,55 +125,87 @@ impl CoreUpdatePlan {
     }
 }
 
-/// Streams an open file to verify exact length and SHA-256.
+pub(crate) type HashedSlice = ([u8; 32], Vec<u8>);
+
+/// Streams `len` bytes from `offset` through SHA-256 and optional prefix.
 #[inline(never)]
-fn hash_file_exact(
+#[optimize(size)]
+pub(crate) fn hash_file_slice(
     file: &mut dyn FileRead,
-    expected_bytes: u64,
-    expected_sha256: &[u8; 32],
-    stop: &dyn Fn() -> bool,
-) -> Result<bool, Failure> {
-    if stop() {
+    offset: u64,
+    len: u64,
+    keep_prefix: usize,
+    not_found_ok: bool,
+    stop: StopRef<'_>,
+) -> Result<Option<HashedSlice>, Failure> {
+    if stop.is_stopped() {
         return Err(Failure::Cancelled);
     }
-    if expected_bytes == 0 || file.size() != expected_bytes {
-        return Ok(false);
-    }
+    let mut prefix = Vec::with_capacity(keep_prefix);
     let mut buf = vec![0u8; CACHE_HASH_CHUNK];
     let mut sha = Sha256::new();
-    let mut offset = 0u64;
-    while offset < expected_bytes {
-        if stop() {
+    let mut done = 0u64;
+    while done < len {
+        if stop.is_stopped() {
             return Err(Failure::Cancelled);
         }
-        let left = expected_bytes - offset;
-        let want = usize::try_from(left).map_or(buf.len(), |rem| rem.min(buf.len()));
-        let count = match file.read_at(offset, &mut buf[..want]) {
-            Ok(0) => return Ok(false),
+        let want = usize::try_from(len - done).map_or(buf.len(), |rem| rem.min(buf.len()));
+        let count = match file.read_at(offset + done, &mut buf[..want]) {
+            Ok(0) => return Ok(None),
             Ok(count) if count > want => return Err(Failure::InvalidData),
             Ok(count) => count,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(err) if not_found_ok && err.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(Failure::of_io(&err)),
         };
         sha.update(&buf[..count]);
-        offset += count as u64;
+        if prefix.len() < keep_prefix {
+            let take = (keep_prefix - prefix.len()).min(count);
+            prefix.extend_from_slice(&buf[..take]);
+        }
+        done += count as u64;
     }
-    if stop() {
+    if stop.is_stopped() {
         return Err(Failure::Cancelled);
     }
+    Ok(Some((sha.finalize().into(), prefix)))
+}
+
+/// Verifies exact file length, EOF, and SHA-256.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) fn hash_file_exact_prefix(
+    file: &mut dyn FileRead,
+    expected_bytes: u64,
+    expected_sha256: &[u8; 32],
+    keep_prefix: usize,
+    not_found_ok: bool,
+    stop: StopRef<'_>,
+) -> Result<Option<Vec<u8>>, Failure> {
+    if stop.is_stopped() {
+        return Err(Failure::Cancelled);
+    }
+    if expected_bytes == 0 || file.size() != expected_bytes {
+        return Ok(None);
+    }
+    let Some((digest, prefix)) = hash_file_slice(file, 0, expected_bytes, keep_prefix, not_found_ok, stop)? else {
+        return Ok(None);
+    };
     let mut extra = [0u8; 1];
     match file.read_at(expected_bytes, &mut extra) {
         Ok(0) => {}
-        Ok(_) => return Ok(false),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Ok(_) => return Ok(None),
+        Err(err) if not_found_ok && err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(Failure::of_io(&err)),
     }
-    Ok(sha.finalize().as_slice() == expected_sha256)
+    Ok((digest == *expected_sha256).then_some(prefix))
 }
 
 /// Verifies a cached template file matches exact length and SHA-256.
+#[inline(never)]
+#[optimize(size)]
 pub fn verify_cached_kct(fs: &dyn Fs, path: &str, entry: &CoreEntry, stop: &dyn Fn() -> bool) -> Result<bool, Failure> {
-    if stop() {
+    let stop_ref = StopRef::Fn(stop);
+    if stop_ref.is_stopped() {
         return Err(Failure::Cancelled);
     }
     let meta = match fs.stat(path) {
@@ -170,7 +221,8 @@ pub fn verify_cached_kct(fs: &dyn Fs, path: &str, entry: &CoreEntry, stop: &dyn 
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(Failure::of_io(&err)),
     };
-    hash_file_exact(file.as_mut(), entry.packed_bytes, &entry.kct_sha256, stop)
+    hash_file_exact_prefix(file.as_mut(), entry.packed_bytes, &entry.kct_sha256, 0, true, stop_ref)
+        .map(|matched| matched.is_some())
 }
 
 #[cfg(test)]

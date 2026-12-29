@@ -47,6 +47,8 @@ pub(super) struct Layout {
     pub exefs_romfs_pad: usize,
 }
 
+#[inline(never)]
+#[optimize(size)]
 fn invalid() -> io::Error {
     Failure::InvalidData.invalid()
 }

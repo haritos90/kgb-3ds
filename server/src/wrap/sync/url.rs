@@ -18,18 +18,21 @@ pub fn is_safe_core_url(url: &str) -> bool {
 
 /// Validates an HTTPS URL without query or fragment.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn validate_core_url(url: &str, own: &Own) -> Result<Address, SyncError> {
     validate_https_url(url, own, MAX_CORE_URL_BYTES, false)
 }
 
 /// Validates a redirected HTTPS hop, permitting signed CDN queries.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn validate_redirect_url(url: &str, own: &Own) -> Result<Address, SyncError> {
     validate_https_url(url, own, MAX_REDIRECT_URL_BYTES, true)
 }
 
 /// Normalizes a single trailing slash and validates a base URL.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn normalize_base_url(raw: &str) -> Result<String, SyncError> {
     if raw.ends_with("//") {
         return Err(SyncError::InvalidUrl);
@@ -41,6 +44,7 @@ pub(super) fn normalize_base_url(raw: &str) -> Result<String, SyncError> {
 
 /// Joins a validated base URL and single safe file name.
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn join_core_url(base_url: &str, file_name: &str) -> Result<String, SyncError> {
     if !is_safe_file_segment(file_name) {
         return Err(SyncError::InvalidUrl);
@@ -59,6 +63,7 @@ fn is_safe_file_segment(name: &str) -> bool {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn validate_https_url(url: &str, own: &Own, max_len: usize, allow_query: bool) -> Result<Address, SyncError> {
     if !url.starts_with("https://") || url.len() > max_len || url.contains('#') {
         return Err(SyncError::InvalidUrl);
@@ -85,14 +90,13 @@ fn is_valid_host(host: &str) -> bool {
     !host.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !host.contains("..")
 }
 
+const LOCAL_SUFFIXES: [&str; 5] = ["localhost", "local", "localdomain", "internal", "home.arpa"];
+
 fn is_non_public_host(address: &Address, own: &Own) -> bool {
     let host = address.host.as_str();
-    let is_local_name = matches!(host, "localhost" | "local" | "localdomain" | "internal" | "home.arpa")
-        || host.strip_suffix(".localhost").is_some()
-        || host.strip_suffix(".local").is_some()
-        || host.strip_suffix(".localdomain").is_some()
-        || host.strip_suffix(".internal").is_some()
-        || host.strip_suffix(".home.arpa").is_some();
+    let is_local_name = LOCAL_SUFFIXES
+        .iter()
+        .any(|suffix| host == *suffix || host.strip_suffix(suffix).is_some_and(|prefix| prefix.ends_with('.')));
     address.is_console(own) || is_local_name || host.parse::<Ipv4Addr>().is_ok_and(is_non_public_ipv4)
 }
 
@@ -171,13 +175,18 @@ fn has_raw_path_escape(text: &str) -> bool {
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn has_encoded_traversal(text: &str, block_path_chars: bool) -> bool {
+    if !text.contains('%') {
+        return false;
+    }
     if block_path_chars && has_raw_path_escape(text) {
         return true;
     }
-    let mut current = text.to_string();
+    let mut owned;
+    let mut current = text;
     for _ in 0..MAX_DECODE_PASSES {
-        let Ok(next) = percent_decode_once(&current) else {
+        let Ok(next) = percent_decode_once(current) else {
             return true;
         };
         let Some(decoded) = next else {
@@ -186,7 +195,8 @@ fn has_encoded_traversal(text: &str, block_path_chars: bool) -> bool {
         if block_path_chars && (decoded.contains('\\') || has_dot_segment(&decoded)) {
             return true;
         }
-        current = decoded;
+        owned = decoded;
+        current = &owned;
     }
     current.contains('%')
 }
