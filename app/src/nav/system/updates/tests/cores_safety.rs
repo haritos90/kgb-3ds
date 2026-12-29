@@ -320,3 +320,15 @@ fn batch_update_refuses_while_installer_slot_is_held() {
     assert!(raised.values[0].eq_ignore_ascii_case(&sweep), "{:?}", raised.values);
     drop(held);
 }
+
+#[test]
+fn silent_core_check_spawn_failure_never_clobbers_toast() {
+    let bench = keyed_bench("cores-silent-nothread", true);
+    online(&bench);
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    bench.app.check_cores(false);
+    assert!(bench.toast().is_none(), "silent check never toasts NoThread");
+    bench.app.check_cores(true);
+    let raised = bench.app.refusals.take_toast().expect("manual check toasts NoThread");
+    assert_eq!(raised.toast, Toast::NotStarted);
+}

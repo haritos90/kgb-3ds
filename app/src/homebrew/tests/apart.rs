@@ -24,7 +24,8 @@ pub(super) fn full_site(version: &str) -> Served {
 
 /// A bench online to `served`, nothing checked yet.
 pub(super) fn online(name: &str, settings: &Settings, served: Served) -> Bench {
-    let bench = Bench::on_console(name, settings, Fake::installed(OWN, served));
+    let mut bench = Bench::on_console(name, settings, Fake::installed(OWN, served));
+    bench.app = bench.app.with_core_source(crate::tests::cores::CORES_TEST_URL, None);
     bench.app.tick_homebrew(true, Instant::now());
     assert!(bench.asked().is_empty(), "before the launch settles");
     bench

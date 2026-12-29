@@ -472,7 +472,7 @@ impl Platform for LivePlat {
     }
 
     fn open_camera(&self) -> io::Result<Box<dyn Camera>> {
-        self.fake.open_camera()
+        Platform::open_camera(self.fake.as_ref())
     }
 
     fn open_sound(&self) -> io::Result<Box<dyn Output>> {

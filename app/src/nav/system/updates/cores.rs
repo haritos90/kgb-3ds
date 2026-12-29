@@ -269,7 +269,9 @@ impl App {
         if !started {
             self.core_updates.inner.live.locked().state = prev;
             self.core_updates.inner.bump();
-            self.refusals.because(Toast::NotStarted, Failure::NoThread);
+            if notify_failure {
+                self.refusals.because(Toast::NotStarted, Failure::NoThread);
+            }
         }
     }
 
