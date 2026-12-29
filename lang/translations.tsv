@@ -5,8 +5,8 @@ tab_titles	SMALL	42	7	Titles
 tab_files	SMALL	42	7	Files
 tab_homebrew	SMALL	58	9	Homebrew
 bar_homebrew	SMALL	42	7	Brew
-tab_store	SMALL	42	7	Store
-tab_system	SMALL	42	7	System
+tab_store	SMALL	41	6	Store
+tab_system	SMALL	41	6	System
 page_settings	TITLE	140	15	Settings
 head_activity	TITLE	120	13	{tab_activity}
 head_titles	TITLE	120	13	{tab_titles}

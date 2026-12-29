@@ -218,7 +218,14 @@ mod tests {
         for language in Language::ALL {
             assert_eq!(text_face(language, bar), Text::Detail, "{language:?}");
             for (tab, slot) in Tab::ALL.into_iter().zip(bar) {
-                let text = language.text(face(tab).1);
+                let label = face(tab).1;
+                assert!(
+                    label.px() <= slot.w - 2 * LABEL_INSET,
+                    "{tab:?} budget {} px exceeds {} px slot room",
+                    label.px(),
+                    slot.w - 2 * LABEL_INSET
+                );
+                let text = language.text(label);
                 let width = Text::Detail.width(text);
                 assert!(
                     width <= slot.w - 2 * LABEL_INSET,
