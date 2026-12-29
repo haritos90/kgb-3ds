@@ -121,7 +121,10 @@ impl Every {
         if let Some(fault) = self.unread() {
             return Prompt { lines: failed(fault), confirm: Some(confirm(Label::ButtonTryAgain)), ..asked };
         }
-        let changes: Vec<_> = self.going().flat_map(|(_, offered)| deeds::named(offered)).collect();
+        let mut changes = Vec::new();
+        for (_, offered) in self.going() {
+            changes.extend(deeds::named(offered));
+        }
         let left: Vec<&str> = self.left().map(|(wanted, _)| wanted.app.as_str()).collect();
         let left = named(Label::PlanLeftOut, &left, Tone::Muted);
         if going.is_empty() {
@@ -130,7 +133,10 @@ impl Every {
             let asked = asking(language::text(Label::PromptUpdateNone), &left, Label::ButtonBack);
             return Prompt { lines: vec![above], ..asked };
         }
-        let lines = deeds::lines(&changes).into_iter().chain(left).collect();
+        let mut lines = deeds::lines(&changes);
+        if let Some(left) = left {
+            lines.push(left);
+        }
         let lines = screens::sheet_lines(lines, language::current());
         let replaces = self.going().any(|(_, offered)| !offered.agreed.folders.is_empty());
         let button = if replaces { Label::ButtonReplace } else { Label::ButtonUpdate };
@@ -139,18 +145,22 @@ impl Every {
 
     #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
-        let goes = |(wanted, offered): (&Wanted, &Offered)| {
-            let script = (Pair::new(wanted.app.clone(), offered.script.name.clone()), Tone::Plain);
-            [script].into_iter().chain(deeds::facts(&deeds::named(offered))).collect::<Vec<_>>()
-        };
-        let stays = |(wanted, left): (&Wanted, &Left)| Pair::new(wanted.app.clone(), reason(left));
-        let waiting = self.apps.iter().filter(|_| matches!(self.ready, Reading::Waiting));
-        let waiting = waiting.map(|wanted| (Pair::new(wanted.app.clone(), language::PENDING), Tone::Plain));
-        let first = toned_group(Label::StoreUpdateAll, waiting.chain(self.going().flat_map(goes)).collect());
+        let mut items = Vec::new();
+        if matches!(self.ready, Reading::Waiting) {
+            for wanted in &self.apps {
+                items.push((Pair::new(wanted.app.clone(), language::PENDING), Tone::Plain));
+            }
+        }
+        for (wanted, offered) in self.going() {
+            items.push((Pair::new(wanted.app.clone(), offered.script.name.clone()), Tone::Plain));
+            items.extend(deeds::facts(&deeds::named(offered)));
+        }
+        let first = toned_group(Label::StoreUpdateAll, items);
         let first = match self.apps.first() {
             Some(wanted) if !wanted.store.is_empty() => FactGroup { heading: wanted.store.clone(), ..first },
             _ => first,
         };
+        let stays = |(wanted, left): (&Wanted, &Left)| Pair::new(wanted.app.clone(), reason(left));
         vec![first, group(Label::GroupLeftOut, self.left().map(stays).collect())]
     }
 }

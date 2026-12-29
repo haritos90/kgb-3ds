@@ -91,9 +91,15 @@ pub(crate) fn listing(runtime: &Runtime, path: &str, entry: &Entry) -> Result<Re
         true
     })?;
     Order::default().apply(&mut entries);
-    let root = path == "/";
-    let folders: Vec<Entry> = if root { folder_entries(runtime).collect() } else { Vec::new() };
-    let rows = folders.into_iter().map(Row::Folder).chain(entries.into_iter().map(Row::Entry));
+    let mut rows = Vec::new();
+    if path == "/" {
+        for folder in folder_entries(runtime) {
+            rows.push(Row::Folder(folder));
+        }
+    }
+    for entry in entries {
+        rows.push(Row::Entry(entry));
+    }
     let head = Object::new().string("path", path).bool("read_only", in_folder(path).is_some());
     let (folder, games) = (path.to_string(), forwarder_games(runtime));
     Ok(Reply::rows(head.array_field("entries"), rows, move |row, obj| row.object(obj, &folder, &games)))

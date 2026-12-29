@@ -196,11 +196,18 @@ fn unplaced(offered: &Offered) -> impl Iterator<Item = Change<'_>> {
 /// What a yes to `offered` among others has to name.
 pub fn named(offered: &Offered) -> Vec<Change<'_>> {
     let Some(plan) = offered.plan() else { return Vec::new() };
-    let warned = guarded(offered, plan);
-    let is_told = |path: &str| warned.iter().any(|change| paths::is_same(change.path, path));
-    let by_hand = offered.by_hand.iter().map(|file| file.path.as_str()).filter(|path| !is_told(path));
-    let taken: Vec<Change> = by_hand.filter_map(|path| taken(offered, plan, path)).collect();
-    warned.into_iter().chain(unplaced(offered)).chain(taken).collect()
+    let mut all = guarded(offered, plan);
+    let guarded_count = all.len();
+    all.extend(unplaced(offered));
+    for file in &offered.by_hand {
+        let path = file.path.as_str();
+        if !all[..guarded_count].iter().any(|change| paths::is_same(change.path, path))
+            && let Some(change) = taken(offered, plan, path)
+        {
+            all.push(change);
+        }
+    }
+    all
 }
 
 fn has(among: &[String], path: &str) -> bool {
@@ -225,23 +232,37 @@ fn changed<'a>(effect: Effect<'a>, offered: &Offered) -> Option<Change<'a>> {
 #[optimize(size)]
 pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
     let Some(plan) = offered.plan() else { return Vec::new() };
-    let packages = plan.steps.iter().filter_map(|step| match step {
-        Step::Install { package } => Some(Change { deed: Deed::Installs, path: name(package), to: None }),
-        _ => None,
-    });
-    let warned = guarded(offered, plan);
-    let is_told = |change: &Change| {
-        let is_deletion = matches!(change.deed, Deed::Deletes | Deed::Removes);
-        let is_same = |own: &Change| own.deed <= Deed::RemovesSystem && paths::is_same(own.path, change.path);
-        is_deletion && warned.iter().any(is_same)
+    let mut all = guarded(offered, plan);
+    let guarded_count = all.len();
+    all.extend(unplaced(offered));
+    let is_told = |deed: Deed, path: &str, warned: &[Change<'_>]| {
+        matches!(deed, Deed::Deletes | Deed::Removes)
+            && warned.iter().any(|own| own.deed <= Deed::RemovesSystem && paths::is_same(own.path, path))
     };
-    let effects = plan.effects().into_iter().filter_map(|effect| changed(effect, offered));
-    let gone = offered.gone.iter().map(|gone| Change { deed: gone.deed(), path: &gone.path, to: None });
-    let replaces = |path: &str| if has(&offered.lost, path) { Deed::Loses } else { Deed::Replaces };
-    let replaced = offered.replaced.iter().map(|path| Change { deed: replaces(path), path, to: None });
-    let effects = replaced.chain(effects);
-    let plain: Vec<Change> = gone.chain(effects).filter(|change| !is_told(change)).chain(packages).collect();
-    let mut all: Vec<Change> = warned.into_iter().chain(unplaced(offered)).chain(plain).collect();
+    for gone in &offered.gone {
+        let deed = gone.deed();
+        if !is_told(deed, &gone.path, &all[..guarded_count]) {
+            all.push(Change { deed, path: &gone.path, to: None });
+        }
+    }
+    for path in &offered.replaced {
+        let deed = if has(&offered.lost, path) { Deed::Loses } else { Deed::Replaces };
+        if !is_told(deed, path, &all[..guarded_count]) {
+            all.push(Change { deed, path, to: None });
+        }
+    }
+    for effect in plan.effects() {
+        if let Some(change) = changed(effect, offered)
+            && !is_told(change.deed, change.path, &all[..guarded_count])
+        {
+            all.push(change);
+        }
+    }
+    for step in &plan.steps {
+        if let Step::Install { package } = step {
+            all.push(Change { deed: Deed::Installs, path: name(package), to: None });
+        }
+    }
     all.sort_by_key(|change| change.deed);
     all
 }
@@ -250,9 +271,11 @@ pub fn changes(offered: &Offered) -> Vec<Change<'_>> {
 #[optimize(size)]
 pub fn all_changes<'a>(chosen: &[&'a Offered]) -> Vec<Change<'a>> {
     let mut all: Vec<Change> = Vec::new();
-    for change in chosen.iter().flat_map(|offered| changes(offered)) {
-        if !all.contains(&change) {
-            all.push(change);
+    for offered in chosen {
+        for change in changes(offered) {
+            if !all.contains(&change) {
+                all.push(change);
+            }
         }
     }
     all.sort_by_key(|change| change.deed);
@@ -303,26 +326,48 @@ pub fn lines(changes: &[Change<'_>]) -> Vec<Line> {
             Line::alone(screens::naming(deed.line(), &named, named.len(), language::locale()), deed.tone())
         })
     };
-    let lines = |deed: Deed| line(deed).into_iter().flat_map(move |line| [line].into_iter().chain(fate(deed)));
-    DEEDS.into_iter().flat_map(lines).collect()
+    let mut out = Vec::new();
+    for deed in DEEDS {
+        if let Some(shown) = line(deed) {
+            out.push(shown);
+            if let Some(after) = fate(deed) {
+                out.push(after);
+            }
+        }
+    }
+    out
 }
 
 /// A toned fact per change, its kind named once.
 #[optimize(size)]
 pub fn facts(changes: &[Change<'_>]) -> Vec<(Pair, Tone)> {
-    let value = |change: &Change| match change.to {
-        Some(to) => language::fill(Label::JobVersionChange, &[change.path, to]),
-        None => change.path.to_string(),
-    };
-    let each = |deed: Deed| {
-        let own = changes.iter().filter(move |change| change.deed == deed).map(value);
-        listed(deed.fact(), own).into_iter().map(move |fact| (fact, deed.tone()))
-    };
-    DEEDS.into_iter().flat_map(each).collect()
+    let mut out = Vec::new();
+    for deed in DEEDS {
+        let mut own = Vec::new();
+        for change in changes {
+            if change.deed == deed {
+                let text = match change.to {
+                    Some(to) => language::fill(Label::JobVersionChange, &[change.path, to]),
+                    None => change.path.to_string(),
+                };
+                own.push(text);
+            }
+        }
+        let tone = deed.tone();
+        for pair in listed(deed.fact(), own) {
+            out.push((pair, tone));
+        }
+    }
+    out
 }
 
 /// `values` under one label, which the first shows.
-pub fn listed(label: Label, values: impl IntoIterator<Item = String>) -> Vec<Pair> {
-    let first = |at: usize, value| if at == 0 { fact(label, value) } else { Pair::new(String::new(), value) };
-    values.into_iter().enumerate().map(|(at, value)| first(at, value)).collect()
+#[inline(never)]
+#[optimize(size)]
+pub fn listed(label: Label, values: Vec<String>) -> Vec<Pair> {
+    let mut out = Vec::with_capacity(values.len());
+    for (at, value) in values.into_iter().enumerate() {
+        out.push(if at == 0 { fact(label, value) } else { Pair::new(String::new(), value) });
+    }
+    out
 }

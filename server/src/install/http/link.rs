@@ -13,11 +13,16 @@ const LINK_FIELD: &str = "url";
 
 /// The `url` fields of a form body, one per line.
 fn form_links(body: &str) -> String {
-    let link = |pair: &str| {
-        let (name, value) = pair.split_once('=')?;
-        (paths::decode(name, true)? == LINK_FIELD).then(|| paths::decode(value, true)).flatten()
-    };
-    body.split('&').filter_map(link).collect::<Vec<_>>().join("\n")
+    let mut links = Vec::new();
+    for pair in body.split('&') {
+        if let Some((name, value)) = pair.split_once('=')
+            && paths::decode(name, true).as_deref() == Some(LINK_FIELD)
+            && let Some(link) = paths::decode(value, true)
+        {
+            links.push(link);
+        }
+    }
+    links.join("\n")
 }
 
 /// Every link sent: `url` fields, then the body's lines.

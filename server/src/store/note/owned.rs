@@ -72,9 +72,14 @@ impl<'a> Owned<'a> {
     pub fn holds(&self, fs: &dyn Fs, path: &str, placed: &Placed) -> bool {
         // This run may have moved it there.
         let before = placed.came_from(path);
-        let earlier = self.own().filter_map(|run| run.placed.file(&before));
-        let mut lines = placed.file(path).into_iter().chain(earlier).peekable();
-        lines.peek().is_some() && fs.stat(path).is_ok_and(|found| lines.any(|file| file.is_own(&found)))
+        let current = placed.file(path);
+        let has_any = current.is_some() || self.own().any(|run| run.placed.file(&before).is_some());
+        if !has_any {
+            return false;
+        }
+        let Ok(found) = fs.stat(path) else { return false };
+        current.is_some_and(|file| file.is_own(&found))
+            || self.own().any(|run| run.placed.file(&before).is_some_and(|file| file.is_own(&found)))
     }
 
     /// Whether an earlier run of the app installed `title`.

@@ -123,15 +123,19 @@ impl Offer {
 
     /// A cell for each attribute the type shows.
     fn cells(&self, date: DateFormat) -> Vec<TableCell> {
-        let shown = Attribute::ALL.into_iter().filter(|attribute| self.card.shows(*attribute));
-        let cell = |attribute| TableCell {
-            attribute,
-            label: language::string(layout::label(attribute)),
-            value: self.value(attribute),
-            widest: layout::widest(self.card, attribute, date),
-            letter: self.letter(attribute),
-        };
-        shown.map(cell).collect()
+        let mut cells = Vec::new();
+        for attribute in Attribute::ALL {
+            if self.card.shows(attribute) {
+                cells.push(TableCell {
+                    attribute,
+                    label: language::string(layout::label(attribute)),
+                    value: self.value(attribute),
+                    widest: layout::widest(self.card, attribute, date),
+                    letter: self.letter(attribute),
+                });
+            }
+        }
+        cells
     }
 
     /// The card named `name`, without a line or other pills.

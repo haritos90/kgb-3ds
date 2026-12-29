@@ -11,7 +11,13 @@ pub struct Pair {
 
 impl Pair {
     pub fn new(label: impl Into<String>, value: impl Into<String>) -> Pair {
-        Pair { label: label.into(), value: value.into() }
+        Pair::of(label.into(), value.into())
+    }
+
+    #[inline(never)]
+    #[optimize(size)]
+    fn of(label: String, value: String) -> Pair {
+        Pair { label, value }
     }
 }
 
@@ -32,27 +38,57 @@ pub struct Line {
 
 impl Line {
     pub fn new(text: impl Into<String>, tone: Tone) -> Line {
-        Line { text: text.into(), tone, is_alone: false, host: None, is_path: false, is_bound: false }
+        Line::of(text.into(), tone)
+    }
+
+    #[inline(never)]
+    #[optimize(size)]
+    fn of(text: String, tone: Tone) -> Line {
+        Line { text, tone, is_alone: false, host: None, is_path: false, is_bound: false }
     }
 
     /// A line that keeps its row to itself.
     pub fn alone(text: impl Into<String>, tone: Tone) -> Line {
-        Line { is_alone: true, ..Line::new(text, tone) }
+        Line::alone_of(text.into(), tone)
+    }
+
+    #[inline(never)]
+    #[optimize(size)]
+    fn alone_of(text: String, tone: Tone) -> Line {
+        Line { is_alone: true, ..Line::of(text, tone) }
     }
 
     /// What the line above needs, on its own row.
     pub fn bound(text: impl Into<String>, tone: Tone) -> Line {
-        Line { is_bound: true, ..Line::alone(text, tone) }
+        Line::bound_of(text.into(), tone)
+    }
+
+    #[inline(never)]
+    #[optimize(size)]
+    fn bound_of(text: String, tone: Tone) -> Line {
+        Line { is_bound: true, ..Line::alone_of(text, tone) }
     }
 
     /// A path on its own row, in plain ink.
     pub fn path(path: impl Into<String>) -> Line {
-        Line { is_path: true, ..Line::alone(path, Tone::Plain) }
+        Line::path_of(path.into())
+    }
+
+    #[inline(never)]
+    #[optimize(size)]
+    fn path_of(path: String) -> Line {
+        Line { is_path: true, ..Line::alone_of(path, Tone::Plain) }
     }
 
     /// A link on its own row: host, then `name`.
     pub fn link(host: impl Into<String>, name: impl Into<String>) -> Line {
-        Line { host: Some(host.into()), ..Line::alone(name, Tone::Plain) }
+        Line::link_of(host.into(), name.into())
+    }
+
+    #[inline(never)]
+    #[optimize(size)]
+    fn link_of(host: String, name: String) -> Line {
+        Line { host: Some(host), ..Line::alone_of(name, Tone::Plain) }
     }
 }
 
@@ -72,7 +108,13 @@ pub struct Command {
 
 impl Command {
     pub fn new(key: Key, label: impl Into<String>) -> Command {
-        Command { key, label: label.into() }
+        Command::of(key, label.into())
+    }
+
+    #[inline(never)]
+    #[optimize(size)]
+    fn of(key: Key, label: String) -> Command {
+        Command { key, label }
     }
 }
 

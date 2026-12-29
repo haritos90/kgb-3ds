@@ -223,7 +223,10 @@ pub fn install(
         .map(|_| Line::new(language::string(Label::PromptDsiwareLimit), Tone::Warn));
     let seed = seed_line(seeded, names.len());
     let left = left.map(|line| Line::new(line, Tone::Muted));
-    let lines = older_line.into_iter().chain(save).chain(warning).chain(seed).chain(battery).chain(left).collect();
+    let mut lines = Vec::new();
+    for item in [older_line, save, warning, seed, battery, left].into_iter().flatten() {
+        lines.push(item);
+    }
     let facts = dsiware
         .map(|count| {
             let now = language::count(count.now as u64);
@@ -258,8 +261,13 @@ pub fn extract(path: &str, contents: Option<Contents>, free: Option<u64>, how: U
         tick(Label::PromptIntoFolder, folder, how.is_into_folder),
         tick(Label::PromptDeleteArchive, String::new(), how.deletes_after),
     ];
+    let mut facts = Vec::new();
+    if let Some(contents) = contents {
+        facts.extend(found(contents));
+    }
+    facts.extend(room);
     Prompt {
-        facts: contents.map(found).into_iter().flatten().chain(room).collect(),
+        facts,
         choices,
         alternative: Some(Command::new(Key::Select, language::string(Label::ButtonSelect))),
         confirm: Some(Command::new(Key::A, language::string(Label::ButtonExtract))),
@@ -310,9 +318,11 @@ fn failed(failure: Failure) -> Vec<Line> {
 
 /// Why an image does not convert; how to decrypt one.
 fn image_lines(failure: Failure) -> Vec<Line> {
-    let steps = (failure == Failure::ImageEncrypted)
-        .then(|| Line::new(language::string(Label::PromptDecryptSteps), Tone::Muted));
-    failed(failure).into_iter().chain(steps).collect()
+    let mut lines = failed(failure);
+    if failure == Failure::ImageEncrypted {
+        lines.push(Line::new(language::string(Label::PromptDecryptSteps), Tone::Muted));
+    }
+    lines
 }
 
 /// A broken `.3dsx`, then the check it failed.
@@ -396,8 +406,10 @@ pub fn blocked(name: &str, why: &Blocked) -> Prompt {
                 EditRefusal::TooLarge => language::fill(refusal.cause(), &[&language::size(EDIT_CAP_BYTES)]),
                 other => language::string(other.cause()),
             };
-            let way_out = refusal.way_out().map(|way| Line::new(language::string(way), Tone::Muted));
-            let lines = [Line::new(cause, Tone::Plain)].into_iter().chain(way_out).collect();
+            let mut lines = vec![Line::new(cause, Tone::Plain)];
+            if let Some(way) = refusal.way_out() {
+                lines.push(Line::new(language::string(way), Tone::Muted));
+            }
             (language::text(Label::PromptCannotEdit), Vec::new(), lines)
         }
         Blocked::Edit(NotOpened::Failed(fault)) => {

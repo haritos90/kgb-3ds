@@ -11,7 +11,7 @@ use crate::platform::Fs;
 use crate::store::details::Script;
 use crate::store::note::{Installed, Origin, folded};
 use crate::store::place;
-use crate::store::script::{Effect, Plan};
+use crate::store::script::Effect;
 use crate::store::words::{self, drawn};
 use crate::titles::homebrew::folder_of;
 
@@ -48,23 +48,25 @@ impl Named {
         let mut named = Named { titles: release.ids.iter().map(|id| plain_id(*id)).collect(), ..Named::default() };
         release.files.iter().filter_map(|file| cells::card_path(file)).for_each(|path| named.add(&path));
         let is_folder = |path: &str| fs.stat(path).is_ok_and(|found| found.is_folder);
-        let plans = scripts.iter().filter_map(|script| script.plan.clone().ok());
-        let plans: Vec<Plan> = plans.map(|plan| plan.on_card(is_folder)).collect();
-        for effect in plans.iter().flat_map(Plan::effects) {
-            match effect {
-                Effect::Covers(path) | Effect::Deletes(path) => named.add(path),
-                Effect::Fills(folder) => {
-                    named.add(folder);
-                    named.filled.insert(folded(folder));
-                }
-                Effect::Moves { from, to } => {
-                    named.add(from);
-                    named.add(to);
-                    named.taken.insert(folded(from));
-                }
-                Effect::Removes(folder) => {
-                    named.add(folder);
-                    named.taken.insert(folded(folder));
+        for script in scripts {
+            let Ok(plan) = script.plan.clone() else { continue };
+            let plan = plan.on_card(is_folder);
+            for effect in plan.effects() {
+                match effect {
+                    Effect::Covers(path) | Effect::Deletes(path) => named.add(path),
+                    Effect::Fills(folder) => {
+                        named.add(folder);
+                        named.filled.insert(folded(folder));
+                    }
+                    Effect::Moves { from, to } => {
+                        named.add(from);
+                        named.add(to);
+                        named.taken.insert(folded(from));
+                    }
+                    Effect::Removes(folder) => {
+                        named.add(folder);
+                        named.taken.insert(folded(folder));
+                    }
                 }
             }
         }
@@ -107,10 +109,20 @@ impl Named {
         if run.placed.titles().any(|title| self.touches_title(title)) {
             return Some((Clash::Title, String::new()));
         }
+        for file in run.placed.files() {
+            if self.touches(&file.path) {
+                return Some((Clash::File, file.path.clone()));
+            }
+        }
         // Files too many to list lie in the run's folders.
-        let folders = run.placed.folders().filter(|_| run.placed.unlisted() > 0);
-        let mut files = run.placed.files().map(|file| file.path.as_str()).chain(folders);
-        files.find(|path| self.touches(path)).map(|path| (Clash::File, path.to_string()))
+        if run.placed.unlisted() > 0 {
+            for folder in run.placed.folders() {
+                if self.touches(folder) {
+                    return Some((Clash::File, folder.to_string()));
+                }
+            }
+        }
+        None
     }
 }
 
@@ -135,21 +147,23 @@ impl Opened {
     fn among(&self, scripts: &[Script], twin: Option<&Release>, console: &Console<'_>) -> Option<Clashing> {
         let own = self.store.origin();
         let named = Named::of(console.fs, &self.app.release, scripts);
-        let is_other = |release: &&Release| twin.is_none_or(|twin| !std::ptr::eq(*release, twin));
-        let met = console.signed.iter().filter(is_other).find_map(|release| {
-            let (by, path) = named.meets(release)?;
-            Some(Clashing { by, origin: Origin::Table, app: release.name.clone(), path })
-        });
-        let undone = || {
-            let is_twins =
-                |run: &Installed| twin.is_some_and(|twin| run.is_of(&Origin::Table, &words::named(&twin.name)));
-            let mut others = console.notes.all().filter(|run| run.origin != own && !is_twins(run));
-            others.find_map(|run| {
-                let (by, path) = named.undoes(run)?;
-                Some(Clashing { by, origin: run.origin.clone(), app: run.app.clone(), path })
-            })
-        };
-        met.or_else(undone)
+        for release in console.signed {
+            if twin.is_none_or(|twin| !std::ptr::eq(release, twin))
+                && let Some((by, path)) = named.meets(release)
+            {
+                return Some(Clashing { by, origin: Origin::Table, app: release.name.clone(), path });
+            }
+        }
+        let is_twins = |run: &Installed| twin.is_some_and(|twin| run.is_of(&Origin::Table, &words::named(&twin.name)));
+        for run in console.notes.all() {
+            if run.origin != own
+                && !is_twins(run)
+                && let Some((by, path)) = named.undoes(run)
+            {
+                return Some(Clashing { by, origin: run.origin.clone(), app: run.app.clone(), path });
+            }
+        }
+        None
     }
 }
 

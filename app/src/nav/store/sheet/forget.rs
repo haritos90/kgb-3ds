@@ -98,7 +98,7 @@ impl Forget {
 
     #[optimize(size)]
     pub(super) fn groups(&self) -> Vec<FactGroup> {
-        let goes = listed(Label::JobQueued, self.apps.waiting.iter().cloned());
+        let goes = listed(Label::JobQueued, self.apps.waiting.clone());
         vec![self.from.clone(), group(Label::GroupGoes, goes), group(Label::GroupStays, self.apps.stays())]
     }
 }

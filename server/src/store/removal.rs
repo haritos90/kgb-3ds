@@ -199,9 +199,13 @@ impl Removal {
         let own = || runs.all().filter(|run| run.is_of(&self.origin, &self.app)).map(|run| &run.placed);
         let is_own = |path: &str| own().any(|placed| placed.owns(fs, path));
         let is_foreign = |path: &str| own().any(|placed| placed.lists(path)) || held.has_file(path);
-        let may_go =
-            |file: &&Leaving| held.placer(&file.path).is_none() && (is_own(&file.path) || !is_foreign(&file.path));
-        Removal { files: self.files.iter().filter(may_go).cloned().collect(), ..self.clone() }
+        let mut files = Vec::new();
+        for file in &self.files {
+            if held.placer(&file.path).is_none() && (is_own(&file.path) || !is_foreign(&file.path)) {
+                files.push(file.clone());
+            }
+        }
+        Removal { files, ..self.clone() }
     }
 
     /// Whether nothing goes; something may stay.

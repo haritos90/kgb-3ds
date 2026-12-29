@@ -28,7 +28,20 @@ impl Listed {
     pub(super) fn new<'p>(paths: impl Iterator<Item = &'p String>) -> Listed {
         let (starting, other): (Vec<_>, Vec<_>) = paths.partition(|path| place::is_named_alone(path));
         let count = starting.len() + other.len();
-        Listed { first: starting.into_iter().chain(other).take(MOST_LISTED).cloned().collect(), count }
+        let mut first = Vec::with_capacity(count.min(MOST_LISTED));
+        for path in starting {
+            if first.len() >= MOST_LISTED {
+                break;
+            }
+            first.push(path.clone());
+        }
+        for path in other {
+            if first.len() >= MOST_LISTED {
+                break;
+            }
+            first.push(path.clone());
+        }
+        Listed { first, count }
     }
 }
 

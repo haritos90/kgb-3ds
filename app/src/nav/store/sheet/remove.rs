@@ -21,15 +21,25 @@ pub struct Remove {
 }
 
 /// `paths` by name in one line under `label`.
-fn named<'a>(label: Label, paths: impl Iterator<Item = &'a str>, tone: Tone) -> Option<Line> {
-    let names: Vec<&str> = paths.map(name).collect();
-    let line = || screens::naming(label, &names, names.len(), language::locale());
-    (!names.is_empty()).then(|| Line::alone(line(), tone))
+#[inline(never)]
+#[optimize(size)]
+fn named(label: Label, paths: &[&str], tone: Tone) -> Option<Line> {
+    if paths.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = paths.iter().map(|path| name(path)).collect();
+    Some(Line::alone(screens::naming(label, &names, names.len(), language::locale()), tone))
 }
 
 /// The first `MOST_LISTED` of `values`, then how many more.
-fn bounded(label: Label, count: usize, values: impl Iterator<Item = String>) -> Vec<Pair> {
-    listed(label, values.take(MOST_LISTED).chain(more(count, MOST_LISTED)))
+#[inline(never)]
+#[optimize(size)]
+fn bounded(label: Label, count: usize, mut values: Vec<String>) -> Vec<Pair> {
+    values.truncate(MOST_LISTED);
+    if let Some(rest) = more(count, MOST_LISTED) {
+        values.push(rest);
+    }
+    listed(label, values)
 }
 
 impl Leaves {
@@ -52,18 +62,24 @@ impl Leaves {
         let count = removal.files.len();
         let undo = (count > 0).then(|| Line::alone(language::counted(undo, count), tone));
         let nothing = removal.is_gone().then(|| Line::alone(language::text(Label::RemovalNothing), Tone::Muted));
-        let goes = if removal.files.is_empty() {
-            named(Label::PlanRemoves, removal.folders.iter().map(String::as_str), Tone::Plain)
+        let goes_paths: Vec<&str> = if removal.files.is_empty() {
+            removal.folders.iter().map(String::as_str).collect()
         } else {
-            named(Label::PlanDeletes, removal.files.iter().map(|file| file.path.as_str()), Tone::Plain)
+            removal.files.iter().map(|file| file.path.as_str()).collect()
         };
-        let left = named(Label::RemovalLeft, removal.left.iter().map(String::as_str), Tone::Warn);
-        let changed = named(Label::RemovalChanged, removal.changed.iter().map(String::as_str), Tone::Plain);
-        let shared = named(Label::RemovalShared, removal.shared.iter().map(|(_, path)| path.as_str()), Tone::Plain);
+        let goes_label = if removal.files.is_empty() { Label::PlanRemoves } else { Label::PlanDeletes };
+        let goes = named(goes_label, &goes_paths, Tone::Plain);
+        let left_paths: Vec<&str> = removal.left.iter().map(String::as_str).collect();
+        let left = named(Label::RemovalLeft, &left_paths, Tone::Warn);
+        let changed_paths: Vec<&str> = removal.changed.iter().map(String::as_str).collect();
+        let changed = named(Label::RemovalChanged, &changed_paths, Tone::Plain);
+        let shared_paths: Vec<&str> = removal.shared.iter().map(|(_, path)| path.as_str()).collect();
+        let shared = named(Label::RemovalShared, &shared_paths, Tone::Plain);
         let count = removal.titles.len();
         let title = |count| Line::alone(language::counted_with(Label::RemovalTitles, count, &[]), Tone::Warn);
         let titles = (count > 0).then(|| title(count));
-        let moved = named(Label::RemovalMoved, removal.moved.iter().map(|moved| moved.to.as_str()), Tone::Plain);
+        let moved_paths: Vec<&str> = removal.moved.iter().map(|moved| moved.to.as_str()).collect();
+        let moved = named(Label::RemovalMoved, &moved_paths, Tone::Plain);
         let unlisted = (removal.unlisted > 0)
             .then(|| Line::alone(language::counted(Label::RemovalUnlisted, removal.unlisted), Tone::Muted));
         let lines = [nothing, goes, undo, left, titles, changed, shared, moved, unlisted];
@@ -113,22 +129,46 @@ impl Remove {
         let Reading::Read(leaves) = &self.leaves else { return vec![app] };
         let removal = &leaves.removal;
         let (over, own): (Vec<&Leaving>, Vec<&Leaving>) = removal.files.iter().partition(|file| file.is_replaced);
-        let paths =
-            |label, files: Vec<&Leaving>| bounded(label, files.len(), files.into_iter().map(|file| file.path.clone()));
-        let folders = bounded(Label::FactEmptyFolder, removal.folders.len(), removal.folders.iter().cloned());
-        let goes = [paths(Label::FactDeletes, own), paths(Label::FactDeletesReplacement, over), folders].concat();
-        let left = bounded(Label::FactStartFile, removal.left.len(), removal.left.iter().cloned());
-        let changed = bounded(Label::FactFile, removal.changed.len(), removal.changed.iter().cloned());
-        let shared = removal.shared.iter().map(|(app, path)| format!("{app} · {path}"));
-        let shared = bounded(Label::GroupApp, removal.shared.len(), shared);
-        let titles = removal.titles.iter().map(|id| title_id::hex(*id).to_string());
-        let titles = bounded(Label::FactTitleId, removal.titles.len(), titles);
-        let moved =
-            removal.moved.iter().map(|moved| language::fill(Label::JobVersionChange, &[&moved.from, &moved.to]));
-        let moved = bounded(Label::FactMoved, removal.moved.len(), moved);
-        let unlisted = (removal.unlisted > 0)
-            .then(|| fact(Label::FactNotNoted, language::counted(Label::CountFiles, removal.unlisted)));
-        let stays = [left, titles, changed, shared, moved].concat().into_iter().chain(unlisted).collect();
+        let paths = |label, files: Vec<&Leaving>| {
+            bounded(label, files.len(), files.into_iter().take(MOST_LISTED).map(|file| file.path.clone()).collect())
+        };
+        let mut goes = paths(Label::FactDeletes, own);
+        goes.extend(paths(Label::FactDeletesReplacement, over));
+        goes.extend(bounded(
+            Label::FactEmptyFolder,
+            removal.folders.len(),
+            removal.folders.iter().take(MOST_LISTED).cloned().collect(),
+        ));
+        let mut stays =
+            bounded(Label::FactStartFile, removal.left.len(), removal.left.iter().take(MOST_LISTED).cloned().collect());
+        stays.extend(bounded(
+            Label::FactTitleId,
+            removal.titles.len(),
+            removal.titles.iter().take(MOST_LISTED).map(|id| title_id::hex(*id).to_string()).collect(),
+        ));
+        stays.extend(bounded(
+            Label::FactFile,
+            removal.changed.len(),
+            removal.changed.iter().take(MOST_LISTED).cloned().collect(),
+        ));
+        stays.extend(bounded(
+            Label::GroupApp,
+            removal.shared.len(),
+            removal.shared.iter().take(MOST_LISTED).map(|(app, path)| format!("{app} · {path}")).collect(),
+        ));
+        stays.extend(bounded(
+            Label::FactMoved,
+            removal.moved.len(),
+            removal
+                .moved
+                .iter()
+                .take(MOST_LISTED)
+                .map(|moved| language::fill(Label::JobVersionChange, &[&moved.from, &moved.to]))
+                .collect(),
+        ));
+        if removal.unlisted > 0 {
+            stays.push(fact(Label::FactNotNoted, language::counted(Label::CountFiles, removal.unlisted)));
+        }
         vec![app, group(Label::GroupGoes, goes), group(Label::GroupStays, stays)]
     }
 }

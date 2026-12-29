@@ -260,7 +260,20 @@ impl Release {
     /// A row; none when a cell breaks its rule.
     #[optimize(size)]
     fn parse((cells, [added, packed, launcher, called, consoles, ai]): Cells) -> Option<Release> {
-        let [name, version, released, ids, files, author, categories, licence, stars, description, app, saves] = cells;
+        let [
+            name,
+            version,
+            released,
+            ids_cell,
+            files_cell,
+            author,
+            categories,
+            licence,
+            stars,
+            description,
+            app,
+            saves,
+        ] = cells;
         let name = named(name);
         let is_sound = !name.is_empty()
             && (released.is_empty() || is_day(released))
@@ -271,17 +284,24 @@ impl Release {
             return None;
         }
         let text = String::from;
-        let mut ids = split(ids).map(parse_id).collect::<Option<Vec<u64>>>()?;
+        let mut ids = Vec::new();
+        for part in split(ids_cell) {
+            ids.push(parse_id(part)?);
+        }
         ids.extend(known::title_of(&name).filter(|title| !ids.contains(title)));
+        let mut files = Vec::new();
+        for file in split(files_cell) {
+            if !words::is_path(file) {
+                return None;
+            }
+            files.push(text(file));
+        }
         Some(Release {
             name,
             version: named(version),
             released: text(released),
             ids: fitted(ids),
-            files: split(files)
-                .map(|file| words::is_path(file).then(|| text(file)))
-                .collect::<Option<_>>()
-                .map(fitted)?,
+            files: fitted(files),
             author: named(author),
             categories: texts(categories),
             licence: named(licence),

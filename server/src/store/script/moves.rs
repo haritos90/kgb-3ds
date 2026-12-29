@@ -1,7 +1,5 @@
 //! What a script moves before it deletes or covers it.
 
-use std::iter::once;
-
 use super::{Effect, Plan, Step, folded};
 use crate::paths;
 
@@ -26,12 +24,10 @@ fn has(names: &[impl AsRef<str>], path: &str) -> bool {
     names.iter().any(|name| paths::is_same(name.as_ref(), path))
 }
 
-/// Adds those of `names` that `found` lacks.
-fn join<T: AsRef<str>>(found: &mut Vec<T>, names: impl IntoIterator<Item = T>) {
-    for name in names {
-        if !has(found, name.as_ref()) {
-            found.push(name);
-        }
+/// Adds `name` when `found` lacks it.
+fn push_unique<T: AsRef<str>>(found: &mut Vec<T>, name: T) {
+    if !has(found, name.as_ref()) {
+        found.push(name);
     }
 }
 
@@ -43,8 +39,14 @@ impl Plan {
         names[at].push(path.into());
         for step in (0..at).rev() {
             let mut found = Vec::new();
-            for next in self.follows(step).into_iter().filter(|next| *next <= at) {
-                join(&mut found, names[next].iter().flat_map(|name| earlier(&self.steps[step], name, is_whole)));
+            for next in self.follows(step) {
+                if next <= at {
+                    for name in &names[next] {
+                        for before in earlier(&self.steps[step], name, is_whole) {
+                            push_unique(&mut found, before);
+                        }
+                    }
+                }
             }
             if found.len() > MOST_NAMES {
                 return None;
@@ -76,20 +78,18 @@ impl Plan {
     #[optimize(size)]
     pub fn written(&self) -> Vec<&str> {
         let mut written = Vec::new();
-        join(
-            &mut written,
-            self.effects().into_iter().filter_map(|effect| match effect {
-                Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. } => Some(path),
-                Effect::Deletes(_) | Effect::Removes(_) => None,
-            }),
-        );
-        join(
-            &mut written,
-            self.steps.iter().enumerate().filter_map(|(at, step)| match step {
-                Step::Move { from, .. } if self.is_filled(at, from) => Some(from.as_str()),
-                _ => None,
-            }),
-        );
+        for effect in self.effects() {
+            if let Effect::Covers(path) | Effect::Fills(path) | Effect::Moves { to: path, .. } = effect {
+                push_unique(&mut written, path);
+            }
+        }
+        for (at, step) in self.steps.iter().enumerate() {
+            if let Step::Move { from, .. } = step
+                && self.is_filled(at, from)
+            {
+                push_unique(&mut written, from.as_str());
+            }
+        }
         written
     }
 
@@ -118,20 +118,34 @@ impl Plan {
     #[optimize(size)]
     pub fn gone(&self, is_folder: impl Fn(&str) -> bool) -> Vec<String> {
         let (scratches, mut gone) = (self.scratches(), Vec::new());
-        // Only a step for folders deletes one.
-        let is_file = |name: &String| !is_folder(name);
         for (at, step) in self.steps.iter().enumerate() {
             match step {
-                Step::RemoveFolder { path } => join(&mut gone, once(path.clone()).chain(self.before(at, path, true))),
+                Step::RemoveFolder { path } => {
+                    push_unique(&mut gone, path.clone());
+                    for name in self.before(at, path, true) {
+                        push_unique(&mut gone, name);
+                    }
+                }
                 Step::Delete { path } if !scratches.contains(&folded(path)) => {
-                    join(&mut gone, once(path.clone()).chain(self.before(at, path, false)).filter(is_file));
+                    // Only a step for folders deletes one.
+                    if !is_folder(path) {
+                        push_unique(&mut gone, path.clone());
+                    }
+                    for name in self.before(at, path, false) {
+                        if !is_folder(&name) {
+                            push_unique(&mut gone, name);
+                        }
+                    }
                 }
                 Step::Download { .. } | Step::Release { .. } | Step::Extract { .. } | Step::Move { .. } => {
                     let to = if let Step::Move { to, .. } = step { Some(to.as_str()) } else { step.makes() };
                     let Some(to) = to else { continue };
                     // What stood at `to` itself reads as replaced.
-                    let names = self.before(at, to, false).into_iter().filter(|name| !paths::is_same(name, to));
-                    join(&mut gone, names.filter(is_file));
+                    for name in self.before(at, to, false) {
+                        if !paths::is_same(&name, to) && !is_folder(&name) {
+                            push_unique(&mut gone, name);
+                        }
+                    }
                 }
                 _ => {}
             }

@@ -191,8 +191,10 @@ fn of_title(title: u64, details: &mut Details, unread: &mut Option<Unread>) -> V
 
 /// The tickets of `titles` in order, and the first failure.
 pub fn tickets(titles: &[u64]) -> (Vec<Ticket>, Option<Unread>) {
-    let (mut details, mut unread) = (Details::open(), None);
-    let read = titles.iter().flat_map(|title| of_title(*title, &mut details, &mut unread)).collect();
+    let (mut details, mut unread, mut read) = (Details::open(), None, Vec::new());
+    for &title in titles {
+        read.extend(of_title(title, &mut details, &mut unread));
+    }
     (read, unread)
 }
 

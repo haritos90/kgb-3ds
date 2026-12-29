@@ -10,17 +10,26 @@ use crate::title_id;
 use crate::titles::installed::Dates;
 
 /// Titles of only one of `runs` whose stamp lacks something.
-fn partial<'a>(runs: &(impl Iterator<Item = &'a Installed> + Clone)) -> Vec<(u64, Mark)> {
+#[optimize(size)]
+fn partial(runs: &[&Installed]) -> Vec<(u64, Mark)> {
     let names = |run: &Installed, id| run.placed.has_title(id) || run.placed.arriving_titles.contains(&id);
-    let is_alone = |id| runs.clone().filter(|run| names(run, id)).count() == 1;
-    let marks = runs.clone().flat_map(|run| run.placed.titles().filter_map(|id| Some((id, run.mark(id)?))));
-    marks.filter(|(id, mark)| mark.is_partial() && is_alone(*id)).collect()
+    let mut found = Vec::new();
+    for run in runs {
+        for id in run.placed.titles() {
+            let Some(mark) = run.mark(id) else { continue };
+            if mark.is_partial() && runs.iter().filter(|other| names(other, id)).count() == 1 {
+                found.push((id, mark));
+            }
+        }
+    }
+    found
 }
 
 impl Noted {
     /// Whether a stamp can be completed by what `installed` tells.
     pub(in crate::store) fn is_partial(&self, installed: impl Fn(u64) -> Option<u64>) -> bool {
-        partial(&self.all()).into_iter().any(|(id, mark)| installed(id).is_some_and(|on| mark.is_near(on)))
+        let runs: Vec<&Installed> = self.all().collect();
+        partial(&runs).into_iter().any(|(id, mark)| installed(id).is_some_and(|on| mark.is_near(on)))
     }
 }
 
@@ -37,7 +46,8 @@ impl Notes {
             let stamp = Stamp { number: Some(number), installed: Some(installed), came: Came::Late };
             mark.is_of(stamp).then_some((id, stamp))
         };
-        let read: Vec<(u64, Stamp)> = partial(&before.iter()).into_iter().filter_map(read).collect();
+        let refs: Vec<&Installed> = before.iter().collect();
+        let read: Vec<(u64, Stamp)> = partial(&refs).into_iter().filter_map(read).collect();
         // A run under way may have replaced one meanwhile.
         if state.is_changing_titles() {
             return Ok(());

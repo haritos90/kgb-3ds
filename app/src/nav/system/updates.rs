@@ -111,16 +111,15 @@ fn facts(frame: &Frame) -> Vec<Fact> {
         .as_ref()
         .and_then(|kept| downloaded_value(kept, settings))
         .map(|value| fact(Label::FactDownloaded, value, Tone::Plain));
-    [installed]
-        .into_iter()
-        .chain(latest)
-        .chain(downloaded)
-        .chain([
-            checked_fact(shown, (Check::App, Label::FactChecked), |at| at),
-            checked_fact(shown, (Check::List, Label::FactHomebrew), |at| language::fill(Label::ValueCheckedAt, &[&at])),
-            checked_fact(shown, (Check::Games, Label::FactGames), |at| listed(app.homebrew.library().games(), &at)),
-        ])
-        .collect()
+    let mut out = vec![installed];
+    out.extend(latest);
+    out.extend(downloaded);
+    out.extend([
+        checked_fact(shown, (Check::App, Label::FactChecked), |at| at),
+        checked_fact(shown, (Check::List, Label::FactHomebrew), |at| language::fill(Label::ValueCheckedAt, &[&at])),
+        checked_fact(shown, (Check::Games, Label::FactGames), |at| listed(app.homebrew.library().games(), &at)),
+    ]);
+    out
 }
 
 /// Checked time and outdated apps for the Homebrew row.

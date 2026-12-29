@@ -157,30 +157,39 @@ impl State {
 
     /// What Options offers on its row.
     fn offers(&self, app: &App) -> Vec<Act> {
-        let own = match self.section {
-            StoreSection::Games => vec![(Act::Later, self.opened.is_some()), (Act::Shots, self.opened.is_some())],
+        let mut acts = Vec::new();
+        if self.opened.is_some() {
+            acts.push(Act::Details);
+        }
+        match self.section {
+            StoreSection::Games => {
+                if self.opened.is_some() {
+                    acts.push(Act::Later);
+                    acts.push(Act::Shots);
+                }
+            }
             StoreSection::Homebrew => {
                 let wanted = self.selected(app).filter(|wanted| !wanted.is_running);
                 let is_placed = wanted.as_ref().is_some_and(|wanted| self.work.is_placed(&wanted.origin, &wanted.app));
-                let has_updates = self.apps().updates().nth(1).is_some();
-                vec![
-                    (Act::Run, wanted.is_some()),
-                    (Act::Remove, is_placed),
-                    (Act::Shots, self.opened.is_some()),
-                    (Act::UpdateAll, has_updates),
-                ]
+                if wanted.is_some() {
+                    acts.push(Act::Run);
+                }
+                if is_placed {
+                    acts.push(Act::Remove);
+                }
+                if self.opened.is_some() {
+                    acts.push(Act::Shots);
+                }
+                if self.apps().updates().nth(1).is_some() {
+                    acts.push(Act::UpdateAll);
+                }
             }
-        };
-        let forget = self.added_id().map(|_| Act::Forget);
-        let details = (Act::Details, self.opened.is_some());
-        [details]
-            .into_iter()
-            .chain(own)
-            .filter(|(_, is_shown)| *is_shown)
-            .map(|(act, _)| act)
-            .chain(LIST_ACTS)
-            .chain(forget)
-            .collect()
+        }
+        acts.extend(LIST_ACTS);
+        if self.added_id().is_some() {
+            acts.push(Act::Forget);
+        }
+        acts
     }
 
     /// `listed` as its store offers it.

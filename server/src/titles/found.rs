@@ -36,7 +36,7 @@ fn repeated<T: AsRef<str>, R: Iterator<Item = T>>(rows: impl Iterator<Item = R>)
     let mut found = HashSet::new();
     for (at, row) in rows.enumerate() {
         for text in row {
-            let text: String = paths::folded(text.as_ref()).collect();
+            let text = paths::fold(text.as_ref());
             if last.insert(text.clone(), at).is_some_and(|before| before != at) {
                 found.insert(text);
             }
@@ -53,7 +53,7 @@ impl Shared {
 
     /// Whether the file `row` shows is named by several rows.
     fn has(&self, row: &Row) -> bool {
-        let holds = |all: &HashSet<String>, text: &str| all.contains(&paths::folded(text).collect::<String>());
+        let holds = |all: &HashSet<String>, text: &str| all.contains(&paths::fold(text));
         match row {
             Row::File { file, .. } => holds(&self.names, file.file_name()),
             Row::Firm { firm, .. } => firm.file().is_some_and(|file| holds(&self.paths, &file.path)),
@@ -302,18 +302,26 @@ impl Placed {
         job: &Transfer,
         written: impl Fn(&str) -> Option<Option<u64>>,
     ) -> Placed {
-        let named = releases.iter().enumerate().flat_map(|(release, row)| {
-            let paths = row.files.iter().filter_map(|file| words::card_path(file));
-            paths.filter(|path| !is_scanned(path)).map(move |path| (release, path))
-        });
-        let mut seen: HashMap<String, Option<Option<u64>>> = HashMap::new();
-        let found = named.take(most).take_while(|_| !job.is_cancelled()).filter_map(|(release, path)| {
-            let folded: String = paths::folded(&path).collect();
-            let is_shared = shared.paths.contains(&folded);
-            let written = *seen.entry(folded).or_insert_with(|| written(&path));
-            written.map(|written| Placement { release, path, written, is_shared, told: None })
-        });
-        Placed(found.collect())
+        let (mut seen, mut out, mut checked): (HashMap<String, Option<Option<u64>>>, Vec<Placement>, usize) =
+            (HashMap::new(), Vec::new(), 0);
+        for (release, row) in releases.iter().enumerate() {
+            for file in &row.files {
+                let Some(path) = words::card_path(file) else { continue };
+                if is_scanned(&path) {
+                    continue;
+                }
+                if checked >= most || job.is_cancelled() {
+                    return Placed(out);
+                }
+                checked += 1;
+                let folded = paths::fold(&path);
+                let is_shared = shared.paths.contains(&folded);
+                if let Some(written) = *seen.entry(folded).or_insert_with(|| written(&path)) {
+                    out.push(Placement { release, path, written, is_shared, told: None });
+                }
+            }
+        }
+        Placed(out)
     }
 }
 

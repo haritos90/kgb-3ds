@@ -170,8 +170,11 @@ impl Details {
             let mut cells = line.split('\t');
             // Later tables may say more.
             let Some(kind) = cells.next().filter(|kind| KINDS.contains(kind)) else { continue };
-            let cells: Vec<String> = cells.map(unescape).collect::<Option<_>>()?;
-            details.add(kind, &cells)?;
+            let mut decoded = Vec::new();
+            for cell in cells {
+                decoded.push(unescape(cell)?);
+            }
+            details.add(kind, &decoded)?;
         }
         details.scripts.iter_mut().for_each(Script::finish);
         Some(details)

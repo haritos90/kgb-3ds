@@ -325,8 +325,10 @@ pub fn parse_http_date(text: &str) -> Option<u64> {
     let (day, month, year, clock) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     let month = HTTP_MONTHS.iter().position(|name| *name == month)? + 1;
     let midnight = parse_day(&format!("{year}-{month:02}-{day}"))?;
-    let mut units = clock.split(':').map(|unit| unit.parse::<u64>().ok());
-    let (hours, minutes, seconds) = (units.next()??, units.next()??, units.next()??);
+    let mut units = clock.split(':');
+    let hours: u64 = units.next()?.parse().ok()?;
+    let minutes: u64 = units.next()?.parse().ok()?;
+    let seconds: u64 = units.next()?.parse().ok()?;
     (hours < 24 && minutes < 60 && seconds < 60).then_some(())?;
     let at = midnight.checked_add(hours * 3600 + minutes * 60 + seconds)?;
     // Any other spelling, weekday included, is refused.

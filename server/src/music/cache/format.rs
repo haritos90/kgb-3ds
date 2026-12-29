@@ -272,9 +272,12 @@ pub(super) fn decode(bytes: &[u8], limit: usize) -> Option<Vec<Row>> {
     let is_known = head.next()? == MAGIC && head.next()?.parse::<u32>().ok()? == FORMAT && head.next().is_none();
     let lines: Vec<&str> = lines.collect();
     (is_known && lines.len() == count).then_some(())?;
-    let is_folder = |line: &&str| line.split(FIELD).next() == Some(FOLDER);
-    let mut rows: Vec<Row> =
-        lines.into_iter().filter(|line| !is_folder(line)).map(decode_row).collect::<Option<_>>()?;
+    let mut rows = Vec::with_capacity(lines.len());
+    for line in lines {
+        if line.split(FIELD).next() != Some(FOLDER) {
+            rows.push(decode_row(line)?);
+        }
+    }
     rows.drain(..rows.len().saturating_sub(limit));
     Some(rows)
 }

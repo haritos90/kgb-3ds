@@ -433,11 +433,9 @@ fn utf16(bytes: &[u8], is_big: bool) -> String {
         [0xFE, 0xFF, rest @ ..] => (true, rest),
         _ => (is_big, bytes),
     };
-    let units = bytes.as_chunks::<2>().0.iter().map(|pair| {
-        let pair = *pair;
-        if is_big { u16::from_be_bytes(pair) } else { u16::from_le_bytes(pair) }
-    });
-    char::decode_utf16(units).map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+    let decode = |&pair: &[u8; 2]| if is_big { u16::from_be_bytes(pair) } else { u16::from_le_bytes(pair) };
+    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(decode).collect();
+    String::from_utf16_lossy(&units)
 }
 
 fn latin1(bytes: &[u8]) -> String {

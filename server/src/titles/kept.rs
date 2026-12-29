@@ -299,8 +299,11 @@ pub fn unpack(language: u8, bytes: &[u8]) -> Option<Vec<(Build, Arc<Reading>)>> 
         return None;
     }
     let count = cursor.u32()?;
-    let rows: Option<Vec<_>> = (0..count).map(|_| cursor.row()).collect();
-    rows.filter(|_| cursor.at == body.len())
+    let mut rows = Vec::new();
+    for _ in 0..count {
+        rows.push(cursor.row()?);
+    }
+    (cursor.at == body.len()).then_some(rows)
 }
 
 /// What the store holds, under one lock.

@@ -140,7 +140,10 @@ impl Index {
     fn parse(text: &str) -> Option<Index> {
         let mut lines = text.lines();
         (lines.next()? == HEADER).then_some(())?;
-        let mut rows = lines.map(Row::parse).collect::<Option<Vec<Row>>>()?;
+        let mut rows = Vec::new();
+        for line in lines {
+            rows.push(Row::parse(line)?);
+        }
         rows.sort_by(|left, right| left.key.cmp(&right.key));
         rows.windows(2).all(|pair| pair[0].key != pair[1].key).then_some(Index { rows })
     }

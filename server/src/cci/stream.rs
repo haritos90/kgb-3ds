@@ -33,7 +33,8 @@ fn read_content(
 /// Pass one: each content's SHA-256, as the TMD records it.
 pub fn hash(source: &mut dyn Source, plan: &Plan, transfer: &Transfer) -> io::Result<Vec<Hash>> {
     let mut buffer = Buffer::default();
-    let mut one = |content: &Partition| {
+    let mut out = Vec::with_capacity(plan.contents.len());
+    for content in &plan.contents {
         let (mut sha, mut offset) = (Sha256::new(), 0);
         while offset < content.bytes {
             pump::stop_if_cancelled(transfer)?;
@@ -42,9 +43,9 @@ pub fn hash(source: &mut dyn Source, plan: &Plan, transfer: &Transfer) -> io::Re
             transfer.add(n);
             offset += n as u64;
         }
-        Ok(sha.finalize().into())
-    };
-    plan.contents.iter().map(&mut one).collect()
+        out.push(sha.finalize().into());
+    }
+    Ok(out)
 }
 
 /// What a stretch of the CIA holds.

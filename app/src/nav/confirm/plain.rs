@@ -34,7 +34,12 @@ fn leaving_lines(ask: &Ask, count: usize, folders: usize, bytes: u64) -> Vec<Lin
         1 => Some(Line::new(language::string(Label::PromptFolderOne), Tone::Bad)),
         many => Some(Line::new(language::counted(Label::PromptFoldersMany, many), Tone::Bad)),
     };
-    line.into_iter().chain(undone.line(count)).chain(icons).chain(tickets_lost(ask)).collect()
+    let mut lines = Vec::new();
+    lines.extend(line);
+    lines.extend(undone.line(count));
+    lines.extend(icons);
+    lines.extend(tickets_lost(ask));
+    lines
 }
 
 /// A question about nothing by name, with one muted line.
@@ -158,20 +163,15 @@ fn game_patching(is_on: bool) -> Prompt {
 /// The reboot that applies a saved value.
 fn restart_for_patching(is_on: bool, busy: Vec<Line>) -> Prompt {
     let applied = if is_on { Label::PromptGamePatchingAppliedOn } else { Label::PromptGamePatchingAppliedOff };
-    let lines = [
+    let mut lines = vec![
         Line::new(language::string(applied), Tone::Plain),
         muted(language::string(Label::PromptGamePatchingBeforeReboot)),
     ];
     let is_busy = !busy.is_empty();
+    lines.extend(busy);
     Prompt {
         cancel: Command::new(Key::B, language::string(Label::ButtonLater)),
-        ..question(
-            language::text(Label::PromptReboot),
-            "",
-            lines.into_iter().chain(busy).collect(),
-            Label::ButtonReboot,
-            is_busy,
-        )
+        ..question(language::text(Label::PromptReboot), "", lines, Label::ButtonReboot, is_busy)
     }
 }
 

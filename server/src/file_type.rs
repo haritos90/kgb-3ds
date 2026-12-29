@@ -243,8 +243,14 @@ pub fn destination(name: &str) -> Option<Destination> {
 }
 
 /// The extensions of the types `matching` picks, in table order.
-pub fn extensions(matching: impl Fn(&FileType) -> bool) -> impl Iterator<Item = &'static str> {
-    TYPES.iter().filter(move |known| matching(known)).flat_map(|known| known.extensions.iter().copied())
+pub fn extensions(matching: impl Fn(&FileType) -> bool) -> std::vec::IntoIter<&'static str> {
+    let mut out = Vec::new();
+    for known in TYPES {
+        if matching(known) {
+            out.extend_from_slice(known.extensions);
+        }
+    }
+    out.into_iter()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

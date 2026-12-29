@@ -10,10 +10,22 @@ fn folded(text: &str) -> String {
 
 /// What `text` says, apart from case, marks and spacing.
 fn gist(text: &str) -> String {
-    let words = text.split_whitespace().map(|word| {
-        word.chars().filter(|character| !MARKS.contains(character)).flat_map(char::to_lowercase).collect::<String>()
-    });
-    words.filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+    let mut out = String::new();
+    for word in text.split_whitespace() {
+        let mut clean = String::new();
+        for character in word.chars() {
+            if !MARKS.contains(&character) {
+                clean.extend(character.to_lowercase());
+            }
+        }
+        if !clean.is_empty() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&clean);
+        }
+    }
+    out
 }
 
 /// `text` on single spaces, unless empty or repeating `name`.

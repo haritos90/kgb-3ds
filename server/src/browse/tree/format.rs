@@ -200,7 +200,10 @@ pub(super) fn decode(bytes: &[u8], limit: usize) -> Option<Vec<DiskRow>> {
     let is_known = head.next()? == MAGIC && head.next()?.parse::<u32>().ok()? == FORMAT && head.next().is_none();
     let lines: Vec<&str> = lines.collect();
     (is_known && lines.len() == count).then_some(())?;
-    let rows: Vec<DiskRow> = lines.into_iter().map(decode_row).collect::<Option<_>>()?;
-    let skip = rows.len().saturating_sub(limit);
-    Some(rows.into_iter().skip(skip).collect())
+    let mut rows = Vec::with_capacity(lines.len());
+    for line in lines {
+        rows.push(decode_row(line)?);
+    }
+    rows.drain(..rows.len().saturating_sub(limit));
+    Some(rows)
 }

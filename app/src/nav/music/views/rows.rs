@@ -263,9 +263,14 @@ fn playlist_rows(
     search: &Search,
     is_missing: impl Fn(&str) -> bool,
 ) -> Vec<ViewRow> {
-    let found = songs.filter(|song| search.matches(&[&song.track.title, &song.track.detail, &song.name]));
-    let row = |song: LibrarySong| ViewRow::Song { is_missing: is_missing(&song.track.path), song: Box::new(song) };
-    found.map(row).collect()
+    let mut rows = Vec::new();
+    for song in songs {
+        if search.matches(&[&song.track.title, &song.track.detail, &song.name]) {
+            let is_missing = is_missing(&song.track.path);
+            rows.push(ViewRow::Song { is_missing, song: Box::new(song) });
+        }
+    }
+    rows
 }
 
 /// What headers and Options count of the rows.

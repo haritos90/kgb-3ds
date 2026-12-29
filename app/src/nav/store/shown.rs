@@ -118,18 +118,36 @@ impl State {
         let choose = Control::hint(&[Key::A], language::text(Label::HintChoose));
         match self.page {
             Page::Panel => {
-                let switch = match self.section {
-                    StoreSection::Homebrew if self.sections() > 1 => Some(Control::listed(&[STORE.key], STORE.label)),
-                    StoreSection::Games => Some(Control::listed(&[PLATFORM.key], PLATFORM.label)),
-                    StoreSection::Homebrew => None,
-                };
-                let is_searched = self.chosen().search.is_active();
-                let clear = is_searched.then(|| Control::named(&[Key::B], Label::ControlClearSearch));
-                [Control::bound(&OPTIONS)].into_iter().chain(switch).chain(clear).collect()
+                let mut out = vec![Control::bound(&OPTIONS)];
+                match self.section {
+                    StoreSection::Homebrew if self.sections() > 1 => {
+                        out.push(Control::listed(&[STORE.key], STORE.label));
+                    }
+                    StoreSection::Games => out.push(Control::listed(&[PLATFORM.key], PLATFORM.label)),
+                    StoreSection::Homebrew => {}
+                }
+                if self.chosen().search.is_active() {
+                    out.push(Control::named(&[Key::B], Label::ControlClearSearch));
+                }
+                out
             }
-            Page::Options => self.ready_act().map(|_| choose).into_iter().chain([back]).collect(),
+            Page::Options => {
+                let mut out = Vec::new();
+                if self.ready_act().is_some() {
+                    out.push(choose);
+                }
+                out.push(back);
+                out
+            }
             Page::View { .. } | Page::Values { .. } => vec![choose, back],
-            Page::Details { .. } => self.run_control(frame.app).into_iter().chain([back]).collect(),
+            Page::Details { .. } => {
+                let mut out = Vec::new();
+                if let Some(run) = self.run_control(frame.app) {
+                    out.push(run);
+                }
+                out.push(back);
+                out
+            }
             Page::Shots { .. } => vec![back],
         }
     }

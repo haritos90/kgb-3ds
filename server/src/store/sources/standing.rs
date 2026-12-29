@@ -150,11 +150,23 @@ pub fn claimed(signed: &[Release], apps: &[Release]) -> Vec<Option<Claimed>> {
 /// Files here that `apps` name, folded, app by app.
 #[optimize(size)]
 fn there(placed: &Placed, rows: &[Row], apps: &[Release]) -> Vec<(usize, String)> {
-    let path = |row: &Row| if let Row::File { file, .. } = row { Some(folded(&file.path)) } else { None };
-    let scanned: HashSet<String> = rows.iter().filter_map(path).collect();
-    let listed = apps.iter().enumerate().flat_map(|(row, app)| paths(app).map(move |path| (row, path)));
-    let listed = listed.filter(|(_, path)| scanned.contains(path));
-    let mut files: Vec<_> = placed.files().map(|(row, path)| (row, folded(path))).chain(listed).collect();
+    let mut scanned = HashSet::new();
+    for row in rows {
+        if let Row::File { file, .. } = row {
+            scanned.insert(folded(&file.path));
+        }
+    }
+    let mut files: Vec<(usize, String)> = Vec::new();
+    for (row, path) in placed.files() {
+        files.push((row, folded(path)));
+    }
+    for (row, app) in apps.iter().enumerate() {
+        for path in paths(app) {
+            if scanned.contains(&path) {
+                files.push((row, path));
+            }
+        }
+    }
     files.sort_unstable();
     files.dedup();
     files

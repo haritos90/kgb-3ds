@@ -46,9 +46,18 @@ fn refused(failure: Failure, path: &str) -> Fault {
 }
 
 /// The folders that lead to the folder `path`, and itself.
-fn folders_to(path: &str) -> impl Iterator<Item = &str> {
-    let ends = path.match_indices('/').skip(1).map(|(at, _)| at).chain([path.len()]);
-    ends.map(|end| &path[..end]).filter(|folder| !folder.is_empty() && *folder != "/")
+fn folders_to(path: &str) -> Vec<&str> {
+    let mut folders = Vec::new();
+    for (at, _) in path.match_indices('/').skip(1) {
+        let folder = &path[..at];
+        if !folder.is_empty() && folder != "/" {
+            folders.push(folder);
+        }
+    }
+    if !path.is_empty() && path != "/" {
+        folders.push(path);
+    }
+    folders
 }
 
 impl<'a> Ground<'a> {

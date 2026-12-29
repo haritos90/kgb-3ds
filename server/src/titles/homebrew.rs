@@ -65,26 +65,39 @@ pub fn scan(fs: &dyn Fs, language: usize, known: &[HomebrewFile], job: &Transfer
         .filter(|folder| !folder.eq_ignore_ascii_case(dirs::APP))
         .collect();
     job.add_total(own.len() as u64);
-    let own = own.into_iter().map(|entry| (paths::join(dirs::HOMEBREW, &entry.name), entry));
+    let known: HashMap<&str, &HomebrewFile> = known.iter().map(|file| (file.path.as_str(), file)).collect();
+    let mut found = Vec::new();
+    let visit = |found: &mut Vec<HomebrewFile>, path: String, entry: &Entry| -> bool {
+        if job.is_cancelled() || found.len() >= FILES_MAX {
+            return false;
+        }
+        job.add(1);
+        if !entry.is_concealed() && paths::has_extension(&entry.name, &[EXTENSION]) {
+            found.push(read(fs, path, entry, language, &known));
+            job.found_one();
+        }
+        true
+    };
+    for entry in &own {
+        if !visit(&mut found, paths::join(dirs::HOMEBREW, &entry.name), entry) {
+            return found;
+        }
+    }
     // The total grows as the scan reaches each folder.
-    let inner = folders.iter().flat_map(|folder| {
+    for folder in &folders {
+        if job.is_cancelled() || found.len() >= FILES_MAX {
+            break;
+        }
         let mut files = listed(fs, folder);
         files.retain(|entry| !entry.is_folder);
         job.add_total(files.len() as u64);
-        files.into_iter().map(move |entry| (paths::join(folder, &entry.name), entry))
-    });
-    let found = |file: HomebrewFile| {
-        job.found_one();
-        file
-    };
-    let known: HashMap<&str, &HomebrewFile> = known.iter().map(|file| (file.path.as_str(), file)).collect();
-    own.chain(inner)
-        .take_while(|_| !job.is_cancelled())
-        .inspect(|_| job.add(1))
-        .filter(|(_, entry)| !entry.is_concealed() && paths::has_extension(&entry.name, &[EXTENSION]))
-        .take(FILES_MAX)
-        .map(|(path, entry)| found(read(fs, path, &entry, language, &known)))
-        .collect()
+        for entry in &files {
+            if !visit(&mut found, paths::join(folder, &entry.name), entry) {
+                return found;
+            }
+        }
+    }
+    found
 }
 
 fn read(

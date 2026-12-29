@@ -137,34 +137,46 @@ struct Candidate {
 
 /// Files in the payloads folder, and Luma3DS's own when idle.
 fn candidates(fs: &dyn Fs, has_luma: bool) -> Vec<Candidate> {
-    let boot = (!has_luma).then(|| fs.stat(known::BOOT_FIRM).ok()).flatten();
-    let boot = boot.map(|entry| Candidate { path: known::BOOT_FIRM.into(), entry, is_listed: false });
-    let payloads = card::listed(fs, dirs::PAYLOADS)
-        .into_iter()
-        .filter(|entry| !entry.is_folder && paths::has_extension(&entry.name, &[EXTENSION]))
-        .take(FILES_MAX)
-        .map(|entry| Candidate { path: paths::join(dirs::PAYLOADS, &entry.name), entry, is_listed: true });
-    boot.into_iter().chain(payloads).collect()
+    let mut out = Vec::new();
+    if !has_luma && let Ok(entry) = fs.stat(known::BOOT_FIRM) {
+        out.push(Candidate { path: known::BOOT_FIRM.into(), entry, is_listed: false });
+    }
+    let mut payloads = 0usize;
+    for entry in card::listed(fs, dirs::PAYLOADS) {
+        if payloads >= FILES_MAX {
+            break;
+        }
+        if !entry.is_folder && paths::has_extension(&entry.name, &[EXTENSION]) {
+            let path = paths::join(dirs::PAYLOADS, &entry.name);
+            out.push(Candidate { path, entry, is_listed: true });
+            payloads += 1;
+        }
+    }
+    out
 }
 
 /// Luma3DS, then its payloads; unchanged `old` files kept.
 pub fn scan(fs: &dyn Fs, luma: Option<Luma>, old: &[Firm], job: &Transfer) -> Vec<Firm> {
-    let luma = luma.map(|luma| {
+    let mut out = Vec::new();
+    if let Some(luma) = luma {
         let uses_sd = luma.uses_sd.filter(|_| luma.uses_ini());
-        Luma { game_patching: patching::read(fs, uses_sd), ..luma }
-    });
-    let files = candidates(fs, luma.is_some());
+        out.push(Firm::Luma(Luma { game_patching: patching::read(fs, uses_sd), ..luma }));
+    }
+    let files = candidates(fs, !out.is_empty());
     job.add_total(files.len() as u64);
     let mut buffer = vec![0u8; search::CHUNK_BYTES];
-    let files = (files.iter())
-        .take_while(|_| !job.is_cancelled())
-        .inspect(|_| job.add(1))
-        .map(|candidate| (read(fs, candidate, old, &mut buffer), candidate.is_listed))
-        .filter(|(file, is_listed)| *is_listed || !file.title.is_empty())
-        .inspect(|_| {
+    for candidate in &files {
+        if job.is_cancelled() {
+            break;
+        }
+        job.add(1);
+        let file = read(fs, candidate, old, &mut buffer);
+        if candidate.is_listed || !file.title.is_empty() {
             job.found_one();
-        });
-    luma.map(Firm::Luma).into_iter().chain(files.map(|(file, _)| Firm::File(file))).collect()
+            out.push(Firm::File(file));
+        }
+    }
+    out
 }
 
 /// The file's facts and the version its build carries.

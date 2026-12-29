@@ -388,17 +388,19 @@ impl Plan {
         let is_made = |before: usize, path: &str| {
             self.steps[..before].iter().any(|step| step.makes().is_some_and(|made| paths::is_same(made, path)))
         };
-        let steps = self.steps.iter().enumerate().skip(next);
-        steps
-            .flat_map(|(at, step)| match step {
-                Step::Download { to, .. } | Step::Release { to, .. } if !self.is_deleted_after(at + 1, to) => vec![to],
-                Step::Delete { path } if !is_made(at, path) => vec![path],
-                Step::Move { from, to } => vec![from, to],
-                Step::RemoveFolder { path } => vec![path],
-                _ => Vec::new(),
-            })
-            .map(String::as_str)
-            .collect()
+        let mut out = Vec::new();
+        for (at, step) in self.steps.iter().enumerate().skip(next) {
+            match step {
+                Step::Download { to, .. } | Step::Release { to, .. } if !self.is_deleted_after(at + 1, to) => {
+                    out.push(to.as_str());
+                }
+                Step::Delete { path } if !is_made(at, path) => out.push(path.as_str()),
+                Step::Move { from, to } => out.extend([from.as_str(), to.as_str()]),
+                Step::RemoveFolder { path } => out.push(path.as_str()),
+                _ => {}
+            }
+        }
+        out
     }
 
     /// What its text alone tells it does to old files.
@@ -422,12 +424,18 @@ impl Plan {
 
     /// Start-up and system paths it changes, named before it runs.
     pub fn guarded(&self) -> Vec<&str> {
-        let (scratches, mut seen) = (self.scratches(), HashSet::new());
-        let is_new = |path: &&str| {
-            let key = folded(path);
-            !scratches.contains(&key) && seen.insert(key)
-        };
-        self.steps.iter().flat_map(Step::changes).filter(|path| place::is_guarded(path)).filter(is_new).collect()
+        let (scratches, mut seen, mut out) = (self.scratches(), HashSet::new(), Vec::new());
+        for step in &self.steps {
+            for path in step.changes() {
+                if place::is_guarded(path) {
+                    let key = folded(path);
+                    if !scratches.contains(&key) && seen.insert(key) {
+                        out.push(path);
+                    }
+                }
+            }
+        }
+        out
     }
 }
 

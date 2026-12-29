@@ -312,25 +312,36 @@ impl State {
         let choose = Control::hint(&[Key::A], text(Label::HintChoose));
         match self.page {
             Page::Panel => {
-                let open = Control::bound(&controls::titles::OPTIONS);
-                let clear = Control::named(&[Key::B], Label::ControlClearSearch);
-                let has_row = self.current_row().is_some();
-                let search = Control::chord(&[Key::L, Key::R], Label::ControlSearch);
-                has_row
-                    .then_some(open)
-                    .into_iter()
-                    .chain(self.is_searching().then_some(clear))
-                    .chain([search])
-                    .collect()
+                let mut out = Vec::new();
+                if self.current_row().is_some() {
+                    out.push(Control::bound(&controls::titles::OPTIONS));
+                }
+                if self.is_searching() {
+                    out.push(Control::named(&[Key::B], Label::ControlClearSearch));
+                }
+                out.push(Control::chord(&[Key::L, Key::R], Label::ControlSearch));
+                out
             }
-            Page::Menu => self.can_choose(frame.app).then_some(choose).into_iter().chain([back]).collect(),
+            Page::Menu => {
+                let mut out = Vec::new();
+                if self.can_choose(frame.app) {
+                    out.push(choose);
+                }
+                out.push(back);
+                out
+            }
             Page::LaunchAs => vec![Control::named(&[Key::A], Label::ControlSelect), back],
             Page::LaunchAsLimit => vec![
                 Control::named(&[Key::Y], Label::ButtonBuildAnyway),
                 Control::named(&[Key::B], Label::ButtonKeepInFolder),
             ],
             Page::SaveData | Page::Backups => {
-                self.can_choose_save().then_some(choose).into_iter().chain([back]).collect()
+                let mut out = Vec::new();
+                if self.can_choose_save() {
+                    out.push(choose);
+                }
+                out.push(back);
+                out
             }
             Page::View { .. } => vec![choose, back],
             Page::Tickets | Page::Properties { .. } => vec![back],

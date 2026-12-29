@@ -1,7 +1,6 @@
 //! The uninstall sheet: ticks for parts, or a game file.
 
 use std::io;
-use std::iter::once;
 use std::sync::Arc;
 
 use server::failure::Failure;
@@ -80,17 +79,24 @@ impl GameFile {
 
     /// Paths the question names; side files go unnamed.
     fn named(&self) -> Vec<&str> {
-        once(&self.path).chain(self.taken.listed.iter().map(|file| &file.path)).map(String::as_str).collect()
+        let mut out = Vec::with_capacity(1 + self.taken.listed.len());
+        out.push(self.path.as_str());
+        out.extend(self.taken.listed.iter().map(|file| file.path.as_str()));
+        out
     }
 
     /// All that goes, the game first; `ticks` add saves.
-    fn files<'a>(&self, ticks: impl IntoIterator<Item = &'a Tick>) -> Vec<roms::Removal> {
-        let own = roms::Removal { path: self.path.clone(), size: self.size };
-        let saves = ticks.into_iter().filter(|tick| tick.is_on).filter_map(|tick| match &tick.target {
-            Target::Save(save) => Some(roms::Removal { path: save.path.clone(), size: save.size }),
-            Target::Part { .. } | Target::Mods { .. } => None,
-        });
-        once(own).chain(self.taken.files().cloned()).chain(saves).collect()
+    fn files(&self, ticks: &[Tick]) -> Vec<roms::Removal> {
+        let mut out = vec![roms::Removal { path: self.path.clone(), size: self.size }];
+        out.extend(self.taken.files().cloned());
+        for tick in ticks {
+            if tick.is_on
+                && let Target::Save(save) = &tick.target
+            {
+                out.push(roms::Removal { path: save.path.clone(), size: save.size });
+            }
+        }
+        out
     }
 
     fn undone(&self, files: &[roms::Removal]) -> Undone {
@@ -206,11 +212,13 @@ impl Sheet {
     /// The question that lists each file that goes.
     fn listing(&self, game: &GameFile, asked: Prompt) -> Prompt {
         let files = game.named();
-        let is_lost = !game.undone(&game.files([])).is_promised();
+        let is_lost = !game.undone(&game.files(&[])).is_promised();
         let forever = || language::counted(Label::PromptModsForever, files.len());
         let lost = is_lost.then(|| Line::alone(forever(), Tone::Bad));
         let button = if is_lost { Label::ActionForget } else { Label::ButtonDelete };
-        let warnings = lost.into_iter().chain(nand::icons_line(self.icons)).collect();
+        let mut warnings = Vec::new();
+        warnings.extend(lost);
+        warnings.extend(nand::icons_line(self.icons));
         let size = language::size(game.whole());
         let summary = [self.name.as_str(), &size];
         Prompt {
@@ -228,13 +236,19 @@ impl Sheet {
 
     /// Ticks for several parts; one part is asked plainly.
     pub fn prompt(&self) -> Prompt {
-        let choice = |tick: &Tick| Choice {
-            label: label(tick),
-            value: language::size(size(tick)),
-            tone: Tone::Plain,
-            is_on: tick.is_on,
-            is_enabled: true,
-            key: None,
+        let choices = || {
+            let mut out = Vec::with_capacity(self.ticks.len());
+            for tick in &self.ticks {
+                out.push(Choice {
+                    label: label(tick),
+                    value: language::size(size(tick)),
+                    tone: Tone::Plain,
+                    is_on: tick.is_on,
+                    is_enabled: true,
+                    key: None,
+                });
+            }
+            out
         };
         let is_program = self.game.as_ref().is_some_and(|game| game.is_program);
         let (title, confirm) = if is_program {
@@ -281,22 +295,21 @@ impl Sheet {
                 false => Some(Line::new(language::string(Label::UninstallSaveKept), Tone::Muted)),
             };
             let undone = game.undone(&game.files(&self.ticks)).line(1 + usize::from(save_goes));
+            let mut lines = Vec::new();
+            lines.extend(effect);
+            lines.extend(undone);
+            lines.extend(nand::icons_line(self.icons));
+            lines.extend(staying(&game.left(), language::locale()));
             return Prompt {
                 facts: vec![size_fact(game.whole())],
-                choices: self.ticks.iter().map(choice).collect(),
+                choices: choices(),
                 alternative: select.filter(|_| !self.ticks.is_empty()),
-                lines: effect
-                    .into_iter()
-                    .chain(undone)
-                    .chain(nand::icons_line(self.icons))
-                    .chain(staying(&game.left(), language::locale()))
-                    .collect(),
+                lines,
                 ..asked
             };
         }
         let [only] = self.ticks.as_slice() else {
-            let choices = self.ticks.iter().map(choice).collect();
-            return Prompt { choices, alternative: select, ..asked };
+            return Prompt { choices: choices(), alternative: select, ..asked };
         };
         let is_game = matches!(only.target, Target::Part { slot: Slot::Game, .. });
         let saves = is_game.then(|| Line::new(language::string(Label::UninstallSavesRemoved), Tone::Warn));

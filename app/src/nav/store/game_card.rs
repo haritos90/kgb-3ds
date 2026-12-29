@@ -129,25 +129,33 @@ fn about(game: &Game, detail: &GameDetail) -> FactGroup {
     let mut store = facts::store(game.store);
     // How it was sold goes beside its type.
     store.rotate_right(1);
-    let head = [known(Label::FactPublisher, &detail.publisher), known(Label::FactType, &detail.kind)];
-    let release = [
+    let mut out = vec![known(Label::FactPublisher, &detail.publisher), known(Label::FactType, &detail.kind)];
+    out.extend(store);
+    out.extend([
         known(Label::FactReleased, &detail.day),
         known(Label::FactRegion, &detail.region),
         known(Label::FactProduct, &detail.product),
         fact(Label::FactLatestUpdate, newest(game.known.update)),
         fact(Label::FactLatestDlc, newest(game.known.dlc)),
-    ];
-    group(Label::GroupGame, head.into_iter().chain(store).chain(release).collect())
+    ]);
+    group(Label::GroupGame, out)
 }
 
 /// The game by the table, then on this console.
 pub fn groups(line: &Line, detail: &GameDetail) -> Vec<FactGroup> {
-    let added = (!detail.added.is_empty()).then(|| fact(Label::FactAdded, detail.added.as_str()));
-    let ids = [
+    let mut here_facts = vec![
         fact(Label::FactStatus, language::text(detail.standing.label())),
         fact(Label::FactTitleId, detail.title_id.as_str()),
     ];
-    let download = fact(Label::FactDownload, language::text(Label::ValueNotOffered));
-    let here = group(Label::GroupHere, ids.into_iter().chain(added).chain([download]).collect());
-    line.row.game().map(|game| about(game, detail)).into_iter().chain([here]).collect()
+    if !detail.added.is_empty() {
+        here_facts.push(fact(Label::FactAdded, detail.added.as_str()));
+    }
+    here_facts.push(fact(Label::FactDownload, language::text(Label::ValueNotOffered)));
+    let here = group(Label::GroupHere, here_facts);
+    let mut out = Vec::new();
+    if let Some(game) = line.row.game() {
+        out.push(about(game, detail));
+    }
+    out.push(here);
+    out
 }

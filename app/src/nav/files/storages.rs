@@ -138,12 +138,14 @@ pub(super) fn card_name(card: &Inserted) -> String {
 fn card_facts(table: &Facts, card: &Inserted) -> Vec<Fact> {
     let plain = |label: Label, value: String| fact(label, value, Tone::Plain);
     if let Some(title) = &card.title {
-        let product = Some(title.product.clone()).filter(|code| !code.is_empty());
-        let product = product.map(|code| plain(Label::FactProduct, code));
-        let version = plain(Label::FactVersion, version_text(table, (title.id, &title.product), title.version));
+        let mut out = Vec::new();
+        if !title.product.is_empty() {
+            out.push(plain(Label::FactProduct, title.product.clone()));
+        }
+        out.push(plain(Label::FactVersion, version_text(table, (title.id, &title.product), title.version)));
         let bytes = Some(title.size).filter(|bytes| *bytes > 0);
-        let size = plain(Label::FactSize, bytes.map_or_else(|| language::UNKNOWN.to_string(), size));
-        return product.into_iter().chain([version, size]).collect();
+        out.push(plain(Label::FactSize, bytes.map_or_else(|| language::UNKNOWN.to_string(), size)));
+        return out;
     }
     let publisher = card.meta.as_ref().map(|meta| meta.publisher.clone()).filter(|name| !name.is_empty());
     publisher.map(|name| plain(Label::FactPublisher, name)).into_iter().collect()
@@ -290,12 +292,16 @@ impl Shelf {
         } else {
             None
         };
-        let room = self.room_of(frame, storage).map_or_else(Vec::new, |space| {
-            let undo = self.undo.filter(|_| storage == Storage::Sd && undo::limit(&frame.settings) > 0);
-            let facts = [plain(Label::FactFree, size(space.free)), plain(Label::FactTotal, size(space.total))];
-            facts.into_iter().chain(undo.map(|bytes| plain(Label::FactUndo, size(bytes)))).collect()
-        });
-        room.into_iter().chain(count).collect()
+        let mut out = Vec::new();
+        if let Some(space) = self.room_of(frame, storage) {
+            out.push(plain(Label::FactFree, size(space.free)));
+            out.push(plain(Label::FactTotal, size(space.total)));
+            if let Some(bytes) = self.undo.filter(|_| storage == Storage::Sd && undo::limit(&frame.settings) > 0) {
+                out.push(plain(Label::FactUndo, size(bytes)));
+            }
+        }
+        out.extend(count);
+        out
     }
 
     /// Keeps the storage cursor fitted as storages come or go.

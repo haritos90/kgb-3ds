@@ -33,11 +33,12 @@ pub fn top(meter: &Meter, status: &Status) -> Monitor {
     });
     // Both lines share the scale of the busier one.
     let peak = meter.traffic.iter().map(|sample| sample.receive.max(sample.send)).max().unwrap_or(0).max(1024);
-    let traffic = |label: &str, now: u64, tone: Tone, pick: fn(&Traffic) -> u64| Trace {
-        label: label.into(),
-        value: rate(now),
-        tone,
-        points: meter.traffic.iter().map(|sample| percent(pick(sample), peak)).collect(),
+    let traffic = |label: &str, now: u64, tone: Tone, pick: fn(&Traffic) -> u64| {
+        let mut points = Vec::with_capacity(meter.traffic.len());
+        for sample in &meter.traffic {
+            points.push(percent(pick(sample), peak));
+        }
+        Trace { label: label.into(), value: rate(now), tone, points }
     };
     let graphs = vec![
         Graph { title: language::string(Label::MonitorCpu), traces: cores.collect() },

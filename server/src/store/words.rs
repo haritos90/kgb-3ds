@@ -53,7 +53,13 @@ fn is_blank(letter: char) -> bool {
 
 /// `name` for comparing by sight: its ink alone, case folded.
 pub fn drawn(name: &str) -> String {
-    name.chars().filter(|letter| !is_blank(*letter)).flat_map(char::to_lowercase).collect()
+    let mut out = String::with_capacity(name.len());
+    for letter in name.chars() {
+        if !is_blank(letter) {
+            out.extend(letter.to_lowercase());
+        }
+    }
+    out
 }
 
 /// Whether a line ends at `letter`.

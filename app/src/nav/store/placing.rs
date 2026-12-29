@@ -434,13 +434,15 @@ impl Source {
             let mut own = offer.sure(wanted)?;
             if claims.allows(&mut own, wanted, &mut room) { Ok(own) } else { Err(Left::TakesOthers) }
         };
-        apps.into_iter()
-            .take_while(|_| !self.is_closed.load(Ordering::Acquire))
-            .map(|wanted| {
-                let found = ready(&wanted);
-                (wanted, found)
-            })
-            .collect()
+        let mut out = Vec::new();
+        for wanted in apps {
+            if self.is_closed.load(Ordering::Acquire) {
+                break;
+            }
+            let found = ready(&wanted);
+            out.push((wanted, found));
+        }
+        out
     }
 
     /// What removing `origin`'s `app` takes and leaves.
@@ -460,23 +462,26 @@ impl Source {
             if is_known {
                 continue;
             }
-            let own = || noted.all().filter(|other| other.is_of(&run.origin, &run.app));
-            let mut paths = own().flat_map(|own| own.placed.files()).map(|file| &file.path);
+            let own: Vec<&Installed> = noted.all().filter(|other| other.is_of(&run.origin, &run.app)).collect();
+            let has_file = own.iter().any(|own| own.placed.files().any(|file| self.fs.stat(&file.path).is_ok()));
             // One file tells; without any, folders or titles may.
-            if !paths.any(|path| self.fs.stat(path).is_ok())
+            if !has_file
                 && Removal::noted(self.fs.as_ref(), self.plat.as_ref(), &noted, &run.origin, &run.app)
                     .is_ok_and(|removal| removal.is_gone())
             {
                 continue;
             }
-            let is_there = |placed: &Placed, path: &str| placed.is_new(path) && placed.owns(self.fs.as_ref(), path);
-            let files = own().flat_map(|own| own.placed.files().map(move |file| (&own.placed, &file.path)));
-            let partial = if own().all(|own| own.is_unfinished) {
-                files.filter(|(placed, path)| is_there(placed, path)).map(|(_, path)| path.clone()).collect()
-            } else {
-                Vec::new()
-            };
-            let last = own().find(|own| !own.is_unfinished).unwrap_or(run);
+            let mut partial = Vec::new();
+            if own.iter().all(|own| own.is_unfinished) {
+                for entry in &own {
+                    for file in entry.placed.files() {
+                        if entry.placed.is_new(&file.path) && entry.placed.owns(self.fs.as_ref(), &file.path) {
+                            partial.push(file.path.clone());
+                        }
+                    }
+                }
+            }
+            let last = own.iter().copied().find(|own| !own.is_unfinished).unwrap_or(run);
             let (origin, app, version) = (run.origin.clone(), run.app.clone(), last.version.clone());
             traces.push(Trace { origin, app, version, partial });
         }

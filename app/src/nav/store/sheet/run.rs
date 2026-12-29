@@ -35,9 +35,11 @@ pub struct Run {
 /// The hosts that `chosen` download from, each once.
 fn hosts<'a>(chosen: &[&'a Offered]) -> Vec<&'a str> {
     let mut hosts: Vec<&str> = Vec::new();
-    for host in chosen.iter().flat_map(|offered| &offered.hosts) {
-        if !hosts.contains(&host.as_str()) {
-            hosts.push(host);
+    for offered in chosen {
+        for host in &offered.hosts {
+            if !hosts.contains(&host.as_str()) {
+                hosts.push(host);
+            }
         }
     }
     hosts
@@ -46,36 +48,49 @@ fn hosts<'a>(chosen: &[&'a Offered]) -> Vec<&'a str> {
 /// What the `chosen` scripts do, or why they cannot.
 #[optimize(size)]
 fn script_groups(chosen: &[&Offered], is_added: bool) -> Vec<FactGroup> {
-    let refused = chosen.iter().filter_map(|offered| offered.script.plan.as_ref().err()).map(super::refusal);
-    let refused: Vec<FactGroup> = refused.collect();
+    let refused: Vec<FactGroup> =
+        chosen.iter().filter_map(|offered| offered.script.plan.as_ref().err()).map(super::refusal).collect();
     if !refused.is_empty() || chosen.is_empty() {
         return refused;
     }
-    let hosts = deeds::listed(Label::FactHosts, hosts(chosen).into_iter().map(Into::into));
-    // During a signed store's run its own question names them.
-    let shared = chosen.iter().filter_map(|offered| offered.shares_with.as_ref()).filter(|_| is_added);
-    let shared = shared.map(|Shared { app, path }| {
-        let other = if path.is_empty() { app.clone() } else { format!("{app} · {path}") };
-        fact(Label::GroupApp, other)
-    });
-    let others = shared.chain(hosts).map(|fact| (fact, Tone::Plain));
     let mut changes = deeds::all_changes(chosen);
     changes.retain(|change| !change.deed.is_unplaced());
-    vec![toned_group(Label::GroupPlan, deeds::facts(&changes).into_iter().chain(others).collect())]
+    let mut facts = deeds::facts(&changes);
+    // During a signed store's run its own question names them.
+    if is_added {
+        for offered in chosen {
+            if let Some(Shared { app, path }) = &offered.shares_with {
+                let other = if path.is_empty() { app.clone() } else { format!("{app} · {path}") };
+                facts.push((fact(Label::GroupApp, other), Tone::Plain));
+            }
+        }
+    }
+    let host_names = hosts(chosen).into_iter().map(str::to_string).collect();
+    for pair in deeds::listed(Label::FactHosts, host_names) {
+        facts.push((pair, Tone::Plain));
+    }
+    vec![toned_group(Label::GroupPlan, facts)]
 }
 
 /// Each chosen script's name and download size.
 #[optimize(size)]
 fn downloads(chosen: &[&Offered]) -> Vec<Pair> {
     if let [only] = chosen {
-        let size = only.script.size.as_deref().map(|size| fact(Label::FactSize, size));
-        return [fact(Label::FactDownload, only.script.name.as_str())].into_iter().chain(size).collect();
+        let mut pairs = vec![fact(Label::FactDownload, only.script.name.as_str())];
+        if let Some(size) = only.script.size.as_deref() {
+            pairs.push(fact(Label::FactSize, size));
+        }
+        return pairs;
     }
-    let named = |offered: &&Offered| match &offered.script.size {
-        Some(size) => format!("{} · {size}", offered.script.name),
-        None => offered.script.name.clone(),
-    };
-    deeds::listed(Label::FactDownload, chosen.iter().map(named))
+    let mut names = Vec::with_capacity(chosen.len());
+    for offered in chosen {
+        let text = match &offered.script.size {
+            Some(size) => format!("{} · {size}", offered.script.name),
+            None => offered.script.name.clone(),
+        };
+        names.push(text);
+    }
+    deeds::listed(Label::FactDownload, names)
 }
 
 impl Run {
@@ -214,17 +229,23 @@ impl Run {
             return (Vec::new(), None);
         }
         let line = |label, name: &str, tone| Line::alone(language::fill(label, &[name]), tone);
-        let copied = (!twin.is_empty()).then(|| line(Label::PlanTwin, twin, Tone::Warn));
+        let mut lines = Vec::new();
+        if !twin.is_empty() {
+            lines.push(line(Label::PlanTwin, twin, Tone::Warn));
+        }
         let mut shared: Vec<&str> = Vec::new();
-        for Shared { app, .. } in chosen.iter().filter_map(|offered| offered.shares_with.as_ref()) {
-            if app != twin && !shared.contains(&app.as_str()) {
+        for offered in chosen {
+            if let Some(Shared { app, .. }) = &offered.shares_with
+                && app != twin
+                && !shared.contains(&app.as_str())
+            {
                 shared.push(app);
+                lines.push(line(Label::ValueSharesWith, app, Tone::Warn));
             }
         }
-        let shared = shared.into_iter().map(|app| line(Label::ValueSharesWith, app, Tone::Warn));
         let is_first = !matches!(standing, Standing::Installed | Standing::Ahead | Standing::Update);
         let from = is_first.then(|| line(Label::PlanUpdatesFrom, store, Tone::Plain));
-        (copied.into_iter().chain(shared).collect(), from)
+        (lines, from)
     }
 
     /// Under the rows: warnings, the extra question, what is done.
@@ -235,14 +256,22 @@ impl Run {
             (Vec::new(), failed(fault))
         } else {
             let hosts = hosts(chosen);
-            let from = || screens::naming(Label::PlanHosts, &hosts, hosts.len(), language::locale());
-            let from = (!hosts.is_empty()).then(|| Line::alone(from(), Tone::Muted));
-            let done = deeds::lines(&deeds::all_changes(chosen)).into_iter().chain(from);
-            done.partition(|line| line.is_bound || matches!(line.tone, Tone::Bad | Tone::Warn))
+            let mut items = deeds::lines(&deeds::all_changes(chosen));
+            if !hosts.is_empty() {
+                let text = screens::naming(Label::PlanHosts, &hosts, hosts.len(), language::locale());
+                items.push(Line::alone(text, Tone::Muted));
+            }
+            items.into_iter().partition(|line| line.is_bound || matches!(line.tone, Tone::Bad | Tone::Warn))
         };
-        let (others, from) = self.origins(chosen);
-        let all = others.into_iter().chain(warnings).chain(self.extra.clone());
-        let mut all: Vec<Line> = all.chain(from).chain(done).collect();
+        let (mut all, from) = self.origins(chosen);
+        all.extend(warnings);
+        if let Some(extra) = self.extra.clone() {
+            all.push(extra);
+        }
+        if let Some(from) = from {
+            all.push(from);
+        }
+        all.extend(done);
         let fitted = |all: &[Line]| screens::pick_lines(self.rows.len(), all.to_vec(), language::current());
         if fault.is_some() && fitted(&all) != all {
             // The page above gives the advice too.
@@ -297,20 +326,39 @@ impl Run {
             return vec![of_store(&self.wanted.store, about.into()), facts_before(&question)];
         }
         let Wanted { app, latest: version, installed, is_recorded, store, twin, .. } = &self.wanted;
-        let twin = (!twin.is_empty()).then(|| fact(Label::FactTwin, twin.as_str()));
-        let here = installed_fact(installed, *is_recorded);
         let chosen = self.chosen();
-        let unstable = |build: &str| fact(Label::FactBuild, language::fill(Label::ValueUnstable, &[build]));
-        let build = chosen.iter().find_map(|offered| offered.script.build.as_deref()).map(unstable);
-        let about = [known(Label::GroupApp, app), known(Label::ReleaseLatest, version)];
-        let about = about.into_iter().chain(here).chain(twin).chain(downloads(&chosen)).chain(build).collect();
-        let before = if let Reading::Read(offer) = &self.offer { offer.before.as_deref() } else { None };
-        let paragraphs = before.into_iter().flat_map(str::lines).filter(|line| !line.trim().is_empty());
-        let note = deeds::listed(Label::FactNote, paragraphs.map(Into::into));
-        let done = script_groups(&chosen, !store.is_empty());
+        let mut about = vec![known(Label::GroupApp, app), known(Label::ReleaseLatest, version)];
+        if let Some(here) = installed_fact(installed, *is_recorded) {
+            about.push(here);
+        }
+        if !twin.is_empty() {
+            about.push(fact(Label::FactTwin, twin.as_str()));
+        }
+        about.extend(downloads(&chosen));
+        if let Some(build) = chosen.iter().find_map(|offered| offered.script.build.as_deref()) {
+            about.push(fact(Label::FactBuild, language::fill(Label::ValueUnstable, &[build])));
+        }
+        let mut paragraphs = Vec::new();
+        if let Reading::Read(offer) = &self.offer
+            && let Some(before) = offer.before.as_deref()
+        {
+            for line in before.lines() {
+                if !line.trim().is_empty() {
+                    paragraphs.push(line.to_string());
+                }
+            }
+        }
+        let note = deeds::listed(Label::FactNote, paragraphs);
+        let mut groups = vec![of_store(store, about)];
+        if let Some(unplaced) = deeds::unplaced_group(&chosen, app) {
+            groups.push(unplaced);
+        }
+        groups.extend(script_groups(&chosen, !store.is_empty()));
         // The pad may rest on a script nobody can choose.
-        let refused = self.rows.refused().and_then(|at| self.scripts()[at].script.plan.as_ref().err());
-        let done = deeds::unplaced_group(&chosen, app).into_iter().chain(done).chain(refused.map(super::refusal));
-        [of_store(store, about)].into_iter().chain(done).chain([group(Label::GroupBefore, note)]).collect()
+        if let Some(refused) = self.rows.refused().and_then(|at| self.scripts()[at].script.plan.as_ref().err()) {
+            groups.push(super::refusal(refused));
+        }
+        groups.push(group(Label::GroupBefore, note));
+        groups
     }
 }

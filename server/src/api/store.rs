@@ -167,21 +167,30 @@ pub(crate) fn games(runtime: &Runtime, request: &Request, _: &mut Connection, _:
     Ok(Reply::read_rows(frame, rows.read(card, first, count)?, |shown, obj| row(&shown, obj)))
 }
 
+/// Records the first title ID and file path.
+fn take_proof<'a>(proof: &'a Proof, title: &mut Option<String>, file: &mut Option<&'a str>) {
+    match proof {
+        Proof::Title(id) if title.is_none() => *title = Some(title_id::hex(*id).to_string()),
+        Proof::Scanned(path) | Proof::Path(path) if file.is_none() => *file = Some(path.as_str()),
+        Proof::Running | Proof::Title(_) | Proof::Scanned(_) | Proof::Path(_) => {}
+    }
+}
+
 /// An app of the homebrew table, and what is here.
 #[optimize(size)]
 fn app(app: &App, obj: Object) -> Object {
     let App { release, standing, found, .. } = *app;
     // The copy that tells comes before any other.
     let place = found.and_then(Installed::place);
-    let proofs = || place.into_iter().chain(found.iter().flat_map(|found| &found.proofs));
-    let title = proofs().find_map(|proof| match proof {
-        Proof::Title(id) => Some(title_id::hex(*id).to_string()),
-        Proof::Running | Proof::Scanned(_) | Proof::Path(_) => None,
-    });
-    let file = proofs().find_map(|proof| match proof {
-        Proof::Scanned(path) | Proof::Path(path) => Some(path.as_str()),
-        Proof::Running | Proof::Title(_) => None,
-    });
+    let (mut title, mut file) = (None, None);
+    if let Some(proof) = place {
+        take_proof(proof, &mut title, &mut file);
+    }
+    if let Some(found) = found {
+        for proof in &found.proofs {
+            take_proof(proof, &mut title, &mut file);
+        }
+    }
     let told_by = place.map(|proof| if proof.title().is_some() { "title" } else { "file" });
     obj.string("key", &release.app)
         .string("name", &release.name)
@@ -216,7 +225,10 @@ pub(crate) fn homebrew(runtime: &Runtime, request: &Request, _: &mut Connection,
     let categories = narrowed.categories.iter();
     let categories = categories.map(|(name, count)| Object::new().string("name", name).number("apps", *count as u64));
     let frame = head.objects("categories", categories).number("first", first as u64).array_field("apps");
-    let places = narrowed.shown.into_iter().skip(first).take(count);
+    let mut places = narrowed.shown;
+    let start = first.min(places.len());
+    places.drain(..start);
+    places.truncate(count);
     Ok(Reply::rows(frame, places, move |place, obj| match apps.app(place) {
         Some(shown) => app(&shown, obj),
         None => obj,

@@ -224,14 +224,19 @@ impl Request {
     /// Every decoded value of `key` in the query string.
     pub fn queries(&self, key: &str) -> Vec<Cow<'_, str>> {
         let query = self.head[self.target.clone()].split_once('?').map_or("", |(_, query)| query);
-        query
-            .split('&')
-            .filter(|pair| !pair.is_empty())
-            .filter_map(|pair| {
-                let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-                if unescaped(name, true)? == key { unescaped(value, true) } else { None }
-            })
-            .collect()
+        let mut out = Vec::new();
+        for pair in query.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            if unescaped(name, true).as_deref() == Some(key)
+                && let Some(decoded) = unescaped(value, true)
+            {
+                out.push(decoded);
+            }
+        }
+        out
     }
 
     /// Whether the query sets `key` to `1`.

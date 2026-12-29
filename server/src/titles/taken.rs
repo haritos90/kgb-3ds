@@ -1,7 +1,6 @@
 //! What deleting a `.3dsx` takes along, and what stays.
 
 use std::io;
-use std::iter::once;
 
 use super::homebrew::{self, HomebrewFile};
 use crate::card::metadata;
@@ -115,28 +114,40 @@ impl Taken {
                 None => {}
             }
         }
-        let programs = taken.listed.iter().filter(|file| homebrew::is_program(&file.path));
-        let beside: Vec<roms::Removal> = programs
-            .flat_map(|program| homebrew::side_files(fs, &program.path))
-            .filter(|file| !taken.names(&file.path))
-            .collect();
+        let mut beside: Vec<roms::Removal> = Vec::new();
+        for program in &taken.listed {
+            if homebrew::is_program(&program.path) {
+                for file in homebrew::side_files(fs, &program.path) {
+                    if !taken.names(&file.path) {
+                        beside.push(file);
+                    }
+                }
+            }
+        }
         taken.beside = going(&beside.iter().map(|file| file.path.as_str()).collect::<Vec<_>>())?;
         Ok(taken)
     }
 
     /// Whether the table's part of it holds `path`.
     fn names(&self, path: &str) -> bool {
-        let goes = self.listed.iter().map(|file| &file.path);
-        goes.chain(&self.left).any(|file| paths::is_same(file, path))
+        self.listed.iter().any(|file| paths::is_same(&file.path, path))
+            || self.left.iter().any(|file| paths::is_same(file, path))
     }
 
     /// Own folders of the listed programs, `path`'s first.
     pub fn folders<'a>(&'a self, path: &'a str) -> Vec<&'a str> {
-        let others = self.listed.iter().map(|file| file.path.as_str()).filter(|path| homebrew::is_program(path));
         let mut folders: Vec<&str> = Vec::new();
-        for folder in once(path).chain(others).filter_map(homebrew::folder_of) {
-            if !folders.iter().any(|known| paths::is_same(known, folder)) {
+        let mut push = |candidate: &'a str| {
+            if let Some(folder) = homebrew::folder_of(candidate)
+                && !folders.iter().any(|known| paths::is_same(known, folder))
+            {
                 folders.push(folder);
+            }
+        };
+        push(path);
+        for file in &self.listed {
+            if homebrew::is_program(&file.path) {
+                push(&file.path);
             }
         }
         folders

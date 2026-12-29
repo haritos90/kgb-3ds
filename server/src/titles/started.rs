@@ -116,23 +116,34 @@ fn fits(path: &str) -> bool {
 
 /// The file's text: a line a row, a checksum last.
 fn encode(plays: &Plays) -> String {
-    let jumps = plays.jumps.iter().filter(|jump| fits(&jump.path)).map(|jump| {
+    let mut body = format!("{MAGIC}{FIELD}{FORMAT}\n");
+    let mut count = 0usize;
+    for jump in &plays.jumps {
+        if !fits(&jump.path) {
+            continue;
+        }
         let (core, at) = (format!("{:016X}", jump.core), jump.at.to_string());
         let launches = jump.launches.map(|launches| launches.to_string());
-        let fields = [JUMP, &core, &at].into_iter().chain(launches.as_deref()).chain([jump.path.as_str()]);
-        fields.collect::<Vec<&str>>().join("\t")
-    });
-    let records = plays.records.iter().filter(|record| fits(&record.path)).map(|record| {
+        let mut fields = vec![JUMP, &core, &at];
+        if let Some(launches) = launches.as_deref() {
+            fields.push(launches);
+        }
+        fields.push(jump.path.as_str());
+        body.push_str(&fields.join("\t"));
+        body.push('\n');
+        count += 1;
+    }
+    for record in &plays.records {
+        if !fits(&record.path) {
+            continue;
+        }
         let numbers = [record.launches, record.last, record.minutes].map(|number| number.to_string());
-        [GAME, &numbers[0], &numbers[1], &numbers[2], &record.path].join("\t")
-    });
-    let rows: Vec<String> = jumps.chain(records).collect();
-    let body: String = std::iter::once(format!("{MAGIC}{FIELD}{FORMAT}"))
-        .chain(rows.iter().cloned())
-        .map(|line| line + "\n")
-        .collect();
+        body.push_str(&[GAME, &numbers[0], &numbers[1], &numbers[2], &record.path].join("\t"));
+        body.push('\n');
+        count += 1;
+    }
     let sum = crc32fast::hash(body.as_bytes());
-    format!("{body}{END}{FIELD}{}{FIELD}{sum:08x}\n", rows.len())
+    format!("{body}{END}{FIELD}{count}{FIELD}{sum:08x}\n")
 }
 
 /// One row into `plays`; an unknown one is skipped.
@@ -202,7 +213,9 @@ fn load(fs: &dyn Fs) -> Result<Plays, Unread> {
     }
     let mut unread = None;
     // The new rows, whole before renamed; then the old.
-    for path in card::part_paths(PLAYS_FILE).into_iter().chain([Wrap::Aside.around(PLAYS_FILE)]) {
+    let mut fallbacks = card::part_paths(PLAYS_FILE).to_vec();
+    fallbacks.push(Wrap::Aside.around(PLAYS_FILE));
+    for path in fallbacks {
         match read(fs, &path) {
             Ok(Some(plays)) => return Ok(plays),
             Ok(None) => {}

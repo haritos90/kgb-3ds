@@ -207,8 +207,9 @@ impl State {
 
     /// The installed parts, each with its size.
     fn part_facts(family: &Family) -> Vec<Pair> {
-        let part = |slot: Slot| {
-            let title = family.part(slot)?;
+        let mut out = Vec::new();
+        for slot in Slot::ALL {
+            let Some(title) = family.part(slot) else { continue };
             let size = language::size(title.size);
             let (label, value) = match slot {
                 Slot::Game => (Label::FilesPartBase, size),
@@ -223,9 +224,9 @@ impl State {
                     (Label::FilesPartDlc, value)
                 }
             };
-            Some(fact(label, value))
-        };
-        Slot::ALL.into_iter().filter_map(part).collect()
+            out.push(fact(label, value));
+        }
+        out
     }
 
     /// Size, storage, install day, parts, contents, tickets and mods.
@@ -239,19 +240,20 @@ impl State {
         let installed = if is_reading { PENDING.to_string() } else { moment(frame, family.installed) };
         let tickets = self.ticket_count().map_or_else(|| PENDING.to_string(), |count| language::count(count as u64));
         let contents = |value: fn(Contents) -> String| read_value(read, |read| read.contents, value);
-        let own = [
+        let mut facts = vec![
             fact(Label::FactSize, panel::family_size(family)),
             fact(Label::FactStorage, storage),
             fact(Label::FactInstalled, installed),
         ];
-        let held = [
+        facts.extend(Self::part_facts(family));
+        facts.extend([
             fact(Label::FactContents, contents(|found| language::count(found.count as u64))),
             fact(Label::FactManual, contents(|found| size_or_none(found.manual))),
             fact(Label::FactDownloadPlay, contents(|found| size_or_none(found.download_play))),
             fact(Label::FactTickets, tickets),
-        ];
-        let mods = self.mods.of(family.id).map(|mods| fact(Label::FactMods, language::size(mods.bytes)));
-        own.into_iter().chain(Self::part_facts(family)).chain(held).chain(mods).collect()
+        ]);
+        facts.extend(self.mods.of(family.id).map(|mods| fact(Label::FactMods, language::size(mods.bytes))));
+        facts
     }
 
     /// Save data, extra data and play.
@@ -262,13 +264,13 @@ impl State {
                 .bytes
                 .map_or_else(|| id.clone(), |bytes| language::fill(Label::FilesSummary, &[&id, &language::size(bytes)]))
         };
-        let kept = [
+        let mut kept = vec![
             fact(Label::FactSaveData, self.saves.value(family.base.as_ref(), language::size)),
             fact(Label::FactExtraData, read_value(read, |read| read.extdata, extdata)),
         ];
         let game = family.base.as_ref().map(|game| game.id);
-        let played = self.played.page_facts(game, family.class, frame.settings.date);
-        kept.into_iter().chain(played).collect()
+        kept.extend(self.played.page_facts(game, family.class, frame.settings.date));
+        kept
     }
 
     /// The games table's facts; none for titles it lacks.
@@ -277,12 +279,13 @@ impl State {
         let newest = |version: Option<u16>| {
             version.map_or_else(|| NONE.to_string(), |value| Version::of_title(value).to_string())
         };
-        let released = panel::release(family, frame.settings.date);
-        let versions = [
+        let mut out = vec![panel::release(family, frame.settings.date)];
+        out.extend(facts::store(row.store));
+        out.extend([
             fact(Label::FactLatestUpdate, newest(family.known.update)),
             fact(Label::FactLatestDlc, newest(family.known.dlc)),
-        ];
-        [released].into_iter().chain(facts::store(row.store)).chain(versions).collect()
+        ]);
+        out
     }
 
     /// KGB's record, the newest release, then the app's other form.
@@ -293,11 +296,14 @@ impl State {
         let latest = found.and_then(release::latest).unwrap_or_else(missing);
         let day = found.and_then(|found| time::parse_day(&found.released));
         let released = day.map_or_else(|| NONE.to_string(), |seconds| language::date(seconds, frame.settings.date));
-        let also = news.other.map(|form| fact(Label::FactAlso, release::other(form)));
-        let facts = [fact(Label::ReleaseLatest, latest), fact(Label::ReleaseReleased, released)];
-        let record = self.current_row().and_then(|row| self.recorded(row).version);
-        let noted = record.map(|record| fact(Label::ReleaseRecorded, release::in_full(record)));
-        noted.into_iter().chain(facts).chain(also).chain(release::about(found)).collect()
+        let mut out = Vec::new();
+        if let Some(record) = self.current_row().and_then(|row| self.recorded(row).version) {
+            out.push(fact(Label::ReleaseRecorded, release::in_full(record)));
+        }
+        out.extend([fact(Label::ReleaseLatest, latest), fact(Label::ReleaseReleased, released)]);
+        out.extend(news.other.map(|form| fact(Label::FactAlso, release::other(form))));
+        out.extend(release::about(found));
+        out
     }
 
     /// A game's, system app's or homebrew app's groups.
@@ -322,11 +328,15 @@ impl State {
             Target::Ds | Target::Gba | Target::RetroOther => None,
         });
         let starts = family.starts().and_then(panel::starts_fact);
-        let title = facts::names(details).into_iter().chain(ids).chain(system).chain(starts).chain(settings);
+        let mut title = facts::names(details);
+        title.extend(ids);
+        title.extend(system);
+        title.extend(starts);
+        title.extend(settings);
         let game = family.base.as_ref().map(|game| game.id);
         let homebrew = if family.class == Class::Homebrew { self.homebrew_facts(frame, news) } else { Vec::new() };
         vec![
-            group(Label::GroupTitle, title.collect()),
+            group(Label::GroupTitle, title),
             flagged(
                 group(Label::GroupPackage, self.package_facts(frame, family, read)),
                 &[(Label::FactInstalled, family.installed)],
@@ -345,10 +355,11 @@ impl State {
             fact(Label::FactModified, moment(frame, file.written)),
         ];
         let details = found(read);
-        let title_type = fact(Label::FactType, language::string(Label::TitleTypeHomebrew));
-        let title = facts::names(details).into_iter().chain([title_type]).chain(facts::settings(details, None));
+        let mut title = facts::names(details);
+        title.push(fact(Label::FactType, language::string(Label::TitleTypeHomebrew)));
+        title.extend(facts::settings(details, None));
         vec![
-            group(Label::GroupTitle, title.collect()),
+            group(Label::GroupTitle, title),
             flagged(group(Label::GroupPackage, package), &[(Label::FactModified, file.written)]),
             group(Label::GroupHomebrew, self.homebrew_facts(frame, news)),
         ]
@@ -356,8 +367,9 @@ impl State {
 
     /// A FIRM's own groups, then Universal-DB's.
     fn firm_groups(&self, frame: &Frame, firm: &Firm, news: &News) -> Vec<FactGroup> {
-        let homebrew = group(Label::GroupHomebrew, self.homebrew_facts(frame, news));
-        firm::groups(frame, firm, patching::running(self)).into_iter().chain([homebrew]).collect()
+        let mut groups = firm::groups(frame, firm, patching::running(self));
+        groups.push(group(Label::GroupHomebrew, self.homebrew_facts(frame, news)));
+        groups
     }
 
     /// Builds the page's rows again once what they show changed.
@@ -389,8 +401,11 @@ impl State {
             Row::File { file, news } => self.file_groups(frame, file, news, read),
             Row::Firm { firm, news } => self.firm_groups(frame, firm, news),
             Row::Rom { rom } => {
-                let started = retroarch::starts(rom).then(|| self.played.started(&rom.path, frame.settings.date));
-                rom::rom_groups(frame, rom).into_iter().chain(started).collect()
+                let mut groups = rom::rom_groups(frame, rom);
+                if retroarch::starts(rom) {
+                    groups.push(self.played.started(&rom.path, frame.settings.date));
+                }
+                groups
             }
             Row::Section { .. } => Vec::new(),
         };

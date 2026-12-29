@@ -246,9 +246,15 @@ impl State {
     pub fn list(&self) -> JobList {
         let heights = self.heights();
         let (range, shift) = jobs_in_view(&heights, self.offset);
+        let mut lines = Vec::new();
+        for at in range {
+            if let Some(line) = self.line(at) {
+                lines.push(line);
+            }
+        }
         JobList {
             empty: language::string(Label::EmptyNoActivity),
-            lines: range.filter_map(|at| self.line(at)).collect(),
+            lines,
             shift,
             offset: self.offset,
             height: heights.iter().sum(),

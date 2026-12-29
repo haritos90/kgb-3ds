@@ -10,14 +10,29 @@ const PART_MIN: usize = 4;
 
 /// The letters and digits of `name`, whatever their case.
 fn plain(name: &str) -> String {
-    name.chars().filter(|letter| letter.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    let mut out = String::with_capacity(name.len());
+    for letter in name.chars() {
+        if letter.is_alphanumeric() {
+            out.extend(letter.to_lowercase());
+        }
+    }
+    out
 }
 
 /// The words' first letters in `name`; numbers stay whole.
 fn initials(name: &str) -> String {
-    let words = name.split(|letter: char| !letter.is_alphanumeric()).filter(|word| !word.is_empty());
-    let kept = |word: &str| if word.bytes().all(|byte| byte.is_ascii_digit()) { word.len() } else { 1 };
-    plain(&words.flat_map(|word| word.chars().take(kept(word))).collect::<String>())
+    let mut out = String::new();
+    for word in name.split(|letter: char| !letter.is_alphanumeric()) {
+        if word.is_empty() {
+            continue;
+        }
+        if word.bytes().all(|byte| byte.is_ascii_digit()) {
+            out.push_str(word);
+        } else if let Some(first) = word.chars().next() {
+            out.extend(first.to_lowercase());
+        }
+    }
+    out
 }
 
 /// `name` without a version at its end.
@@ -62,9 +77,17 @@ fn is_strange(release: &Release, name: &str) -> bool {
 
 /// The only one of `apps` that `is_it` finds in `name`.
 fn told(releases: &[Release], apps: &[usize], name: &str, is_it: fn(&str, &str) -> bool) -> Option<usize> {
-    let names = |at: usize| releases[at].called.iter().chain([&releases[at].name]);
-    let mut found = apps.iter().copied().filter(|at| names(*at).any(|own| is_it(own, name)));
-    found.next().filter(|_| found.next().is_none())
+    let mut found = None;
+    for &at in apps {
+        let release = &releases[at];
+        if is_it(&release.name, name) || release.called.iter().any(|own| is_it(own, name)) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(at);
+        }
+    }
+    found
 }
 
 /// Whether the newest `release` is older than `installed`.

@@ -391,13 +391,6 @@ impl Keyboard {
         self.line.as_ref().filter(|_| self.held.is_none())
     }
 
-    /// The strip's keys, its line's cross, then its words.
-    fn strip_spots(&self) -> impl Iterator<Item = Spot> + use<> {
-        let keys = (0..self.strip_keys().len()).map(Spot::Strip);
-        let clear = self.strip_line().map(|_| Spot::Clear);
-        keys.chain(clear).chain((0..self.strip_words().len()).map(Spot::Word))
-    }
-
     /// What `spot` stands for; none past the end.
     pub fn def(&self, spot: Spot) -> Option<KeyDef> {
         match spot {
@@ -407,10 +400,24 @@ impl Keyboard {
     }
 
     /// Every spot, strip first, in the order taps number them.
-    pub fn spots(&self) -> impl Iterator<Item = Spot> + use<> {
-        let rows = self.rows().into_iter().enumerate();
-        let keys = rows.flat_map(|(row, keys)| (0..keys.keys.len()).map(move |index| Spot::Key { row, index }));
-        self.strip_spots().chain(keys)
+    #[optimize(size)]
+    pub fn spots(&self) -> std::vec::IntoIter<Spot> {
+        let mut out = Vec::new();
+        for at in 0..self.strip_keys().len() {
+            out.push(Spot::Strip(at));
+        }
+        if self.strip_line().is_some() {
+            out.push(Spot::Clear);
+        }
+        for at in 0..self.strip_words().len() {
+            out.push(Spot::Word(at));
+        }
+        for (row, keys) in self.rows().into_iter().enumerate() {
+            for index in 0..keys.keys.len() {
+                out.push(Spot::Key { row, index });
+            }
+        }
+        out.into_iter()
     }
 
     /// Off, once, locked, then off again; offers go.

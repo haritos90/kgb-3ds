@@ -59,7 +59,11 @@ fn names(of: &Listed, tone: Tone) -> Vec<Line> {
 
 /// Each path that goes, in red, then how many more.
 fn going(label: Label, of: &Listed) -> FactGroup {
-    let paths = listed(label, of.first.iter().cloned().chain(more(of.count, of.first.len())));
+    let mut items = of.first.clone();
+    if let Some(rest) = more(of.count, of.first.len()) {
+        items.push(rest);
+    }
+    let paths = listed(label, items);
     toned_group(Label::GroupGoes, paths.into_iter().map(|path| (path, Tone::Bad)).collect())
 }
 
@@ -76,16 +80,17 @@ fn replacing(of: &Replaced) -> Wording {
     let replaces = Line::alone(language::fill(Label::PlanReplaces, &[&name]), Tone::Bad);
     let versions = Line::alone(change.clone(), if of.is_older() { Tone::Warn } else { Tone::Plain });
     let forever = Line::alone(language::counted(Label::PromptModsForever, 1), Tone::Bad);
-    let holder = of.holder.iter().map(|holder| fact(Label::GroupApp, holder.app.as_str()));
-    let gone = [(fact(Label::FactLoses, name), Tone::Bad), (Pair::new(String::new(), change), Tone::Bad)];
-    let facts = gone.into_iter().chain(holder.map(|holder| (holder, Tone::Plain)));
+    let mut facts = vec![(fact(Label::FactLoses, name), Tone::Bad), (Pair::new(String::new(), change), Tone::Bad)];
+    if let Some(holder) = &of.holder {
+        facts.push((fact(Label::GroupApp, holder.app.as_str()), Tone::Plain));
+    }
     Wording {
         title: Label::PromptStoreAsks,
         lines: vec![replaces, versions, forever, ends()],
         no: Label::ButtonCancel,
         yes: Label::ButtonContinue,
         is_dangerous: true,
-        facts: toned_group(Label::GroupPlan, facts.collect()),
+        facts: toned_group(Label::GroupPlan, facts),
     }
 }
 
@@ -94,14 +99,18 @@ fn joining(of: &Changed) -> Wording {
     let id = title_id::hex(of.game).to_string();
     let name = of.name.as_ref().unwrap_or(&id);
     let changes = Line::alone(language::fill(Label::PlanChangesGame, &[name]), Tone::Warn);
-    let named = of.name.iter().map(|name| fact(Label::GroupGame, name.as_str()));
+    let mut facts = Vec::new();
+    if let Some(named) = &of.name {
+        facts.push(fact(Label::GroupGame, named.as_str()));
+    }
+    facts.push(fact(Label::FactTitleId, id.as_str()));
     Wording {
         title: Label::PromptStoreAsks,
         lines: vec![changes, ends()],
         no: Label::ButtonCancel,
         yes: Label::ButtonContinue,
         is_dangerous: true,
-        facts: group(Label::GroupPlan, named.chain([fact(Label::FactTitleId, id.as_str())]).collect()),
+        facts: group(Label::GroupPlan, facts),
     }
 }
 
@@ -119,46 +128,77 @@ fn changing(theirs: &Theirs, app: &str) -> Wording {
     let does = if *is_replaced { Label::PromptWrittenOver } else { Label::PromptReplacedOrDeleted };
     let does = Line::alone(language::counted_with(does, *count, &[app]), Tone::Plain);
     let undone = || has_undo.then(|| Line::alone(language::counted(Label::PromptModsUndo, *count), Tone::Muted));
-    let lines =
-        counted(Label::PromptUnplaced, count - placed).into_iter().chain(counted(Label::PromptOfOthers, *placed));
-    let of = |held: &&Held| match &held.holder {
+    let mut lines = Vec::new();
+    if let Some(line) = counted(Label::PromptUnplaced, count - placed) {
+        lines.push(line);
+    }
+    if let Some(line) = counted(Label::PromptOfOthers, *placed) {
+        lines.push(line);
+    }
+    lines.push(does);
+    if let Some(line) = lost(*gone, *count).or_else(undone) {
+        lines.push(line);
+    }
+    lines.push(ends());
+    let of = |held: &Held| match &held.holder {
         Some(holder) => format!("{} · {}", holder.app, held.path),
         None => held.path.clone(),
     };
-    let each = |label, is_lost: bool, has_holder: bool| {
-        let own = first.iter().filter(move |held| held.is_lost == is_lost && held.holder.is_some() == has_holder);
+    let mut facts = Vec::new();
+    let mut push_each = |label, is_lost: bool, has_holder: bool| {
+        let mut own = Vec::new();
+        for held in first {
+            if held.is_lost == is_lost && held.holder.is_some() == has_holder {
+                own.push(of(held));
+            }
+        }
         let tone = if is_lost { Tone::Bad } else { Tone::Plain };
-        listed(label, own.map(|held| of(&held))).into_iter().map(move |fact| (fact, tone))
+        for pair in listed(label, own) {
+            facts.push((pair, tone));
+        }
     };
     let kept = if *is_replaced { Label::FactReplaces } else { Label::FactFile };
     let last = if *is_replaced { Label::FactLoses } else { Label::FactLost };
-    let rest = more(*count, first.len()).map(|more| (Pair::new(String::new(), more), Tone::Plain));
-    let facts = each(last, true, false).chain(each(Label::GroupApp, true, true));
-    let facts = facts.chain(each(Label::GroupApp, false, true)).chain(each(kept, false, false)).chain(rest);
+    push_each(last, true, false);
+    push_each(Label::GroupApp, true, true);
+    push_each(Label::GroupApp, false, true);
+    push_each(kept, false, false);
+    if let Some(rest) = more(*count, first.len()) {
+        facts.push((Pair::new(String::new(), rest), Tone::Plain));
+    }
     Wording {
         title: if *is_replaced { Label::PromptReplaceFiles } else { Label::PromptChangeFiles },
         // A moved file is neither lost nor always brought back.
-        lines: lines.chain([does]).chain(lost(*gone, *count).or_else(undone)).chain([ends()]).collect(),
+        lines,
         no: Label::ButtonCancel,
         yes: if *is_replaced { Label::ButtonReplace } else { Label::ButtonContinue },
         is_dangerous: true,
-        facts: toned_group(Label::GroupPlan, facts.collect()),
+        facts: toned_group(Label::GroupPlan, facts),
     }
 }
 
 /// A store's own question, in its words.
 #[optimize(size)]
 fn words(text: &str, name: Option<&str>) -> Wording {
-    let paragraphs = || text.lines().filter(|line| !line.trim().is_empty());
-    let words = listed(Label::FactNote, paragraphs().map(Into::into));
-    let about = name.map(|name| fact(Label::FactAnswer, name));
+    let mut paragraphs = Vec::new();
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        if !line.trim().is_empty() {
+            paragraphs.push(line.to_string());
+            lines.push(Line::alone(line, Tone::Plain));
+        }
+    }
+    let mut facts = listed(Label::FactNote, paragraphs);
+    if let Some(name) = name {
+        facts.push(fact(Label::FactAnswer, name));
+    }
     Wording {
         title: Label::PromptStoreAsks,
-        lines: paragraphs().map(|line| Line::alone(line, Tone::Plain)).collect(),
+        lines,
         no: Label::ButtonNo,
         yes: Label::ButtonYes,
         is_dangerous: false,
-        facts: group(Label::GroupQuestion, words.into_iter().chain(about).collect()),
+        facts: group(Label::GroupQuestion, facts),
     }
 }
 
@@ -186,41 +226,53 @@ pub(super) fn facts_before(question: &script::Question<'_>) -> FactGroup {
 #[optimize(size)]
 fn wording(ask: &Ask, app: &str) -> Wording {
     match ask {
-        Ask::Remove(of) => Wording {
-            title: Label::PromptDeleteTitle,
-            lines: names(of, Tone::Bad)
-                .into_iter()
-                .chain([Line::alone(language::counted(Label::PromptFoldersMany, of.count), Tone::Bad)])
-                .collect(),
-            no: Label::ButtonKeep,
-            yes: Label::ButtonDelete,
-            is_dangerous: true,
-            facts: going(Label::FactDeletesFolder, of),
-        },
+        Ask::Remove(of) => {
+            let mut lines = names(of, Tone::Bad);
+            lines.push(Line::alone(language::counted(Label::PromptFoldersMany, of.count), Tone::Bad));
+            Wording {
+                title: Label::PromptDeleteTitle,
+                lines,
+                no: Label::ButtonKeep,
+                yes: Label::ButtonDelete,
+                is_dangerous: true,
+                facts: going(Label::FactDeletesFolder, of),
+            }
+        }
         Ask::Guarded(of) => {
             let (start, system) = sorted(of);
             // Files past the list may be of either kind.
             let is_start = system.is_empty() && of.count == start.len();
-            let each = |label, paths: Vec<&String>| listed(label, paths.into_iter().cloned());
-            let rest = more(of.count, of.first.len()).map(|more| Pair::new(String::new(), more));
-            let files = [each(Label::FactStartFile, start), each(Label::FactSystemFile, system)].concat();
+            let mut files = listed(Label::FactStartFile, start.into_iter().cloned().collect());
+            files.extend(listed(Label::FactSystemFile, system.into_iter().cloned().collect()));
+            if let Some(rest) = more(of.count, of.first.len()) {
+                files.push(Pair::new(String::new(), rest));
+            }
+            let mut lines = names(of, Tone::Warn);
+            lines.push(ends());
             Wording {
                 title: if is_start { Label::PromptChangeStart } else { Label::PromptChangeSystem },
-                lines: names(of, Tone::Warn).into_iter().chain([ends()]).collect(),
+                lines,
                 no: Label::ButtonCancel,
                 yes: Label::ButtonContinue,
                 is_dangerous: true,
-                facts: group(Label::GroupPlan, files.into_iter().chain(rest).collect()),
+                facts: group(Label::GroupPlan, files),
             }
         }
-        Ask::Lost(of) => Wording {
-            title: Label::PromptWithoutUndo,
-            lines: names(of, Tone::Bad).into_iter().chain(lost(of.count, of.count)).chain([ends()]).collect(),
-            no: Label::ButtonCancel,
-            yes: Label::ButtonContinue,
-            is_dangerous: true,
-            facts: going(Label::FactLost, of),
-        },
+        Ask::Lost(of) => {
+            let mut lines = names(of, Tone::Bad);
+            if let Some(line) = lost(of.count, of.count) {
+                lines.push(line);
+            }
+            lines.push(ends());
+            Wording {
+                title: Label::PromptWithoutUndo,
+                lines,
+                no: Label::ButtonCancel,
+                yes: Label::ButtonContinue,
+                is_dangerous: true,
+                facts: going(Label::FactLost, of),
+            }
+        }
         Ask::Title(of) => replacing(of),
         Ask::Game(of) => joining(of),
         Ask::Theirs(of) => changing(of, app),
