@@ -327,11 +327,43 @@ function paintSel() {
   $("foot").innerHTML = feet[S.v] ? feet[S.v]() : "";
   renderPane();
 }
+let navWired = false,
+  tabShown = false;
+function tabEdges() {
+  const bar = $("tabs");
+  bar.classList.toggle("fl", bar.scrollLeft > 1);
+  bar.classList.toggle("fr", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+}
+// Keeps nav buttons and scroll position across redraws.
+function fillNav(box, list, here) {
+  const titles = S.info && S.info.titles ? String(S.info.titles) : "",
+    active = activeNow ? String(activeNow) : "";
+  if (!box.children.length) {
+    box.innerHTML = list
+      .map(
+        ([v, label, ic]) =>
+          `<button class="si" data-a="view" data-v="${v}" aria-current="${here === v}">${icon(ic)}<span>${esc(label)}</span>${v === "activity" ? `<i class="cnt a">${active}</i>` : v === "titles" ? `<i class="cnt q">${titles}</i>` : ""}</button>`,
+      )
+      .join("");
+  }
+  for (const b of box.children) {
+    const v = b.dataset.v;
+    b.setAttribute("aria-current", String(here === v));
+    if (v === "activity" || v === "titles") {
+      const c = b.querySelector(".cnt");
+      if (c) c.textContent = v === "activity" ? active : titles;
+    }
+  }
+}
 function renderNav() {
-  const item = ([v, label, ic], here) =>
-    `<button class="si" data-a="view" data-v="${v}" aria-current="${here === v}">${icon(ic)}<span>${esc(label)}</span>${v === "activity" ? `<i class="cnt a">${activeNow || ""}</i>` : v === "titles" && S.info && S.info.titles ? `<i class="cnt q">${S.info.titles}</i>` : ""}</button>`;
-  $("views").innerHTML = views.map((x) => item(x, S.v)).join("");
-  $("tabs").innerHTML = tabs.map((x) => item(x, S.v === "log" ? "system" : S.v)).join("");
+  if (!navWired) {
+    navWired = true;
+    $("tabs").addEventListener("scroll", tabEdges, { passive: true });
+    window.addEventListener?.("resize", tabEdges);
+  }
+  fillNav($("views"), views, S.v);
+  fillNav($("tabs"), tabs, S.v === "log" ? "system" : S.v);
+  tabEdges();
 }
 function renderStatus() {
   const i = S.info,
@@ -393,12 +425,20 @@ function render() {
 }
 function show(v) {
   if (v === "home" && !narrow.matches) v = "files";
-  if (v !== S.v) {
+  const changed = v !== S.v;
+  if (changed) {
     S.sel.clear();
     S.open = false;
   }
   S.v = v;
   render();
+  if (narrow.matches) {
+    if (changed || !tabShown) {
+      $("tabs").querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      tabShown = true;
+    }
+    tabEdges();
+  } else tabShown = false;
   if (v === "titles") loadTitles();
   if (v === "homebrew" || v === "store") storeOpen();
   if (activityShown() || logShown() || v === "system") poll();
