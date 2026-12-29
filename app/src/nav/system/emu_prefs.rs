@@ -74,6 +74,7 @@ impl EmuPrefs {
     }
 
     /// Replaces stored preferences and queues an off-thread save.
+    #[cfg(test)]
     pub fn apply(&self, app: &App, prefs: Prefs) {
         self.update(app, |held| *held = prefs);
     }
