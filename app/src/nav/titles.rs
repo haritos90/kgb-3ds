@@ -211,6 +211,7 @@ impl State {
         if !row.zip(self.selected.as_ref()).is_some_and(|(row, id)| row.is(id)) {
             self.selected = row.and_then(Row::id);
             self.cancel_sheet();
+            self.launch_as.clear_sheets();
             self.page = self.page.without_row();
         }
     }

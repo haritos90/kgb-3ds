@@ -67,6 +67,11 @@ impl LaunchAs {
     pub fn is_busy(&self) -> bool {
         !self.lane.is_free()
     }
+
+    pub(super) fn clear_sheets(&mut self) {
+        self.pick = None;
+        self.limit = None;
+    }
 }
 
 /// Converts a 48x48 RGB565 card icon into RGB888 bytes.
@@ -99,11 +104,11 @@ impl State {
     fn current_offer(&self, app: &App) -> Option<(EmulatedRow, Offer)> {
         let row = self.current_row()?;
         let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
-        app.plat.with_listed(|titles| {
+        app.plat.with_known_titles_now(|titles, _| {
             let emulated = emulated_row(row, titles)?;
             let offer = options_for(&emulated, titles, &self.cached.emu_prefs, model)?;
             Some((emulated, offer))
-        })
+        })?
     }
 
     /// Whether the current row supports Launch as.
@@ -123,7 +128,7 @@ impl State {
     pub(super) fn launch_as_row(&self, frame: &Frame, is_enabled: bool) -> MenuRow {
         let value = self
             .current_offer(frame.app)
-            .map_or_else(String::new, |(emulated, offer)| mode_label(&offer.targets[offer.current], emulated.system));
+            .map_or_else(String::new, |(emulated, offer)| mode_label(&offer.active, emulated.system));
         MenuRow {
             name: language::string(Label::TitleLaunchAs),
             value,
@@ -139,7 +144,7 @@ impl State {
     #[optimize(size)]
     pub(super) fn open_launch_as(&mut self, app: &App) {
         let Some((emulated, offer)) = self.current_offer(app) else { return };
-        let place = Place::at(offer.current, offer.targets.len(), PICKER_WINDOW);
+        let place = Place::at(offer.current.unwrap_or(0), offer.targets.len(), PICKER_WINDOW);
         let icon_rgb8 = self.card_icon(self.current_look()).and_then(|icon| rgb565_to_rgb888(&icon));
         self.launch_as.pick = Some(PickState { emulated, offer, place, icon_rgb8 });
         self.page = Page::LaunchAs;
@@ -153,9 +158,8 @@ impl State {
         let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
         let at = pick.place.cursor().min(pick.offer.targets.len().saturating_sub(1));
         let chosen = &pick.offer.targets[at];
-        let current = &pick.offer.targets[pick.offer.current];
         let default = pick.offer.default.map(|idx| mode_label(&pick.offer.targets[idx], pick.emulated.system));
-        let note = save_note(&pick.emulated, current, chosen, model);
+        let note = save_note(&pick.emulated, &pick.offer.active, chosen, model);
         Some(Top::Setting(SettingHelp {
             group: pick.emulated.name.clone(),
             name: language::string(Label::TitleLaunchAs),
@@ -175,7 +179,7 @@ impl State {
         let picker = self.launch_as.pick.as_ref().map(|pick| Picker {
             title: language::string(Label::TitleLaunchAs),
             options: pick.offer.targets.iter().map(|target| mode_label(target, pick.emulated.system)).collect(),
-            selected: Some(pick.offer.current),
+            selected: pick.offer.current,
             default: pick.offer.default,
             cursor: pick.place.cursor(),
             offset: pick.place.offset(),
@@ -210,7 +214,7 @@ impl State {
         };
         let Some(idx) = chosen_idx else { return Effect::None };
         let Some(pick) = self.launch_as.pick.take() else { return Effect::None };
-        if idx == pick.offer.current {
+        if pick.offer.current == Some(idx) {
             self.page = Page::Menu;
             return Effect::None;
         }
@@ -230,15 +234,20 @@ impl State {
                 };
                 let existing_safe =
                     emulated.wrapper.as_ref().map(|icon| icon.title_id).filter(|&id| is_safe_title_id(id));
-                let budget = app.plat.with_listed(|titles| {
+                let Some(budget) = app.plat.with_known_titles_now(|titles, _| {
                     let candidate = existing_safe.or_else(|| {
                         wrap::allocate_title_id_with(&core_key, &emulated.rom_path, |id| {
                             titles.iter().any(|title| title.id == id)
                         })
                     });
                     candidate.map(|id| limits::budget(titles, &[Incoming::Title(id)]))
-                });
+                }) else {
+                    app.refusals.because(Toast::NotStarted, Failure::TitlesUnread);
+                    self.page = Page::Menu;
+                    return;
+                };
                 if let Some(budget) = budget
+                    && budget.home.after > budget.home.now
                     && budget.home.exceeds()
                 {
                     self.launch_as.limit = Some(LimitState {
@@ -337,6 +346,10 @@ impl State {
 
     #[optimize(size)]
     fn spawn_convert(&self, app: &App, job: ConvertJob) {
+        if self.launch_as.is_busy() {
+            app.refusals.because(Toast::NotStarted, Failure::AlreadyRunning);
+            return;
+        }
         let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
         let started = self.launch_as.lane.start(app, move || match job {
             ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds } => {

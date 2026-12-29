@@ -99,7 +99,7 @@ impl State {
     fn offers(&self, app: &App) -> Offers {
         let own = own_id(app);
         let is_current = self.built.is_some_and(|built| built.turn == app.plat.titles_turn());
-        let is_idle = self.removal.is_free() && is_current;
+        let is_idle = self.removal.is_free() && self.can_launch_as() && is_current;
         let game = self.current().and_then(|family| family.base.as_ref());
         let starts_file = match self.current_row() {
             Some(server::titles::rows::Row::File { .. }) => true,
@@ -206,7 +206,7 @@ impl State {
             Row::ShowInHomebrew | Row::ShowInStore | Row::Properties | Row::GameFile => true,
             Row::GamePatching => patching::is_idle(self),
             Row::Launch | Row::LaunchRetroArch => offers.launch,
-            Row::LaunchAs => offers.launch && self.can_launch_as() && self.has_launch_as(app),
+            Row::LaunchAs => offers.launch && self.has_launch_as(app),
             Row::Export => self.can_export(app),
             Row::Uninstall | Row::Delete => offers.uninstall,
             Row::SaveData => offers.save_data,

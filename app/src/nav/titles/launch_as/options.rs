@@ -7,9 +7,9 @@ use server::paths;
 use server::platform::{Media, Runner, Title};
 use server::retroarch::{Core, System};
 use server::roms::RomKind;
-use server::title_id;
 use server::titles::forwarder::{self, Target};
 use server::titles::rows::Row;
+use server::wrap::sync::jobs::is_protected_title;
 use ui::Label;
 
 use crate::language;
@@ -32,11 +32,12 @@ pub struct EmulatedRow {
     pub wrapper: Option<InstalledIcon>,
 }
 
-/// Concrete Launch as options, current selection, and default index.
+/// Concrete Launch as options, active target, current match, and default.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub targets: Vec<LaunchTarget>,
-    pub current: usize,
+    pub active: LaunchTarget,
+    pub current: Option<usize>,
     pub default: Option<usize>,
 }
 
@@ -86,9 +87,12 @@ pub fn standalone_label(emu: StandaloneEmu) -> Label {
 
 #[optimize(size)]
 fn core_display(core_key: Option<&str>, system: System) -> &str {
-    match core_key.and_then(Core::by_key).or_else(|| system.cores().first().copied()) {
-        Some(core) => core.short_name(),
-        None => core_key.unwrap_or_default(),
+    match core_key {
+        Some(key) => match Core::by_key(key) {
+            Some(core) => core.short_name(),
+            None => key,
+        },
+        None => system.cores().first().map_or("", |core| core.short_name()),
     }
 }
 
@@ -96,6 +100,7 @@ fn core_display(core_key: Option<&str>, system: System) -> &str {
 #[optimize(size)]
 pub fn mode_label(target: &LaunchTarget, system: System) -> String {
     match target {
+        LaunchTarget::HomeIcon { core: None } => language::string(Label::FlagHomeMenu),
         LaunchTarget::HomeIcon { core } | LaunchTarget::SharedCoreIcon { core } => {
             language::fill(Label::LaunchAsHomeIcon, &[core_display(core.as_deref(), system)])
         }
@@ -107,21 +112,13 @@ pub fn mode_label(target: &LaunchTarget, system: System) -> String {
 }
 
 #[optimize(size)]
-fn is_protected_title(id: u64) -> bool {
-    id == title_id::OWN
-        || title_id::is_system(id)
-        || StandaloneEmu::ALL.iter().any(|emu| emu.matches_id(id))
-        || System::ALL.into_iter().flat_map(System::cores).any(|core| core.title_id() == id)
-}
-
-#[optimize(size)]
 fn wrapper_from_title(title: &Title) -> Option<InstalledIcon> {
     if title.media != Some(Media::Sd) || is_protected_title(title.id) {
         return None;
     }
     let starts = title.starts.as_deref()?;
     starts.card_path()?;
-    if starts.is_there == Some(false) {
+    if starts.is_there != Some(true) {
         return None;
     }
     let core = match &starts.runner {
@@ -132,20 +129,20 @@ fn wrapper_from_title(title: &Title) -> Option<InstalledIcon> {
 }
 
 #[optimize(size)]
-fn matching_wrapper(titles: &[Title], rom_path: &str) -> Option<InstalledIcon> {
+pub(in super::super) fn matching_wrapper(titles: &[Title], rom_path: &str) -> Option<InstalledIcon> {
     if rom_path.is_empty() {
         return None;
     }
     titles
         .iter()
-        .find(|title| {
+        .filter(|title| {
             title
                 .starts
                 .as_deref()
                 .and_then(|starts| starts.card_path())
                 .is_some_and(|path| paths::is_same(path, rom_path))
         })
-        .and_then(wrapper_from_title)
+        .find_map(wrapper_from_title)
 }
 
 /// Identifies an emulated game row eligible for Launch as.
@@ -201,8 +198,7 @@ fn effective_target(
         .or_else(|| emulated.system.cores().first().map(|core| core.key))
         .map(str::to_string);
     if let Some(wrapper) = &emulated.wrapper {
-        let core = wrapper.core.clone().or(fallback_core);
-        return LaunchTarget::HomeIcon { core };
+        return LaunchTarget::HomeIcon { core: wrapper.core.clone() };
     }
     if let Some(saved) = prefs.game(&emulated.rom_path) {
         match saved {
@@ -220,11 +216,21 @@ fn effective_target(
             LaunchTarget::Standalone(_) => {}
         }
     }
-    if let Some(plan) = emu::default_plan(emu_key, model, prefs.global)
-        && let InstallMode::Standalone(emu) = plan.mode
-        && targets.contains(&LaunchTarget::Standalone(emu))
-    {
-        return LaunchTarget::Standalone(emu);
+    if let Some(plan) = prefs.resolve(emu_key, None, model) {
+        match plan.mode {
+            InstallMode::Standalone(emu) if targets.contains(&LaunchTarget::Standalone(emu)) => {
+                return LaunchTarget::Standalone(emu);
+            }
+            InstallMode::RomFolder | InstallMode::HomeIcon | InstallMode::SharedCoreIcon => {
+                if let Some(core) = plan.core_key() {
+                    let resolved = LaunchTarget::RomFolder { core: Some(core.into()) };
+                    if targets.contains(&resolved) {
+                        return resolved;
+                    }
+                }
+            }
+            InstallMode::Standalone(_) | InstallMode::Off => {}
+        }
     }
     LaunchTarget::RomFolder { core: fallback_core }
 }
@@ -241,7 +247,7 @@ fn push_core_pair(targets: &mut Vec<LaunchTarget>, key: &str) {
 #[optimize(size)]
 pub fn options_for(emulated: &EmulatedRow, titles: &[Title], prefs: &Prefs, model: ConsoleModel) -> Option<Offer> {
     let emu_key = emu_system_key(emulated.system, &emulated.rom_path);
-    let plan = emu::default_plan(emu_key, model, prefs.global);
+    let plan = prefs.resolve(emu_key, None, model);
     let cores = if plan.as_ref().is_some_and(|item| item.support == Support::UnsupportedOnOld3ds) {
         Vec::new()
     } else {
@@ -264,7 +270,7 @@ pub fn options_for(emulated: &EmulatedRow, titles: &[Title], prefs: &Prefs, mode
     }
 
     let active = effective_target(emulated, &targets, prefs, model);
-    let current = targets.iter().position(|target| target == &active).unwrap_or(0);
+    let current = targets.iter().position(|target| target == &active);
     let default = plan.and_then(|plan| {
         let wanted = match plan.mode {
             InstallMode::Standalone(emu) => LaunchTarget::Standalone(emu),
@@ -276,7 +282,7 @@ pub fn options_for(emulated: &EmulatedRow, titles: &[Title], prefs: &Prefs, mode
         };
         targets.iter().position(|target| *target == wanted)
     });
-    Some(Offer { targets, current, default })
+    Some(Offer { targets, active, current, default })
 }
 
 #[optimize(size)]

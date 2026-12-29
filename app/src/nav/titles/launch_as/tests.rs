@@ -1,5 +1,7 @@
 //! Tests for Launch as picker, budget warning, and jobs.
 
+mod hardening;
+
 use std::sync::Arc;
 
 use server::config::View;

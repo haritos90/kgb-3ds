@@ -3,22 +3,28 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use server::card;
+use server::emu::detect;
+use server::emu::prefs::{LaunchTarget, Prefs, SystemOverride};
+use server::emu::{self, ConsoleModel, InstallMode};
 use server::failure::Failure;
 use server::loader::Unfit;
 use server::lock::LockExt;
 use server::paths;
-use server::platform::{Fs, Handoff, Power, Worker};
+use server::platform::{Fs, Handoff, Media, Power, Title, Worker};
 use server::retroarch::{self, Core, Launching, System};
 use server::state::{Note, State};
 use server::time;
 use server::titles::play_time::{self, Played};
 use server::titles::started::{self, Jump};
+use server::wrap::sync::jobs::load_prefs;
 use ui::model::Icon;
 use ui::screens::NameRoom;
 
 use super::{Ask, Effect, Launch, Outcome, Prep, Start, asked_name, with_titles};
 use crate::app::App;
 use crate::nav::files::prompts::Blocked;
+use crate::nav::titles::launch_as::options::{emu_system_key, matching_wrapper};
 use crate::platform::Platform;
 
 /// Serialized background take-back queue and running state.
@@ -140,12 +146,96 @@ impl NotedJumps {
     }
 }
 
+/// Pure launch choice before SD ROM verification.
+enum Chosen {
+    Title(u64, Media),
+    Core(Core, Media),
+}
+
+/// Verified launch target for an older system's game.
+enum Resolved {
+    Title(u64, Media),
+    Core(Launching),
+}
+
 /// A core's start, or why it cannot be.
 type Prepared = Result<Launching, Failure>;
 
-/// What starting `path` takes now, or why it cannot.
-fn prepared(sd: &dyn Fs, plat: &dyn Platform, path: &str) -> Prepared {
-    with_titles(plat, |titles| retroarch::prepare(sd, titles, path))
+#[optimize(size)]
+fn core_installed(titles: &[Title], path: &str, key: &str) -> Option<(Core, Media)> {
+    let core = Core::by_key(key).filter(|core| core.takes(path))?;
+    let title = titles.iter().find(|title| title.id == core.title_id())?;
+    Some((core, title.media.unwrap_or(Media::Sd)))
+}
+
+#[optimize(size)]
+fn choose_target(titles: Option<&[Title]>, path: &str, prefs: &Prefs, model: ConsoleModel) -> Result<Chosen, Failure> {
+    let system = System::of(path).ok_or(Failure::NotLaunchable)?;
+    let titles = titles.ok_or(Failure::TitlesUnread)?;
+    let emu_key = emu_system_key(system, path);
+    let system_override = prefs.system(emu_key);
+    let explicit = prefs.game(path).or(match &system_override {
+        SystemOverride::Concrete(target) => Some(target),
+        SystemOverride::Auto | SystemOverride::Off => None,
+    });
+    if let Some(target) = explicit {
+        return match target {
+            LaunchTarget::Standalone(emu) => {
+                let found = detect::installed(titles, *emu).ok_or(Failure::CoreMissing)?;
+                Ok(Chosen::Title(found.title_id, found.media))
+            }
+            LaunchTarget::HomeIcon { core }
+            | LaunchTarget::SharedCoreIcon { core }
+            | LaunchTarget::RomFolder { core } => {
+                if matches!(target, LaunchTarget::HomeIcon { .. })
+                    && let Some(wrapper) = matching_wrapper(titles, path)
+                    && (core.is_none() || wrapper.core.as_deref() == core.as_deref())
+                {
+                    return Ok(Chosen::Title(wrapper.title_id, wrapper.media));
+                }
+                if let Some(key) = core.as_deref() {
+                    let (core, media) = core_installed(titles, path, key).ok_or(Failure::CoreMissing)?;
+                    return Ok(Chosen::Core(core, media));
+                }
+                if let Some(fallback) = emu::fallback_retroarch_core(emu_key, model)
+                    && let Some((core, media)) = core_installed(titles, path, fallback)
+                {
+                    return Ok(Chosen::Core(core, media));
+                }
+                let (core, title) = system.installed(titles, path).ok_or(Failure::CoreMissing)?;
+                Ok(Chosen::Core(core, title.media.unwrap_or(Media::Sd)))
+            }
+        };
+    }
+    if let Some(wrapper) = matching_wrapper(titles, path) {
+        return Ok(Chosen::Title(wrapper.title_id, wrapper.media));
+    }
+    if let Some(plan) = prefs.resolve(emu_key, None, model)
+        && let InstallMode::Standalone(emu) = plan.mode
+        && let Some(found) = detect::installed(titles, emu)
+    {
+        return Ok(Chosen::Title(found.title_id, found.media));
+    }
+    let (core, title) = system.installed(titles, path).ok_or(Failure::CoreMissing)?;
+    Ok(Chosen::Core(core, title.media.unwrap_or(Media::Sd)))
+}
+
+/// What starting `path` takes now, honoring `emu.ini`.
+#[optimize(size)]
+fn prepared(sd: &dyn Fs, plat: &dyn Platform, path: &str) -> Result<Resolved, Failure> {
+    let prefs = load_prefs(sd);
+    let model = ConsoleModel::from_is_new(plat.is_new_3ds());
+    let chosen = with_titles(plat, |titles| choose_target(titles, path, &prefs, model))?;
+    if card::metadata(sd, path).map_err(|error| Failure::of_io(&error))?.is_none_or(|entry| entry.is_folder) {
+        return Err(Failure::NotFound);
+    }
+    match chosen {
+        Chosen::Title(id, media) => Ok(Resolved::Title(id, media)),
+        Chosen::Core(core, media) => {
+            let handoff = Arc::new(retroarch::handoff(path)?);
+            Ok(Resolved::Core(Launching { core, power: Power::LaunchWith(core.title_id(), media, handoff) }))
+        }
+    }
 }
 
 /// The core `prepared` would start, alone; the path unchecked.
@@ -193,7 +283,10 @@ pub(super) fn prepare_game(
     name: String,
     icon: Option<Icon>,
 ) -> Ask {
-    let start = prepared(sd, plat, path).map(|launching| Start::Core { path: path.to_string(), core: launching.core });
+    let start = prepared(sd, plat, path).map(|resolved| match resolved {
+        Resolved::Title(id, media) => Start::Title(id, media),
+        Resolved::Core(launching) => Start::Core { path: path.to_string(), core: launching.core },
+    });
     asked(plat, state, path, start, name, icon)
 }
 
@@ -242,7 +335,18 @@ pub(super) fn start(
 ) -> Outcome {
     // The card may have changed while the question was open.
     let launching = match prepared(sd, plat, path) {
-        Ok(launching) => launching,
+        Ok(Resolved::Core(launching)) => launching,
+        Ok(Resolved::Title(id, media)) => {
+            if let Err(error) = plat.listing().check(id, media).and_then(|()| {
+                settle(sd, plat, state);
+                plat.power(Power::Launch(id, media)).map_err(|err| Failure::of_io(&err))
+            }) {
+                state.log(Note::homebrew_launch_failed(path, error));
+            } else {
+                state.log(Note::homebrew_launched(path));
+            }
+            return Outcome::Nothing;
+        }
         Err(failure) => {
             state.log(Note::homebrew_launch_failed(path, failure));
             return Outcome::Nothing;
