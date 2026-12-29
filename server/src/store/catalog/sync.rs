@@ -3,6 +3,7 @@
 mod bundle;
 mod error;
 pub mod loader;
+mod media;
 mod transfer;
 mod web;
 
@@ -27,10 +28,11 @@ use super::super::extras::{ExtrasError, sha256_matches};
 use super::cache_fs::{StoreCacheFs, is_valid_platform_key, read_bounded, remove_if_exists, write_atomic};
 use super::url::is_safe_https_url;
 use super::{DescShardTarget, MAX_RETRO_PACKED_BYTES, RetroTable, sanitize_safe_key};
-use crate::homebrew::fetch::GAMES_BASE;
 use crate::platform::Fs;
-use crate::signature::Key;
+use crate::signature::{Key, RETRO_KEY};
 
+/// Published base URL for optional Store extras.
+pub const EXTRAS_BASE_URL: &str = "https://raw.githubusercontent.com/haritos90/kgb-store-extras/main";
 /// Published base URL for retro platform tables.
 pub const RETRO_BASE_URL: &str = "https://raw.githubusercontent.com/haritos90/retro-games-info/main";
 
@@ -44,19 +46,25 @@ pub trait StoreFetcher {
 pub struct StoreSources {
     pub extras_base_url: String,
     pub retro_base_url: String,
-    pub extras_pubkey: [u8; 32],
+    pub extras_pubkey: Option<[u8; 32]>,
     pub retro_pubkey: [u8; 32],
 }
 
 impl StoreSources {
-    /// Default published catalog sources verified with `games_key`.
+    /// Production catalog sources (`retro-games-info` pinned; extras fail closed until published).
     #[optimize(size)]
-    pub fn default_with_key(games_key: [u8; 32]) -> StoreSources {
+    pub fn production() -> StoreSources {
+        StoreSources::with_keys(None, RETRO_KEY.0)
+    }
+
+    /// Published catalog base URLs paired with explicit per-repo verifying keys.
+    #[optimize(size)]
+    pub fn with_keys(extras_pubkey: Option<[u8; 32]>, retro_pubkey: [u8; 32]) -> StoreSources {
         StoreSources {
-            extras_base_url: GAMES_BASE.into(),
+            extras_base_url: EXTRAS_BASE_URL.into(),
             retro_base_url: RETRO_BASE_URL.into(),
-            extras_pubkey: games_key,
-            retro_pubkey: games_key,
+            extras_pubkey,
+            retro_pubkey,
         }
     }
 }
@@ -88,10 +96,13 @@ impl StoreSync {
     #[optimize(size)]
     #[inline(never)]
     pub fn load_cached_index(&self, fs: &dyn Fs) -> Result<Option<StoreIndex>, SyncError> {
+        let Some(pubkey) = self.sources.extras_pubkey else {
+            return Ok(None);
+        };
         let Some(pair) = read_signed_bundle(fs, &self.cache.index_path())? else {
             return Ok(None);
         };
-        Ok(parse_store_index_opt(&pair, self.sources.extras_pubkey))
+        Ok(parse_store_index_opt(&pair, pubkey))
     }
 
     /// Downloads, verifies and caches `store.index.tsv` with rollback checks.
@@ -103,11 +114,14 @@ impl StoreSync {
         fetcher: &dyn StoreFetcher,
         stop: &dyn Fn() -> bool,
     ) -> Result<StoreIndex, SyncError> {
+        let Some(pubkey) = self.sources.extras_pubkey else {
+            return Err(SyncError::NotPublished);
+        };
         check_stop(stop)?;
         let pair =
             fetch_signed_pair(&self.sources.extras_base_url, "store.index.tsv", "store.index.tsv.sig", fetcher, stop)?;
-        let parsed = StoreIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.extras_pubkey))?;
-        check_index_rollback(&self.cache, fs, self.sources.extras_pubkey, parsed.signed_at, &pair.body)?;
+        let parsed = StoreIndex::parse_signed(&pair.body, &pair.sig, &Key(pubkey))?;
+        check_index_rollback(&self.cache, fs, pubkey, parsed.signed_at, &pair.body)?;
         check_stop(stop)?;
         write_signed_bundle(fs, &self.cache.index_path(), &pair)?;
         Ok(parsed)
@@ -117,7 +131,10 @@ impl StoreSync {
     #[optimize(size)]
     #[inline(never)]
     pub fn pinned_retro_index_sha256(&self, fs: &dyn Fs) -> Result<Option<[u8; 32]>, SyncError> {
-        cached_retro_index_pin(&self.cache, fs, self.sources.extras_pubkey)
+        let Some(pubkey) = self.sources.extras_pubkey else {
+            return Ok(None);
+        };
+        cached_retro_index_pin(&self.cache, fs, pubkey)
     }
 
     /// Loads a verified cached `RetroIndex` without network.
@@ -423,18 +440,9 @@ impl StoreSync {
         sys: &str,
     ) -> Result<Option<RetroTable>, SyncError> {
         let cache_path = self.cache.retro_table_path(sys).ok_or(SyncError::InvalidInput)?;
-        let Some(entry) = index.entry(sys) else {
-            return Ok(None);
-        };
+        let Some(entry) = index.entry(sys) else { return Ok(None) };
         let packed_cap = checked_cap(entry.packed, MAX_RETRO_PACKED_BYTES)?;
-        let spec = GzSpec {
-            base_url: "",
-            rel_path: "",
-            cache_path: &cache_path,
-            packed_cap,
-            packed_sha256: None,
-            raw_sha256: &entry.sha256,
-        };
+        let spec = GzSpec::cached(&cache_path, packed_cap, None, &entry.sha256);
         read_cached_gz_artifact(fs, &spec, |packed, sha| RetroTable::parse_gz(sys, packed, sha))
     }
 
@@ -448,18 +456,9 @@ impl StoreSync {
         sys: &str,
     ) -> Result<Option<RanksTable>, SyncError> {
         let cache_path = self.cache.ranks_path(sys).ok_or(SyncError::InvalidInput)?;
-        let Some(entry) = index.ranks(sys) else {
-            return Ok(None);
-        };
+        let Some(entry) = index.ranks(sys) else { return Ok(None) };
         let packed_cap = checked_cap(entry.packed_bytes, MAX_RANKS_PACKED_BYTES)?;
-        let spec = GzSpec {
-            base_url: "",
-            rel_path: "",
-            cache_path: &cache_path,
-            packed_cap,
-            packed_sha256: entry.packed_sha256.as_ref(),
-            raw_sha256: &entry.raw_sha256,
-        };
+        let spec = GzSpec::cached(&cache_path, packed_cap, entry.packed_sha256.as_ref(), &entry.raw_sha256);
         read_cached_gz_artifact(fs, &spec, RanksTable::parse_gz)
     }
 
@@ -467,19 +466,10 @@ impl StoreSync {
     #[optimize(size)]
     #[inline(never)]
     pub fn load_cached_collections(&self, fs: &dyn Fs, index: &StoreIndex) -> Result<Option<Collections>, SyncError> {
-        let Some(entry) = index.collections() else {
-            return Ok(None);
-        };
+        let Some(entry) = index.collections() else { return Ok(None) };
         let packed_cap = checked_cap(entry.packed_bytes, MAX_COLLECTIONS_PACKED_BYTES)?;
         let cache_path = self.cache.collections_path();
-        let spec = GzSpec {
-            base_url: "",
-            rel_path: "",
-            cache_path: &cache_path,
-            packed_cap,
-            packed_sha256: entry.packed_sha256.as_ref(),
-            raw_sha256: &entry.raw_sha256,
-        };
+        let spec = GzSpec::cached(&cache_path, packed_cap, entry.packed_sha256.as_ref(), &entry.raw_sha256);
         read_cached_gz_artifact(fs, &spec, Collections::parse_gz)
     }
 }

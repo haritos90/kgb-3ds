@@ -130,7 +130,9 @@ fn here_or_former(path: &str, test: fn(&str) -> bool) -> bool {
 
 /// Whether `path` is a folder kept whole, or inside one.
 fn in_kept_folder(path: &str) -> bool {
-    [dirs::STORES, dirs::UPDATE].iter().any(|folder| paths::is_same(path, folder) || paths::is_inside(folder, path))
+    [dirs::STORE, dirs::STORES, dirs::UPDATE]
+        .iter()
+        .any(|folder| paths::is_same(path, folder) || paths::is_inside(folder, path))
 }
 
 /// Whether `path` names a kept file.
@@ -444,9 +446,15 @@ mod tests {
 
     #[test]
     fn the_added_stores_are_kept_with_their_folder() {
-        for path in
-            [STORES_FILE, "/3ds/kgb/Stores-V1.part", dirs::STORES, "/3DS/Kgb/STORES", "/3ds/kgb/stores/0a.index"]
-        {
+        for path in [
+            STORES_FILE,
+            "/3ds/kgb/Stores-V1.part",
+            dirs::STORE,
+            "/3ds/kgb/store/bookmarks.txt",
+            dirs::STORES,
+            "/3DS/Kgb/STORES",
+            "/3ds/kgb/stores/0a.index",
+        ] {
             assert!(is_kept(path) && holds_kept(path), "{path}");
         }
         for path in ["/3ds/kgb/stores.txt", "/3ds/kgb/storeroom", "/3ds/stores", "/stores/0a.index"] {

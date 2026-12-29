@@ -170,7 +170,7 @@ fn corrupt_cached_gz_recovers_desc_target_works_and_bad_sources_fail_before_io()
         StoreSources {
             extras_base_url: "http://example.org/extras".into(),
             retro_base_url: base.into(),
-            extras_pubkey: pk,
+            extras_pubkey: Some(pk),
             retro_pubkey: pk,
         },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),
@@ -232,7 +232,12 @@ fn corrupt_cached_gz_recovers_desc_target_works_and_bad_sources_fail_before_io()
 
     let fetcher = MapFetcher { replies, calls: Mutex::new(Vec::new()) };
     let sync = StoreSync::new(
-        StoreSources { extras_base_url: base.into(), retro_base_url: base.into(), extras_pubkey: pk, retro_pubkey: pk },
+        StoreSources {
+            extras_base_url: base.into(),
+            retro_base_url: base.into(),
+            extras_pubkey: Some(pk),
+            retro_pubkey: pk,
+        },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),
     );
     let index = sync.refresh_index(&fs, &fetcher, &never).unwrap();

@@ -7,14 +7,14 @@ use std::io;
 use super::super::extras::shard::{Shard, ShardCache, ShardManifest};
 use super::Bookmarks;
 use super::bookmarks::{self, BookmarkError, BookmarkKey};
-use crate::card::{self, app_path};
+use crate::card::{self, app_path, dirs};
 use crate::failure::Failure;
 use crate::paths;
 use crate::platform::Fs;
 use crate::storage::PLAY_LATER_FILE;
 
 /// Default SD cache folder under the app's data directory.
-pub const DEFAULT_CACHE_ROOT: &str = app_path!("/store");
+pub const DEFAULT_CACHE_ROOT: &str = dirs::STORE;
 /// Legacy plain-text 3DS Play later file path.
 pub const LEGACY_PLAY_LATER_TXT: &str = app_path!("/play-later.txt");
 /// Maximum disk bytes retained across cached `.z` description shards.

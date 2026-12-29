@@ -116,8 +116,11 @@ pub fn shelf_title(shelf: &ShelfSummary) -> String {
 #[optimize(size)]
 pub fn store_sync() -> StoreSync {
     #[cfg(not(test))]
-    let key = server::signature::GAMES_KEY.0;
+    let sources = StoreSources::production();
     #[cfg(test)]
-    let key = *crate::tests::games_signer().pk;
-    StoreSync::new(StoreSources::default_with_key(key), StoreCacheFs::default())
+    let sources = StoreSources::with_keys(
+        Some(*crate::tests::updates::extras_signer().pk),
+        *crate::tests::updates::retro_signer().pk,
+    );
+    StoreSync::new(sources, StoreCacheFs::default())
 }

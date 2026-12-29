@@ -101,7 +101,7 @@ fn make_sync(extras_pubkey: [u8; 32], retro_pubkey: [u8; 32]) -> StoreSync {
     let sources = StoreSources {
         extras_base_url: EXTRAS_BASE.into(),
         retro_base_url: RETRO_BASE.into(),
-        extras_pubkey,
+        extras_pubkey: Some(extras_pubkey),
         retro_pubkey,
     };
     StoreSync::new(sources, StoreCacheFs::new("/3ds/kgb/store").unwrap())

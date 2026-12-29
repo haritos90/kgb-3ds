@@ -118,13 +118,10 @@ impl State {
         // An added store counts no stars.
         let is_told = |key: &&SortKey| self.added_id().is_none() || **key != SortKey::Stars;
         let sorts = SortKey::of(self.listed(), filter).iter().filter(is_told).map(|key| Choice::Sort(*key));
-        let is_dsi = self.retro.platform() == StorePlatform::DsAndDsi;
-        let rest: &[Choice] = match (self.section, filter, is_dsi) {
-            (StoreSection::Homebrew, _, _) => &[Choice::Category],
-            (StoreSection::Games, Filter::PlayLater, true) => &[Choice::Genre],
-            (StoreSection::Games, Filter::PlayLater, false) => &[Choice::Kind, Choice::Genre],
-            (StoreSection::Games, _, true) => &[Choice::Genre, Choice::OnePerGame, Choice::RegionFirst],
-            (StoreSection::Games, _, false) => &[Choice::Kind, Choice::Genre, Choice::OnePerGame, Choice::RegionFirst],
+        let rest: &[Choice] = match (self.section, filter) {
+            (StoreSection::Homebrew, _) => &[Choice::Category],
+            (StoreSection::Games, Filter::PlayLater) => &[Choice::Kind, Choice::Genre],
+            (StoreSection::Games, _) => &[Choice::Kind, Choice::Genre, Choice::OnePerGame, Choice::RegionFirst],
         };
         let first = if self.section == StoreSection::Homebrew { Choice::Store } else { Choice::Platform };
         [first].into_iter().chain(sorts).chain([Choice::Direction]).chain(rest.iter().copied()).collect()

@@ -95,6 +95,22 @@ fn layout_provenance_and_shots_tables_resolve_3ds_dsi_and_retro_media() {
     assert_eq!((retro_ok[0].kind, retro_ok[0].layout), (ShotKind::Snap, ShotLayout::Auto));
     assert_eq!((retro_ok[1].kind, retro_ok[1].layout), (ShotKind::BoxArt, ShotLayout::Auto));
 
+    // DS box art stays Auto so covers stay unsplit.
+    let ds_box = resolve_shots(
+        StorePlatform::DsAndDsi,
+        "amce",
+        &ShotSources {
+            retro: RetroMedia {
+                box_url: Some("https://example.org/box/amce.png"),
+                snap_url: Some("https://example.org/snap/amce.png"),
+            },
+            ..ShotSources::default()
+        },
+    );
+    assert_eq!(ds_box.len(), 2);
+    assert_eq!((ds_box[0].kind, ds_box[0].layout), (ShotKind::Snap, ShotLayout::Ds));
+    assert_eq!((ds_box[1].kind, ds_box[1].layout), (ShotKind::BoxArt, ShotLayout::Auto));
+
     let retro_bad = resolve_shots(
         StorePlatform::Gba,
         "bpee",
@@ -113,8 +129,13 @@ fn layout_provenance_and_shots_tables_resolve_3ds_dsi_and_retro_media() {
 fn dsdb_template_and_safe_key_sanitizer_reject_traversal_and_injection() {
     assert_eq!(sanitize_safe_key("0004000000055D00"), Some("0004000000055D00"));
     assert_eq!(sanitize_safe_key("slus-00594"), Some("slus-00594"));
+    assert_eq!(sanitize_safe_key("SLUS_007.07"), Some("SLUS_007.07"));
     for bad in [
         "",
+        ".leading",
+        "trailing.",
+        "mid..dot",
+        "..",
         "../etc/passwd",
         "K4GE/../../x",
         "K4GE?token=1",

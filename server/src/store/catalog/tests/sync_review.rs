@@ -99,7 +99,7 @@ fn failed_index_upgrade_keeps_atomic_bundle_and_refreshes_ram_shards() {
         StoreSources {
             extras_base_url: EXTRAS_BASE.into(),
             retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: *extras.pk,
+            extras_pubkey: Some(*extras.pk),
             retro_pubkey: *retro.pk,
         },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),
@@ -174,7 +174,7 @@ fn retro_index_uses_distinct_pubkey_and_blocks_rollback() {
         StoreSources {
             extras_base_url: EXTRAS_BASE.into(),
             retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: *extras.pk,
+            extras_pubkey: Some(*extras.pk),
             retro_pubkey: *retro.pk,
         },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),
@@ -252,7 +252,7 @@ fn ensure_gz_enforces_exact_packed_bytes_and_precancelled_skips_sd_io() {
         StoreSources {
             extras_base_url: EXTRAS_BASE.into(),
             retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: pk,
+            extras_pubkey: Some(pk),
             retro_pubkey: pk,
         },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),

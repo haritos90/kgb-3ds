@@ -50,14 +50,19 @@ pub struct GameMedia {
     shots_stop: Arc<AtomicBool>,
 }
 
+/// Extracts a 4-character game code from a serial string.
+#[optimize(size)]
+fn extract_code4(raw: &str) -> Option<String> {
+    raw.rsplit('-')
+        .find(|seg| seg.len() == 4 && seg.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .map(str::to_ascii_uppercase)
+}
+
 /// Extracts a 4-character game code from product or Title ID.
 #[optimize(size)]
 fn code4_of(id: u64, product: Option<&str>) -> Option<String> {
-    if let Some(code) = product.and_then(|prod| prod.rsplit('-').next())
-        && code.len() == 4
-        && code.bytes().all(|byte| byte.is_ascii_alphanumeric())
-    {
-        return Some(code.to_ascii_uppercase());
+    if let Some(code) = product.and_then(extract_code4) {
+        return Some(code);
     }
     let high = id >> 32;
     if high == 0x0004_8004 || high == 0x0004_8005 {
@@ -132,7 +137,7 @@ impl GameMedia {
         if self.shots.as_ref().is_some_and(|(cur, _)| *cur == req) {
             return;
         }
-        if !req.platform.uses_native_kgg5() {
+        if !matches!(req.platform, StorePlatform::ThreeDs | StorePlatform::DsAndDsi) {
             let retro = RetroMedia { box_url: req.box_url.as_deref(), snap_url: req.snap_url.as_deref() };
             let sources = ShotSources { retro, ..ShotSources::default() };
             let list = resolve_shots(req.platform, &req.key, &sources)
@@ -153,6 +158,7 @@ impl GameMedia {
         let job = move || {
             let stop_check = stop_on(&stop);
             let web = WebFetcher::from_system(plat.as_ref());
+            let retro = RetroMedia { box_url: job_req.box_url.as_deref(), snap_url: job_req.snap_url.as_deref() };
             let outcome = load_game_shots(
                 &sync,
                 sd.as_ref(),
@@ -161,6 +167,7 @@ impl GameMedia {
                 &job_req.key,
                 job_req.code4.as_deref(),
                 None,
+                retro,
                 &stop_check,
             );
             (job_req, outcome)
@@ -264,10 +271,11 @@ impl State {
             Some(Target::Retro(platform, key)) => {
                 let entry = self.retro.find(key)?;
                 let row = entry.row();
+                let code4 = entry.code().and_then(extract_code4).or_else(|| entry.product().and_then(extract_code4));
                 Some(ShotsRequest {
                     platform: *platform,
                     key: key.clone(),
-                    code4: entry.code().map(str::to_string),
+                    code4,
                     box_url: row.box_url().map(str::to_string),
                     snap_url: row.snap_url().map(str::to_string),
                 })

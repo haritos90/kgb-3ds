@@ -12,6 +12,8 @@ fn bookmark_key_canonicalizes_parses_legacy_and_rejects_malformed() {
     assert_eq!(gba.to_string(), "gba:bpee");
     let psx = BookmarkKey::parse("PSX:SLUS-00594\r").unwrap();
     assert_eq!(psx.to_string(), "psx:slus-00594");
+    let psx_dot = BookmarkKey::for_platform(StorePlatform::PlayStation, "SLUS_007.07").unwrap();
+    assert_eq!(psx_dot.to_string(), "psx:slus_007.07");
 
     // Legacy bare 16-hex Title ID parses as 3ds:<lower_hex>.
     assert_eq!(BookmarkKey::parse("0004000000055D00"), Some(ctr.clone()));
@@ -27,6 +29,10 @@ fn bookmark_key_canonicalizes_parses_legacy_and_rejects_malformed() {
         "gba:a:b",
         "../evil:bpee",
         "gba:../evil",
+        "gba:.leading",
+        "gba:trailing.",
+        "gba:mid..dot",
+        "gba:..",
         "gba:bp\x07ee",
         "gba:bp\u{202E}ee",
         "gba:bp ee",

@@ -207,6 +207,12 @@ impl Retro {
                     self.state = LoadState::Failed(platform);
                 }
             }
+            PlatformLoad::Cancelled => {
+                self.refresh = None;
+                if !has_ready {
+                    self.state = LoadState::Idle;
+                }
+            }
         }
     }
 
@@ -256,7 +262,7 @@ impl Retro {
     }
 
     #[optimize(size)]
-    pub fn toggle_bookmark(&mut self, app: &App, game_key: &str) {
+    pub fn mark_bookmark(&mut self, app: &App, game_key: &str) {
         let Some(key) = BookmarkKey::for_platform(self.platform, game_key) else { return };
         let wanted = !self.bookmarks.contains(&key);
         if wanted && self.bookmarks.add(key.clone()).is_err() {

@@ -232,10 +232,15 @@ fn canonicalize(mut key: BookmarkKey) -> Option<BookmarkKey> {
 
 fn is_safe_token(text: &str, max_len: usize) -> bool {
     let bytes = text.as_bytes();
-    if bytes.is_empty() || bytes.len() > max_len || !bytes[0].is_ascii_alphanumeric() {
+    if bytes.is_empty()
+        || bytes.len() > max_len
+        || !bytes[0].is_ascii_alphanumeric()
+        || bytes[bytes.len() - 1] == b'.'
+        || text.contains("..")
+    {
         return false;
     }
-    bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
 #[optimize(size)]

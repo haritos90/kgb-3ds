@@ -212,6 +212,7 @@ fn parse_with_limits(text: &str, limits: FeedLimits) -> Result<Collections, Extr
     }
 
     let mut items: Vec<Collection> = Vec::new();
+    let mut last_col: Option<usize> = None;
     let mut total_entries = 0usize;
 
     for line in lines {
@@ -223,13 +224,21 @@ fn parse_with_limits(text: &str, limits: FeedLimits) -> Result<Collections, Extr
             if items.iter().any(|seen| seen.id == collection.id) {
                 return Err(ExtrasError::DuplicateKey);
             }
+            last_col = Some(items.len());
             items.push(collection);
         } else if let Some(rest) = line.strip_prefix("M\t") {
             if total_entries >= limits.max_total_entries {
                 return Err(ExtrasError::LimitExceeded);
             }
             let (col_id, entry) = parse_member_row(rest)?;
-            let col = items.iter_mut().find(|seen| seen.id == col_id).ok_or(ExtrasError::OutOfBounds)?;
+            let pos = if let Some(idx) = last_col.filter(|&idx| items[idx].id == col_id) {
+                idx
+            } else {
+                let found = items.iter().position(|seen| seen.id == col_id).ok_or(ExtrasError::OutOfBounds)?;
+                last_col = Some(found);
+                found
+            };
+            let col = &mut items[pos];
             if col.entries.len() >= MAX_ENTRIES_PER_COLLECTION {
                 return Err(ExtrasError::LimitExceeded);
             }
@@ -358,14 +367,17 @@ fn finalize_collection(col: &mut Collection, strict_slots: bool) -> Result<(), E
     if col.entries.is_empty() {
         return Err(ExtrasError::OutOfBounds);
     }
+    let mut keys: Vec<&str> = Vec::with_capacity(col.entries.len());
     let mut ranked: Vec<u16> = Vec::new();
-    for (idx, entry) in col.entries.iter().enumerate() {
-        if col.entries[..idx].iter().any(|seen| seen.key == entry.key) {
-            return Err(ExtrasError::DuplicateKey);
-        }
+    for entry in &col.entries {
+        keys.push(entry.key.as_str());
         if let SlotRank::Rank(slot) = entry.rank {
             ranked.push(slot);
         }
+    }
+    heapsort_by(&mut keys, Ord::cmp);
+    if keys.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(ExtrasError::DuplicateKey);
     }
     heapsort_by(&mut ranked, Ord::cmp);
     if ranked.windows(2).any(|pair| pair[0] == pair[1]) {

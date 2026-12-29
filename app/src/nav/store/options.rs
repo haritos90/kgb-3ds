@@ -374,7 +374,7 @@ impl State {
             Act::Later => {
                 if let Some(Target::Retro(_, key)) = &self.opened {
                     let key = key.clone();
-                    self.retro.toggle_bookmark(app, &key);
+                    self.retro.mark_bookmark(app, &key);
                 } else if let Some((id, is_listed)) = self.acted_game().map(|line| (line.row.id(), line.is_listed())) {
                     self.games.mark(app, id, !is_listed);
                 }

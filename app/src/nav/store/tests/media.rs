@@ -16,9 +16,9 @@ use ui::{Canvas, bmp};
 
 use super::games::{AMBER, gamed};
 use super::kept::close;
-use super::platforms::{choose_platform, pack_gzip, seed_gba_online, serve_file, sha_hex};
+use super::platforms::{choose_platform, pack_gzip, serve_file, sha_hex};
 use super::*;
-use crate::tests::games_signer;
+use crate::tests::updates::{extras_signer, retro_signer};
 
 const SAMPLE_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const SKY: u32 = 0x3070C0;
@@ -96,11 +96,13 @@ fn build_manifest(bucket: u8, raw_len: usize, packed: &[u8]) -> (String, Vec<u8>
     (manifest, empty_z)
 }
 
-/// Seeds signed index with 3DS/GBA descriptions and 3DS/DSi shots.
+/// Seeds signed index with descriptions, NDS+DSi tables, and dual-screen shots.
 fn seed_extras_online(bench: &Bench) -> (String, String) {
-    let pair = games_signer();
-    let sources = StoreSources::default_with_key(*pair.pk);
+    let extras_pair = extras_signer();
+    let retro_pair = retro_signer();
+    let sources = StoreSources::with_keys(Some(*extras_pair.pk), *retro_pair.pk);
     let extras = &sources.extras_base_url;
+    let retro = &sources.retro_base_url;
 
     let ctr_hex = server::title_id::hex(AMBER[1]).to_string();
     let ctr_target = resolve_desc_shard(StorePlatform::ThreeDs, &ctr_hex, Some("CTR-P-AAAE"), None).unwrap();
@@ -119,6 +121,29 @@ fn seed_extras_online(bench: &Bench) -> (String, String) {
     let gba_z = pack_zlib(gba_raw.as_bytes());
     let (gba_manifest, _) = build_manifest(gba_target.bucket, gba_raw.len(), &gba_z);
 
+    let nds_tsv = "key\tname\tregion\tyear\tpublisher\tcode\tis_hack\n\
+                   nds-1\tStarlight Chrono\tUSA\t2008\tBoreal Works\tA2DE\t0\n";
+    let nds_gz = pack_gzip(nds_tsv.as_bytes());
+    let gba_tsv = "key\tname\tregion\tyear\tpublisher\tis_hack\n\
+                   gba-1\tCobalt Drift\tUSA\t2004\tHarbor Labs\t0\n";
+    let gba_gz = pack_gzip(gba_tsv.as_bytes());
+    let dsi_tsv = "key\tname\tregion\tyear\tpublisher\tcode\tis_hack\n\
+                   dsi-1\tCobalt Rally\tUSA\t2010\tNorthlight\tKCRV\t0\n";
+    let dsi_gz = pack_gzip(dsi_tsv.as_bytes());
+    let retro_idx = format!(
+        "table\trows\tsha256\tbytes\tpacked\ndsi\t1\t{}\t{}\t{}\ngba\t1\t{}\t{}\t{}\nnds\t1\t{}\t{}\t{}\n",
+        sha_hex(dsi_tsv.as_bytes()),
+        dsi_tsv.len(),
+        dsi_gz.len(),
+        sha_hex(gba_tsv.as_bytes()),
+        gba_tsv.len(),
+        gba_gz.len(),
+        sha_hex(nds_tsv.as_bytes()),
+        nds_tsv.len(),
+        nds_gz.len(),
+    );
+    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None);
+
     let shots_3ds = format!("title\tfolder\tcount\n{ctr_hex}\tbase\t1\n");
     let shots_3ds_gz = pack_gzip(shots_3ds.as_bytes());
     let shots_dsi = "code\tfolder\tcount\ttitle\nKCRV\tdsiware\t1\t000480044B435256\n";
@@ -129,10 +154,12 @@ fn seed_extras_online(bench: &Bench) -> (String, String) {
          meta\tschema_version\t1\t0\t0\t0\t\n\
          meta\tsigned_at\t1700002000\t0\t0\t0\t\n\
          meta\t3dsdb_commit\t{SAMPLE_COMMIT}\t0\t0\t0\t\n\
+         meta\tretro_index_sha256\t{}\t0\t0\t0\t\n\
          desc\t3ds\t{}\t{}\t{}\t1\tshards=256;max_raw=4096;max_z=4096;with_desc=1;with_shots=0\n\
          desc\tgba\t{}\t{}\t{}\t1\tshards=256;max_raw=4096;max_z=4096;with_desc=1;with_shots=0\n\
          shots\t3ds\t{}\t{}\t{}\t1\tpacked_sha256={};path=shots/3ds.shots.tsv.gz\n\
          shots\tdsi\t{}\t{}\t{}\t1\tpacked_sha256={};path=shots/dsi.shots.tsv.gz\n",
+        sha_hex(retro_idx.as_bytes()),
         sha_hex(ctr_manifest.as_bytes()),
         ctr_raw.len(),
         ctr_z.len(),
@@ -148,7 +175,7 @@ fn seed_extras_online(bench: &Bench) -> (String, String) {
         shots_dsi_gz.len(),
         sha_hex(&shots_dsi_gz),
     );
-    let store_sig = pair.sk.sign(store_idx.as_bytes(), None);
+    let store_sig = extras_pair.sk.sign(store_idx.as_bytes(), None);
 
     serve_file(bench, &format!("{extras}/store.index.tsv"), store_idx.into_bytes());
     serve_file(bench, &format!("{extras}/store.index.tsv.sig"), store_sig.as_ref().to_vec());
@@ -158,6 +185,11 @@ fn seed_extras_online(bench: &Bench) -> (String, String) {
     serve_file(bench, &format!("{extras}/desc/gba/{}", gba_target.filename), gba_z);
     serve_file(bench, &format!("{extras}/shots/3ds.shots.tsv.gz"), shots_3ds_gz);
     serve_file(bench, &format!("{extras}/shots/dsi.shots.tsv.gz"), shots_dsi_gz);
+    serve_file(bench, &format!("{retro}/tables/index.tsv"), retro_idx.into_bytes());
+    serve_file(bench, &format!("{retro}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
+    serve_file(bench, &format!("{retro}/tables/dsi.tsv.gz"), dsi_gz);
+    serve_file(bench, &format!("{retro}/tables/gba.tsv.gz"), gba_gz);
+    serve_file(bench, &format!("{retro}/tables/nds.tsv.gz"), nds_gz);
 
     let ctr_url = format!(
         "https://raw.githubusercontent.com/ghost-land/3dsdb/{SAMPLE_COMMIT}/db/3ds/base/{ctr_hex}/screenshots/screenshot_1.jpg"
@@ -213,13 +245,12 @@ fn browsing_preloads_no_descriptions_and_details_uses_on_demand_sd_cache() {
     assert!(!reopened.fake.host.sites.asked().iter().any(|url| url.contains("/desc/")));
 
     // Retro GBA game loads its description on demand too.
-    seed_gba_online(&reopened);
+    seed_extras_online(&reopened);
     choose_platform(&mut reopened, "GBA");
     list(&mut reopened);
     reopened.press(Key::X);
     list(&mut reopened);
     assert!(!reopened.fake.host.sites.asked().iter().any(|url| url.contains("/desc/gba/")));
-    seed_extras_online(&reopened);
     while card(&mut reopened).name() != "Cobalt Drift" {
         reopened.press(Key::Down);
     }
@@ -247,10 +278,16 @@ fn x_opens_dual_screen_3ds_and_dsi_screenshots_on_both_screens() {
     bench.press(Key::B);
     assert!(matches!(bench.screens().1.body, Bottom::StorePanel(_)));
 
-    // Switch to DS & DSi and check ShotLayout::Ds split.
+    // Download NDS+DSi retro tables and check ShotLayout::Ds split.
     choose_platform(&mut bench, "DS & DSi");
+    list(&mut bench);
+    bench.press(Key::X);
     let ds = list(&mut bench);
-    assert_eq!(ds.rows.rows[0].name, "Cobalt Rally");
+    assert_eq!(ds.rows.total, 2);
+    assert!(ds.rows.rows.iter().any(|row| row.name == "Starlight Chrono"));
+    while card(&mut bench).name() != "Cobalt Rally" {
+        bench.press(Key::Down);
+    }
 
     bench.press(Key::X);
     let (top, bottom) = bench.screens_at_rest();

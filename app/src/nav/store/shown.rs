@@ -28,7 +28,6 @@ impl State {
     /// Switches Store to `platform` and resets filter slide state.
     pub(super) fn set_platform(&mut self, platform: StorePlatform) {
         self.retro.set_platform(platform);
-        self.games.dsi_only = platform == StorePlatform::DsAndDsi;
         self.rest_filters();
     }
 

@@ -17,7 +17,7 @@ mod spy;
 mod table;
 mod threads;
 mod titles;
-mod updates;
+pub mod updates;
 
 use std::collections::VecDeque;
 use std::io;

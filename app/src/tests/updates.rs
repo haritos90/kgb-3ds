@@ -37,6 +37,16 @@ pub fn games_signer() -> KeyPair {
     KeyPair::from_seed(Seed::new([9; Seed::BYTES]))
 }
 
+/// Stands in for the retro catalog index key.
+pub fn retro_signer() -> KeyPair {
+    KeyPair::from_seed(Seed::new([10; Seed::BYTES]))
+}
+
+/// Stands in for the store extras index key.
+pub fn extras_signer() -> KeyPair {
+    KeyPair::from_seed(Seed::new([11; Seed::BYTES]))
+}
+
 /// The keys the stand-ins sign for.
 pub fn trusted() -> Keys {
     Keys { release: Key(*stand_in().pk), table: Key(*table_signer().pk), games: Key(*games_signer().pk) }

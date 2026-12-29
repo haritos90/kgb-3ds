@@ -51,7 +51,7 @@ fn primary_and_secondary_platforms_keep_exact_order_and_keys() {
 #[test]
 fn platform_metadata_flags_tables_shards_and_layouts_match_rules() {
     let kgg5: Vec<StorePlatform> = StorePlatform::ALL.into_iter().filter(|plat| plat.uses_native_kgg5()).collect();
-    assert_eq!(kgg5, [StorePlatform::ThreeDs, StorePlatform::DsAndDsi]);
+    assert_eq!(kgg5, [StorePlatform::ThreeDs]);
 
     let new_3ds: Vec<StorePlatform> = StorePlatform::ALL.into_iter().filter(|plat| plat.needs_new_3ds()).collect();
     assert_eq!(

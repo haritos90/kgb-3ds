@@ -71,6 +71,8 @@ pub mod dirs {
     pub const SAVES: &str = app_path!("/saves");
     /// Titles' icons and ExeFS files, a folder per title.
     pub const EXPORTS: &str = app_path!("/exports");
+    /// Cached store tables, bookmarks and description shards.
+    pub const STORE: &str = app_path!("/store");
     /// Files and indexes of the stores added by link.
     pub const STORES: &str = app_path!("/stores");
     /// A release waiting for its answer, or the answer.

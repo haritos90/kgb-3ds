@@ -48,6 +48,7 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/run.rs", "start"),
     ("app/src/update.rs", "leave_note"),
     ("app/src/nav/jobs/options.rs", "forget_off_thread"),
+    ("app/src/nav/store/retro.rs", "keep_bookmarks"),
     ("app/src/nav/system/clocks/work.rs", "apply_change"),
     ("app/src/nav/system/emu_prefs.rs", "load"),
     ("app/src/nav/system/emu_prefs.rs", "save_worker"),
@@ -181,6 +182,16 @@ const FS_PATTERNS: &[&str] = &[
     "rows.window_on(",
     "rows.read(",
     "rows.read_on(",
+    "load_platform_catalog(",
+    "load_description(",
+    "load_game_shots(",
+    "flush_bookmarks(",
+    ".load_bookmarks(",
+    ".load_bookmarks_migrating(",
+    ".save_bookmarks(",
+    ".toggle_bookmark(",
+    "StoreCacheFs::new(",
+    "StoreCacheFs::with_shard_budget(",
 ];
 
 /// Direct card, storage, settings or undo calls stay zero.

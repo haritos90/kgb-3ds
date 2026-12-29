@@ -99,10 +99,15 @@ pub fn layout_for_platform_key(raw_platform: &str) -> ShotLayout {
 /// Returns `raw` when safe for keys and URL segments.
 pub fn sanitize_safe_key(raw: &str) -> Option<&str> {
     let bytes = raw.as_bytes();
-    if bytes.is_empty() || bytes.len() > MAX_KEY_LEN || !bytes[0].is_ascii_alphanumeric() {
+    if bytes.is_empty()
+        || bytes.len() > MAX_KEY_LEN
+        || !bytes[0].is_ascii_alphanumeric()
+        || bytes[bytes.len() - 1] == b'.'
+        || raw.contains("..")
+    {
         return None;
     }
-    let valid = bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    let valid = bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
     valid.then_some(raw)
 }
 
@@ -167,7 +172,7 @@ pub fn resolve_shots(platform: StorePlatform, key: &str, sources: &ShotSources<'
     if let Some(box_art) = sources.retro.box_url
         && is_safe_https_url(box_art)
     {
-        push_unique(&mut out, box_art.into(), layout, ShotKind::BoxArt);
+        push_unique(&mut out, box_art.into(), ShotLayout::Auto, ShotKind::BoxArt);
     }
     out
 }
@@ -197,7 +202,7 @@ pub fn resolve_desc_shard_for_key(shard_platform: &str, key: &str, product: Opti
 }
 
 #[optimize(size)]
-fn build_shard_target(shard_platform: &'static str, key: &str, product: Option<&str>) -> DescShardTarget {
+pub(crate) fn build_shard_target(shard_platform: &'static str, key: &str, product: Option<&str>) -> DescShardTarget {
     let lookup_key = shard_key(shard_platform, key, product);
     let bucket = shard_bucket(&lookup_key);
     let bucket_hex = format!("{bucket:02x}");
@@ -205,7 +210,7 @@ fn build_shard_target(shard_platform: &'static str, key: &str, product: Option<&
     DescShardTarget { shard_platform, lookup_key, bucket, bucket_hex, filename }
 }
 
-fn shard_candidates(platform: StorePlatform, clean_key: &str) -> &'static [&'static str] {
+pub(crate) fn shard_candidates(platform: StorePlatform, clean_key: &str) -> &'static [&'static str] {
     if platform == StorePlatform::DsAndDsi {
         if is_title_id_hex(clean_key) {
             // KGG5 DSiWare 16-hex Title IDs live in `desc/3ds/`.

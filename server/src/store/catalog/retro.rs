@@ -195,15 +195,16 @@ fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack
         cmp_ascii_lower(rows[*lhs].field(&arena, F_KEY), rows[*rhs].field(&arena, F_KEY))
     });
 
-    for table in extra {
+    for (table_pos, table) in extra.iter().enumerate() {
+        let start_len = rows.len();
         for row in table.iter() {
             if rows.len() >= MAX_RETRO_ROWS {
                 break;
             }
             let key = row.key();
-            let Err(pos) = seen.binary_search_by(|idx| cmp_ascii_lower(rows[*idx].field(&arena, F_KEY), key)) else {
+            if seen.binary_search_by(|idx| cmp_ascii_lower(rows[*idx].field(&arena, F_KEY), key)).is_ok() {
                 continue;
-            };
+            }
             let fields = [
                 key,
                 row.name(),
@@ -227,11 +228,16 @@ fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack
                 thumb_kinds: row.thumb_kinds(),
                 is_hack: mark_hack || row.is_hack(),
             };
-            let next_idx = rows.len();
             if PackedRetroRow::push_into(&mut arena, &mut rows, &fields, &scalars).is_err() {
                 break;
             }
-            seen.insert(pos, next_idx);
+        }
+        // Only rebuild the sorted index if more tables follow.
+        if table_pos + 1 < extra.len() && rows.len() > start_len {
+            seen.extend(start_len..rows.len());
+            heapsort_by(&mut seen, |lhs, rhs| {
+                cmp_ascii_lower(rows[*lhs].field(&arena, F_KEY), rows[*rhs].field(&arena, F_KEY))
+            });
         }
     }
     RetroTable {

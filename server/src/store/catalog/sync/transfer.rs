@@ -27,6 +27,17 @@ pub(super) struct GzSpec<'a> {
     pub(super) raw_sha256: &'a [u8; 32],
 }
 
+impl<'a> GzSpec<'a> {
+    pub(super) fn cached(
+        cache_path: &'a str,
+        packed_cap: usize,
+        packed_sha256: Option<&'a [u8; 32]>,
+        raw_sha256: &'a [u8; 32],
+    ) -> GzSpec<'a> {
+        GzSpec { base_url: "", rel_path: "", cache_path, packed_cap, packed_sha256, raw_sha256 }
+    }
+}
+
 /// Joins an HTTPS base URL with a relative path.
 #[optimize(size)]
 #[inline(never)]

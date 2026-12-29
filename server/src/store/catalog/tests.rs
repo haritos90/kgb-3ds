@@ -4,6 +4,7 @@ mod bookmarks;
 mod cache_fs;
 mod cache_fs_lru;
 mod loader;
+mod loader_review;
 mod mock;
 mod platforms;
 mod query;

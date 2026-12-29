@@ -172,7 +172,7 @@ impl StorePlatform {
 
     /// Whether this platform reads the native KGG5 games index.
     pub const fn uses_native_kgg5(self) -> bool {
-        matches!(self, StorePlatform::ThreeDs | StorePlatform::DsAndDsi)
+        matches!(self, StorePlatform::ThreeDs)
     }
 
     /// Retro catalog table keys mapped to this platform.

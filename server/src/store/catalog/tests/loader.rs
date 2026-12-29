@@ -16,7 +16,7 @@ use super::super::sync::loader::{
     DescOutcome, PlatformLoad, ShotsOutcome, load_description, load_game_shots, load_platform_catalog,
 };
 use super::super::sync::{StoreFetcher, StoreSources, StoreSync, SyncError};
-use super::super::{RetroRow, RetroTable, StorePlatform, resolve_desc_shard};
+use super::super::{RetroMedia, RetroRow, RetroTable, StorePlatform, resolve_desc_shard};
 use super::mock::MockFs;
 use crate::bytes::hex;
 use crate::homebrew::fetch::FetchError;
@@ -125,14 +125,14 @@ fn cache_fs_migrates_legacy_play_later_txt_and_bumps_bookmark_turn() {
 #[test]
 fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_offline() {
     let fs = MockFs::new();
-    let pair = KeyPair::from_seed(Seed::new([0x31; Seed::BYTES]));
-    let pk = *pair.pk;
+    let extras_pair = KeyPair::from_seed(Seed::new([0x31; Seed::BYTES]));
+    let retro_pair = KeyPair::from_seed(Seed::new([0x32; Seed::BYTES]));
     let sync = StoreSync::new(
         StoreSources {
             extras_base_url: EXTRAS_BASE.into(),
             retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: pk,
-            retro_pubkey: pk,
+            extras_pubkey: Some(*extras_pair.pk),
+            retro_pubkey: *retro_pair.pk,
         },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),
     );
@@ -162,7 +162,7 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
         gba_tsv.len(),
         gba_gz.len()
     );
-    let retro_sig = pair.sk.sign(retro_idx.as_bytes(), None);
+    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None);
 
     let ranks_tsv = "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n\
                      gba-1\t1\t91\t400\t24\t300\t150\t0\n";
@@ -189,7 +189,7 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
         ranks_gz.len(),
         sha_hex(&ranks_gz),
     );
-    let store_sig = pair.sk.sign(store_idx.as_bytes(), None);
+    let store_sig = extras_pair.sk.sign(store_idx.as_bytes(), None);
 
     let custom_tsv = "kgb-collections\t1\n\
                       C\tuser-gba\tgba\tcustom\tLate Night GBA\tHarbor Club\thttps://example.org/u\t1\n\
@@ -289,20 +289,20 @@ fn seed_desc_and_shots_fetcher(pair: &KeyPair, target: &crate::store::catalog::D
 #[test]
 fn description_and_dual_screen_shot_loaders_use_cache_and_platform_layouts() {
     let fs = MockFs::new();
-    let pair = KeyPair::from_seed(Seed::new([0x42; Seed::BYTES]));
-    let pk = *pair.pk;
+    let extras_pair = KeyPair::from_seed(Seed::new([0x42; Seed::BYTES]));
+    let retro_pair = KeyPair::from_seed(Seed::new([0x43; Seed::BYTES]));
     let sync = StoreSync::new(
         StoreSources {
             extras_base_url: EXTRAS_BASE.into(),
             retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: pk,
-            retro_pubkey: pk,
+            extras_pubkey: Some(*extras_pair.pk),
+            retro_pubkey: *retro_pair.pk,
         },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),
     );
     let never = || false;
     let target = resolve_desc_shard(StorePlatform::ThreeDs, "0004000000010200", Some("CTR-P-ABCE"), None).unwrap();
-    let fetcher = seed_desc_and_shots_fetcher(&pair, &target);
+    let fetcher = seed_desc_and_shots_fetcher(&extras_pair, &target);
 
     let mut ram = ShardCache::new();
     let DescOutcome::Found(entry) = load_description(
@@ -337,17 +337,33 @@ fn description_and_dual_screen_shot_loaders_use_cache_and_platform_layouts() {
     assert_eq!(zero_net.call_count(), 0);
     assert_eq!(from_sd.description.unwrap().text, "Lantern harbor tale.");
 
-    let ShotsOutcome::Ready(ctr) =
-        load_game_shots(&sync, &fs, &fetcher, StorePlatform::ThreeDs, "0004000000010200", None, None, &never)
-    else {
+    let ShotsOutcome::Ready(ctr) = load_game_shots(
+        &sync,
+        &fs,
+        &fetcher,
+        StorePlatform::ThreeDs,
+        "0004000000010200",
+        None,
+        None,
+        RetroMedia::default(),
+        &never,
+    ) else {
         panic!("expected 3DS shots");
     };
     assert_eq!(ctr.len(), 2);
     assert!(ctr.iter().all(|shot| shot.layout == ShotLayout::Ctr));
 
-    let ShotsOutcome::Ready(ds) =
-        load_game_shots(&sync, &fs, &fetcher, StorePlatform::DsAndDsi, "000480044B344745", Some("K4GE"), None, &never)
-    else {
+    let ShotsOutcome::Ready(ds) = load_game_shots(
+        &sync,
+        &fs,
+        &fetcher,
+        StorePlatform::DsAndDsi,
+        "000480044B344745",
+        Some("K4GE"),
+        None,
+        RetroMedia::default(),
+        &never,
+    ) else {
         panic!("expected DS shots");
     };
     assert_eq!(ds.len(), 1);
@@ -367,10 +383,9 @@ fn stop_on_reflects_atomic_flag_and_cancels_platform_load() {
     assert!(check());
 
     let fs = MockFs::new();
-    let pair = KeyPair::from_seed(Seed::new([7u8; 32]));
-    let sync = StoreSync::new(StoreSources::default_with_key(*pair.pk), StoreCacheFs::default());
+    let sync = StoreSync::new(StoreSources::production(), StoreCacheFs::default());
     let fetcher = StubFetcher::new();
     let outcome = load_platform_catalog(&sync, &fs, Some(&fetcher), StorePlatform::Gba, true, &check);
-    assert!(matches!(outcome, PlatformLoad::NotDownloaded));
+    assert!(matches!(outcome, PlatformLoad::Cancelled));
     assert_eq!(fetcher.call_count(), 0);
 }

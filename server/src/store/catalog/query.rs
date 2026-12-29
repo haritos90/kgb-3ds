@@ -132,6 +132,18 @@ impl CatalogView {
         ranks: Option<&RanksTable>,
         collections: &[Collection],
     ) -> CatalogView {
+        let slice = ranks.map_or(&[][..], std::slice::from_ref);
+        CatalogView::build_multi(platform, table, slice, collections)
+    }
+
+    /// Joins `table` with sub-platform `ranks` tables and `collections`.
+    #[optimize(size)]
+    pub fn build_multi(
+        platform: StorePlatform,
+        table: &RetroTable,
+        ranks: &[RanksTable],
+        collections: &[Collection],
+    ) -> CatalogView {
         let packed_ranks = build_ranks(table, ranks);
         let (joined, tag_pairs) = join_collections(platform, table, collections);
         CatalogView { platform, table: table.clone(), ranks: packed_ranks, collections: joined, tag_pairs }
@@ -263,6 +275,55 @@ impl CatalogView {
         out
     }
 
+    /// Counts matching entries across `shelves` and Play later.
+    pub fn count_shelves(
+        &self,
+        shelves: &[ShelfSummary],
+        search: &str,
+        include_hacks: bool,
+        is_later: impl Fn(&str) -> bool,
+    ) -> Vec<usize> {
+        if shelves.is_empty() {
+            let terms = Terms::of(search);
+            let query = Query { search, include_hacks, ..Query::default() };
+            let later =
+                self.table.iter().filter(|row| matches_common(*row, &query, &terms) && is_later(row.key())).count();
+            return vec![0, later];
+        }
+        let terms = Terms::of(search);
+        let query = Query { search, include_hacks, ..Query::default() };
+        let mut counts = vec![0usize; shelves.len() + 1];
+        let later_slot = shelves.len();
+        let mut col_slots: Vec<Option<usize>> = vec![None; self.collections.len()];
+        for (slot, shelf) in shelves.iter().enumerate() {
+            if let ShelfId::Collection(id) = &shelf.id
+                && let Some(pos) = self.collections.iter().position(|col| col.id == *id)
+            {
+                col_slots[pos] = Some(slot);
+            }
+        }
+        for (idx, row) in self.table.iter().enumerate() {
+            if !matches_common(row, &query, &terms) {
+                continue;
+            }
+            let rank = self.rank(idx);
+            for (slot, shelf) in shelves.iter().enumerate() {
+                if !matches!(shelf.id, ShelfId::Collection(_)) && matches_shelf(rank, shelf.id.as_kind()) {
+                    counts[slot] += 1;
+                }
+            }
+            for &(_, col_idx) in self.tag_slice(idx) {
+                if let Some(slot) = col_slots.get(usize::from(col_idx)).copied().flatten() {
+                    counts[slot] += 1;
+                }
+            }
+            if is_later(row.key()) {
+                counts[later_slot] += 1;
+            }
+        }
+        counts
+    }
+
     /// Display title for a joined collection identifier, if present.
     pub fn collection_title(&self, id: &str) -> Option<&str> {
         self.collections.iter().find(|col| col.id == id).map(|col| col.title.as_str())
@@ -332,14 +393,18 @@ pub fn available_shelves(
     out
 }
 
+#[optimize(size)]
 #[inline(never)]
-fn build_ranks(table: &RetroTable, ranks: Option<&RanksTable>) -> Box<[PackedJoinRank]> {
-    let Some(rank_table) = ranks.filter(|rank_table| !rank_table.is_empty()) else {
+fn build_ranks(table: &RetroTable, ranks: &[RanksTable]) -> Box<[PackedJoinRank]> {
+    if !ranks.iter().any(|rank_table| !rank_table.is_empty()) {
         return Box::default();
-    };
+    }
     let mut out = Vec::with_capacity(table.len());
     for row in table.iter() {
-        let packed = lookup_rank_for_row(rank_table, row)
+        let packed = ranks
+            .iter()
+            .filter(|rank_table| !rank_table.is_empty())
+            .find_map(|rank_table| lookup_rank_for_row(rank_table, row))
             .map_or(PackedJoinRank::default(), |entry| PackedJoinRank::from_entry(&entry));
         out.push(packed);
     }

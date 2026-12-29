@@ -111,6 +111,26 @@ impl<'a> CatalogEntryRef<'a> {
         self.view.rank(self.index).has_achievements()
     }
 
+    /// Whether a collection key (`key`, `crc:size`, `code`) matches here.
+    #[optimize(size)]
+    pub fn matches_member_key(self, wanted: &str) -> bool {
+        if wanted.is_empty() {
+            return false;
+        }
+        if self.row.key().eq_ignore_ascii_case(wanted) {
+            return true;
+        }
+        if let Some((crc, size_str)) = wanted.split_once(':')
+            && !crc.is_empty()
+            && self.row.key().eq_ignore_ascii_case(crc)
+            && size_str.bytes().all(|byte| byte.is_ascii_digit())
+            && size_str.parse::<u64>().ok().is_some_and(|size| self.row.size() == Some(size))
+        {
+            return true;
+        }
+        self.row.code().is_some_and(|code| code.eq_ignore_ascii_case(wanted))
+    }
+
     /// Iterates collection identifiers attached to this entry.
     pub fn collection_tags(self) -> impl Iterator<Item = &'a str> {
         let view = self.view;

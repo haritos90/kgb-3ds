@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use server::catalog::{Genre, Listed as ListedKind};
+use server::catalog::Genre;
 use server::config::{Check, RegionFirst};
 use server::games::play_later::ENTRIES_MAX;
 use server::games::{GameType, Overtaken, TitleIds, play_later};
@@ -32,8 +32,6 @@ pub struct Games {
     pub chosen: Chosen,
     /// None shows every type.
     pub kind: Option<GameType>,
-    /// True when the DS & DSi platform scopes KGG5.
-    pub dsi_only: bool,
     /// None shows every genre.
     pub genre: Option<Genre>,
     pub is_one_per_game: bool,
@@ -70,7 +68,6 @@ impl Default for Games {
         Games {
             chosen: Chosen::default(),
             kind: None,
-            dsi_only: false,
             genre: None,
             is_one_per_game: IS_ONE_PER_GAME,
             region_first: RegionFirst::default(),
@@ -113,10 +110,9 @@ impl Games {
     }
 
     fn view(&self) -> View {
-        let kind = if self.dsi_only { Some(GameType::Kind(ListedKind::DsiWare)) } else { self.kind };
         View {
             filter: self.chosen.filter,
-            kind,
+            kind: self.kind,
             genre: self.genre,
             is_one_per_game: self.is_one_per_game,
             region_first: self.region_first.code(),
@@ -432,7 +428,7 @@ impl Games {
 
     /// Whether a type or a genre leaves rows out.
     pub fn is_narrowed(&self) -> bool {
-        (!self.dsi_only && self.kind.is_some()) || self.genre.is_some()
+        self.kind.is_some() || self.genre.is_some()
     }
 
     /// Whether what the list holds is unknown yet.

@@ -12,7 +12,8 @@ use ui::model::{Key, StoreCheck, StoreItem, Tab, Touch};
 use super::games::{gamed, place};
 use super::kept::close;
 use super::*;
-use crate::tests::{Fake, games_signer};
+use crate::tests::Fake;
+use crate::tests::updates::{extras_signer, retro_signer};
 
 const SAMPLE_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -65,8 +66,9 @@ pub(super) fn serve_file(bench: &Bench, url: &str, bytes: Vec<u8>) {
 
 /// Seeds signed GBA catalog, ranks, curated, and custom collections.
 pub(super) fn seed_gba_online(bench: &Bench) {
-    let pair = games_signer();
-    let sources = StoreSources::default_with_key(*pair.pk);
+    let extras_pair = extras_signer();
+    let retro_pair = retro_signer();
+    let sources = StoreSources::with_keys(Some(*extras_pair.pk), *retro_pair.pk);
     let extras = &sources.extras_base_url;
     let retro = &sources.retro_base_url;
 
@@ -81,7 +83,7 @@ pub(super) fn seed_gba_online(bench: &Bench) {
         gba_tsv.len(),
         gba_gz.len()
     );
-    let retro_sig = pair.sk.sign(retro_idx.as_bytes(), None);
+    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None);
 
     let ranks_tsv = "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n\
                      gba-1\t1\t91\t400\t48\t300\t150\t0\n\
@@ -109,7 +111,7 @@ pub(super) fn seed_gba_online(bench: &Bench) {
         ranks_gz.len(),
         sha_hex(&ranks_gz),
     );
-    let store_sig = pair.sk.sign(store_idx.as_bytes(), None);
+    let store_sig = extras_pair.sk.sign(store_idx.as_bytes(), None);
 
     serve_file(bench, &format!("{extras}/store.index.tsv"), store_idx.into_bytes());
     serve_file(bench, &format!("{extras}/store.index.tsv.sig"), store_sig.as_ref().to_vec());
@@ -216,12 +218,13 @@ fn primary_and_secondary_platform_picker_keep_exact_order_and_old_3ds_hints() {
 }
 
 #[test]
-fn ds_scopes_native_kgg5_while_retro_loads_lazily_and_handles_offline() {
+fn ds_and_retro_load_lazily_and_handle_offline() {
     let mut bench = gamed("store-retro-lazy");
     choose_platform(&mut bench, "DS & DSi");
     let ds = list(&mut bench);
-    assert_eq!(ds.title, "DS & DSi");
-    assert!(ds.shelves.is_empty());
+    assert_eq!((ds.title.as_str(), ds.check), ("DS & DSi", StoreCheck::NotDownloaded));
+    assert_eq!(ds.shelves, ["All", "Play later"]);
+    assert!(bench.fake.host.sites.asked().is_empty());
 
     // Switching to uncached GBA shows NotDownloaded with zero network calls.
     choose_platform(&mut bench, "GBA");
