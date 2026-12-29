@@ -244,3 +244,24 @@ class ReleaseTree(unittest.TestCase):
 
     def test_dist_checks_the_tree_before_it_builds(self):
         self.assertIn("tools/release-tree.sh", recipe("dist")[0])
+
+    def test_qr_recipe_generates_both_release_qr_pngs(self):
+        command = [
+            "make",
+            "--no-print-directory",
+            "-C",
+            os.path.join(HERE, ".."),
+            "-n",
+            "qr",
+            "RELEASE_REPO=sample/fork",
+        ]
+        found = subprocess.run(command, env=plain_env(), capture_output=True, text=True, check=True)
+        joined = found.stdout.replace("\\\n", " ")
+        self.assertIn("--example release_qr --", joined)
+        self.assertRegex(
+            joined, r'"https://github\.com/sample/fork/releases/download/v\d+\.\d+\.\d+/kgb\.cia"\s+out/kgb-cia-qr\.png'
+        )
+        self.assertRegex(
+            joined,
+            r'"https://github\.com/sample/fork/releases/download/v\d+\.\d+\.\d+/kgb\.3dsx"\s+out/kgb-3dsx-qr\.png',
+        )

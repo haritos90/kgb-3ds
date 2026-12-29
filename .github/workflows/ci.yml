@@ -137,7 +137,7 @@ jobs:
       - name: Check the app
         run: make check-app
       - name: Package and verify without a signature
-        run: make package
+        run: make package RELEASE_REPO="${{ github.repository }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kgb-${{ steps.version.outputs.version }}
@@ -147,3 +147,5 @@ jobs:
             out/kgb.cia
             out/kgb-${{ steps.version.outputs.version }}.zip
             out/version.txt
+            out/kgb-cia-qr.png
+            out/kgb-3dsx-qr.png

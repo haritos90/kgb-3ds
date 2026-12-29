@@ -1,4 +1,4 @@
-"""Verifies built 3DS release packages: CIA, 3DSX, SMDH, version.txt and ZIP.
+"""Verifies built 3DS release packages: CIA, 3DSX, SMDH, QR PNGs, version.txt and ZIP.
 
 Usage: python3 -I -B tools/check_package.py --out out [--rsf app/meta/app.rsf] [--version VER]
 """
@@ -7,9 +7,11 @@ import argparse
 import hashlib
 import os
 import re
+import struct
 import subprocess
 import sys
 import zipfile
+import zlib
 
 # Run with -I, Python leaves the tool's own folder off the path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,6 +22,12 @@ ROOT = os.path.dirname(HERE)
 
 REQUIRED_EXEFS = {".code", "banner", "icon", "logo"}
 ZIPPED_FILES = ("kgb.3dsx", "kgb.cia", "LICENSE", "README.md", "THIRD-PARTY.md", "build-info.txt")
+QR_PNG_FILES = ("kgb-cia-qr.png", "kgb-3dsx-qr.png")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_GRAYSCALE = 0
+PNG_BIT_DEPTH = 8
+QR_MIN_PX = 200
+QR_MAX_PX = 1024
 ED25519_SIG_BYTES = 64
 
 
@@ -63,6 +71,80 @@ def verify_signature(version_path, sig_path, pub_key_path):
     return []
 
 
+def verify_qr_png(path, label=None):
+    """Validates a square 8-bit grayscale release QR PNG with non-empty IDAT."""
+    name = label or os.path.basename(path)
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if len(data) < len(PNG_SIGNATURE) or data[: len(PNG_SIGNATURE)] != PNG_SIGNATURE:
+        return [f"{name}: missing PNG signature"]
+
+    offset = len(PNG_SIGNATURE)
+    ihdr = None
+    idat = bytearray()
+    saw_iend = False
+    first_chunk = True
+    while offset < len(data):
+        if offset + 12 > len(data):
+            return [f"{name}: truncated PNG chunk header at offset {offset}"]
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        body_start = offset + 8
+        body_end = body_start + length
+        if body_end + 4 > len(data):
+            return [f"{name}: truncated PNG {kind!r} chunk at offset {offset}"]
+        body = data[body_start:body_end]
+        expected_crc = struct.unpack_from(">I", data, body_end)[0]
+        actual_crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+        if actual_crc != expected_crc:
+            return [f"{name}: corrupt CRC in {kind!r} chunk"]
+        if first_chunk:
+            if kind != b"IHDR" or length != 13:
+                return [f"{name}: first chunk must be 13-byte IHDR, got {kind!r} ({length} B)"]
+            ihdr = struct.unpack(">IIBBBBB", body)
+            first_chunk = False
+        elif kind == b"IDAT":
+            idat.extend(body)
+        elif kind == b"IEND":
+            if length != 0:
+                return [f"{name}: IEND chunk has non-zero length {length}"]
+            saw_iend = True
+            offset = body_end + 4
+            break
+        offset = body_end + 4
+
+    if ihdr is None:
+        return [f"{name}: missing IHDR chunk"]
+    if not saw_iend:
+        return [f"{name}: missing IEND chunk"]
+    if offset != len(data):
+        return [f"{name}: unexpected trailing data after IEND ({len(data) - offset} B)"]
+
+    width, height, bit_depth, color_type, compression, filter_method, interlace = ihdr
+    errors = []
+    if width != height:
+        errors.append(f"{name}: PNG is not square ({width}x{height})")
+    if not (QR_MIN_PX <= width <= QR_MAX_PX and QR_MIN_PX <= height <= QR_MAX_PX):
+        errors.append(f"{name}: PNG dimensions {width}x{height} outside {QR_MIN_PX}..={QR_MAX_PX} px")
+    if bit_depth != PNG_BIT_DEPTH or color_type != PNG_GRAYSCALE:
+        errors.append(
+            f"{name}: PNG format is {bit_depth}-bit color_type={color_type}, expected 8-bit grayscale (color_type=0)"
+        )
+    if (compression, filter_method, interlace) != (0, 0, 0):
+        errors.append(f"{name}: unsupported PNG IHDR flags ({compression}, {filter_method}, {interlace})")
+    if not idat:
+        errors.append(f"{name}: empty IDAT payload")
+    elif not errors:
+        try:
+            raw = zlib.decompress(bytes(idat))
+        except zlib.error as err:
+            errors.append(f"{name}: corrupt IDAT zlib stream: {err}")
+        else:
+            expected_raw = height * (1 + width)
+            if len(raw) != expected_raw:
+                errors.append(f"{name}: decompressed IDAT is {len(raw)} B, expected {expected_raw} B")
+    return errors
+
+
 def check_package(
     out_dir,
     rsf,
@@ -74,7 +156,7 @@ def check_package(
     pub_key_path=None,
     require_sig=False,
 ):
-    """Validates `kgb.smdh`, `kgb.3dsx`, `kgb.cia`, `version.txt` (+`.sig`) and release ZIP."""
+    """Validates `kgb.smdh`, `kgb.3dsx`, `kgb.cia`, QR PNGs, `version.txt` (+`.sig`) and release ZIP."""
     errors = []
 
     smdh_path = os.path.join(out_dir, "kgb.smdh")
@@ -84,8 +166,9 @@ def check_package(
     ver_path = os.path.join(out_dir, "version.txt")
     sig_path = os.path.join(out_dir, "version.txt.sig")
     zip_path = os.path.join(out_dir, zip_name or f"kgb-{version}.zip")
+    qr_paths = [os.path.join(out_dir, name) for name in QR_PNG_FILES]
 
-    for required in (smdh_path, bnr_path, dsx_path, cia_path, ver_path, zip_path):
+    for required in (smdh_path, bnr_path, dsx_path, cia_path, ver_path, zip_path, *qr_paths):
         if not os.path.isfile(required):
             errors.append(f"missing package artifact: {required}")
     if errors:
@@ -213,6 +296,10 @@ def check_package(
                     errors.append(f"{zip_path}: cannot compare {info.filename}, missing {disk_path}")
     except zipfile.BadZipFile as err:
         errors.append(f"{zip_path}: bad zip: {err}")
+
+    # 6. Release QR PNG checks.
+    for name in QR_PNG_FILES:
+        errors.extend(verify_qr_png(os.path.join(out_dir, name), name))
 
     return errors
 

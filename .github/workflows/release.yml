@@ -77,10 +77,22 @@ jobs:
           path: out
       - name: Cut the release notes
         env:
+          TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.ci.outputs.version }}
         run: |
           awk -v header="## $VERSION" '/^## / { found = ($0 == header); next } found' CHANGES.md > notes.md
           test -s notes.md
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          cat <<EOF >> notes.md
+
+          ### Install via QR Code
+
+          Scan with FBI or KGB Remote Install:
+
+          | CIA (HOME Menu) | 3DSX (Homebrew Launcher) |
+          | :---: | :---: |
+          | <img src="$base/kgb-cia-qr.png" alt="QR code for kgb.cia" width="220"> | <img src="$base/kgb-3dsx-qr.png" alt="QR code for kgb.3dsx" width="220"> |
+          EOF
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,4 +101,5 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "KGB $VERSION" --notes-file notes.md \
-            out/kgb.3dsx out/kgb.cia "out/kgb-$VERSION.zip" out/version.txt out/version.txt.sig
+            out/kgb.3dsx out/kgb.cia "out/kgb-$VERSION.zip" out/version.txt out/version.txt.sig \
+            out/kgb-cia-qr.png out/kgb-3dsx-qr.png

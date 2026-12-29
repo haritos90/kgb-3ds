@@ -6,6 +6,7 @@ import shutil
 import struct
 import unittest
 import zipfile
+import zlib
 
 import check_package
 import cia_read
@@ -130,7 +131,37 @@ def make_cia(
     return bytes(out)
 
 
-def write_package_dir(folder, version="0.34.15", cia_kwargs=None, smdh_kwargs=None, zip_mode=0o644, zip_skew=False):
+def _png_chunk(kind, body, bad_crc=False):
+    crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+    if bad_crc:
+        crc ^= 0x1
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+
+def make_qr_png(width=360, height=360, bit_depth=8, color_type=0, idat=None, include_iend=True, bad_crc=False):
+    ihdr = struct.pack(">IIBBBBB", width, height, bit_depth, color_type, 0, 0, 0)
+    if idat is None:
+        raw = (b"\x00" + b"\xff" * width) * height
+        idat_body = zlib.compress(raw)
+    else:
+        idat_body = idat
+    parts = [check_package.PNG_SIGNATURE, _png_chunk(b"IHDR", ihdr, bad_crc=bad_crc)]
+    if idat_body is not False:
+        parts.append(_png_chunk(b"IDAT", idat_body))
+    if include_iend:
+        parts.append(_png_chunk(b"IEND", b""))
+    return b"".join(parts)
+
+
+def write_package_dir(
+    folder,
+    version="0.34.15",
+    cia_kwargs=None,
+    smdh_kwargs=None,
+    zip_mode=0o644,
+    zip_skew=False,
+    qr_files=None,
+):
     os.makedirs(folder, exist_ok=True)
     smdh = make_smdh(**(smdh_kwargs or {}))
     bnr = b"CBMD-banner"
@@ -146,7 +177,8 @@ def write_package_dir(folder, version="0.34.15", cia_kwargs=None, smdh_kwargs=No
         "THIRD-PARTY.md": b"# Credits\n",
         "build-info.txt": f"KGB\t{version}\n".encode("ascii"),
     }
-    for name, blob in files.items():
+    qr_blobs = {name: make_qr_png() for name in check_package.QR_PNG_FILES} if qr_files is None else qr_files
+    for name, blob in {**files, **qr_blobs}.items():
         with open(os.path.join(folder, name), "wb") as handle:
             handle.write(blob)
     sha = hashlib.sha256(cia).hexdigest()
@@ -258,6 +290,37 @@ class PackageIntegrity(unittest.TestCase):
         errors = check_package.check_package(out_dir, self.rsf, "0.34.15", 559, 0x6875623364, require_sig=True)
         joined = "\n".join(errors)
         self.assertIn("Ed25519 verification failed", joined)
+
+    def test_catches_missing_qr_pngs(self):
+        for missing in check_package.QR_PNG_FILES:
+            out_dir = os.path.join(SCRATCH, f"missing-{missing}")
+            write_package_dir(out_dir)
+            os.remove(os.path.join(out_dir, missing))
+            errors = check_package.check_package(out_dir, self.rsf, "0.34.15", 559, 0x6875623364)
+            joined = "\n".join(errors)
+            self.assertIn("missing package artifact", joined)
+            self.assertIn(missing, joined)
+
+    def test_catches_corrupt_qr_pngs(self):
+        cases = [
+            ("bad-sig", b"not-a-png", "missing PNG signature"),
+            ("non-square", make_qr_png(width=360, height=320), "PNG is not square"),
+            ("too-small", make_qr_png(width=128, height=128), "outside 200..=1024 px"),
+            ("too-large", make_qr_png(width=1200, height=1200), "outside 200..=1024 px"),
+            ("rgb", make_qr_png(color_type=2), "expected 8-bit grayscale"),
+            ("depth-16", make_qr_png(bit_depth=16), "expected 8-bit grayscale"),
+            ("empty-idat", make_qr_png(idat=b""), "empty IDAT payload"),
+            ("bad-zlib", make_qr_png(idat=b"corrupt"), "corrupt IDAT zlib stream"),
+            ("bad-crc", make_qr_png(bad_crc=True), "corrupt CRC"),
+            ("no-iend", make_qr_png(include_iend=False), "missing IEND chunk"),
+        ]
+        for label, blob, expected in cases:
+            out_dir = os.path.join(SCRATCH, f"qr-{label}")
+            write_package_dir(out_dir, qr_files={"kgb-cia-qr.png": blob, "kgb-3dsx-qr.png": make_qr_png()})
+            errors = check_package.check_package(out_dir, self.rsf, "0.34.15", 559, 0x6875623364)
+            joined = "\n".join(errors)
+            self.assertIn("kgb-cia-qr.png", joined, label)
+            self.assertIn(expected, joined, label)
 
 
 if __name__ == "__main__":

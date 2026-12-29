@@ -145,3 +145,84 @@ class TaggedCommit(unittest.TestCase):
         self.commit()
         found = self.validate("side", is_tag="false")
         self.assertEqual(found.returncode, 0, found.stderr)
+
+
+class ReleaseQrWorkflows(unittest.TestCase):
+    """Checks QR asset uploads and release note embedding in CI and Release workflows."""
+
+    def setUp(self):
+        shutil.rmtree(SCRATCH, ignore_errors=True)
+        os.makedirs(SCRATCH)
+        self.addCleanup(shutil.rmtree, SCRATCH, True)
+
+    def read_workflow(self, name):
+        with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as file:
+            return file.read()
+
+    def test_ci_passes_release_repo_and_uploads_qr_pngs(self):
+        ci = self.read_workflow("ci.yml")
+        package_steps = [step for step in steps(ci) if "name: Package and verify without a signature\n" in step]
+        self.assertEqual(len(package_steps), 1)
+        self.assertIn('make package RELEASE_REPO="${{ github.repository }}"', package_steps[0])
+
+        upload_steps = [step for step in steps(ci) if "actions/upload-artifact@" in step]
+        self.assertEqual(len(upload_steps), 1)
+        for asset in (
+            "out/kgb.3dsx",
+            "out/kgb.cia",
+            "out/kgb-${{ steps.version.outputs.version }}.zip",
+            "out/version.txt",
+            "out/kgb-cia-qr.png",
+            "out/kgb-3dsx-qr.png",
+        ):
+            self.assertIn(asset, upload_steps[0])
+
+    def test_release_publish_uploads_both_qr_pngs(self):
+        publish = script("release.yml", "Publish the release")
+        for asset in (
+            "out/kgb.3dsx",
+            "out/kgb.cia",
+            '"out/kgb-$VERSION.zip"',
+            "out/version.txt",
+            "out/version.txt.sig",
+            "out/kgb-cia-qr.png",
+            "out/kgb-3dsx-qr.png",
+        ):
+            self.assertIn(asset, publish)
+
+    def test_release_notes_appends_qr_table_and_requires_changelog_entry(self):
+        changes = "## 1.2.3\n\n- Added a thing\n\n## 1.2.2\n\n- Older change\n"
+        with open(os.path.join(SCRATCH, "CHANGES.md"), "w", encoding="utf-8") as file:
+            file.write(changes)
+
+        cut = script("release.yml", "Cut the release notes")
+        base_env = {
+            name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "MAKE", "MFLAGS"))
+        }
+        env = {**base_env, "VERSION": "1.2.3", "TAG": "v1.2.3", "GITHUB_REPOSITORY": "sample/kgb-3ds"}
+        command = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", cut]
+        ok = subprocess.run(command, cwd=SCRATCH, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        with open(os.path.join(SCRATCH, "notes.md"), encoding="utf-8") as file:
+            notes = file.read()
+        self.assertIn("- Added a thing", notes)
+        self.assertNotIn("- Older change", notes)
+        self.assertIn("| CIA (HOME Menu) | 3DSX (Homebrew Launcher) |", notes)
+        self.assertIn("| :---: | :---: |", notes)
+        self.assertIn("FBI", notes)
+        self.assertIn("KGB Remote Install", notes)
+        self.assertIn(
+            '<img src="https://github.com/sample/kgb-3ds/releases/download/v1.2.3/kgb-cia-qr.png" '
+            'alt="QR code for kgb.cia" width="220">',
+            notes,
+        )
+        self.assertIn(
+            '<img src="https://github.com/sample/kgb-3ds/releases/download/v1.2.3/kgb-3dsx-qr.png" '
+            'alt="QR code for kgb.3dsx" width="220">',
+            notes,
+        )
+
+        missing_env = {**env, "VERSION": "9.9.9", "TAG": "v9.9.9"}
+        missing = subprocess.run(command, cwd=SCRATCH, env=missing_env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(missing.returncode, 0)

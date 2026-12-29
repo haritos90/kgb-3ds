@@ -1,4 +1,5 @@
 APP_ID  := kgb
+RELEASE_REPO ?= haritos90/kgb-3ds
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 MAJOR   := $(word 1,$(subst ., ,$(VERSION)))
 MINOR   := $(word 2,$(subst ., ,$(VERSION)))
@@ -33,7 +34,7 @@ EPOCH = $(shell git log -1 --format=%ct 2>/dev/null)
 # Fixed so commits reuse the bindings; lint builds never ship.
 CHECK_EPOCH = 0
 
-.PHONY: all elf verify-elf 3dsx cia dist package verify-package sign test check check-host check-tools check-scripts check-app hooks version clean
+.PHONY: all elf verify-elf 3dsx cia qr dist package verify-package sign test check check-host check-tools check-scripts check-app hooks version clean
 
 all: package
 
@@ -67,6 +68,13 @@ cia: elf $(OUT)/$(APP_ID).smdh $(OUT)/$(APP_ID).bnr
 		-elf $(ELF) -icon $(OUT)/$(APP_ID).smdh -banner $(OUT)/$(APP_ID).bnr
 	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p server --example ciaver -- $(OUT)/$(APP_ID).cia $(TITLE_VERSION)
 
+qr:
+	@mkdir -p $(OUT)
+	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p ui --example release_qr -- \
+		"https://github.com/$(RELEASE_REPO)/releases/download/v$(VERSION)/$(APP_ID).cia" $(OUT)/$(APP_ID)-cia-qr.png
+	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p ui --example release_qr -- \
+		"https://github.com/$(RELEASE_REPO)/releases/download/v$(VERSION)/$(APP_ID).3dsx" $(OUT)/$(APP_ID)-3dsx-qr.png
+
 # The release from its clean tag, signed when KGB_SIGNING_KEY names the key.
 dist:
 	sh tools/release-tree.sh $(VERSION)
@@ -75,7 +83,7 @@ dist:
 		echo "warning: unsigned build, set KGB_SIGNING_KEY to sign $(OUT)/version.txt" >&2; fi
 
 # version.txt goes with each GitHub release: version, tab, the package's SHA-256.
-package: 3dsx cia
+package: 3dsx cia qr
 	cp LICENSE README.md $(OUT)/
 	python3 -I -B tools/credits.py $(OUT)/THIRD-PARTY.md
 	sh tools/build-info.sh $(VERSION) > $(OUT)/build-info.txt
