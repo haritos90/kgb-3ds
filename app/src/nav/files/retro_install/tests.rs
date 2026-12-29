@@ -2,6 +2,7 @@
 
 mod fixtures;
 mod hardening;
+mod held;
 mod support;
 
 use std::sync::Arc;

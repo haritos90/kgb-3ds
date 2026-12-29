@@ -1,5 +1,6 @@
 //! Off-thread retro ROM placement and HOME Menu icon installation.
 
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -8,12 +9,13 @@ use server::emu::install_plan::{RetroInstallPlan, exceeds_home_limit, existing_w
 use server::emu::prefs::LaunchTarget;
 use server::failure::{Failure, Fault};
 use server::files::{self as jobs, Job};
+use server::install::Installer;
 use server::paths;
 use server::platform::{Entry, Fs, Media, Title, Worker};
 use server::retroarch::System;
 use server::state::{self, JobEnd, Note, Reach, State, Subject};
 use server::toast::Toast;
-use server::wrap::sync::jobs::{BuildWrapperRequest, install_wrapper_with_certs};
+use server::wrap::sync::jobs::{BuildWrapperOutcome, BuildWrapperRequest, install_wrapper_with_certs};
 use ui::Label;
 
 use super::work;
@@ -163,6 +165,78 @@ fn allow_wrapper_build(
     true
 }
 
+/// Logs and toasts a wrapper refusal, rechecking if copied.
+#[inline(never)]
+#[optimize(size)]
+fn refuse_wrapper(
+    plat: &dyn Platform,
+    state: &State,
+    refusals: &Refusals,
+    game_name: &str,
+    fault: Fault,
+    copied_rom: bool,
+) {
+    if state.is_closing() {
+        return;
+    }
+    let failure = fault.failure;
+    state.log(Note::install_refused(game_name, fault));
+    refusals.because(Toast::NotStarted, failure);
+    if copied_rom {
+        plat.recheck_games();
+    }
+}
+
+/// Opens the installer for a wrapper, refusing errors.
+#[inline(never)]
+#[optimize(size)]
+fn open_wrapper_installer(
+    plat: &dyn Platform,
+    state: &State,
+    refusals: &Refusals,
+    game_name: &str,
+    copied_rom: bool,
+    open: impl FnOnce() -> io::Result<Arc<Installer>>,
+) -> Option<Arc<Installer>> {
+    if state.is_closing() {
+        return None;
+    }
+    match open() {
+        Ok(installer) if !state.is_closing() => Some(installer),
+        Ok(_) => None,
+        Err(err) => {
+            refuse_wrapper(plat, state, refusals, game_name, Fault::of_io(&err), copied_rom);
+            None
+        }
+    }
+}
+
+/// Runs the wrapper install and reports any failure.
+#[inline(never)]
+#[optimize(size)]
+fn install_wrapper_step(
+    sd: &dyn Fs,
+    plat: &dyn Platform,
+    state: &Arc<State>,
+    refusals: &Refusals,
+    req: &BuildWrapperRequest<'_>,
+    copied_rom: bool,
+) -> Option<BuildWrapperOutcome> {
+    match install_wrapper_with_certs(sd, plat, plat, state, req, None, || plat.cert_chain()) {
+        Ok(outcome) => Some(outcome),
+        Err(err) => {
+            // Keep any copied ROM intact when wrapper building fails.
+            if err.failure != Failure::Cancelled && !state.is_closing() {
+                refusals.because(Toast::NotStarted, err.failure);
+            }
+            if (copied_rom || err.titles_changed) && !state.is_closing() {
+                plat.recheck_games();
+            }
+            None
+        }
+    }
+}
+
 /// Copies a retro ROM and builds its HOME Menu icon.
 #[inline(never)]
 #[optimize(size)]
@@ -181,8 +255,14 @@ pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroIn
         app.refusals.because(Toast::NotStarted, Failure::AlreadyRunning);
         return false;
     }
-    let (sd, plat, state, refusals, emu_sync) =
-        (app.sd.clone(), app.plat.clone(), app.state.clone(), app.refusals.clone(), app.emu_prefs.sync_handle());
+    let (sd, plat, state, refusals, emu_sync, open_installer) = (
+        app.sd.clone(),
+        app.plat.clone(),
+        app.state.clone(),
+        app.refusals.clone(),
+        app.emu_prefs.sync_handle(),
+        app.installer_opener(),
+    );
     let guard =
         RunGuard { busy: app.retro_install_busy.clone(), signals: app.signals, work: Some(emu_sync.begin_work()) };
     let is_new_3ds = app.plat.is_new_3ds();
@@ -210,9 +290,17 @@ pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroIn
             }
             return;
         };
-        if state.is_closing() {
+        let Some(installer) =
+            open_wrapper_installer(plat.as_ref(), &state, &refusals, &game_name, copied_rom, open_installer)
+        else {
             return;
-        }
+        };
+        // Installs wait until wrapper installation ends.
+        let Some(_held) = installer.hold() else {
+            let failure = if state.is_removing_tickets() { Failure::SweepRunning } else { Failure::AlreadyRunning };
+            refuse_wrapper(plat.as_ref(), &state, &refusals, &game_name, failure.into(), copied_rom);
+            return;
+        };
         if !allow_wrapper_build(plat.as_ref(), &state, &refusals, &game_name, core_key, &plan.dest_path) {
             if copied_rom && !state.is_closing() {
                 plat.recheck_games();
@@ -236,22 +324,9 @@ pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroIn
             is_new_3ds,
             cert_chain: &[],
         };
-        match install_wrapper_with_certs(sd.as_ref(), plat.as_ref(), plat.as_ref(), &state, &req, None, || {
-            plat.cert_chain()
-        }) {
-            Ok(outcome) => {
-                emu_sync.merge_game(sd.as_ref(), &state, &plan.dest_path, target, &outcome.prefs, turn_before);
-                plat.recheck_games();
-            }
-            Err(err) => {
-                // Keep any copied ROM intact when wrapper building fails.
-                if err.failure != Failure::Cancelled && !state.is_closing() {
-                    refusals.because(Toast::NotStarted, err.failure);
-                }
-                if (copied_rom || err.titles_changed) && !state.is_closing() {
-                    plat.recheck_games();
-                }
-            }
+        if let Some(outcome) = install_wrapper_step(sd.as_ref(), plat.as_ref(), &state, &refusals, &req, copied_rom) {
+            emu_sync.merge_game(sd.as_ref(), &state, &plan.dest_path, target, &outcome.prefs, turn_before);
+            plat.recheck_games();
         }
     });
     work::begin(app, Worker::Copy, &job, run)
