@@ -50,6 +50,8 @@ pub enum Blocked {
     Core(System, Option<Core>),
     /// The system's installed cores take no file of this ending.
     Ending(System, &'static str, Option<Core>),
+    /// The explicit emulator or core override is not installed.
+    Target(String),
     /// Why the camera read no code.
     Scan(Failure),
     /// Why a text file is not opened for editing.
@@ -382,6 +384,12 @@ pub fn blocked(name: &str, why: &Blocked) -> Prompt {
             let missing = language::fill(Label::PromptCoreEndingMissing, &[language::text(system.name()), ending]);
             (language::text(Label::PromptCannotLaunch), Vec::new(), no_core(missing, *core))
         }
+        Blocked::Target(target) => {
+            let missing = language::fill(Label::EmuNoteNotInstalled, &[target]);
+            let fix = language::fill(Label::PromptCoreMissingFix, &[target]);
+            let lines = vec![Line::new(missing, Tone::Plain), Line::new(fix, Tone::Muted)];
+            (language::text(Label::PromptCannotLaunch), Vec::new(), lines)
+        }
         Blocked::Scan(failure) => (language::text(Label::PromptCannotScan), Vec::new(), failed(*failure)),
         Blocked::Edit(NotOpened::Refused(refusal)) => {
             let cause = match refusal {
@@ -399,7 +407,9 @@ pub fn blocked(name: &str, why: &Blocked) -> Prompt {
     };
     let name = match why {
         // These may name a game, not a file.
-        Blocked::Card(..) | Blocked::Launch(_) | Blocked::Core(..) | Blocked::Ending(..) => name.to_string(),
+        Blocked::Card(..) | Blocked::Launch(_) | Blocked::Core(..) | Blocked::Ending(..) | Blocked::Target(_) => {
+            name.to_string()
+        }
         // A link, which only a slash tells from a file.
         Blocked::Install(_) if name.contains('/') => name.to_string(),
         _ => screens::file_name(name, NameRoom::Heading),

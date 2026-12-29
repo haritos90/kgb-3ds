@@ -22,8 +22,9 @@ use ui::screens::NameRoom;
 
 use super::{Ask, Effect, Launch, Outcome, Prep, Start, asked_name, with_titles};
 use crate::app::App;
+use crate::language;
 use crate::nav::files::prompts::Blocked;
-use crate::nav::titles::launch_as::options::{emu_system_key, matching_wrapper};
+use crate::nav::titles::launch_as::options::{emu_system_key, matching_wrapper, standalone_label};
 use crate::platform::Platform;
 
 /// Serialized background take-back queue and running state.
@@ -163,8 +164,19 @@ type Prepared = Result<Launching, Failure>;
 #[optimize(size)]
 fn core_installed(titles: &[Title], path: &str, key: &str) -> Option<(Core, Media)> {
     let core = Core::by_key(key).filter(|core| core.takes(path))?;
-    let title = titles.iter().find(|title| title.id == core.title_id())?;
+    let title = titles.iter().find(|title| core.is(title))?;
     Some((core, title.media.unwrap_or(Media::Sd)))
+}
+
+#[optimize(size)]
+fn explicit_target(prefs: &Prefs, emu_key: &str, path: &str) -> Option<LaunchTarget> {
+    if let Some(target) = prefs.game(path) {
+        return Some(target.clone());
+    }
+    match prefs.system(emu_key) {
+        SystemOverride::Concrete(target) => Some(target),
+        SystemOverride::Auto | SystemOverride::Off => None,
+    }
 }
 
 #[optimize(size)]
@@ -172,13 +184,8 @@ fn choose_target(titles: Option<&[Title]>, path: &str, prefs: &Prefs, model: Con
     let system = System::of(path).ok_or(Failure::NotLaunchable)?;
     let titles = titles.ok_or(Failure::TitlesUnread)?;
     let emu_key = emu_system_key(system, path);
-    let system_override = prefs.system(emu_key);
-    let explicit = prefs.game(path).or(match &system_override {
-        SystemOverride::Concrete(target) => Some(target),
-        SystemOverride::Auto | SystemOverride::Off => None,
-    });
-    if let Some(target) = explicit {
-        return match target {
+    if let Some(target) = explicit_target(prefs, emu_key, path) {
+        return match &target {
             LaunchTarget::Standalone(emu) => {
                 let found = detect::installed(titles, *emu).ok_or(Failure::CoreMissing)?;
                 Ok(Chosen::Title(found.title_id, found.media))
@@ -241,8 +248,27 @@ fn alone(plat: &dyn Platform, path: &str) -> Prepared {
     with_titles(plat, |titles| retroarch::prepare_menu(titles, path))
 }
 
-/// No system core installed, or none taking the ending.
-fn no_core(plat: &dyn Platform, system: System, path: &str) -> Blocked {
+/// Why no core or chosen target can start `path`.
+#[optimize(size)]
+fn no_core(plat: &dyn Platform, prefs: Option<&Prefs>, system: System, path: &str) -> Blocked {
+    if let Some(prefs) = prefs {
+        let emu_key = emu_system_key(system, path);
+        match explicit_target(prefs, emu_key, path) {
+            Some(LaunchTarget::Standalone(emu)) => {
+                return Blocked::Target(language::string(standalone_label(emu)));
+            }
+            Some(
+                LaunchTarget::HomeIcon { core: Some(key) }
+                | LaunchTarget::SharedCoreIcon { core: Some(key) }
+                | LaunchTarget::RomFolder { core: Some(key) },
+            ) => match Core::by_key(&key) {
+                Some(core) if !core.takes(path) => {}
+                Some(core) => return Blocked::Target(core.name.to_string()),
+                None => return Blocked::Target(key),
+            },
+            _ => {}
+        }
+    }
     let core = system.taking(path);
     let is_served = plat.with_titles_now(|titles| system.is_served(titles)).unwrap_or(false);
     match system.ending(path).filter(|_| is_served) {
@@ -255,6 +281,7 @@ fn no_core(plat: &dyn Platform, system: System, path: &str) -> Blocked {
 fn asked(
     plat: &dyn Platform,
     state: &State,
+    prefs: Option<&Prefs>,
     path: &str,
     start: Result<Start, Failure>,
     name: String,
@@ -264,7 +291,7 @@ fn asked(
         Ok(start) => Ask::Launch(Launch { name, start, icon, jobs: state.transfer_count() }),
         Err(failure) => {
             let why = match System::of(path) {
-                Some(system) if failure == Failure::CoreMissing => no_core(plat, system, path),
+                Some(system) if failure == Failure::CoreMissing => no_core(plat, prefs, system, path),
                 _ => Blocked::Launch(Unfit::Failure(failure)),
             };
             Ask::Blocked { name: asked_name(&name, path, NameRoom::Heading), why }
@@ -286,7 +313,7 @@ pub(super) fn prepare_game(
         Resolved::Title(id, media) => Start::Title(id, media),
         Resolved::Core(launching) => Start::Core { path: path.to_string(), core: launching.core },
     });
-    asked(plat, state, path, start, name, icon)
+    asked(plat, state, Some(prefs), path, start, name, icon)
 }
 
 impl Launch {
@@ -298,7 +325,7 @@ impl Launch {
     /// Asks to start game `path`'s core with no game.
     pub fn retroarch(app: &App, path: &str, name: String, icon: Option<Icon>) -> Effect {
         let start = alone(app.plat.as_ref(), path).map(|Launching { core, power }| Start::Menu { core, jump: power });
-        Effect::Ask(asked(app.plat.as_ref(), &app.state, path, start, name, icon))
+        Effect::Ask(asked(app.plat.as_ref(), &app.state, None, path, start, name, icon))
     }
 
     /// Like `retro_game`, for Files.

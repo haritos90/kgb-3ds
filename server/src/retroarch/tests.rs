@@ -379,6 +379,8 @@ fn the_first_core_installed_starts_the_game_from_its_media() {
     ));
     let other = [title(FCEUMM, "CTR-P-ABCE")];
     assert_eq!(prepare(&fs, Some(&other), STAR_QUEST), Err(Failure::CoreMissing));
+    let card_title = [Title { media: Some(Media::GameCard), ..title(FCEUMM, "RARCH-FCEUMM") }];
+    assert_eq!(prepare(&fs, Some(&card_title), STAR_QUEST), Err(Failure::CoreMissing));
 }
 
 #[test]

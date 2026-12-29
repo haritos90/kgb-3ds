@@ -338,16 +338,17 @@ fn launch_honors_emu_ini_standalone_per_game_and_system_core_overrides() {
     pick(&mut missing, "Lantern Quest");
     missing.press(Key::A);
     missing.tap(Touch::Row(0));
-    assert!(refused(&mut missing).0.contains("Super NES"));
+    assert!(refused(&mut missing).0.contains("Snes9x for 3DS"));
 
     // Per-game core override launches Gearboy over Gambatte.
-    let gambatte_id = Core::by_key("gambatte").unwrap().title_id();
+    let gambatte = Core::by_key("gambatte").unwrap();
+    let gambatte_id = gambatte.title_id();
     let gearboy = Core::by_key("gearboy").unwrap();
     let gearboy_id = gearboy.title_id();
     let mut fake_gb = Fake::new();
     fake_gb.is_new_3ds = true;
-    fake_gb.host.add_title(title_with_id(gambatte_id, "CTR-P-GBAT"));
-    fake_gb.host.add_title(title_with_id(gearboy_id, "CTR-P-GBOY"));
+    fake_gb.host.add_title(title_with_id(gambatte_id, gambatte.product));
+    fake_gb.host.add_title(title_with_id(gearboy_id, gearboy.product));
     let mut bench_gb = Bench::on_console("la-launch-gearboy", &answered(), fake_gb);
     put(bench_gb.app.sd.as_ref(), GB_ROM, b"GB");
     let mut gb_prefs = Prefs::default();
@@ -372,8 +373,8 @@ fn launch_honors_emu_ini_standalone_per_game_and_system_core_overrides() {
     // Per-system override launches Gearboy without per-game override.
     let mut fake_sys = Fake::new();
     fake_sys.is_new_3ds = true;
-    fake_sys.host.add_title(title_with_id(gambatte_id, "CTR-P-GBAT"));
-    fake_sys.host.add_title(title_with_id(gearboy_id, "CTR-P-GBOY"));
+    fake_sys.host.add_title(title_with_id(gambatte_id, gambatte.product));
+    fake_sys.host.add_title(title_with_id(gearboy_id, gearboy.product));
     let mut bench_sys = Bench::on_console("la-launch-sys-gearboy", &answered(), fake_sys);
     put(bench_sys.app.sd.as_ref(), GB_ROM, b"GB");
     let mut sys_prefs = Prefs::default();
@@ -390,4 +391,83 @@ fn launch_honors_emu_ini_standalone_per_game_and_system_core_overrides() {
     bench_sys.tap(Touch::Row(0));
     confirm(&mut bench_sys);
     assert_eq!(powered(&bench_sys), [Power::LaunchWith(gearboy_id, Media::Sd, expected_handoff)]);
+}
+
+#[test]
+fn explicit_override_checks_core_identity_and_names_missing_chosen_target() {
+    let gambatte = Core::by_key("gambatte").unwrap();
+    let gearboy = Core::by_key("gearboy").unwrap();
+    let snes9x2010 = Core::by_key("snes9x2010").unwrap();
+
+    // Wrong product code or GameCard must not match core.
+    for (name, bad) in [
+        ("la-bad-prod", Installed { id: gearboy.title_id(), media: Media::Sd, version: 0, product: "CTR-P-FAKE" }),
+        (
+            "la-card-core",
+            Installed { id: gearboy.title_id(), media: Media::GameCard, version: 0, product: gearboy.product },
+        ),
+    ] {
+        let mut fake = Fake::new();
+        fake.is_new_3ds = true;
+        let mut bench = Bench::on_console(name, &answered(), fake);
+        put(bench.app.sd.as_ref(), GB_ROM, b"GB");
+        let mut prefs = Prefs::default();
+        assert!(prefs.set_game(GB_ROM, LaunchTarget::RomFolder { core: Some("gearboy".into()) }));
+        bench.app.emu_prefs.apply(&bench.app, prefs);
+        let installed =
+            [Installed { id: gambatte.title_id(), media: Media::Sd, version: 0, product: gambatte.product }, bad];
+        bench.read_titles(&installed);
+        bench.tap(Touch::Tab(Tab::Titles));
+        bench.tap(Touch::Filter(4));
+        bench.screens();
+        pick(&mut bench, "Starlight Harbor");
+        bench.press(Key::A);
+        bench.tap(Touch::Row(0));
+        let (cause, fix) = refused(&mut bench);
+        assert_eq!(cause, "Gearboy is not installed.", "{name}");
+        assert!(fix.contains("Gearboy") && !fix.contains("Gambatte"), "{name}: {fix}");
+    }
+
+    // Missing standalone names itself even with RetroArch installed.
+    let mut fake_sa = Fake::new();
+    fake_sa.is_new_3ds = true;
+    fake_sa.host.add_title(title_with_id(snes9x2010.title_id(), snes9x2010.product));
+    let mut bench_sa = Bench::on_console("la-miss-sa-with-ra", &answered(), fake_sa);
+    put(bench_sa.app.sd.as_ref(), SNES_ROM, b"SNES");
+    let mut sa_prefs = Prefs::default();
+    assert!(sa_prefs.set_game(SNES_ROM, LaunchTarget::Standalone(StandaloneEmu::Snes9x3ds)));
+    bench_sa.app.emu_prefs.apply(&bench_sa.app, sa_prefs);
+    let sa_builds = vec![Build { id: snes9x2010.title_id(), media: Media::Sd, version: 0, size: 4096 }];
+    bench_sa.fake.listing().list(&Shelf(sa_builds), None).unwrap();
+    bench_sa.tap(Touch::Tab(Tab::Titles));
+    bench_sa.tap(Touch::Filter(4));
+    bench_sa.screens();
+    pick(&mut bench_sa, "Lantern Quest");
+    bench_sa.press(Key::A);
+    bench_sa.tap(Touch::Row(0));
+    let (cause, fix) = refused(&mut bench_sa);
+    assert_eq!(cause, "Snes9x for 3DS is not installed.");
+    assert!(fix.contains("Snes9x for 3DS") && !fix.contains("Snes9x 2010"), "{fix}");
+
+    // Installed core skipping `.sgb` still reports missing ending.
+    let mut fake_sgb = Fake::new();
+    fake_sgb.is_new_3ds = true;
+    fake_sgb.host.add_title(title_with_id(gambatte.title_id(), gambatte.product));
+    let mut bench_sgb = Bench::on_console("la-sgb-ending", &answered(), fake_sgb);
+    let sgb = "/roms/gb/Pocket Hero.sgb";
+    put(bench_sgb.app.sd.as_ref(), sgb, b"GB");
+    let mut sgb_prefs = Prefs::default();
+    assert!(sgb_prefs.set_game(sgb, LaunchTarget::RomFolder { core: Some("gambatte".into()) }));
+    bench_sgb.app.emu_prefs.apply(&bench_sgb.app, sgb_prefs);
+    let sgb_builds = vec![Build { id: gambatte.title_id(), media: Media::Sd, version: 0, size: 4096 }];
+    bench_sgb.fake.listing().list(&Shelf(sgb_builds), None).unwrap();
+    bench_sgb.tap(Touch::Tab(Tab::Titles));
+    bench_sgb.tap(Touch::Filter(4));
+    bench_sgb.screens();
+    pick(&mut bench_sgb, "Pocket Hero");
+    bench_sgb.press(Key::A);
+    bench_sgb.tap(Touch::Row(0));
+    let (cause, fix) = refused(&mut bench_sgb);
+    assert_eq!(cause, "No installed Game Boy core opens .sgb files");
+    assert!(fix.contains("Gearboy"), "{fix}");
 }

@@ -5,7 +5,7 @@ use lang::Label;
 use crate::card;
 use crate::file_type;
 use crate::paths;
-use crate::platform::{Fs, Title};
+use crate::platform::{Fs, Media, Title};
 use crate::title_id::{self, GAME};
 
 include!(concat!(env!("OUT_DIR"), "/systems.rs"));
@@ -56,8 +56,10 @@ impl Core {
     }
 
     /// Whether `title` is this core; an unread product code counts.
-    fn is(self, title: &Title) -> bool {
-        title.id == self.title_id() && (title.product.is_empty() || title.product == self.product)
+    pub fn is(self, title: &Title) -> bool {
+        title.media != Some(Media::GameCard)
+            && title.id == self.title_id()
+            && (title.product.is_empty() || title.product == self.product)
     }
 }
 
