@@ -11,17 +11,16 @@ mod shapes;
 mod table;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::ptr;
 
 use cond::Moment;
-use table::{PThread, finished, started};
+use table::{PThread, Table, finished, get, insert, remove, started};
 
 const ID: u32 = 7;
 const KEY: u32 = 1;
 
 /// A thread's values, by key.
-type Values = RefCell<BTreeMap<u32, *mut u8>>;
+type Values = RefCell<Vec<(u32, *mut u8)>>;
 
 /// A value that is only told apart.
 fn value(at: usize) -> *mut u8 {
@@ -29,7 +28,7 @@ fn value(at: usize) -> *mut u8 {
 }
 
 /// Ends a thread that holds `values`; gives what was destroyed.
-fn destroyed(keys: &BTreeMap<u32, Option<char>>, values: &Values, on: impl Fn(char)) -> Vec<(char, usize)> {
+fn destroyed(keys: &[(u32, Option<char>)], values: &Values, on: impl Fn(char)) -> Vec<(char, usize)> {
     let mut all = Vec::new();
     let take = |last| destructors::take(keys, &mut values.borrow_mut(), last);
     destructors::run(take, |destructor, value| {
@@ -41,22 +40,23 @@ fn destroyed(keys: &BTreeMap<u32, Option<char>>, values: &Values, on: impl Fn(ch
 
 #[test]
 fn every_thread_that_ends_runs_the_destructor_of_a_shared_key() {
-    let keys = BTreeMap::from([(KEY, Some('a'))]);
+    let keys = [(KEY, Some('a'))];
     for at in [10, 20] {
-        let values = RefCell::new(BTreeMap::from([(KEY, value(at))]));
+        let values = RefCell::new(vec![(KEY, value(at))]);
         assert_eq!(destroyed(&keys, &values, |_| {}), [('a', at)]);
     }
 }
 
 #[test]
 fn a_value_is_cleared_first_and_one_set_meanwhile_is_destroyed_too() {
-    let keys = BTreeMap::from([(1, Some('a')), (2, None), (3, Some('c')), (4, Some('d'))]);
-    let values = RefCell::new(BTreeMap::from([(1, value(10)), (2, value(20)), (3, value(30)), (4, value(0))]));
+    let keys = [(3, Some('c')), (1, Some('a')), (4, Some('d')), (2, None)];
+    let values = RefCell::new(vec![(3, value(30)), (1, value(10)), (4, value(0)), (2, value(20))]);
     let sets_once = |destructor| {
         let mut values = values.borrow_mut();
         if destructor == 'c' {
-            assert!(values[&3].is_null() && !values[&2].is_null());
-            values.insert(1, value(11));
+            let at = |key| values.iter().find(|(found, _)| *found == key).unwrap().1;
+            assert!(at(3).is_null() && !at(2).is_null());
+            destructors::set(&mut values, 1, value(11));
         }
     };
     assert_eq!(destroyed(&keys, &values, sets_once), [('a', 10), ('c', 30), ('a', 11)]);
@@ -64,22 +64,22 @@ fn a_value_is_cleared_first_and_one_set_meanwhile_is_destroyed_too() {
 
 #[test]
 fn a_destructor_that_always_sets_its_value_ends_after_four_rounds() {
-    let keys = BTreeMap::from([(KEY, Some('a'))]);
-    let values = RefCell::new(BTreeMap::from([(KEY, value(10))]));
+    let keys = [(KEY, Some('a'))];
+    let values = RefCell::new(vec![(KEY, value(10))]);
     let sets_again = |_| {
-        values.borrow_mut().insert(KEY, value(10));
+        destructors::set(&mut values.borrow_mut(), KEY, value(10));
     };
     assert_eq!(destroyed(&keys, &values, sets_again).len(), 4);
 }
 
 /// `PThread` as its thread, whether finished, and its result.
-fn seen(threads: &BTreeMap<u32, PThread<char, u8>>) -> Option<(char, bool, u8)> {
-    threads.get(&ID).map(|thread| (thread.thread, thread.is_finished, thread.result))
+fn seen(threads: &Table<u32, char, u8>) -> Option<(char, bool, u8)> {
+    get(threads, &ID).map(|thread| (thread.thread, thread.is_finished, thread.result))
 }
 
 #[test]
 fn a_thread_done_before_it_is_entered_is_entered_as_finished() {
-    let mut threads = BTreeMap::new();
+    let mut threads = Table::new();
     finished(&mut threads, ID, 5);
     started(&mut threads, ID, 't', 0);
     assert_eq!(seen(&threads), Some(('t', true, 5)));
@@ -87,15 +87,19 @@ fn a_thread_done_before_it_is_entered_is_entered_as_finished() {
 
 #[test]
 fn a_thread_stays_until_it_is_joined_and_goes_once_detached() {
-    let mut threads = BTreeMap::new();
+    let mut threads = Table::new();
     started(&mut threads, ID, 't', 40);
-    assert_eq!((seen(&threads), threads[&ID].os_thread_id), (Some(('t', false, 0)), 40));
+    assert_eq!((seen(&threads), get(&threads, &ID).unwrap().os_thread_id), (Some(('t', false, 0)), 40));
     finished(&mut threads, ID, 5);
     assert_eq!(seen(&threads), Some(('t', true, 5)));
     started(&mut threads, ID + 1, 'u', 41);
-    threads.get_mut(&(ID + 1)).unwrap().is_detached = true;
+    threads.iter_mut().find(|(id, _)| *id == ID + 1).unwrap().1.is_detached = true;
     finished(&mut threads, ID + 1, 5);
-    assert!(!threads.contains_key(&(ID + 1)));
+    assert!(get(&threads, &(ID + 1)).is_none());
+    insert(&mut threads, ID, PThread { thread: 'm', os_thread_id: 9, ..PThread::default() });
+    assert_eq!((threads.len(), get(&threads, &ID).unwrap().os_thread_id), (1, 9));
+    assert_eq!(remove(&mut threads, &ID).unwrap().thread, 'm');
+    assert!(threads.is_empty());
 }
 
 #[test]

@@ -1,9 +1,8 @@
 //! Thread keys implementation for the standard library.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::ptr;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use spin::rwlock::RwLock;
 
@@ -15,14 +14,14 @@ type Destructor = unsafe extern "C" fn(*mut libc::c_void);
 static NEXT_KEY: AtomicU32 = AtomicU32::new(1);
 
 // This is a spin-lock RwLock which yields the thread every loop
-static KEYS: RwLock<BTreeMap<Key, Option<Destructor>>, spin::Yield> = RwLock::new(BTreeMap::new());
+static KEYS: RwLock<Vec<(Key, Option<Destructor>)>, spin::Yield> = RwLock::new(Vec::new());
 
 // Differs from the published 5d9e47a, which has a `static mut` here and warns.
 #[thread_local]
-static LOCALS: RefCell<BTreeMap<Key, *mut libc::c_void>> = RefCell::new(BTreeMap::new());
+static LOCALS: RefCell<Vec<(Key, *mut libc::c_void)>> = RefCell::new(Vec::new());
 
 fn is_valid_key(key: Key) -> bool {
-    KEYS.read().contains_key(&key)
+    KEYS.read().iter().any(|(known, _)| *known == key)
 }
 
 // Differs from the published 5d9e47a: see `destructors`.
@@ -47,7 +46,7 @@ pub unsafe extern "C" fn pthread_key_create(
     destructor: Option<Destructor>,
 ) -> libc::c_int {
     let new_key = NEXT_KEY.fetch_add(1, Ordering::SeqCst);
-    KEYS.write().insert(new_key, destructor);
+    destructors::set(&mut KEYS.write(), new_key, destructor);
 
     *key = new_key;
 
@@ -56,12 +55,16 @@ pub unsafe extern "C" fn pthread_key_create(
 
 #[no_mangle]
 pub unsafe extern "C" fn pthread_key_delete(key: libc::pthread_key_t) -> libc::c_int {
-    match KEYS.write().remove(&key) {
+    let mut keys = KEYS.write();
+    match keys.iter().position(|(known, _)| *known == key) {
         // We had a entry, so it was a valid key.
         // It's officially undefined behavior if they use the key after this,
         // so don't worry about cleaning up LOCALS, especially since we can't
         // clean up every thread's map.
-        Some(_) => 0,
+        Some(pos) => {
+            keys.swap_remove(pos);
+            0
+        }
         // The key is unknown
         None => libc::EINVAL,
     }
@@ -69,12 +72,11 @@ pub unsafe extern "C" fn pthread_key_delete(key: libc::pthread_key_t) -> libc::c
 
 #[no_mangle]
 pub unsafe extern "C" fn pthread_getspecific(key: libc::pthread_key_t) -> *mut libc::c_void {
-    if let Some(&value) = LOCALS.borrow().get(&key) {
-        value
-    } else {
-        // Note: we don't care if the key is invalid, we still return null
-        ptr::null_mut()
-    }
+    LOCALS
+        .borrow()
+        .iter()
+        .find(|(known, _)| *known == key)
+        .map_or(ptr::null_mut(), |&(_, value)| value)
 }
 
 #[no_mangle]
@@ -86,7 +88,7 @@ pub unsafe extern "C" fn pthread_setspecific(
         return libc::EINVAL;
     }
 
-    LOCALS.borrow_mut().insert(key, value.cast_mut());
+    destructors::set(&mut LOCALS.borrow_mut(), key, value.cast_mut());
 
     0
 }

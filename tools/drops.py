@@ -22,7 +22,7 @@ WORK_FILES = {
     "app/src/plat/camera.rs": "0bceb003",
     "app/src/plat/contract.rs": "ebf73fe8",
     "app/src/plat/thread.rs": "e6ac1a67",
-    "app/src/starting.rs": "0f453760",
+    "app/src/starting.rs": "9a371eaa",
     "server/src/host/system.rs": "fbaa1594",
     "server/src/platform/threads.rs": "db1fb6a2",
     "server/src/titles/listing/console.rs": "7cd6dc9d",

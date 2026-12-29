@@ -6,6 +6,7 @@ mod gone;
 mod offered;
 mod owned;
 mod placed;
+mod sorted;
 mod stamp;
 
 use std::io;

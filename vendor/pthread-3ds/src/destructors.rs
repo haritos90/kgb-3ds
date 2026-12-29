@@ -5,26 +5,37 @@
 //! all threads share, so only the first thread to end ran it, and left alone
 //! what a destructor sets.
 
-use std::collections::BTreeMap;
-use std::ops::Bound;
 use std::{mem, ptr};
 
 /// The most rounds while destructors set values, as POSIX has it.
 const ROUNDS: usize = 4;
 
+/// Inserts or replaces `key`'s entry in a small linear table.
+pub fn set<K: Eq, V>(entries: &mut Vec<(K, V)>, key: K, value: V) {
+    if let Some((_, kept)) = entries.iter_mut().find(|(known, _)| *known == key) {
+        *kept = value;
+    } else {
+        entries.push((key, value));
+    }
+}
+
 /// Clears and gives the first value behind `last` that has a destructor.
 ///
 /// The destructor is copied: every other thread needs it as well.
 pub fn take<K: Copy + Ord, D: Copy, T>(
-    keys: &BTreeMap<K, Option<D>>,
-    values: &mut BTreeMap<K, *mut T>,
+    keys: &[(K, Option<D>)],
+    values: &mut [(K, *mut T)],
     last: Option<K>,
 ) -> Option<(K, D, *mut T)> {
-    let behind = (last.map_or(Bound::Unbounded, Bound::Excluded), Bound::Unbounded);
-    values.range_mut(behind).filter(|(_, value)| !value.is_null()).find_map(|(key, value)| {
-        let destructor = (*keys.get(key)?)?;
-        Some((*key, destructor, mem::replace(value, ptr::null_mut())))
-    })
+    let next = values
+        .iter_mut()
+        .filter(|(key, value)| last.is_none_or(|prev| *key > prev) && !value.is_null())
+        .filter_map(|(key, value)| {
+            let destructor = keys.iter().find(|(known, _)| *known == *key)?.1?;
+            Some((*key, destructor, value))
+        })
+        .min_by_key(|(key, _, _)| *key)?;
+    Some((next.0, next.1, mem::replace(next.2, ptr::null_mut())))
 }
 
 /// Destroys what `take` gives, round after round, until it gives nothing.

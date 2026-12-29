@@ -1,13 +1,20 @@
 //! What one script's run put on the console.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
+use super::sorted::PathMap;
 use super::{ENTRY_BYTES, File, Stamp, Stands, escaped, folded};
-use crate::platform::Fs;
+use crate::platform::{Entry, Fs};
 use crate::store::place;
 use crate::titles::launcher;
 use crate::undo::Seen;
 use crate::{firm, paths};
+
+/// Metadata of `path`, when the card has it.
+#[inline(never)]
+fn stat(fs: &dyn Fs, path: &str) -> Option<Entry> {
+    fs.stat(path).ok()
+}
 
 /// A file or folder a script moved but never placed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,7 +26,7 @@ pub struct Moved {
 impl Moved {
     /// Whether it still stands where the script left it.
     pub fn stands(&self, fs: &dyn Fs) -> bool {
-        fs.stat(&self.to).is_ok() && fs.stat(&self.from).is_err()
+        stat(fs, &self.to).is_some() && stat(fs, &self.from).is_none()
     }
 }
 
@@ -27,8 +34,8 @@ impl Moved {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Placed {
     /// By path, as the card compares it.
-    pub(super) files: BTreeMap<String, File>,
-    pub(super) folders: BTreeMap<String, String>,
+    pub(super) files: PathMap<File>,
+    pub(super) folders: PathMap<String>,
     /// By ID, each as it looked once installed.
     pub(super) titles: Vec<(u64, Stamp)>,
     /// Files it placed beside these, too many to list.
@@ -147,12 +154,12 @@ impl Placed {
 
     /// Whether the file at `path` is the one it placed.
     pub fn stands(&self, fs: &dyn Fs, path: &str) -> bool {
-        self.file(path).is_some_and(|file| fs.stat(path).is_ok_and(|found| file.is(&found)))
+        self.file(path).is_some_and(|file| stat(fs, path).is_some_and(|found| file.is(&found)))
     }
 
     /// The same, or as it stood one step back.
     pub fn owns(&self, fs: &dyn Fs, path: &str) -> bool {
-        self.file(path).is_some_and(|file| fs.stat(path).is_ok_and(|found| file.is_own(&found)))
+        self.file(path).is_some_and(|file| stat(fs, path).is_some_and(|found| file.is_own(&found)))
     }
 
     /// Whether it placed a program or a title.
@@ -163,7 +170,7 @@ impl Placed {
     /// Its files at paths that `is_meant`, as each stands there.
     pub fn there(&self, fs: &dyn Fs, is_meant: impl Fn(&str) -> bool) -> impl Iterator<Item = (&File, Stands)> {
         let files = self.files().filter(move |file| is_meant(&file.path));
-        files.filter_map(|file| Some((file, file.stands(&fs.stat(&file.path).ok()?))))
+        files.filter_map(|file| Some((file, file.stands(&stat(fs, &file.path)?))))
     }
 
     /// A file that proves it, and whether one step back.
@@ -210,17 +217,17 @@ impl Placed {
 
     /// Adds a file of the app's other run.
     pub fn join_file(&mut self, file: &File) {
-        self.files.entry(folded(&file.path)).or_insert_with(|| file.clone());
+        self.files.insert_if_missing(folded(&file.path), || file.clone());
     }
 
     /// Tells of a file before it lands.
     pub fn announce_file(&mut self, path: &str, is_replacing: bool, coming: Seen) {
         let new = || File::new(path, is_replacing, coming);
-        self.files.entry(folded(path)).and_modify(|file| file.coming = Some(coming)).or_insert_with(new);
+        self.files.upsert(folded(path), |file| file.coming = Some(coming), new);
     }
 
     pub fn add_folder(&mut self, path: &str) {
-        self.folders.entry(folded(path)).or_insert_with(|| path.into());
+        self.folders.insert_if_missing(folded(path), || path.into());
     }
 
     pub fn add_title(&mut self, title: u64) {
@@ -318,14 +325,14 @@ impl Placed {
     #[optimize(size)]
     pub(super) fn take_over(&mut self, older: Placed, fs: &dyn Fs) {
         for (key, mut file) in older.files {
-            let own = self.files.get_mut(&key);
+            let own = self.files.find_mut(&key);
             // Two alike need no look at the card.
             if own.as_ref().is_some_and(|own| own.seen == file.seen) {
                 continue;
             }
-            let Ok(found) = fs.stat(&file.path) else { continue };
+            let Some(found) = stat(fs, &file.path) else { continue };
             match own {
-                None => drop(self.files.insert(key, file)),
+                None => self.files.insert(key, file),
                 // The older one stands until its place is taken.
                 Some(own) if own.coming.is_none() && file.is(&found) && !own.is(&found) => {
                     (file.coming, file.seen) = (Some(own.seen), Seen::of(&found));
@@ -335,8 +342,8 @@ impl Placed {
             }
         }
         for (key, folder) in older.folders {
-            if fs.stat(&folder).is_ok() {
-                self.folders.entry(key).or_insert(folder);
+            if stat(fs, &folder).is_some() {
+                self.folders.insert_if_missing(key, || folder);
             }
         }
         older.titles.into_iter().for_each(|(title, stamp)| self.join_title(title, stamp));
@@ -364,7 +371,7 @@ impl Placed {
             if new.is_none() && own.coming.is_none() {
                 return true;
             }
-            let Ok(found) = fs.stat(&own.path) else { return true };
+            let Some(found) = stat(fs, &own.path) else { return true };
             // Announced over a file that was its own.
             let is_followed = own.coming.is_some() || own.is_own(&found);
             let has_landed = new.is_some_and(|new| new.is(&found));
@@ -399,23 +406,23 @@ impl Placed {
 
     /// Drops its programs that changed.
     pub fn drop_changed_programs(&mut self, fs: &dyn Fs) {
-        let is_same = |file: &File| fs.stat(&file.path).is_ok_and(|found| file.is_own(&found));
+        let is_same = |file: &File| stat(fs, &file.path).is_some_and(|found| file.is_own(&found));
         self.files.retain(|_, file| !place::is_program(&file.path) || is_same(file));
     }
 
     /// Keeps the files `taken` from the card, or `is_shared`.
     pub(super) fn keep_gone(&mut self, fs: &dyn Fs, taken: &HashSet<String>, is_shared: impl Fn(&str) -> bool) {
-        self.files.retain(|key, file| match fs.stat(&file.path) {
-            Ok(found) => file.is_own(&found) && is_shared(&file.path),
-            Err(_) => taken.contains(key),
+        self.files.retain(|key, file| match stat(fs, &file.path) {
+            Some(found) => file.is_own(&found) && is_shared(&file.path),
+            None => taken.contains(key),
         });
         (self.titles, self.moves, self.unlisted) = (Vec::new(), Vec::new(), 0);
     }
 
     /// Drops what no longer stands as it was.
     pub(super) fn prune(&mut self, fs: &dyn Fs) {
-        self.files.retain(|_, file| fs.stat(&file.path).is_ok_and(|found| file.is_own(&found)));
-        self.folders.retain(|_, folder| fs.stat(folder).is_ok());
+        self.files.retain(|_, file| stat(fs, &file.path).is_some_and(|found| file.is_own(&found)));
+        self.folders.retain(|_, folder| stat(fs, folder).is_some());
         self.moves.retain(|moved| moved.stands(fs));
     }
 }

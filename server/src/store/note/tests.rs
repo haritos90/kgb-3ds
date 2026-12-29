@@ -20,9 +20,9 @@ fn runs_read_back_as_written() {
     one.placed.add_file("/old", true, Seen { mtime: None, ..SEEN });
     one.placed.announce_file("/a", false, Seen { size: 9, ..SEEN });
     let earlier = Some(Seen { size: 9, ..SEEN });
-    one.placed.files.get_mut("/b/c").unwrap().earlier = earlier;
+    one.placed.files.find_mut("/b/c").unwrap().earlier = earlier;
     one.placed.add_file("/d", false, SEEN);
-    let again = one.placed.files.get_mut("/d").unwrap();
+    let again = one.placed.files.find_mut("/d").unwrap();
     (again.earlier, again.is_reinstalled) = (earlier, true);
     one.placed.add_folder("/B");
     one.placed.add_title(0x0004_0000_0009_9900);

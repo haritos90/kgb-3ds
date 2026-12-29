@@ -1,6 +1,5 @@
 //! Jobs for new threads, each run at most once.
 
-use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -9,18 +8,20 @@ use server::lock::LockExt;
 pub type Job = Box<dyn FnOnce() + Send>;
 
 /// Jobs no thread has begun, by the number it gets.
-static WAITING: Mutex<BTreeMap<usize, Job>> = Mutex::new(BTreeMap::new());
+static WAITING: Mutex<Vec<(usize, Job)>> = Mutex::new(Vec::new());
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 /// Taken by the thread or by its starter, never both.
 fn take(number: usize) -> Option<Job> {
-    WAITING.locked().remove(&number)
+    let mut waiting = WAITING.locked();
+    let at = waiting.iter().position(|(id, _)| *id == number)?;
+    Some(waiting.swap_remove(at).1)
 }
 
 /// `create` starts a thread that calls `run` with the number.
 pub fn start(job: Job, create: impl FnOnce(usize) -> bool) -> Result<(), Job> {
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    WAITING.locked().insert(number, job);
+    WAITING.locked().push((number, job));
     if create(number) {
         return Ok(());
     }

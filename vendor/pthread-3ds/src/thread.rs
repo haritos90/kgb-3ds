@@ -2,7 +2,6 @@
 
 use attr::PThreadAttr;
 use spin::rwlock::RwLock;
-use std::collections::BTreeMap;
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -18,8 +17,7 @@ const MAIN_THREAD_ID: libc::pthread_t = 0;
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
 
 // This is a spin-lock RwLock which yields the thread every loop.
-static THREADS: RwLock<BTreeMap<libc::pthread_t, Thread>, spin::Yield> =
-    RwLock::new(BTreeMap::new());
+static THREADS: RwLock<Vec<(libc::pthread_t, Thread)>, spin::Yield> = RwLock::new(Vec::new());
 
 // Initialize to zero (main thread ID) since the main thread will have the
 // default value in this thread local.
@@ -135,7 +133,7 @@ pub unsafe extern "C" fn pthread_join(
     }
 
     let thread_map = THREADS.read();
-    let Some(&pthread) = thread_map.get(&thread_id) else {
+    let Some(&pthread) = table::get(&thread_map, &thread_id) else {
         // This is not a valid thread ID
         return libc::ESRCH;
     };
@@ -155,7 +153,7 @@ pub unsafe extern "C" fn pthread_join(
     }
 
     ctru_sys::threadFree(pthread.thread.0);
-    let thread_data = THREADS.write().remove(&thread_id);
+    let thread_data = table::remove(&mut THREADS.write(), &thread_id);
 
     // This should always be Some, but we use an if let just in case.
     if let Some(thread_data) = thread_data {
@@ -175,10 +173,11 @@ pub unsafe extern "C" fn pthread_detach(thread_id: libc::pthread_t) -> libc::c_i
     }
 
     let mut thread_map = THREADS.write();
-    let Some(pthread) = thread_map.get_mut(&thread_id) else {
+    let Some(pos) = thread_map.iter().position(|(kept, _)| *kept == thread_id) else {
         // This is not a valid thread ID
         return libc::ESRCH;
     };
+    let pthread = &mut thread_map[pos].1;
 
     if pthread.is_detached {
         // Cannot detach an already detached thread
@@ -190,7 +189,7 @@ pub unsafe extern "C" fn pthread_detach(thread_id: libc::pthread_t) -> libc::c_i
 
     if pthread.is_finished {
         // threadFree was already called by threadDetach
-        thread_map.remove(&thread_id);
+        thread_map.swap_remove(pos);
     }
 
     0
@@ -210,7 +209,8 @@ pub unsafe extern "C" fn pthread_self() -> libc::pthread_t {
         let mut os_thread_id = 0;
         let _ = ctru_sys::svcGetThreadId(&mut os_thread_id, ctru_sys::CUR_THREAD_HANDLE);
 
-        THREADS.write().insert(
+        table::insert(
+            &mut THREADS.write(),
             MAIN_THREAD_ID,
             PThread {
                 // This null pointer is safe because we return before ever using
@@ -234,7 +234,7 @@ impl TryFrom<libc::pthread_t> for Handle {
     type Error = libc::c_int;
 
     fn try_from(thread_id: libc::pthread_t) -> Result<Self, Self::Error> {
-        let Some(&pthread) = THREADS.read().get(&thread_id) else {
+        let Some(&pthread) = table::get(&THREADS.read(), &thread_id) else {
             // This is not a valid thread ID
             return Err(libc::ESRCH);
         };
