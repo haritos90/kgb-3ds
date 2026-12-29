@@ -17,7 +17,6 @@ use server::state::{Note, State};
 use server::time;
 use server::titles::play_time::{self, Played};
 use server::titles::started::{self, Jump};
-use server::wrap::sync::jobs::load_prefs;
 use ui::model::Icon;
 use ui::screens::NameRoom;
 
@@ -220,12 +219,11 @@ fn choose_target(titles: Option<&[Title]>, path: &str, prefs: &Prefs, model: Con
     Ok(Chosen::Core(core, title.media.unwrap_or(Media::Sd)))
 }
 
-/// What starting `path` takes now, honoring `emu.ini`.
+/// What starting `path` takes now, honoring live `emu_prefs`.
 #[optimize(size)]
-fn prepared(sd: &dyn Fs, plat: &dyn Platform, path: &str) -> Result<Resolved, Failure> {
-    let prefs = load_prefs(sd);
+fn prepared(sd: &dyn Fs, plat: &dyn Platform, prefs: &Prefs, path: &str) -> Result<Resolved, Failure> {
     let model = ConsoleModel::from_is_new(plat.is_new_3ds());
-    let chosen = with_titles(plat, |titles| choose_target(titles, path, &prefs, model))?;
+    let chosen = with_titles(plat, |titles| choose_target(titles, path, prefs, model))?;
     if card::metadata(sd, path).map_err(|error| Failure::of_io(&error))?.is_none_or(|entry| entry.is_folder) {
         return Err(Failure::NotFound);
     }
@@ -279,11 +277,12 @@ pub(super) fn prepare_game(
     sd: &dyn Fs,
     plat: &dyn Platform,
     state: &State,
+    prefs: &Prefs,
     path: &str,
     name: String,
     icon: Option<Icon>,
 ) -> Ask {
-    let start = prepared(sd, plat, path).map(|resolved| match resolved {
+    let start = prepared(sd, plat, prefs, path).map(|resolved| match resolved {
         Resolved::Title(id, media) => Start::Title(id, media),
         Resolved::Core(launching) => Start::Core { path: path.to_string(), core: launching.core },
     });
@@ -331,10 +330,11 @@ pub(super) fn start(
     state: &State,
     noted_jumps: &NotedJumps,
     plays: Option<&HashMap<u64, Played>>,
+    prefs: &Prefs,
     path: &str,
 ) -> Outcome {
     // The card may have changed while the question was open.
-    let launching = match prepared(sd, plat, path) {
+    let launching = match prepared(sd, plat, prefs, path) {
         Ok(Resolved::Core(launching)) => launching,
         Ok(Resolved::Title(id, media)) => {
             if let Err(error) = plat.listing().check(id, media).and_then(|()| {

@@ -1,5 +1,6 @@
 //! Tests for Launch as picker, budget warning, and jobs.
 
+mod cross_tab;
 mod hardening;
 
 use std::sync::Arc;

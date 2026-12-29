@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use server::emu::prefs::Prefs;
 use server::failure::Fault;
 use server::firm::agb::{self, GbaMode};
 use server::firm::{self, Firm};
@@ -45,8 +44,6 @@ pub struct Cached {
     pub noted: Arc<NotedApps>,
     /// What starts GBA-mode titles, when Luma3DS's settings say.
     pub gba_mode: Option<GbaMode>,
-    /// Per-system and per-game emulator launch preferences.
-    pub emu_prefs: Prefs,
 }
 
 /// Whether `file` is the program the app runs from.
@@ -68,17 +65,15 @@ fn read(plat: &dyn Platform, sd: &dyn Fs, language: usize, known: &Cached, job: 
     let sourced = sources::scan(sd, &known.sourced, job);
     let games = roms::scan(sd, &Places::read(sd), &known.games, language, job);
     let gba_mode = agb::gba_mode(sd);
-    let emu_prefs = server::wrap::sync::jobs::load_prefs(sd);
     if job.is_cancelled() {
         return None;
     }
-    Some(Cached { files, firms, sourced, games, table, misread, noted, gba_mode, emu_prefs })
+    Some(Cached { files, firms, sourced, games, table, misread, noted, gba_mode })
 }
 
 /// A card reading tagged with the patching stamp when started.
 struct Reading {
     patching_stamp: u32,
-    prefs_stamp: u32,
     /// The newest table it could see.
     table_turn: u32,
     cached: Cached,
@@ -110,8 +105,6 @@ pub struct Homebrew {
     has_ended: bool,
     /// Moves whenever game patching saves a newer value.
     patching_stamp: u32,
-    /// Moves whenever Launch as saves newer prefs.
-    prefs_stamp: u32,
     /// The card may have changed since the last reading.
     is_stale: bool,
     /// Moves with each new table on the card.
@@ -130,19 +123,11 @@ impl Homebrew {
         self.patching_stamp = self.patching_stamp.wrapping_add(1);
     }
 
-    /// Notes newer Launch as prefs; older scans keep them.
-    pub fn note_prefs_saved(&mut self) {
-        self.prefs_stamp = self.prefs_stamp.wrapping_add(1);
-    }
-
     /// Replaces `cached` with the latest reading; returns its files.
     pub fn take_into(&mut self, cached: &mut Cached) -> Option<Vec<HomebrewFile>> {
         let mut found = self.fresh.take()?;
         if found.patching_stamp != self.patching_stamp {
             keep_game_patching(&mut found.cached.firms, &cached.firms);
-        }
-        if found.prefs_stamp != self.prefs_stamp {
-            found.cached.emu_prefs = cached.emu_prefs.clone();
         }
         self.listed_table = found.table_turn;
         *cached = found.cached;
@@ -197,7 +182,7 @@ impl Homebrew {
         // The first reading is the scan's; later ones, their change's.
         let scan = (self.readings == 0).then(|| state.scan_pass());
         let job = scan.as_ref().map_or_else(|| state.unlisted(Kind::TitleScan.into()), |scan| scan.transfer.clone());
-        let (patching_stamp, prefs_stamp, table_turn) = (self.patching_stamp, self.prefs_stamp, self.table_turn);
+        let (patching_stamp, table_turn) = (self.patching_stamp, self.table_turn);
         let reading = move || {
             let found = read(plat.as_ref(), sd.as_ref(), language, &known, &job);
             if let Some(scan) = scan {
@@ -216,7 +201,7 @@ impl Homebrew {
             {
                 state.log(Note::view_failed(RELEASES_FILE, why.clone()));
             }
-            found.map(|cached| Reading { patching_stamp, prefs_stamp, table_turn, cached })
+            found.map(|cached| Reading { patching_stamp, table_turn, cached })
         };
         // A job that never starts takes its scan along.
         let is_started = self.lane.start(app, reading);

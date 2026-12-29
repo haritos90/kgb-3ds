@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use server::emu::prefs::{self, PREFS_FILE, Prefs};
+use server::emu::prefs::{self, LaunchTarget, PREFS_FILE, Prefs};
 use server::lock::LockExt;
 use server::platform::{Fs, Worker};
 use server::state::{Note as LogNote, State};
@@ -11,10 +11,18 @@ use server::state::{Note as LogNote, State};
 use crate::app::App;
 use crate::nav::Lane;
 
+/// In-memory preferences paired with save turn counter.
+#[derive(Default)]
+struct Live {
+    prefs: Prefs,
+    /// Odd while a background save writes to SD.
+    save_turns: u32,
+}
+
 /// Shared state serialized between memory reads and background SD writes.
 #[derive(Default)]
 struct Inner {
-    prefs: Mutex<Prefs>,
+    live: Mutex<Live>,
     /// Serializes SD writes on workers and shutdown.
     card: Mutex<()>,
     stamp: AtomicU32,
@@ -27,14 +35,60 @@ impl Inner {
     fn save_worker(&self, sd: &dyn Fs, state: &State) {
         let _guard = self.card.locked();
         while self.has_unsaved.swap(false, Ordering::AcqRel) | self.is_refused.load(Ordering::Acquire) {
-            let snapshot = self.prefs.locked().clone();
+            let snapshot = {
+                let mut live = self.live.locked();
+                live.save_turns = live.save_turns.wrapping_add(1);
+                live.prefs.clone()
+            };
             let saved = state.log_err(prefs::save(sd, &snapshot), |cause| LogNote::save_failed(PREFS_FILE, cause));
+            {
+                let mut live = self.live.locked();
+                live.save_turns = live.save_turns.wrapping_add(1);
+            }
             if saved.is_some() {
                 self.is_refused.store(false, Ordering::Release);
             } else {
                 self.is_refused.store(true, Ordering::Release);
                 break;
             }
+        }
+    }
+}
+
+/// Worker handle merging completed per-game writes into live prefs.
+#[derive(Clone)]
+pub struct EmuPrefsSync(Arc<Inner>);
+
+impl EmuPrefsSync {
+    /// Current save turn counter before starting a disk update.
+    pub fn save_turn(&self) -> u32 {
+        self.0.live.locked().save_turns
+    }
+
+    /// Merges a saved per-game override without clobbering concurrent edits.
+    #[optimize(size)]
+    pub fn merge_game(
+        &self,
+        sd: &dyn Fs,
+        state: &State,
+        rom_path: &str,
+        target: LaunchTarget,
+        disk: &Prefs,
+        turn_before: u32,
+    ) {
+        let needs_sync = {
+            let mut live = self.0.live.locked();
+            live.prefs.set_game(rom_path, target);
+            live.prefs != *disk
+                || live.save_turns != turn_before
+                || (live.save_turns & 1) != 0
+                || self.0.has_unsaved.load(Ordering::Acquire)
+                || self.0.is_refused.load(Ordering::Acquire)
+        };
+        self.0.stamp.fetch_add(1, Ordering::AcqRel);
+        if needs_sync {
+            self.0.has_unsaved.store(true, Ordering::Release);
+            self.0.save_worker(sd, state);
         }
     }
 }
@@ -53,7 +107,7 @@ impl EmuPrefs {
         let prefs = state.log_err(prefs::load(sd), |cause| LogNote::read_failed(PREFS_FILE, cause)).unwrap_or_default();
         EmuPrefs {
             inner: Arc::new(Inner {
-                prefs: Mutex::new(prefs),
+                live: Mutex::new(Live { prefs, save_turns: 0 }),
                 card: Mutex::new(()),
                 stamp: AtomicU32::new(0),
                 has_unsaved: AtomicBool::new(false),
@@ -65,7 +119,12 @@ impl EmuPrefs {
 
     /// Snapshot of current emulator preferences from memory.
     pub fn current(&self) -> Prefs {
-        self.inner.prefs.locked().clone()
+        self.inner.live.locked().prefs.clone()
+    }
+
+    /// Worker handle for merging off-thread `[games]` disk writes.
+    pub fn sync_handle(&self) -> EmuPrefsSync {
+        EmuPrefsSync(self.inner.clone())
     }
 
     /// Revision incremented whenever stored preferences change in memory.
@@ -83,10 +142,10 @@ impl EmuPrefs {
     #[optimize(size)]
     pub fn update(&self, app: &App, edit: impl FnOnce(&mut Prefs)) {
         let changed = {
-            let mut held = self.inner.prefs.locked();
-            let before = held.clone();
-            edit(&mut held);
-            *held != before
+            let mut live = self.inner.live.locked();
+            let before = live.prefs.clone();
+            edit(&mut live.prefs);
+            live.prefs != before
         };
         if !changed {
             return;

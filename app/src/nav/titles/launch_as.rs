@@ -6,7 +6,7 @@ mod tests;
 
 use server::emu::ConsoleModel;
 use server::emu::limits::{self, Incoming};
-use server::emu::prefs::{LaunchTarget, Prefs};
+use server::emu::prefs::LaunchTarget;
 use server::failure::Failure;
 use server::toast::Toast;
 use server::wrap::install::ICON_RGB8_BYTES;
@@ -51,7 +51,7 @@ enum ConvertJob {
 
 /// Result returned when a Launch as worker finishes.
 struct ConvertOutcome {
-    prefs: Result<Prefs, Failure>,
+    result: Result<(), Failure>,
     relist_titles: bool,
 }
 
@@ -104,9 +104,10 @@ impl State {
     fn current_offer(&self, app: &App) -> Option<(EmulatedRow, Offer)> {
         let row = self.current_row()?;
         let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
+        let prefs = app.emu_prefs.current();
         app.plat.with_known_titles_now(|titles, _| {
             let emulated = emulated_row(row, titles)?;
-            let offer = options_for(&emulated, titles, &self.cached.emu_prefs, model)?;
+            let offer = options_for(&emulated, titles, &prefs, model)?;
             Some((emulated, offer))
         })?
     }
@@ -350,38 +351,63 @@ impl State {
             app.refusals.because(Toast::NotStarted, Failure::AlreadyRunning);
             return;
         }
-        let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
-        let started = self.launch_as.lane.start(app, move || match job {
-            ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds } => {
-                let publisher = language::string(emulated.system.name());
-                let system_key = emu_system_key(emulated.system, &emulated.rom_path);
-                let existing_title_id = emulated.wrapper.as_ref().map(|icon| icon.title_id);
-                let req = BuildWrapperRequest {
-                    rom_path: emulated.rom_path,
-                    short_name: emulated.name.clone(),
-                    long_name: emulated.name,
-                    publisher,
-                    system_key,
-                    core_key: &core_key,
-                    existing_title_id,
-                    icon_rgb8: icon_rgb8.as_deref(),
-                    is_new_3ds,
-                    cert_chain: &[],
-                };
-                match install_wrapper_with_certs(sd.as_ref(), plat.as_ref(), plat.as_ref(), &state, &req, None, || {
-                    plat.cert_chain()
-                }) {
-                    Ok(outcome) => ConvertOutcome { prefs: Ok(outcome.prefs), relist_titles: true },
-                    Err(err) => ConvertOutcome { prefs: Err(err.failure), relist_titles: err.titles_changed },
+        let (sd, plat, state, emu_sync) =
+            (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle());
+        let started = self.launch_as.lane.start(app, move || {
+            let turn_before = emu_sync.save_turn();
+            match job {
+                ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds } => {
+                    let publisher = language::string(emulated.system.name());
+                    let system_key = emu_system_key(emulated.system, &emulated.rom_path);
+                    let existing_title_id = emulated.wrapper.as_ref().map(|icon| icon.title_id);
+                    let rom_path = emulated.rom_path.clone();
+                    let target = LaunchTarget::HomeIcon { core: Some(core_key.clone()) };
+                    let req = BuildWrapperRequest {
+                        rom_path: emulated.rom_path,
+                        short_name: emulated.name.clone(),
+                        long_name: emulated.name,
+                        publisher,
+                        system_key,
+                        core_key: &core_key,
+                        existing_title_id,
+                        icon_rgb8: icon_rgb8.as_deref(),
+                        is_new_3ds,
+                        cert_chain: &[],
+                    };
+                    match install_wrapper_with_certs(
+                        sd.as_ref(),
+                        plat.as_ref(),
+                        plat.as_ref(),
+                        &state,
+                        &req,
+                        None,
+                        || plat.cert_chain(),
+                    ) {
+                        Ok(outcome) => {
+                            emu_sync.merge_game(sd.as_ref(), &state, &rom_path, target, &outcome.prefs, turn_before);
+                            ConvertOutcome { result: Ok(()), relist_titles: true }
+                        }
+                        Err(err) => ConvertOutcome { result: Err(err.failure), relist_titles: err.titles_changed },
+                    }
                 }
-            }
-            ConvertJob::Remove(req) => match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
-                Ok(prefs) => ConvertOutcome { prefs: Ok(prefs), relist_titles: true },
-                Err(err) => ConvertOutcome { prefs: Err(err.failure), relist_titles: err.titles_changed },
-            },
-            ConvertJob::SavePref { rom_path, target } => {
-                let prefs = set_game_pref(sd.as_ref(), &rom_path, target).map_err(|err| Failure::of_io(&err));
-                ConvertOutcome { prefs, relist_titles: false }
+                ConvertJob::Remove(req) => {
+                    match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
+                        Ok(prefs) => {
+                            emu_sync.merge_game(sd.as_ref(), &state, &req.rom_path, req.target, &prefs, turn_before);
+                            ConvertOutcome { result: Ok(()), relist_titles: true }
+                        }
+                        Err(err) => ConvertOutcome { result: Err(err.failure), relist_titles: err.titles_changed },
+                    }
+                }
+                ConvertJob::SavePref { rom_path, target } => {
+                    match set_game_pref(sd.as_ref(), &rom_path, target.clone()) {
+                        Ok(prefs) => {
+                            emu_sync.merge_game(sd.as_ref(), &state, &rom_path, target, &prefs, turn_before);
+                            ConvertOutcome { result: Ok(()), relist_titles: false }
+                        }
+                        Err(err) => ConvertOutcome { result: Err(Failure::of_io(&err)), relist_titles: false },
+                    }
+                }
             }
         });
         if !started {
@@ -398,12 +424,8 @@ impl State {
                 self.reload();
                 app.plat.recheck_games();
             }
-            match done.prefs {
-                Ok(prefs) => {
-                    self.cached.emu_prefs = prefs;
-                    self.homebrew.note_prefs_saved();
-                }
-                Err(Failure::Cancelled) => {}
+            match done.result {
+                Ok(()) | Err(Failure::Cancelled) => {}
                 Err(fail) => app.refusals.because(Toast::NotStarted, fail),
             }
         }

@@ -99,6 +99,7 @@ impl Nav {
             .with_flag(app.state.screens() == Some(true))
             .with(u64::from(app.plat.titles_stamp()))
             .with(u64::from(app.plat.card_stamp()))
+            .with(u64::from(app.emu_prefs.stamp()))
             .with_hashed(&music(app))
     }
 

@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::io;
+use std::sync::Mutex;
 
 use super::{
     Achievements, ConsoleModel, GlobalDefault, InstallMode, Plan, StandaloneEmu, canonical_system_key, default_plan,
@@ -9,6 +10,7 @@ use super::{
 };
 use crate::card::{self, app_path, dirs};
 use crate::failure::Failure;
+use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::Fs;
 
@@ -409,9 +411,10 @@ pub fn fold_rom_key(rom_path: &str) -> Option<String> {
     (folded.len() <= MAX_ROM_KEY_BYTES).then_some(folded)
 }
 
-/// Reads `/3ds/kgb/emu.ini`, returning defaults when absent.
+static FILE_LOCK: Mutex<()> = Mutex::new(());
+
 #[optimize(size)]
-pub fn load(fs: &dyn Fs) -> io::Result<Prefs> {
+fn load_unlocked(fs: &dyn Fs) -> io::Result<Prefs> {
     match card::read_kept(fs, PREFS_FILE, PREFS_BYTES_MAX) {
         Ok(bytes) => {
             let text = str::from_utf8(&bytes).map_err(|_| Failure::InvalidData.io(io::ErrorKind::InvalidData))?;
@@ -422,11 +425,36 @@ pub fn load(fs: &dyn Fs) -> io::Result<Prefs> {
     }
 }
 
+#[optimize(size)]
+fn save_unlocked(fs: &dyn Fs, prefs: &Prefs) -> io::Result<()> {
+    card::ensure_dirs(fs, dirs::APP)?;
+    card::write_whole(fs, PREFS_FILE, prefs.format().as_bytes())
+}
+
+/// Reads `/3ds/kgb/emu.ini`, returning defaults when absent.
+#[optimize(size)]
+pub fn load(fs: &dyn Fs) -> io::Result<Prefs> {
+    let _guard = FILE_LOCK.locked();
+    load_unlocked(fs)
+}
+
 /// Atomically writes `prefs` to `/3ds/kgb/emu.ini`.
 #[optimize(size)]
 pub fn save(fs: &dyn Fs, prefs: &Prefs) -> io::Result<()> {
-    card::ensure_dirs(fs, dirs::APP)?;
-    card::write_whole(fs, PREFS_FILE, prefs.format().as_bytes())
+    let _guard = FILE_LOCK.locked();
+    save_unlocked(fs, prefs)
+}
+
+/// Atomically updates one game target in `/3ds/kgb/emu.ini`.
+#[optimize(size)]
+pub fn set_game(fs: &dyn Fs, rom_path: &str, target: LaunchTarget) -> io::Result<Prefs> {
+    let _guard = FILE_LOCK.locked();
+    let mut prefs = load_unlocked(fs).unwrap_or_default();
+    if !prefs.set_game(rom_path, target) {
+        return Err(Failure::InvalidRequest.io(io::ErrorKind::InvalidInput));
+    }
+    save_unlocked(fs, &prefs)?;
+    Ok(prefs)
 }
 
 #[cfg(test)]

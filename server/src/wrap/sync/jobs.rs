@@ -3,7 +3,7 @@
 mod updates;
 
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 pub use updates::{CoreUpdateOptions, CoreUpdateReport, run_core_updates};
 
@@ -17,22 +17,18 @@ use super::{CoreFetcher, CoreRequest, CoreSync, SyncError};
 use crate::card;
 use crate::catalog;
 use crate::emu::StandaloneEmu;
-use crate::emu::prefs::{LaunchTarget, Prefs};
+pub use crate::emu::prefs::PREFS_FILE as EMU_PREFS_PATH;
+use crate::emu::prefs::{self, LaunchTarget, PREFS_FILE, Prefs};
 use crate::failure::{Failure, Fault};
-use crate::lock::LockExt;
 use crate::paths;
 use crate::platform::{FileRead, Fs, InstallMode, Installs, Media, Title, Titles};
 use crate::retroarch::System;
 use crate::state::{Active, Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
 use crate::title_id;
 
-/// SD path storing per-system and per-game launch preferences.
-pub const EMU_PREFS_PATH: &str = card::app_path!("/emu.ini");
-const MAX_EMU_PREFS_BYTES: u64 = 64 * 1024;
 const TWILIGHT_TITLE: u64 = 0x0004_8004_5352_4C41;
 const RETROARCH_UNIQUE_START: u32 = 0xBAC00;
 const RETROARCH_UNIQUE_END: u32 = 0xBACFF;
-static PREFS_LOCK: Mutex<()> = Mutex::new(());
 
 /// Error from a wrapper conversion, tracking AM mutation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,29 +106,21 @@ impl WrapHooks for TransferHooks<'_> {
 #[inline(never)]
 #[optimize(size)]
 pub fn load_prefs(fs: &dyn Fs) -> Prefs {
-    let Ok(bytes) = card::read_kept(fs, EMU_PREFS_PATH, MAX_EMU_PREFS_BYTES) else { return Prefs::default() };
-    String::from_utf8(bytes).map_or_else(|_| Prefs::default(), |text| Prefs::parse(&text))
+    prefs::load(fs).unwrap_or_default()
 }
 
 /// Saves `prefs` atomically to `emu.ini`.
 #[inline(never)]
 #[optimize(size)]
 pub fn save_prefs(fs: &dyn Fs, prefs: &Prefs) -> io::Result<()> {
-    card::ensure_dirs(fs, card::dirs::APP)?;
-    card::write_whole(fs, EMU_PREFS_PATH, prefs.format().as_bytes())
+    prefs::save(fs, prefs)
 }
 
 /// Updates one game target in `emu.ini`.
 #[inline(never)]
 #[optimize(size)]
 pub fn set_game_pref(fs: &dyn Fs, rom_path: &str, target: LaunchTarget) -> io::Result<Prefs> {
-    let _guard = PREFS_LOCK.locked();
-    let mut prefs = load_prefs(fs);
-    if !prefs.set_game(rom_path, target) {
-        return Err(Failure::InvalidRequest.io(io::ErrorKind::InvalidInput));
-    }
-    save_prefs(fs, &prefs)?;
-    Ok(prefs)
+    prefs::set_game(fs, rom_path, target)
 }
 
 /// Whether `id` is a protected system, app, or emulator title.
@@ -164,7 +152,6 @@ fn verify_backing_rom(fs: &dyn Fs, rom_path: &str) -> Result<(), Failure> {
 
 #[optimize(size)]
 fn check_game_pref(fs: &dyn Fs, rom_path: &str, target: &LaunchTarget) -> Result<(), Failure> {
-    let _guard = PREFS_LOCK.locked();
     let mut prefs = load_prefs(fs);
     if prefs.set_game(rom_path, target.clone()) { Ok(()) } else { Err(Failure::InvalidRequest) }
 }
@@ -239,7 +226,7 @@ pub fn uninstall_wrapper_to_target(
             Ok(prefs)
         }
         Err(err) => {
-            state.log(Note::save_failed(EMU_PREFS_PATH, &err));
+            state.log(Note::save_failed(PREFS_FILE, &err));
             let fail = Failure::of_io(&err);
             active.end(JobEnd::Failed(Fault::of_io(&err)));
             Err(ConvertError { failure: fail, titles_changed: true })

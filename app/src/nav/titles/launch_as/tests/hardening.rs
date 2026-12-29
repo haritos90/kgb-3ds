@@ -14,7 +14,6 @@ use server::state::{Finished, Kind};
 use server::titles::Family;
 use server::titles::kept::Build;
 use server::titles::rows::{News, Row as Listed};
-use server::wrap::sync::jobs::EMU_PREFS_PATH;
 use ui::Label;
 use ui::model::{Bottom, Key, Tab, Touch};
 
@@ -254,7 +253,7 @@ fn busy_launch_as_disables_menu_actions_and_row_switch_clears_sheets() {
         while !*ready {
             ready = gate_worker.1.wait(ready).unwrap();
         }
-        ConvertOutcome { prefs: Ok(Prefs::default()), relist_titles: false }
+        ConvertOutcome { result: Ok(()), relist_titles: false }
     }));
 
     let rows = menu_rows(&bench);
@@ -314,7 +313,7 @@ fn launch_honors_emu_ini_standalone_per_game_and_system_core_overrides() {
     put(bench.app.sd.as_ref(), SNES_ROM, b"SNES");
     let mut prefs = Prefs::default();
     assert!(prefs.set_game(SNES_ROM, LaunchTarget::Standalone(StandaloneEmu::Snes9x3ds)));
-    put(bench.app.sd.as_ref(), EMU_PREFS_PATH, prefs.format().as_bytes());
+    bench.app.emu_prefs.apply(&bench.app, prefs.clone());
     let builds = vec![Build { id: snes9x_id, media: Media::Sd, version: 0, size: 4096 }];
     bench.fake.listing().list(&Shelf(builds), None).unwrap();
     bench.tap(Touch::Tab(Tab::Titles));
@@ -331,7 +330,7 @@ fn launch_honors_emu_ini_standalone_per_game_and_system_core_overrides() {
     // Missing explicit standalone refuses instead of falling back.
     let mut missing = Bench::on_console("la-launch-sa-miss", &answered(), Fake::new());
     put(missing.app.sd.as_ref(), SNES_ROM, b"SNES");
-    put(missing.app.sd.as_ref(), EMU_PREFS_PATH, prefs.format().as_bytes());
+    missing.app.emu_prefs.apply(&missing.app, prefs);
     missing.fake.listing().list(&Shelf(Vec::new()), None).unwrap();
     missing.tap(Touch::Tab(Tab::Titles));
     missing.tap(Touch::Filter(4));
@@ -353,7 +352,7 @@ fn launch_honors_emu_ini_standalone_per_game_and_system_core_overrides() {
     put(bench_gb.app.sd.as_ref(), GB_ROM, b"GB");
     let mut gb_prefs = Prefs::default();
     assert!(gb_prefs.set_game(GB_ROM, LaunchTarget::RomFolder { core: Some("gearboy".into()) }));
-    put(bench_gb.app.sd.as_ref(), EMU_PREFS_PATH, gb_prefs.format().as_bytes());
+    bench_gb.app.emu_prefs.apply(&bench_gb.app, gb_prefs);
     let gb_builds = vec![
         Build { id: gambatte_id, media: Media::Sd, version: 0, size: 4096 },
         Build { id: gearboy_id, media: Media::Sd, version: 0, size: 4096 },
@@ -381,7 +380,7 @@ fn launch_honors_emu_ini_standalone_per_game_and_system_core_overrides() {
     assert!(
         sys_prefs.set_system("gb", SystemOverride::Concrete(LaunchTarget::RomFolder { core: Some("gearboy".into()) }))
     );
-    put(bench_sys.app.sd.as_ref(), EMU_PREFS_PATH, sys_prefs.format().as_bytes());
+    bench_sys.app.emu_prefs.apply(&bench_sys.app, sys_prefs);
     bench_sys.fake.listing().list(&Shelf(gb_builds), None).unwrap();
     bench_sys.tap(Touch::Tab(Tab::Titles));
     bench_sys.tap(Touch::Filter(4));

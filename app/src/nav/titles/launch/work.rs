@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use server::ds::twilight::rename;
 use server::ds::twilight::{self, Handover};
+use server::emu::prefs::Prefs;
 use server::failure::{Failure, Fault};
 use server::loader::{self, Target, Unfit};
 use server::paths;
@@ -179,11 +180,11 @@ fn apply_rename(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, launch: L
 }
 
 impl Prep {
-    fn run(self, sd: &dyn Fs, plat: &dyn Platform, state: &SharedState) -> Outcome {
+    fn run(self, sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, prefs: &Prefs) -> Outcome {
         let ask = match self {
             Prep::Homebrew { path, name, icon } => prepare_homebrew(sd, plat, state, &path, name, icon),
             Prep::DsGame { path, name, icon } => ds_ask(sd, plat, state, &path, name, icon),
-            Prep::RetroGame { path, name, icon } => retro::prepare_game(sd, plat, state, &path, name, icon),
+            Prep::RetroGame { path, name, icon } => retro::prepare_game(sd, plat, state, prefs, &path, name, icon),
         };
         Outcome::Ask(ask)
     }
@@ -193,8 +194,9 @@ impl Launching {
     /// Starts preparing a launch prompt off the screen thread.
     pub fn prepare(&self, app: &App, prep: Prep) -> Option<Outcome> {
         if self.0.is_free() {
-            let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
-            if !self.0.start(app, move || prep.run(sd.as_ref(), plat.as_ref(), &state)) {
+            let (sd, plat, state, prefs) =
+                (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.current());
+            if !self.0.start(app, move || prep.run(sd.as_ref(), plat.as_ref(), &state, &prefs)) {
                 app.refusals.because(Toast::NotStarted, Failure::NoThread);
             }
         }
@@ -209,7 +211,7 @@ impl Launching {
             return None;
         }
         let (sd, plat, state, jumps) = (app.sd.clone(), app.plat.clone(), app.state.clone(), app.noted_jumps.clone());
-        let refusals = app.refusals.clone();
+        let (refusals, prefs) = (app.refusals.clone(), app.emu_prefs.current());
         let started = self.0.start(app, move || match launch.start {
             Start::Title(id, media) => {
                 if let Err(fault) = start_title(sd.as_ref(), plat.as_ref(), &state, id, media) {
@@ -224,7 +226,7 @@ impl Launching {
             Start::DsGame { path } => prepare_ds_start(sd.as_ref(), plat.as_ref(), &state, &path),
             Start::Rename { .. } => apply_rename(sd.as_ref(), plat.as_ref(), &state, launch),
             Start::Core { path, .. } => {
-                retro::start(sd.as_ref(), plat.as_ref(), &state, &jumps, plays.as_deref(), &path)
+                retro::start(sd.as_ref(), plat.as_ref(), &state, &jumps, plays.as_deref(), &prefs, &path)
             }
         });
         if !started {
