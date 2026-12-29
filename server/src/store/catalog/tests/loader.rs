@@ -362,7 +362,7 @@ fn partial_arcade_publication_revisit_reads_cache_with_zero_requests() {
 }
 
 fn seed_desc_and_shots_fetcher(pair: &KeyPair, target: &crate::store::catalog::DescShardTarget) -> StubFetcher {
-    let raw_shard = "kgb-desc\t1\t3ds\nI\tABC\t0\t\t\t\nT\t0\t3dsdb\ten\tLantern harbor tale.\n";
+    let raw_shard = "kgb-desc\t1\t3ds\nI\t0004000000010200\t0\t\t\t\nT\t0\t3dsdb\ten\tLantern harbor tale.\n";
     let packed_shard = compress_to_vec_zlib(raw_shard.as_bytes(), 6);
     let empty_raw = "kgb-desc\t1\t3ds\n";
     let empty_z = compress_to_vec_zlib(empty_raw.as_bytes(), 6);

@@ -4,10 +4,12 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use server::lock::LockExt;
-use server::store::catalog::StorePlatform;
-use server::store::catalog::resolve_desc_shard;
 use server::store::catalog::sync::StoreSources;
-use server::store::extras::shard::SHARD_COUNT;
+use server::store::catalog::sync::loader::ShotsOutcome;
+use server::store::catalog::{StorePlatform, resolve_desc_shard};
+use server::store::details::{Shot, ShotLayout};
+use server::store::extras::shard::{SHARD_COUNT, shard_bucket};
+use ui::Label;
 use ui::model::controls::store::SHOTS;
 use ui::model::{Bottom, FactRow, Key, Tab, Top, Touch};
 use ui::palette::MATTE;
@@ -19,6 +21,8 @@ use super::games::{AMBER, gamed};
 use super::kept::close;
 use super::platforms::{choose_platform, pack_gzip, serve_file, sha_hex};
 use super::*;
+use crate::language;
+use crate::nav::store::media::ShotsRequest;
 use crate::tests::updates::{extras_signer, retro_signer};
 
 const SAMPLE_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -82,8 +86,8 @@ fn bmp_bytes(picture: &Picture) -> Vec<u8> {
     file
 }
 
-fn build_manifest(bucket: u8, raw_len: usize, packed: &[u8]) -> (String, Vec<u8>) {
-    let empty_raw = "kgb-desc\t1\t3ds\n";
+fn build_manifest(platform: &str, bucket: u8, raw_len: usize, packed: &[u8]) -> (String, Vec<u8>) {
+    let empty_raw = format!("kgb-desc\t1\t{platform}\n");
     let empty_z = pack_zlib(empty_raw.as_bytes());
     let mut manifest = String::from("shard\traw_bytes\tz_bytes\tkeys\ttexts\tsha256\n");
     for idx in 0..SHARD_COUNT {
@@ -97,6 +101,32 @@ fn build_manifest(bucket: u8, raw_len: usize, packed: &[u8]) -> (String, Vec<u8>
     (manifest, empty_z)
 }
 
+fn is_shard_url(url: &str) -> bool {
+    std::path::Path::new(url).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("z"))
+}
+
+fn seed_desc_platform(
+    bench: &Bench,
+    extras: &str,
+    plat: &str,
+    bucket: u8,
+    filename: &str,
+    raw: &str,
+    shots: u8,
+) -> String {
+    let packed = pack_zlib(raw.as_bytes());
+    let (manifest, _) = build_manifest(plat, bucket, raw.len(), &packed);
+    let line = format!(
+        "desc\t{plat}\t{}\t{}\t{}\t1\tshards=256;max_raw=4096;max_z=4096;with_desc=1;with_shots={shots}\n",
+        sha_hex(manifest.as_bytes()),
+        raw.len(),
+        packed.len(),
+    );
+    serve_file(bench, &format!("{extras}/desc/{plat}/manifest.tsv"), manifest.into_bytes());
+    serve_file(bench, &format!("{extras}/desc/{plat}/{filename}"), packed);
+    line
+}
+
 /// Seeds signed index with descriptions, NDS+DSi tables, and dual-screen shots.
 pub(super) fn seed_extras_online(bench: &Bench) -> (String, String) {
     let extras_pair = extras_signer();
@@ -105,22 +135,30 @@ pub(super) fn seed_extras_online(bench: &Bench) -> (String, String) {
     let extras = &sources.extras_base_url;
     let retro = &sources.retro_base_url;
 
+    // Real 3ds, nds and dsi shards use stem buckets.
     let ctr_hex = server::title_id::hex(AMBER[1]).to_string();
     let ctr_target = resolve_desc_shard(StorePlatform::ThreeDs, &ctr_hex, Some("CTR-P-AAAE"), None).unwrap();
+    assert_eq!((ctr_target.bucket, ctr_target.lookup_key.as_str()), (shard_bucket("AAA"), ctr_hex.as_str()));
     let ctr_raw = format!(
-        "kgb-desc\t1\t3ds\nI\t{}\t0\t\t\t\nT\t0\t3dsdb\ten\tSunlit trails wind across the amber cliffs.\n",
-        ctr_target.lookup_key
+        "kgb-desc\t1\t3ds\nI\t{ctr_hex}\t0\t\t\t\nT\t0\t3dsdb\ten\tSunlit trails wind across the amber cliffs.\n"
     );
-    let ctr_z = pack_zlib(ctr_raw.as_bytes());
-    let (ctr_manifest, _) = build_manifest(ctr_target.bucket, ctr_raw.len(), &ctr_z);
-
+    let nds_target = resolve_desc_shard(StorePlatform::DsAndDsi, "A2DE", None, None).unwrap();
+    let nds_raw = "kgb-desc\t1\tnds\nI\tA2DE\t0\t\t\t\nT\t0\tgametdb\ten\tChrono portals gleam over frozen towers.\n";
+    let dsi_target = resolve_desc_shard(StorePlatform::DsAndDsi, "KCRV", None, None).unwrap();
+    let dsi_raw = "kgb-desc\t1\tdsi\nI\tKCRV\t0\tdsiware\t1\t000480044B435256\nT\t0\tgametdb\ten\tTurbo racers hug the cobalt ridge.\n";
     let gba_target = resolve_desc_shard(StorePlatform::Gba, "gba-1", None, None).unwrap();
-    let gba_raw = format!(
-        "kgb-desc\t1\tgba\nI\t{}\t0\t\t\t\nT\t0\tlibretro\ten\tGlide past coral shoals in a brisk voyage.\n",
-        gba_target.lookup_key
-    );
-    let gba_z = pack_zlib(gba_raw.as_bytes());
-    let (gba_manifest, _) = build_manifest(gba_target.bucket, gba_raw.len(), &gba_z);
+    let gba_raw =
+        "kgb-desc\t1\tgba\nI\tgba-1\t0\t\t\t\nT\t0\tlibretro\ten\tGlide past coral shoals in a brisk voyage.\n";
+
+    let mut desc_lines = String::new();
+    for (plat, target, raw, shots) in [
+        ("3ds", &ctr_target, ctr_raw.as_str(), 0),
+        ("dsi", &dsi_target, dsi_raw, 1),
+        ("gba", &gba_target, gba_raw, 0),
+        ("nds", &nds_target, nds_raw, 0),
+    ] {
+        desc_lines.push_str(&seed_desc_platform(bench, extras, plat, target.bucket, &target.filename, raw, shots));
+    }
 
     let nds_tsv = "key\tname\tregion\tyear\tpublisher\tcode\tis_hack\n\
                    nds-1\tStarlight Chrono\tUSA\t2008\tBoreal Works\tA2DE\t0\n";
@@ -156,17 +194,10 @@ pub(super) fn seed_extras_online(bench: &Bench) -> (String, String) {
          meta\tsigned_at\t1700002000\t0\t0\t0\t\n\
          meta\t3dsdb_commit\t{SAMPLE_COMMIT}\t0\t0\t0\t\n\
          meta\tretro_index_sha256\t{}\t0\t0\t0\t\n\
-         desc\t3ds\t{}\t{}\t{}\t1\tshards=256;max_raw=4096;max_z=4096;with_desc=1;with_shots=0\n\
-         desc\tgba\t{}\t{}\t{}\t1\tshards=256;max_raw=4096;max_z=4096;with_desc=1;with_shots=0\n\
+         {desc_lines}\
          shots\t3ds\t{}\t{}\t{}\t1\tpacked_sha256={};path=shots/3ds.shots.tsv.gz\n\
          shots\tdsi\t{}\t{}\t{}\t1\tpacked_sha256={};path=shots/dsi.shots.tsv.gz\n",
         sha_hex(retro_idx.as_bytes()),
-        sha_hex(ctr_manifest.as_bytes()),
-        ctr_raw.len(),
-        ctr_z.len(),
-        sha_hex(gba_manifest.as_bytes()),
-        gba_raw.len(),
-        gba_z.len(),
         sha_hex(shots_3ds.as_bytes()),
         shots_3ds.len(),
         shots_3ds_gz.len(),
@@ -180,10 +211,6 @@ pub(super) fn seed_extras_online(bench: &Bench) -> (String, String) {
 
     serve_file(bench, &format!("{extras}/store.index.tsv"), store_idx.into_bytes());
     serve_file(bench, &format!("{extras}/store.index.tsv.sig"), store_sig.as_ref().to_vec());
-    serve_file(bench, &format!("{extras}/desc/3ds/manifest.tsv"), ctr_manifest.into_bytes());
-    serve_file(bench, &format!("{extras}/desc/3ds/{}", ctr_target.filename), ctr_z);
-    serve_file(bench, &format!("{extras}/desc/gba/manifest.tsv"), gba_manifest.into_bytes());
-    serve_file(bench, &format!("{extras}/desc/gba/{}", gba_target.filename), gba_z);
     serve_file(bench, &format!("{extras}/shots/3ds.shots.tsv.gz"), shots_3ds_gz);
     serve_file(bench, &format!("{extras}/shots/dsi.shots.tsv.gz"), shots_dsi_gz);
     serve_file(bench, &format!("{retro}/tables/index.tsv"), retro_idx.into_bytes());
@@ -231,10 +258,18 @@ fn browsing_preloads_no_descriptions_and_details_uses_on_demand_sd_cache() {
     bench.press(Key::B);
     assert!(!bench.fake.host.sites.asked().iter().any(|url| url.contains("/desc/")));
 
-    // Details on Amber Hollow fetches its description on demand.
+    // Details on Amber Hollow fetches exactly one 3ds shard.
     let joined = detail_lines(&mut bench).join(" ");
     assert!(joined.contains("Sunlit trails wind across the amber cliffs."), "{joined}");
-    assert!(bench.fake.host.sites.asked().iter().any(|url| url.contains("/desc/3ds/")));
+    let ctr_shards: Vec<_> = bench
+        .fake
+        .host
+        .sites
+        .asked()
+        .into_iter()
+        .filter(|url| url.contains("/desc/3ds/") && is_shard_url(url))
+        .collect();
+    assert_eq!(ctr_shards.len(), 1, "{ctr_shards:?}");
 
     // Restart hits SD LRU with zero /desc/ fetches.
     let sd = close(bench);
@@ -246,7 +281,7 @@ fn browsing_preloads_no_descriptions_and_details_uses_on_demand_sd_cache() {
     assert!(cached.contains("Sunlit trails wind across the amber cliffs."), "{cached}");
     assert!(!reopened.fake.host.sites.asked().iter().any(|url| url.contains("/desc/")));
 
-    // Retro GBA game loads its description on demand too.
+    // Retro GBA, NDS and DSi games load descriptions on demand.
     seed_extras_online(&reopened);
     choose_platform(&mut reopened, "GBA");
     list(&mut reopened);
@@ -256,6 +291,28 @@ fn browsing_preloads_no_descriptions_and_details_uses_on_demand_sd_cache() {
     }
     let gba_desc = detail_lines(&mut reopened).join(" ");
     assert!(gba_desc.contains("Glide past coral shoals in a brisk voyage."), "{gba_desc}");
+
+    choose_platform(&mut reopened, "DS & DSi");
+    list(&mut reopened);
+    while card(&mut reopened).name() != "Starlight Chrono" {
+        reopened.press(Key::Down);
+    }
+    let nds_desc = detail_lines(&mut reopened).join(" ");
+    assert!(nds_desc.contains("Chrono portals gleam over frozen towers."), "{nds_desc}");
+    while card(&mut reopened).name() != "Cobalt Rally" {
+        reopened.press(Key::Down);
+    }
+    let dsi_desc = detail_lines(&mut reopened).join(" ");
+    assert!(dsi_desc.contains("Turbo racers hug the cobalt ridge."), "{dsi_desc}");
+    let ds_shards: Vec<_> = reopened
+        .fake
+        .host
+        .sites
+        .asked()
+        .into_iter()
+        .filter(|url| (url.contains("/desc/nds/") || url.contains("/desc/dsi/")) && is_shard_url(url))
+        .collect();
+    assert_eq!(ds_shards.len(), 2, "{ds_shards:?}");
 }
 
 #[test]
@@ -310,4 +367,56 @@ fn closing_blocks_on_demand_desc_and_shots_workers() {
     assert!(bench.nav.store.media.is_shots_stopped());
     assert_eq!(bench.fake.lane_spawns.load(Ordering::Acquire), spawns);
     assert!(bench.fake.host.sites.asked().is_empty());
+}
+
+#[test]
+fn why_no_game_shot_shows_loading_until_image_downloads() {
+    let mut bench = gamed("store-media-why-shot");
+    list(&mut bench);
+    let req = ShotsRequest {
+        platform: StorePlatform::ThreeDs,
+        key: "00040000000FC500".into(),
+        code4: None,
+        box_url: None,
+        snap_url: None,
+    };
+    let sample_shot =
+        Shot { link: "https://example.org/screenshot_1.jpg".into(), caption: String::new(), layout: ShotLayout::Ctr };
+
+    // Unresolved outcome shows Loading.
+    bench.nav.store.media.set_shots_outcome(req.clone(), None);
+    assert_eq!(bench.nav.store.why_no_game_shot(), language::string(Label::EmptyLoading));
+
+    // Non-empty Ready list shows Loading while image downloads.
+    bench.nav.store.media.set_shots_outcome(req.clone(), Some(ShotsOutcome::Ready(vec![sample_shot])));
+    assert_eq!(bench.nav.store.why_no_game_shot(), language::string(Label::EmptyLoading));
+
+    // Offline shows offline prompt; empty Ready or Failed shows no-shots.
+    bench.nav.store.media.set_shots_outcome(req.clone(), Some(ShotsOutcome::Offline));
+    assert_eq!(bench.nav.store.why_no_game_shot(), language::string(Label::EmptyStoreOffline));
+    bench.nav.store.media.set_shots_outcome(req.clone(), Some(ShotsOutcome::Ready(Vec::new())));
+    assert_eq!(bench.nav.store.why_no_game_shot(), language::string(Label::EmptyGameNoShots));
+    bench.nav.store.media.set_shots_outcome(req, Some(ShotsOutcome::Failed));
+    assert_eq!(bench.nav.store.why_no_game_shot(), language::string(Label::EmptyGameNoShots));
+
+    // Pressing X keeps Loading notice until picture finishes downloading.
+    let (ctr_url, _) = seed_extras_online(&bench);
+    bench.fake.serve(vec![(ctr_url, bmp_bytes(&noisy_ctr()))]);
+    bench.nav.store.media.cancel();
+    bench.press(Key::X);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    bench.screens();
+    // Release shot URL resolver while holding picture fetch.
+    drop(held);
+    bench.fake.workers.settle();
+    let held_pic = bench.fake.lane_pause.hold();
+    let (top, _) = bench.screens();
+    let Top::Notice(notice) = top.body else { panic!("expected Loading notice before picture decode") };
+    assert_eq!(notice.lines[0].text, language::string(Label::EmptyLoading));
+    drop(held_pic);
+    bench.fake.workers.settle();
+    bench.fake.lanes_apart.store(false, Ordering::Relaxed);
+    let (top, bottom) = bench.screens_at_rest();
+    assert!(matches!((&top.body, &bottom.body), (Top::Picture(_), Bottom::Shot(_))));
 }

@@ -196,30 +196,37 @@ fn desc_shard_resolver_matches_crc32_buckets_and_manifest_platforms() {
 
     let ctr = resolve_desc_shard(StorePlatform::ThreeDs, "0004000000010200", Some("CTR-P-ABCE"), Some(&index)).unwrap();
     assert_eq!(ctr.pair(), ("3ds", "48"));
-    assert_eq!(ctr.lookup_key, "ABC");
+    assert_eq!(ctr.lookup_key, "0004000000010200");
     assert_eq!(ctr.bucket, 0x48);
     assert_eq!(ctr.filename, "48.z");
     assert_eq!(ctr.manifest_path(), "desc/3ds/manifest.tsv");
     assert_eq!(ctr.shard_path(), "desc/3ds/48.z");
 
+    // Regional stem picks bucket 34.z while lookup keeps canonical ID.
+    let stem =
+        resolve_desc_shard(StorePlatform::ThreeDs, "00040000000fc500", Some("CTR-P-BTRE"), Some(&index)).unwrap();
+    assert_eq!(stem.pair(), ("3ds", "34"));
+    assert_eq!(stem.lookup_key, "00040000000FC500");
+    assert_eq!(stem.filename, "34.z");
+
     let nds = resolve_desc_shard(StorePlatform::DsAndDsi, "amce", None, Some(&index)).unwrap();
     assert_eq!(nds.pair(), ("nds", "87"));
-    assert_eq!(nds.lookup_key, "AMC");
+    assert_eq!(nds.lookup_key, "AMCE");
 
     let dsi = resolve_desc_shard(StorePlatform::DsAndDsi, "K4GE", None, Some(&index)).unwrap();
     assert_eq!(dsi.shard_platform, "dsi");
-    assert_eq!(dsi.lookup_key, "K4G");
+    assert_eq!(dsi.lookup_key, "K4GE");
 
     // Z-prefixed DSiWare codes route to desc/dsi.
     let dsi_z = resolve_desc_shard(StorePlatform::DsAndDsi, "Z2AT", None, Some(&index)).unwrap();
     assert_eq!(dsi_z.shard_platform, "dsi");
-    assert_eq!(dsi_z.lookup_key, "Z2A");
+    assert_eq!(dsi_z.lookup_key, "Z2AT");
 
     // 16-hex DSiWare Title IDs route to desc/3ds.
     let dsi_tid =
         resolve_desc_shard(StorePlatform::DsAndDsi, "000480044B344745", Some("TWL-N-K4GE"), Some(&index)).unwrap();
     assert_eq!(dsi_tid.shard_platform, "3ds");
-    assert_eq!(dsi_tid.lookup_key, "K4G");
+    assert_eq!(dsi_tid.lookup_key, "000480044B344745");
 
     // Arcade defaults to fbneo even without a manifest.
     let arcade = resolve_desc_shard(StorePlatform::Arcade, "mslug", None, Some(&index)).unwrap();

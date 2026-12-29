@@ -184,7 +184,7 @@ fn corrupt_cached_gz_recovers_desc_target_works_and_bad_sources_fail_before_io()
                      88dab27f\t3\t85\t100\t12\t120\t110\t0\n";
     let ranks_gz = pack_gzip(ranks_tsv.as_bytes());
     let target = resolve_desc_shard(StorePlatform::ThreeDs, "0004000000010200", Some("CTR-P-ABCE"), None).unwrap();
-    let raw_shard = "kgb-desc\t1\t3ds\nI\tABC\t0\t\t\t\nT\t0\t3dsdb\ten\tMoss Cavern tale.\n";
+    let raw_shard = "kgb-desc\t1\t3ds\nI\t0004000000010200\t0\t\t\t\nT\t0\t3dsdb\ten\tMoss Cavern tale.\n";
     let packed_shard = compress_to_vec_zlib(raw_shard.as_bytes(), 6);
 
     let empty_raw = "kgb-desc\t1\t3ds\n";

@@ -88,13 +88,15 @@ pub fn load_description(
         match sync.ensure_desc_target(fs, fetcher, shard_cache, &index, &target, stop) {
             Ok(Some(entry)) => return DescOutcome::Found(entry),
             Ok(None) => {
-                let needs_fallback = product.is_some() && !target.lookup_key.eq_ignore_ascii_case(clean_key);
-                if needs_fallback {
-                    match sync.ensure_desc_shard(fs, fetcher, shard_cache, &index, shard_platform, clean_key, stop) {
-                        Ok(Some(entry)) => return DescOutcome::Found(entry),
-                        Ok(None) | Err(SyncError::NotPublished) => {}
-                        Err(SyncError::Cancelled) => return DescOutcome::Missing,
-                        Err(err) => record_err(&mut last_err, err),
+                if product.is_some() {
+                    let fallback = build_shard_target(shard_platform, clean_key, None);
+                    if fallback.bucket != target.bucket {
+                        match sync.ensure_desc_target(fs, fetcher, shard_cache, &index, &fallback, stop) {
+                            Ok(Some(entry)) => return DescOutcome::Found(entry),
+                            Ok(None) | Err(SyncError::NotPublished) => {}
+                            Err(SyncError::Cancelled) => return DescOutcome::Missing,
+                            Err(err) => record_err(&mut last_err, err),
+                        }
                     }
                 }
             }

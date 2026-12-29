@@ -373,6 +373,20 @@ pub fn shard_key(platform: &str, key: &str, product: Option<&str>) -> String {
     key.trim().to_string()
 }
 
+/// Canonical `I` row key stored inside a platform shard.
+#[optimize(size)]
+pub fn shard_lookup_key(platform: &str, key: &str) -> String {
+    let clean = key.trim();
+    if platform.eq_ignore_ascii_case("3ds")
+        || platform.eq_ignore_ascii_case("nds")
+        || platform.eq_ignore_ascii_case("dsi")
+    {
+        clean.to_ascii_uppercase()
+    } else {
+        clean.to_string()
+    }
+}
+
 /// Deterministic shard bucket (`0..=255`) using IEEE CRC32.
 pub fn shard_bucket(key: &str) -> u8 {
     crc32fast::hash(key.as_bytes()) as u8

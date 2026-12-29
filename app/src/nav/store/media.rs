@@ -59,6 +59,12 @@ fn extract_code4(raw: &str) -> Option<String> {
         .map(str::to_ascii_uppercase)
 }
 
+/// Extracts a 4-character game code from retro code or product.
+#[optimize(size)]
+fn retro_code4(code: Option<&str>, product: Option<&str>) -> Option<String> {
+    code.and_then(extract_code4).or_else(|| product.and_then(extract_code4))
+}
+
 /// Extracts a 4-character game code from product or Title ID.
 #[optimize(size)]
 fn code4_of(id: u64, product: Option<&str>) -> Option<String> {
@@ -227,6 +233,11 @@ impl GameMedia {
     pub(super) fn is_shots_stopped(&self) -> bool {
         self.shots_stop.load(Ordering::Acquire)
     }
+
+    #[cfg(test)]
+    pub(super) fn set_shots_outcome(&mut self, req: ShotsRequest, outcome: Option<ShotsOutcome>) {
+        self.shots = Some((req, outcome));
+    }
 }
 
 impl State {
@@ -261,7 +272,11 @@ impl State {
             Some(Target::Retro(platform, key)) => {
                 let entry = self.retro.find(key)?;
                 let product = entry.product().map(str::to_string);
-                Some(DescRequest { platform: *platform, key: key.clone(), product })
+                let desc_key = (*platform == StorePlatform::DsAndDsi)
+                    .then(|| retro_code4(entry.code(), product.as_deref()))
+                    .flatten()
+                    .unwrap_or_else(|| key.clone());
+                Some(DescRequest { platform: *platform, key: desc_key, product })
             }
             _ => None,
         }
@@ -292,7 +307,7 @@ impl State {
             Some(Target::Retro(platform, key)) => {
                 let entry = self.retro.find(key)?;
                 let row = entry.row();
-                let code4 = entry.code().and_then(extract_code4).or_else(|| entry.product().and_then(extract_code4));
+                let code4 = retro_code4(entry.code(), entry.product());
                 Some(ShotsRequest {
                     platform: *platform,
                     key: key.clone(),
@@ -322,10 +337,12 @@ impl State {
     /// Message shown when a Store game has no screenshot ready.
     #[optimize(size)]
     pub(super) fn why_no_game_shot(&self) -> String {
-        match self.media.shots_outcome() {
-            None => language::string(Label::EmptyLoading),
-            Some(ShotsOutcome::Offline) => language::string(Label::EmptyStoreOffline),
-            Some(ShotsOutcome::Ready(_) | ShotsOutcome::Failed) => language::string(Label::EmptyGameNoShots),
-        }
+        let label = match self.media.shots_outcome() {
+            None => Label::EmptyLoading,
+            Some(ShotsOutcome::Ready(list)) if !list.is_empty() => Label::EmptyLoading,
+            Some(ShotsOutcome::Offline) => Label::EmptyStoreOffline,
+            Some(ShotsOutcome::Ready(_) | ShotsOutcome::Failed) => Label::EmptyGameNoShots,
+        };
+        language::string(label)
     }
 }

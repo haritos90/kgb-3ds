@@ -2,7 +2,9 @@
 
 use super::super::details::{Shot, ShotLayout};
 use super::super::extras::index::{ShotsTable, StoreIndex};
-use super::super::extras::shard::{MAX_SHOTS, ShotFolder, ShotPointer, shard_bucket, shard_filename, shard_key};
+use super::super::extras::shard::{
+    MAX_SHOTS, ShotFolder, ShotPointer, shard_bucket, shard_filename, shard_key, shard_lookup_key,
+};
 use super::super::extras::{ExtrasError, is_commit_sha};
 use super::url::is_safe_https_url;
 use super::{RetroRow, RetroRowRef, StorePlatform};
@@ -203,8 +205,9 @@ pub fn resolve_desc_shard_for_key(shard_platform: &str, key: &str, product: Opti
 
 #[optimize(size)]
 pub(crate) fn build_shard_target(shard_platform: &'static str, key: &str, product: Option<&str>) -> DescShardTarget {
-    let lookup_key = shard_key(shard_platform, key, product);
-    let bucket = shard_bucket(&lookup_key);
+    let bucket_key = shard_key(shard_platform, key, product);
+    let lookup_key = shard_lookup_key(shard_platform, key);
+    let bucket = shard_bucket(&bucket_key);
     let bucket_hex = format!("{bucket:02x}");
     let filename = shard_filename(bucket);
     DescShardTarget { shard_platform, lookup_key, bucket, bucket_hex, filename }

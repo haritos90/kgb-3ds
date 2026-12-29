@@ -23,7 +23,7 @@ pub use self::web::WebFetcher;
 use super::super::extras::collections::{Collections, MAX_COLLECTIONS_PACKED_BYTES, MAX_CUSTOM_RAW_BYTES};
 use super::super::extras::index::{MAX_SHOTS_PACKED_BYTES, RetroIndex, ShotsTable, StoreIndex};
 use super::super::extras::ranks::{MAX_RANKS_PACKED_BYTES, RanksTable};
-use super::super::extras::shard::{ShardCache, ShardEntry, ShardManifest, shard_bucket, shard_key};
+use super::super::extras::shard::{ShardCache, ShardEntry, ShardManifest, shard_bucket, shard_key, shard_lookup_key};
 use super::super::extras::{ExtrasError, sha256_matches};
 use super::cache_fs::{StoreCacheFs, is_valid_platform_key, read_bounded, remove_if_exists, write_atomic};
 use super::url::is_safe_https_url;
@@ -354,8 +354,8 @@ impl StoreSync {
             return Err(SyncError::InvalidInput);
         }
         let clean_key = sanitize_safe_key(key).ok_or(SyncError::InvalidInput)?;
-        let lookup_key = shard_key(shard_platform, clean_key, None);
-        let bucket = shard_bucket(&lookup_key);
+        let bucket = shard_bucket(&shard_key(shard_platform, clean_key, None));
+        let lookup_key = shard_lookup_key(shard_platform, clean_key);
         let manifest = self.ensure_shard_manifest(fs, fetcher, index, shard_platform, stop)?;
         ensure_shard_entry(
             &self.cache,

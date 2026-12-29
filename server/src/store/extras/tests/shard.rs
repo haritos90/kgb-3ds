@@ -7,6 +7,7 @@ use super::super::ExtrasError;
 use super::super::shard::{
     MAX_KEPT, MAX_MANIFEST_BYTES, MAX_SHARD_COMPRESSED_BYTES, MAX_SHARD_RAW_BYTES, MAX_TEXT_BYTES, SHARD_COUNT, Shard,
     ShardCache, ShardEntry, ShardManifest, ShardText, ShotFolder, ShotPointer, shard_bucket, shard_filename, shard_key,
+    shard_lookup_key,
 };
 use crate::bytes::hex;
 
@@ -56,11 +57,18 @@ fn deterministic_shard_keys_and_crc32_buckets_match_schema() {
     assert_eq!(shard_key("gba", "88dab27f", None), "88dab27f");
     assert_eq!(shard_key("psx", "SLUS-00067", None), "SLUS-00067");
 
+    assert_eq!(shard_lookup_key("3ds", "00040000000fc500"), "00040000000FC500");
+    assert_eq!(shard_lookup_key("nds", "amce"), "AMCE");
+    assert_eq!(shard_lookup_key("dsi", " k9pe "), "K9PE");
+    assert_eq!(shard_lookup_key("gba", "88dab27f"), "88dab27f");
+
+    assert_eq!(shard_bucket("BTR"), 0x34);
     assert_eq!(shard_bucket("ABC"), 0x48);
     assert_eq!(shard_bucket("AMC"), 0x87);
     assert_eq!(shard_bucket("0004000000010200"), 0x2C);
     assert_eq!(shard_bucket("123456789"), 0x26);
     assert_eq!(shard_filename(0x05), "05.z");
+    assert_eq!(shard_filename(0x34), "34.z");
     assert_eq!(shard_filename(0x48), "48.z");
 }
 
