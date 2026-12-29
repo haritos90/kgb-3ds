@@ -164,6 +164,7 @@ pub fn run_core_updates(
         state.log(Note::install_failed(options.job_name, 0, fail));
         return Err(fail);
     };
+    active.transfer.set_counts_items(true);
     if active.transfer.is_cancelled() || state.is_closing() {
         state.log(Note::install_cancelled(options.job_name, 0));
         active.end(JobEnd::Cancelled);
@@ -193,7 +194,6 @@ pub fn run_core_updates(
         return Ok(CoreUpdateReport::default());
     }
     active.transfer.set_total(plan.game_count() as u64);
-    active.transfer.set_counts_items(true);
     let transfer = active.transfer.clone();
     let run = run_planned_batches(fs, installs, state, source, &plan, options, &transfer);
     if run.report.updated > 0 {

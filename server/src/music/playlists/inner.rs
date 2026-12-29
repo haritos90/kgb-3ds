@@ -160,7 +160,6 @@ impl Inner {
         self.rebuild_favorites();
     }
 
-    #[optimize(size)]
     pub(super) fn sync_next_id(&mut self) {
         let highest = self
             .playlists
@@ -183,7 +182,6 @@ impl Inner {
         }
     }
 
-    #[optimize(size)]
     pub(super) fn create_raw(
         &mut self,
         cleaned: &str,
@@ -206,7 +204,6 @@ impl Inner {
         Ok(id)
     }
 
-    #[optimize(size)]
     pub(super) fn rename_raw(
         &mut self,
         id: &str,
@@ -230,7 +227,6 @@ impl Inner {
         Ok(true)
     }
 
-    #[optimize(size)]
     pub(super) fn name_clashes(&self, cleaned: &str, reserved: &[&str], ignore_id: Option<&str>) -> bool {
         let folded = fold_key(cleaned);
         if folded == FAVORITES_ID || reserved.iter().any(|word| fold_key(word) == folded) {
@@ -246,7 +242,6 @@ impl Inner {
         self.playlists.iter_mut().find(|list| list.id == id)
     }
 
-    #[optimize(size)]
     pub(super) fn add_track_raw(&mut self, id: &str, path: &str, max_bytes: usize) -> Result<bool, PlaylistError> {
         if !is_valid_path(path) {
             return Err(PlaylistError::InvalidPath);
@@ -273,7 +268,6 @@ impl Inner {
         Ok(true)
     }
 
-    #[optimize(size)]
     pub(super) fn remove_track_raw(&mut self, id: &str, path: &str) -> Result<bool, PlaylistError> {
         let folded = fold_key(path);
         let Some(list) = self.find_mut(id) else {
@@ -368,7 +362,6 @@ impl Inner {
         })
     }
 
-    #[optimize(size)]
     pub(super) fn replay(&mut self, ops: Vec<PendingOp>, max_bytes: usize) -> bool {
         let mut id_map: HashMap<String, Option<String>> = HashMap::new();
         let mut changed = false;

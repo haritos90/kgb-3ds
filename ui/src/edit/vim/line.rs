@@ -45,7 +45,6 @@ impl Vim {
     }
 
     /// A key while the line is open.
-    #[optimize(size)]
     pub(super) fn line_key(&mut self, document: &mut Document, key: VimKey) -> Option<Ask> {
         let line = self.line.as_mut()?;
         self.pending.keys.push(key);
@@ -107,7 +106,6 @@ impl Vim {
     }
 
     /// `n`, and `N` with `is_same` false: the last search again.
-    #[optimize(size)]
     pub(super) fn search_again(&mut self, document: &mut Document, is_same: bool) {
         let Some(search) = self.search.clone() else {
             self.pending = Pending::default();

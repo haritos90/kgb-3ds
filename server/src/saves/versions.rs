@@ -30,7 +30,6 @@ pub(super) fn read_info(fs: &dyn Fs, version: &str) -> Option<Box<Info>> {
     Info::parse(&String::from_utf8_lossy(&bytes)).map(Box::new)
 }
 
-#[optimize(size)]
 fn sort_newest(found: &mut [Found]) {
     for i in 1..found.len() {
         let mut at = i;
@@ -42,7 +41,6 @@ fn sort_newest(found: &mut [Found]) {
 }
 
 /// The versions in `folder`, newest first.
-#[optimize(size)]
 pub(super) fn found_in(fs: &dyn Fs, folder: &str) -> Vec<Found> {
     let mut found = Vec::new();
     for entry in card::listed(fs, folder) {

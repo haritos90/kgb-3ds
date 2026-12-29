@@ -178,7 +178,9 @@ pub(crate) fn open_manifest_kct<H: WrapHooks>(
         packed_bytes: entry.packed_bytes,
         kct_sha256: &entry.kct_sha256,
     };
-    open_expected_kct(fs, kct_path, &expected, is_new_3ds, hooks)
+    let (kct, file) = open_expected_kct(fs, kct_path, &expected, is_new_3ds, hooks)?;
+    entry.verify_kct(&kct, &entry.kct_sha256).map_err(|err| Failure::of_io(&err))?;
+    Ok((kct, file))
 }
 
 /// Opens one template, verifies its SHA-256 first, then parses Kct.

@@ -24,7 +24,6 @@ pub enum Paragraph {
 }
 
 /// Each version's heading and notes, a gap between versions.
-#[optimize(size)]
 pub fn paragraphs(releases: &[Release]) -> Vec<Paragraph> {
     let mut out = Vec::new();
     for (i, release) in releases.iter().enumerate() {

@@ -239,7 +239,6 @@ impl Vim {
     }
 
     /// Does what `key` does; says what the wiring must do.
-    #[optimize(size)]
     pub fn press(&mut self, document: &mut Document, key: VimKey, now_ms: u64) -> Option<Ask> {
         if !self.is_replaying {
             self.note = None;
@@ -268,7 +267,6 @@ impl Vim {
     }
 
     /// A D-pad or Move page key.
-    #[optimize(size)]
     fn moved(&mut self, document: &mut Document, motion: CaretMove) {
         let vim = match motion {
             CaretMove::Left => Move::Left,
@@ -287,7 +285,6 @@ impl Vim {
     }
 
     /// Up and down by rows as drawn, for the D-pad.
-    #[optimize(size)]
     fn by_rows(&mut self, document: &mut Document, motion: CaretMove) {
         if self.pending.operator.is_some() {
             let vim = if matches!(motion, CaretMove::Up | CaretMove::PageUp) { Move::Up } else { Move::Down };
@@ -338,7 +335,6 @@ impl Vim {
     }
 
     /// A move alone, or the end of an operator's text.
-    #[optimize(size)]
     fn motion(&mut self, document: &mut Document, vim: Move) {
         let context = self.context();
         let target = motion::apply(document.text(), document.caret(), vim, context);

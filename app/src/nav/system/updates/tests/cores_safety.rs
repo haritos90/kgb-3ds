@@ -147,3 +147,56 @@ fn fresh_manifest_clears_just_updated_and_view_caches_by_stamps() {
     assert!(!Arc::ptr_eq(&second, &third));
     assert!(shown_on(&mut bench, "Core templates").0.starts_with("1 update · "));
 }
+
+#[test]
+fn closing_mid_batch_after_update_skips_recheck_and_toast() {
+    const WRAP_NES_1: u64 = 0x0004_0000_0F11_0600;
+    let mut bench = keyed_bench("cores-closing-mid-batch", true);
+    *bench.fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let (rom_nes, rom_gb1, rom_gb2) =
+        ("/roms/nes/Harbor Run.nes", "/roms/gb/Starlight Harbor.gb", "/roms/gb/Harbor Nights.gb");
+    for path in [rom_nes, rom_gb1, rom_gb2] {
+        seed_rom(bench.app.sd.as_ref(), path);
+    }
+    load_wrappers(
+        &bench,
+        vec![
+            wrapper_spec(WRAP_NES_1, rom_nes, "fceumm", Some(1), CoreMode::Own, "Harbor Run", "NES"),
+            wrapper_spec(WRAP_GB_1, rom_gb1, "gambatte", Some(1), CoreMode::Own, "Starlight", "Game Boy"),
+            wrapper_spec(WRAP_GB_2, rom_gb2, "gambatte", Some(1), CoreMode::Own, "Nights", "Game Boy"),
+        ],
+    );
+
+    // fceumm fails with 503; gambatte updates one then closes.
+    let nes = build_kct("fceumm", 2, false, "nes");
+    let gb = build_kct("gambatte", 3, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(
+        1_800_009_000,
+        &[
+            manifest_row("fceumm", &nes, "fceumm.kct", true, "nes"),
+            manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc"),
+        ],
+    );
+    serve_core_files(&bench.fake, tsv, sig, &[("gambatte.kct", gb.bytes)]);
+    bench
+        .fake
+        .host
+        .sites
+        .serve(&format!("{CORES_TEST_URL}/fceumm.kct"), Site::File(Served { busy: 10, ..Served::default() }));
+
+    online(&bench);
+    goto_cores_row(&mut bench);
+    bench.press(Button::A);
+    wait_cores_free(&mut bench);
+    assert!(shown_on(&mut bench, "Core templates").0.starts_with("3 updates · "));
+
+    *bench.fake.wraps.close_on_install.locked() = Some((WRAP_GB_2, bench.app.state.clone()));
+    bench.press(Button::A);
+    wait_cores_free(&mut bench);
+
+    assert!(bench.app.state.is_closing());
+    assert!(!bench.fake.host.install_modes.locked().is_empty(), "first wrapper updated before closing");
+    assert_eq!(bench.fake.wraps.rechecks.load(Ordering::Acquire), 0, "closing skips recheck_games");
+    assert!(bench.toast().is_none(), "closing suppresses batch refusal toast");
+    assert!(shown_on(&mut bench, "Core templates").0.starts_with("3 updates · "));
+}

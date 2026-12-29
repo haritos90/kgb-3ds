@@ -413,7 +413,6 @@ impl Kct {
     }
 
     /// Streams `.code` in 64 KiB chunks to verify SHA-256.
-    #[optimize(size)]
     pub fn verify_code_sha256(&self, file: &mut dyn FileRead) -> io::Result<()> {
         let mut buffer = vec![0u8; STREAM_BUFFER_BYTES];
         let mut sha = Sha256::new();

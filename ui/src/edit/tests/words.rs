@@ -98,3 +98,33 @@ fn words_too_long_for_the_strip_stay_out() {
     assert!(strip(text, "x = a").is_empty());
     assert_eq!(strip("k = v\nkey = w", "key = "), ["v"]);
 }
+
+#[test]
+fn large_unique_word_document_ranks_deterministically_and_quickly() {
+    // Near the 64 KiB cap with thousands of words.
+    let mut text = String::with_capacity(64 << 10);
+    for i in 0..3500usize {
+        use std::fmt::Write;
+        let _ = writeln!(text, "k{i:04} = item_{i:04}");
+    }
+    // Repeat specific winners to check frequency and first-seen ties.
+    for _ in 0..4 {
+        text.push_str("a = item_beta\n");
+    }
+    for _ in 0..3 {
+        text.push_str("b = item_gamma\n");
+        text.push_str("c = item_alpha\n");
+    }
+    text.push_str("d = item_delta\ne = item_delta\n");
+    text.push_str("tail = item_");
+    assert!(text.len() > 55_000 && text.len() <= (64 << 10));
+
+    let expected = ["item_beta", "item_gamma", "item_alpha", "item_delta"];
+    for _ in 0..20 {
+        assert_eq!(words(&text, text.len()), expected);
+    }
+    // Empty-prefix value ranking also keeps first-seen order on ties.
+    let mut values_doc = text;
+    values_doc.push_str("\nnext = ");
+    assert_eq!(words(&values_doc, values_doc.len()), expected);
+}

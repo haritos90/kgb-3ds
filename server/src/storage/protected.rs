@@ -145,7 +145,6 @@ fn leads(outer: &str, inner: &str) -> bool {
 }
 
 /// Paths `change` writes or removes, each with all it holds.
-#[optimize(size)]
 fn touched(change: &Change) -> Vec<String> {
     let placed = |sources: &[String], target: &str| -> Vec<String> {
         sources.iter().map(|source| paths::join(target, paths::name(source))).collect()
@@ -183,7 +182,6 @@ fn protection_of(path: &str) -> Option<Protection> {
 }
 
 /// The strongest guard among the paths `change` reaches.
-#[optimize(size)]
 pub fn protection(change: &Change) -> Option<Protected> {
     let guarded = |path: String| protection_of(&path).map(|protection| Protected { path, protection });
     touched(change).into_iter().filter_map(guarded).max_by_key(|found| found.protection)
@@ -207,14 +205,12 @@ fn steps(path: &str) -> Vec<&str> {
 }
 
 /// Whether a step may climb, as `．．` does folded.
-#[optimize(size)]
 fn climbs(path: &str) -> bool {
     let is_climb = |step: String| step.matches('.').count() > 1 && step.trim_matches(['.', ' ']).is_empty();
     path.split(SEPARATORS).map(loosely).any(is_climb)
 }
 
 /// `text` folded, wide forms plain, other letters not ASCII gone.
-#[optimize(size)]
 fn loosely(text: &str) -> String {
     let mut out = String::new();
     for letter in paths::fold(text).chars() {
@@ -269,13 +265,11 @@ fn may_be_untailed(name: &str, wanted: &str) -> bool {
 }
 
 /// Whether the file system may take `name` for `wanted`.
-#[optimize(size)]
 fn may_name(name: &str, wanted: &str) -> bool {
     paths::is_short_name(&loosely(name)) || stands_for(name, wanted) || may_be_untailed(name, wanted)
 }
 
 /// How `path` stands to `guarded`, each step naming its part.
-#[optimize(size)]
 fn standing(path: &str, guarded: &str) -> Option<Ordering> {
     let walked = steps(path);
     let is_named = walked.iter().zip(parts(guarded)).all(|(name, wanted)| wanted == ANY || may_name(name, wanted));

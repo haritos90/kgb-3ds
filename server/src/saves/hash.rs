@@ -57,7 +57,6 @@ struct Seen {
 type Shared = Arc<Mutex<Vec<Seen>>>;
 
 /// The hash over `seen`: each path, size and file digest.
-#[optimize(size)]
 fn combine(mut seen: Vec<Seen>) -> Hash {
     for i in 1..seen.len() {
         let mut at = i;

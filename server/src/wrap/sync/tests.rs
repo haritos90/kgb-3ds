@@ -1,6 +1,7 @@
 mod hardening;
 mod jobs;
 mod jobs_hardening;
+mod jobs_races;
 mod jobs_safety;
 mod kct;
 mod manifest;

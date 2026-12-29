@@ -278,7 +278,6 @@ impl Page for Pad {
     }
 }
 
-#[optimize(size)]
 fn pad_bottom(canvas: &mut Canvas, pad: &Pad) {
     let colors = canvas.palette;
     canvas.text(

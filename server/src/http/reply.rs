@@ -228,7 +228,6 @@ impl Out<'_> {
     }
 
     #[inline(never)]
-    #[optimize(size)]
     fn write_row(&mut self, index: usize, text: &str) -> io::Result<()> {
         if index > 0 {
             self.chunk(",")?;

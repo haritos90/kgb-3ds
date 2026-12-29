@@ -1,5 +1,7 @@
 //! The word strip: the file's own words fitting the caret.
 
+use std::collections::HashMap;
+
 use super::clusters::is_word;
 
 /// Most words the strip offers.
@@ -71,32 +73,20 @@ fn value_of(line: &str) -> Option<&str> {
     (!value.is_empty() && value.chars().all(is_word)).then_some(value)
 }
 
+/// Ranks `counts` by highest count, then first appearance.
+fn rank_counts<'a>(counts: HashMap<&'a str, (usize, usize)>) -> Vec<&'a str> {
+    let mut ranked: Vec<(&'a str, (usize, usize))> = counts.into_iter().collect();
+    ranked.sort_unstable_by(|left, right| right.1.0.cmp(&left.1.0).then_with(|| left.1.1.cmp(&right.1.1)));
+    ranked.into_iter().map(|(word, _)| word).collect()
+}
+
 /// `words` without repeats, the commonest first, ties as they came.
-#[optimize(size)]
 fn by_count<'a>(words: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
-    let mut ranked: Vec<(&'a str, usize, usize)> = Vec::new();
+    let mut counts: HashMap<&'a str, (usize, usize)> = HashMap::new();
     for (i, word) in words.enumerate() {
-        if let Some(slot) = ranked.iter_mut().find(|(known, _, _)| *known == word) {
-            slot.1 += 1;
-        } else {
-            ranked.push((word, 1, i));
-        }
+        counts.entry(word).or_insert((0, i)).0 += 1;
     }
-    for i in 1..ranked.len() {
-        let mut at = i;
-        while at > 0
-            && (ranked[at].1 > ranked[at - 1].1
-                || (ranked[at].1 == ranked[at - 1].1 && ranked[at].2 < ranked[at - 1].2))
-        {
-            ranked.swap(at - 1, at);
-            at -= 1;
-        }
-    }
-    let mut out = Vec::with_capacity(ranked.len());
-    for (word, _, _) in ranked {
-        out.push(word);
-    }
-    out
+    rank_counts(counts)
 }
 
 /// The strip at byte `at`: opposite, words begun, common values.

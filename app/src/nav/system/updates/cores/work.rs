@@ -112,6 +112,10 @@ pub(super) fn run_batch_worker(
     let cert_chain = match plat.cert_chain() {
         Ok(chain) => chain,
         Err(err) => {
+            if state.is_closing() {
+                restore_idle_state(inner);
+                return;
+            }
             let fail = Failure::of_io(&err);
             inner.live.locked().state = CoreState::Failed(fail.into());
             inner.bump();
@@ -133,7 +137,12 @@ pub(super) fn run_batch_worker(
     let fetcher = WebCoreFetcher::new(plat);
     let source = CoreSource { sync, manifest, fetcher: &fetcher };
     let options = CoreUpdateOptions { cert_chain: &cert_chain, is_new_3ds, job_name };
-    match run_core_updates(sd, plat, plat, state, &source, outdated, &options) {
+    let result = run_core_updates(sd, plat, plat, state, &source, outdated, &options);
+    if state.is_closing() {
+        restore_idle_state(inner);
+        return;
+    }
+    match result {
         Ok(report) => finish_batch_report(plat, refusals, inner, titles_stamp, &report),
         Err(Failure::Cancelled) => restore_idle_state(inner),
         Err(fail) => {

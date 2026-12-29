@@ -40,8 +40,9 @@ pub(super) fn run(
 ) -> io::Result<(Active, Outcome)> {
     let total = parts.iter().map(|part| part.size).sum();
     let job = Job::new(Kind::Uninstall, Subject::Title(name.into()));
-    let Some(job) = state.begin_unless(job, total, Reach::Anywhere, Job::removes_tickets) else {
-        return Err(Failure::SweepRunning.io(io::ErrorKind::ResourceBusy));
+    let Some(job) = state.begin_unless(job, total, Reach::Anywhere, Job::is_wrapper_conflict) else {
+        let failure = if state.is_removing_tickets() { Failure::SweepRunning } else { Failure::AlreadyRunning };
+        return Err(failure.io(io::ErrorKind::ResourceBusy));
     };
     let (mut failure, mut removed) = (None, 0);
     for part in parts {
@@ -166,5 +167,29 @@ mod tests {
         let fault = Fault::from(Failure::UnknownTitle);
         let failed = (Subject::Title("Game".into()), 0, 900, JobEnd::Failed(fault));
         assert_eq!(jobs(&state), [failed.clone(), failed]);
+    }
+
+    #[test]
+    fn conflicts_exclude_title_jobs_but_allow_file_transfers() {
+        let system = HostSystem::default();
+        installed(&system, GAME, 900);
+        let state = State::new(Settings::default());
+
+        for kind in [Kind::Install, Kind::Queued, Kind::Uninstall] {
+            let active = state.begin(Job::new(kind, Subject::Title("Busy".into())), 1, Reach::Anywhere);
+            let err = uninstall(&system, &state, "Game", &[part(GAME, 900)]).unwrap_err();
+            assert_eq!(Failure::carried(&err), Some(Failure::AlreadyRunning), "{kind:?}");
+            active.end(JobEnd::Done);
+        }
+        let sweep = state.begin(Job::new(Kind::Delete, Subject::UnusedTickets), 1, Reach::Anywhere);
+        let err = uninstall(&system, &state, "Game", &[part(GAME, 900)]).unwrap_err();
+        assert_eq!(Failure::carried(&err), Some(Failure::SweepRunning));
+        sweep.end(JobEnd::Done);
+
+        // Unrelated file copy still runs alongside title uninstall.
+        let copy = state.begin(Job::new(Kind::Copy, Subject::Items(1)), 100, Reach::Anywhere);
+        assert!(uninstall(&system, &state, "Game", &[part(GAME, 900)]).is_ok());
+        copy.end(JobEnd::Done);
+        assert!(system.titles(false).unwrap().is_empty());
     }
 }

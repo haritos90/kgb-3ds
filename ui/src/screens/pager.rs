@@ -154,7 +154,6 @@ pub fn fact_column<'a>(labels: impl IntoIterator<Item = &'a str>) -> i32 {
 }
 
 /// Headings and facts; long values continue under their label.
-#[optimize(size)]
 pub fn property_rows(groups: &[FactGroup]) -> Vec<FactRow> {
     let mut labels = Vec::new();
     for group in groups {

@@ -25,7 +25,6 @@ impl Vim {
         None
     }
 
-    #[optimize(size)]
     fn normal_char(&mut self, document: &mut Document, character: char) -> Option<Ask> {
         if let Some(prefix) = self.pending.prefix.take() {
             self.pending.keys.push(VimKey::Char(character));
@@ -69,7 +68,6 @@ impl Vim {
     }
 
     /// A command that takes no move.
-    #[optimize(size)]
     fn command(&mut self, document: &mut Document, character: char) {
         match character {
             'x' => self.operate_move(document, Operator::Delete, Move::Right),
@@ -98,7 +96,6 @@ impl Vim {
     }
 
     /// `dd`, `cc` and `yy`: the count's lines from the caret's.
-    #[optimize(size)]
     fn lines(&mut self, document: &mut Document, operator: Operator) {
         let mut line = Cursor::new(document.text(), document.caret());
         let mut is_short = false;

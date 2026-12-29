@@ -68,7 +68,6 @@ impl Line {
     }
 }
 
-#[optimize(size)]
 fn encode_row(row: &Row) -> Option<String> {
     if !is_cacheable_path(&row.path) {
         return None;
@@ -102,7 +101,6 @@ fn encode_row(row: &Row) -> Option<String> {
 }
 
 /// Encodes newest `rows` within `max_bytes`, preserving oldest-first order.
-#[optimize(size)]
 pub(super) fn encode(rows: &[Row], max_bytes: usize) -> String {
     let head = format!("{MAGIC}{FIELD}{FORMAT}\n");
     let mut kept: Vec<String> = Vec::new();
@@ -179,7 +177,6 @@ impl<'a> Fields<'a> {
     }
 }
 
-#[optimize(size)]
 fn unescape(raw: &str, is_bad: &mut bool) -> String {
     let mut text = String::new();
     let mut characters = raw.chars();
@@ -224,7 +221,6 @@ fn shown(text: String) -> String {
     if text.is_ascii() { text } else { clean_text(&text) }
 }
 
-#[optimize(size)]
 fn decode_row(line: &str) -> Option<Row> {
     let mut fields = Fields::new(line);
     let tag = fields.raw();

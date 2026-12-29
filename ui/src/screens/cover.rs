@@ -44,7 +44,6 @@ pub struct Cover {
 }
 
 /// Every pixel a PIN may ink from `x` on `baseline`.
-#[optimize(size)]
 fn pin_area(pin: &str, (x, baseline): (i32, i32)) -> Option<Rect> {
     let face = PIN_TEXT.face();
     let shown = spaced(pin);

@@ -23,6 +23,7 @@ pub struct WrapMocks {
     pub large_icons: Mutex<Vec<(u64, Icon)>>,
     pub icon_reads: Mutex<Vec<(u64, ThreadId)>>,
     pub close_on_icon: Mutex<Option<Arc<server::state::State>>>,
+    pub close_on_install: Mutex<Option<(u64, Arc<server::state::State>)>>,
     pub rechecks: AtomicUsize,
 }
 
@@ -152,6 +153,11 @@ impl Installs for Fake {
         media: Media,
         mode: InstallMode,
     ) -> io::Result<Box<dyn InstallSink>> {
+        if let Some((target, state)) = self.wraps.close_on_install.locked().as_ref()
+            && *target == title
+        {
+            state.begin_closing();
+        }
         self.host.begin_install(package, title, media, mode)
     }
 }

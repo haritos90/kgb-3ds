@@ -139,7 +139,6 @@ impl Page for QrCode {
         Shape::new(None, vec![Button::back(BACK)])
     }
 
-    #[optimize(size)]
     fn body(&self, canvas: &mut Canvas, _: &Shape) {
         qr(canvas, rect(CODE_LEFT, 0, BOTTOM.0 - CODE_LEFT, BOTTOM.1), 0, CODE_QUIET, &self.link, true);
     }

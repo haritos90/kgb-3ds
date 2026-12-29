@@ -357,7 +357,7 @@ impl Job {
 
     /// Whether it clashes with wrapper installs or batch updates.
     pub fn is_wrapper_conflict(&self) -> bool {
-        matches!(self.kind, Kind::Install | Kind::Uninstall) || self.removes_tickets()
+        self.changes_titles() || self.removes_tickets()
     }
 
     /// The whole path it reads or writes, if any.

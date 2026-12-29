@@ -241,8 +241,6 @@ pub fn uninstall_wrapper_to_target(
     }
     verify_backing_rom(fs, &req.rom_path)?;
     check_game_pref(fs, &req.rom_path, &req.target)?;
-    let listed = titles.titles(false).map_err(|err| Failure::of_io(&err))?;
-    verify_removable_in(&listed, titles.own_title(), req.title_id, req.media, &req.rom_path)?;
 
     let job = Job::new(Kind::Uninstall, Subject::Title(req.name.clone()));
     let Some(active) = state.begin_unless(job, req.size, Reach::Anywhere, Job::is_wrapper_conflict) else {
@@ -254,6 +252,20 @@ pub fn uninstall_wrapper_to_target(
         state.log(Note::title_uninstall_cancelled(&req.name, 0, 1));
         active.end(JobEnd::Cancelled);
         return Err(Failure::Cancelled.into());
+    }
+    let listed = match titles.titles(false) {
+        Ok(listed) => listed,
+        Err(err) => {
+            state.log(Note::title_uninstall_failed(&req.name, &err));
+            let fault = Fault::of_io(&err);
+            active.end(JobEnd::Failed(fault.clone()));
+            return Err(fault.into());
+        }
+    };
+    if let Err(fail) = verify_removable_in(&listed, titles.own_title(), req.title_id, req.media, &req.rom_path) {
+        state.log(Note::title_uninstall_failed(&req.name, fail));
+        active.end(JobEnd::Failed(fail.into()));
+        return Err(fail.into());
     }
     if let Err(err) = titles.delete_title(req.title_id, req.media) {
         state.log(Note::title_uninstall_failed(&req.name, &err));
@@ -336,6 +348,9 @@ pub fn install_wrapper_with_source<F: FnOnce() -> io::Result<Vec<u8>>>(
     source: &CoreTemplateSource<'_>,
     load_certs: F,
 ) -> Result<BuildWrapperOutcome, ConvertError> {
+    if state.is_closing() {
+        return Err(Failure::Cancelled.into());
+    }
     let job = Job::new(Kind::Install, Subject::Title(req.short_name.clone()));
     let Some(active) = state.begin_unless(job, 0, Reach::Anywhere, Job::is_wrapper_conflict) else {
         let fail = conflict_failure(state);
