@@ -340,9 +340,8 @@ fn lost() -> JobDetail {
 
 /// A delete that can be taken back.
 fn undoable() -> JobDetail {
-    let words = [Line::new(text(Label::JobUndoable), Tone::Muted)];
     let note = text(Label::JobOk);
-    let job = ended(Kind::Delete, "/3ds/Themes", 41.2 * MB, (&note, Tone::Good), &words);
+    let job = ended(Kind::Delete, "/3ds/Themes", 41.2 * MB, (&note, Tone::Good), &[]);
     JobDetail { when: dates::with(&format!("{{2026-11-24}}, {ENDED}")), elapsed: 2, ..job }
 }
 

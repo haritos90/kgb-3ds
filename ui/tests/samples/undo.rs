@@ -2,7 +2,7 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Acts, Bottom, BottomScreen, Fact, FileInfo, FileKind, FilePanel, Key, Kind, Line, PanelEmpty, Tab, Tone, TopScreen,
+    Acts, Bottom, BottomScreen, Fact, FileInfo, FileKind, FilePanel, Key, Kind, PanelEmpty, Tab, Tone, TopScreen,
 };
 
 use super::browse_bottom::prompt;
@@ -17,11 +17,10 @@ fn deleted() -> String {
     named(Label::JobDelete, DELETED)
 }
 
-/// The delete's card: how it ended; it can be undone.
+/// The delete's card: how it ended; undo is in Options.
 fn undoable() -> BottomScreen {
-    let words = [Line::new(text(Label::JobUndoable), Tone::Muted)];
     let note = text(Label::JobOk);
-    let job = ended(Kind::Files, &deleted(), 4.0 * MB, (&note, Tone::Good), &words);
+    let job = ended(Kind::Files, &deleted(), 4.0 * MB, (&note, Tone::Good), &[]);
     let others = [ok(Kind::Copy, "/3ds/Themes", 41.2 * MB), ok(Kind::Scan, &text(Label::JobTitles), 69.0)];
     jobs::tab(&Jobs { done: [job].into_iter().chain(others).collect(), ..Jobs::default() }, Some(0))
 }

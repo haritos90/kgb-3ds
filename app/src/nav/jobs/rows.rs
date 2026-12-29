@@ -310,8 +310,7 @@ fn ended_words(job: &FinishedJob) -> Vec<Line> {
         JobEnd::Dropped(fault) | JobEnd::Warned(fault) => vec![Line::new(language::cause(fault), tone)],
         JobEnd::Done | JobEnd::Cancelled | JobEnd::Newer(_) | JobEnd::Ready => Vec::new(),
     };
-    let undoable = job.undo.map(|_| language::string(Label::JobUndoable));
-    let note = undoable.or_else(|| left_out(job.skipped)).map(|text| Line::new(text, Tone::Muted));
+    let note = left_out(job.skipped).map(|text| Line::new(text, Tone::Muted));
     cause.into_iter().chain(note).collect()
 }
 

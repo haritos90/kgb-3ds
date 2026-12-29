@@ -276,3 +276,13 @@ fn work_of_every_kind_ends_with_one_word_and_its_size_once_open() {
         assert_eq!((row.note.as_str(), row.tone, row.version.as_str(), row.is_over), (note, tone, news, true));
     }
 }
+
+#[test]
+fn an_undoable_finished_job_omits_undo_note_and_keeps_skipped_note() {
+    let undoable = FinishedJob { undo: Some(7), ..ended(JobKind::Delete, true) };
+    assert!(ended_detail(&undoable, 0, CLOCK).words.is_empty());
+    let skipped = FinishedJob { undo: Some(7), skipped: 3, ..ended(JobKind::TitleScan, true) };
+    let detail = ended_detail(&skipped, 0, CLOCK);
+    assert_eq!(told(&detail), left_out(3).unwrap());
+    assert_eq!(detail.words[0].tone, Tone::Muted);
+}
