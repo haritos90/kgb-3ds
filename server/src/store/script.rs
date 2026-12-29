@@ -409,13 +409,18 @@ impl Plan {
     /// What its text alone tells it does to old files.
     #[optimize(size)]
     pub fn effects(&self) -> Vec<Effect<'_>> {
-        let (scratches, mut seen) = (self.scratches(), HashSet::new());
+        let scratches = self.scratches();
         let is_scratch = |effect: &Effect<'_>| match effect {
             Effect::Covers(path) | Effect::Fills(path) | Effect::Deletes(path) => scratches.contains(&folded(path)),
             Effect::Moves { .. } | Effect::Removes(_) => false,
         };
-        let effects = self.steps.iter().filter_map(Step::effect);
-        effects.filter(|effect| !is_scratch(effect) && seen.insert(*effect)).collect()
+        let mut out = Vec::new();
+        for effect in self.steps.iter().filter_map(Step::effect) {
+            if !is_scratch(&effect) && !out.contains(&effect) {
+                out.push(effect);
+            }
+        }
+        out
     }
 
     /// Whether a step puts one file at `path`, by name.

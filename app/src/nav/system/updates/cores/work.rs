@@ -37,6 +37,7 @@ pub(super) fn tell_check_failed(refusals: &Refusals, fault: &Fault) {
 
 #[expect(clippy::too_many_arguments, reason = "worker task borrows console handles and check state")]
 #[inline(never)]
+#[optimize(size)]
 pub(super) fn run_check_worker(
     sd: &dyn server::platform::Fs,
     plat: &dyn crate::platform::Platform,
@@ -182,6 +183,7 @@ pub(super) fn run_batch_worker(
 }
 
 #[inline(never)]
+#[optimize(size)]
 fn finish_batch_report(
     plat: &dyn crate::platform::Platform,
     refusals: &Refusals,

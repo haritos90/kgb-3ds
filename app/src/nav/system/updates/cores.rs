@@ -8,11 +8,16 @@ use std::sync::{Arc, Mutex};
 
 use server::failure::{Failure, Fault};
 use server::lock::LockExt;
+use server::platform::Fs;
 use server::signature::{CORES_KEY, Key};
+use server::state::State;
 use server::toast::Toast;
 use server::wrap::manifest::Manifest;
-use server::wrap::sync::jobs::collect_installed_wrappers;
-use server::wrap::sync::{CORES_BASE_URL, CoreCacheFs, CoreSync, SyncError};
+use server::wrap::sync::jobs::{
+    BuildWrapperOutcome, BuildWrapperRequest, ConvertError, CoreTemplateSource, collect_installed_wrappers,
+    install_wrapper_with_source,
+};
+use server::wrap::sync::{CORES_BASE_URL, CoreCacheFs, CoreSync, SyncError, WebCoreFetcher};
 use server::wrap::updates::{CoreUpdatePlan, InstalledWrapper};
 use ui::Label;
 
@@ -21,6 +26,7 @@ use self::work::{run_batch_worker, run_check_worker, tell_check_failed};
 use crate::app::App;
 use crate::language;
 use crate::nav::Lane;
+use crate::platform::Platform;
 
 /// Signed core template source URL, verifying key, and shared cache.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +52,26 @@ impl CoreSourceConfig {
     pub fn sync(&self) -> Result<Option<CoreSync>, Failure> {
         let Some(key) = self.pubkey else { return Ok(None) };
         CoreSync::new(&self.base_url, key.0, self.cache.clone()).map(Some).map_err(SyncError::failure)
+    }
+
+    /// Installs one HOME Menu wrapper using this core source.
+    #[inline(never)]
+    #[optimize(size)]
+    pub fn install_wrapper(
+        &self,
+        sd: &dyn Fs,
+        plat: &dyn Platform,
+        state: &Arc<State>,
+        req: &BuildWrapperRequest<'_>,
+        has_wifi: bool,
+    ) -> Result<BuildWrapperOutcome, ConvertError> {
+        let sync = self.sync()?;
+        let fetcher = WebCoreFetcher::new(plat);
+        let template_source = match sync.as_ref() {
+            Some(sync) => CoreTemplateSource::Live { sync, fetcher: &fetcher, allow_network: has_wifi },
+            None => CoreTemplateSource::LocalCache,
+        };
+        install_wrapper_with_source(sd, plat, plat, state, req, &template_source, || plat.cert_chain())
     }
 }
 

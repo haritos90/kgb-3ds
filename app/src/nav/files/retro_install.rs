@@ -15,10 +15,7 @@ use server::platform::{Entry, Fs, Media, Title, Worker};
 use server::retroarch::System;
 use server::state::{self, JobEnd, Note, Reach, State, Subject};
 use server::toast::Toast;
-use server::wrap::sync::WebCoreFetcher;
-use server::wrap::sync::jobs::{
-    BuildWrapperOutcome, BuildWrapperRequest, CoreTemplateSource, install_wrapper_with_source,
-};
+use server::wrap::sync::jobs::{BuildWrapperOutcome, BuildWrapperRequest};
 use ui::Label;
 
 use super::work;
@@ -232,19 +229,7 @@ fn install_wrapper_step(
     req: &BuildWrapperRequest<'_>,
     copied_rom: bool,
 ) -> Option<BuildWrapperOutcome> {
-    let sync = match core.source.sync() {
-        Ok(sync) => sync,
-        Err(fail) => {
-            refuse_wrapper(plat, state, refusals, &req.short_name, fail.into(), copied_rom);
-            return None;
-        }
-    };
-    let fetcher = WebCoreFetcher::new(plat);
-    let template_source = match sync.as_ref() {
-        Some(sync) => CoreTemplateSource::Live { sync, fetcher: &fetcher, allow_network: core.has_wifi },
-        None => CoreTemplateSource::LocalCache,
-    };
-    match install_wrapper_with_source(sd, plat, plat, state, req, &template_source, || plat.cert_chain()) {
+    match core.source.install_wrapper(sd, plat, state, req, core.has_wifi) {
         Ok(outcome) => Some(outcome),
         Err(err) => {
             // Keep any copied ROM intact when wrapper building fails.

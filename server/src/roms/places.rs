@@ -1,7 +1,5 @@
 //! Game folders, as launchers' files on the card place them.
 
-use std::collections::HashMap;
-
 use super::ini::{self, Line};
 use crate::card::read_kept;
 use crate::homebrew::games::{GameFolder, Holds, Reading, SavesRule};
@@ -68,15 +66,18 @@ pub struct Places {
 /// Launcher files, each read once.
 struct Files<'a> {
     fs: &'a dyn Fs,
-    read: HashMap<&'static str, Option<String>>,
+    read: Vec<(&'static str, Option<String>)>,
 }
 
 impl Files<'_> {
     fn text(&mut self, path: &'static str) -> Option<&str> {
-        let fs = self.fs;
-        let read =
-            || read_kept(fs, path, SETTINGS_MAX_BYTES).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-        self.read.entry(path).or_insert_with(read).as_deref()
+        if let Some(pos) = self.read.iter().position(|(kept, _)| *kept == path) {
+            return self.read[pos].1.as_deref();
+        }
+        let text =
+            read_kept(self.fs, path, SETTINGS_MAX_BYTES).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        self.read.push((path, text));
+        self.read.last().and_then(|(_, kept)| kept.as_deref())
     }
 
     /// What `reading` finds: its ini key, else the whole text.
@@ -138,7 +139,7 @@ fn card_path(text: &str) -> Option<String> {
 impl Places {
     /// The launchers' folders, as their files name them.
     pub fn read(fs: &dyn Fs) -> Places {
-        let mut files = Files { fs, read: HashMap::new() };
+        let mut files = Files { fs, read: Vec::new() };
         Places {
             ds: files.place(&known::DS_GAMES),
             dsiware: files.place(&known::DSIWARE),

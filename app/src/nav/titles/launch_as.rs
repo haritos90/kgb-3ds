@@ -13,10 +13,9 @@ use server::failure::{Failure, Fault};
 use server::platform::Fs;
 use server::toast::Toast;
 use server::wrap::install::rgb565_to_rgb888;
-use server::wrap::sync::WebCoreFetcher;
 use server::wrap::sync::jobs::{
-    BuildWrapperOutcome, BuildWrapperRequest, ConvertError, CoreTemplateSource, RemoveWrapperRequest,
-    install_wrapper_with_source, set_game_pref, uninstall_wrapper_to_target,
+    BuildWrapperOutcome, BuildWrapperRequest, ConvertError, RemoveWrapperRequest, set_game_pref,
+    uninstall_wrapper_to_target,
 };
 use server::wrap::{self, is_safe_title_id};
 use ui::Label;
@@ -463,12 +462,6 @@ fn run_build_wrapper(
     core_source: &CoreSourceConfig,
     job: BuildJob,
 ) -> Result<BuildWrapperOutcome, ConvertError> {
-    let sync = core_source.sync()?;
-    let fetcher = WebCoreFetcher::new(plat);
-    let template_source = match sync.as_ref() {
-        Some(sync) => CoreTemplateSource::Live { sync, fetcher: &fetcher, allow_network: job.has_wifi },
-        None => CoreTemplateSource::LocalCache,
-    };
     let publisher = language::string(job.emulated.system.name());
     let system_key = emu_system_key(job.emulated.system, &job.emulated.rom_path);
     let existing_title_id = job.emulated.wrapper.as_ref().map(|icon| icon.title_id);
@@ -484,5 +477,5 @@ fn run_build_wrapper(
         is_new_3ds: job.is_new_3ds,
         cert_chain: &[],
     };
-    install_wrapper_with_source(sd, plat, plat, state, &req, &template_source, || plat.cert_chain())
+    core_source.install_wrapper(sd, plat, state, &req, job.has_wifi)
 }
