@@ -94,10 +94,6 @@ impl State {
             let at = self.retro.shelf_at();
             let pills = screens::store_shelf_pills_rest(locale, &title, &shelves, at, &counts, search, was);
             (pills, screens::store_shelf_chips_rest(&shelves, at, slid))
-        } else if self.section == StoreSection::Games && self.retro.platform() != StorePlatform::ThreeDs {
-            let title = platforms::short_name(self.retro.platform());
-            let pills = screens::store_titled_pills_rest(locale, &title, chosen, &counts, search, was);
-            (pills, screens::store_chips_rest(locale.language, (self.section, chosen), slid))
         } else if self.added_id().is_some() {
             let pills = screens::added_pills_rest(locale, (&self.added.name(), chosen), &counts, search, was);
             (pills, screens::added_chips_rest(locale.language, chosen, slid))

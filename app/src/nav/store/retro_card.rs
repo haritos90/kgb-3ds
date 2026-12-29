@@ -32,7 +32,6 @@ fn ra_count_text(count: u16) -> String {
 }
 
 /// One top-screen row for a retro catalog game.
-#[optimize(size)]
 pub fn row(entry: CatalogEntryRef<'_>, sort: StoreSort, is_bookmarked: bool) -> StoreRow {
     let standing = if is_bookmarked { Standing::Listed } else { Standing::Absent };
     let platform = if entry.has_achievements() { language::string(Label::StoreRaBadge) } else { String::new() };
@@ -81,7 +80,6 @@ fn row_fact(entry: CatalogEntryRef<'_>, sort: StoreSort) -> (String, bool) {
 }
 
 /// Bottom-screen discovery card for a retro catalog game.
-#[optimize(size)]
 pub fn detail(
     entry: CatalogEntryRef<'_>,
     platform: StorePlatform,

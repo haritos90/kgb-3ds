@@ -105,7 +105,12 @@ impl BookmarkSync {
         self.pause = None;
         if let Some((key, wanted)) = self.queue.pop_front() {
             let (sd, retry) = (app.sd.clone(), key.clone());
-            let job = move || (current_turn, true, reading::toggle_bookmark(sd.as_ref(), key, wanted));
+            let job = move || {
+                let outcome = reading::toggle_bookmark(sd.as_ref(), key, wanted);
+                let after = bookmarks::turn();
+                let turn = if after == current_turn.wrapping_add(1) { after } else { current_turn };
+                (turn, true, outcome)
+            };
             if !self.lane.start(app, job) {
                 self.queue.push_front((retry, wanted));
                 self.pause = Some(Instant::now() + RETRY_PAUSE);
@@ -146,5 +151,46 @@ impl BookmarkSync {
             self.set = updated;
         }
         reading::flush_bookmarks(app, std::mem::take(&mut self.queue));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use server::store::catalog::cache_fs::StoreCacheFs;
+    use server::store::catalog::{BookmarkKey, StorePlatform};
+    use ui::model::Tab;
+
+    use super::BookmarkSync;
+    use crate::nav::tests::on;
+
+    #[test]
+    fn retro_toggle_does_not_schedule_redundant_reload_unless_external_turn_changes() {
+        let bench = on("retro-marks-no-extra-reload", Tab::Home);
+        let mut sync = BookmarkSync::default();
+        // Initial bookmark load settles synchronously.
+        sync.follow(&bench.app, true);
+        sync.follow(&bench.app, true);
+        assert!(sync.lane.is_free());
+
+        // Toggle one retro bookmark; harvesting must not start a reload.
+        assert!(sync.mark(&bench.app, StorePlatform::Gba, "cobalt-wing"));
+        sync.follow(&bench.app, true);
+        bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+        let held = bench.fake.lane_pause.hold();
+        assert!(sync.follow(&bench.app, true));
+        assert!(sync.lane.is_free(), "retro toggle must not trigger extra bookmark reload");
+        assert!(sync.is_bookmarked(StorePlatform::Gba, "cobalt-wing"));
+
+        // External bookmark change still triggers a reload.
+        let other = BookmarkKey::for_platform(StorePlatform::Snes, "amber-echo").unwrap();
+        StoreCacheFs::default().toggle_bookmark(bench.app.sd.as_ref(), other, true).unwrap().unwrap();
+        sync.follow(&bench.app, true);
+        assert!(!sync.lane.is_free(), "external turn bump must trigger reload");
+        drop(held);
+        bench.fake.workers.settle();
+        assert!(sync.follow(&bench.app, true));
+        assert!(sync.is_bookmarked(StorePlatform::Snes, "amber-echo"));
     }
 }
