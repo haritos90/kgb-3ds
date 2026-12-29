@@ -2,6 +2,15 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.40.0
+
+- Store: choose between 3DS, DS & DSi, GBA, GB, GBC, NES, SNES, Mega Drive, Master System, Game Gear, PC Engine, PlayStation, Arcade, and more systems, with lazy per-platform catalogs and zero preloaded game icons
+- Store: browse discovery shelves, ratings, popularity ranks, RetroAchievements badges, curated collections, on-demand game descriptions, dual-screen 3DS and DS screenshots, and cross-platform Play later counts
+- Titles: Options > Launch as lets you pick a concrete HOME Menu core icon, ROM folder core, or installed standalone emulator for each emulated game, and Titles > Options > Launch follows your saved choice
+- Titles: building a new HOME Menu icon above the 300-title limit now warns first and lets you keep the game in its ROM folder or build anyway, while in-place core swaps proceed freely
+- System: Storage and power shows live HOME Menu (out of 300) and DSiWare (out of 40) gauges, and HOME Menu limits lists forwarders and ROM icons safe to offload without touching your ROMs or saves
+- Settings: Games lets you choose hardware-aware Old 3DS and New 3DS default launch modes and per-system emulators, gating heavy New 3DS cores on Old 3DS and preserving per-game overrides
+
 ## 0.39.15
 
 - Homebrew and Store: Homebrew and the game Store now have separate tabs on the console and in the web page, and the tab bar adjusts its slots so all seven labels fit cleanly
