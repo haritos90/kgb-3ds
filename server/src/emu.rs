@@ -183,6 +183,7 @@ fn unsupported_old_3ds() -> Plan {
 }
 
 /// Canonical lowercase system key for known aliases.
+#[optimize(size)]
 pub fn canonical_system_key(system_key: &str) -> Option<&'static str> {
     match system_key {
         "vb" => Some("vb"),
@@ -215,6 +216,7 @@ pub fn canonical_system_key(system_key: &str) -> Option<&'static str> {
 }
 
 /// Default RetroArch core when an override omits a core.
+#[optimize(size)]
 pub fn fallback_retroarch_core(system_key: &str, model: ConsoleModel) -> Option<&'static str> {
     match (canonical_system_key(system_key)?, model) {
         ("vb", _) => Some("mednafen_vb"),
@@ -240,6 +242,7 @@ pub fn fallback_retroarch_core(system_key: &str, model: ConsoleModel) -> Option<
 }
 
 /// Hardware-aware default launch plan for `system_key`.
+#[optimize(size)]
 pub fn default_plan(system_key: &str, model: ConsoleModel, global: GlobalDefault) -> Option<Plan> {
     let mode = global.install_mode();
     let canonical = canonical_system_key(system_key)?;

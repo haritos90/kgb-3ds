@@ -336,6 +336,7 @@ impl Plan {
     }
 
     /// Refuses what no script of `from` may name.
+    #[optimize(size)]
     pub fn check(&self, from: &Origin) -> Result<(), Fault> {
         let mut names = self.steps.iter().flat_map(Step::names);
         names.find_map(|path| place::refusal(path, from.is_signed())).map_or(Ok(()), Err)
@@ -371,6 +372,7 @@ impl Plan {
     }
 
     /// Folded paths that every run makes and deletes again.
+    #[optimize(size)]
     fn scratches(&self) -> HashSet<String> {
         let mut paths = self.deleted_from(0);
         paths.retain(|path| self.is_scratch(path));
@@ -384,6 +386,7 @@ impl Plan {
     }
 
     /// Card paths its steps from `next` on name to change.
+    #[optimize(size)]
     pub fn named_from(&self, next: usize) -> Vec<&str> {
         let is_made = |before: usize, path: &str| {
             self.steps[..before].iter().any(|step| step.makes().is_some_and(|made| paths::is_same(made, path)))
@@ -404,6 +407,7 @@ impl Plan {
     }
 
     /// What its text alone tells it does to old files.
+    #[optimize(size)]
     pub fn effects(&self) -> Vec<Effect<'_>> {
         let (scratches, mut seen) = (self.scratches(), HashSet::new());
         let is_scratch = |effect: &Effect<'_>| match effect {
@@ -423,6 +427,7 @@ impl Plan {
     }
 
     /// Start-up and system paths it changes, named before it runs.
+    #[optimize(size)]
     pub fn guarded(&self) -> Vec<&str> {
         let (scratches, mut seen, mut out) = (self.scratches(), HashSet::new(), Vec::new());
         for step in &self.steps {

@@ -91,6 +91,7 @@ impl Vim {
     }
 
     /// An operator over `reach`.
+    #[optimize(size)]
     pub(super) fn act(&mut self, document: &mut Document, operator: Operator, reach: Reach) {
         let span = span(document.text(), reach, operator == Operator::Delete);
         let is_empty = span.start == span.end && !span.is_lines;
@@ -135,6 +136,7 @@ impl Vim {
     }
 
     /// `p` and `P`: the register after or before the caret.
+    #[optimize(size)]
     pub(super) fn put(&mut self, document: &mut Document, after: bool) {
         let (text, caret, count) = (document.text(), document.caret(), self.pending.total());
         let room = document.most.saturating_sub(text.len());
@@ -173,6 +175,7 @@ impl Vim {
     }
 
     /// `r`: the count's characters replaced, or one line break.
+    #[optimize(size)]
     pub(super) fn replace_with(&mut self, document: &mut Document, character: char) {
         let count = self.pending.total();
         let (text, caret) = (document.text(), document.caret());

@@ -17,6 +17,7 @@ impl Vim {
     }
 
     /// The text an object's key names around the caret.
+    #[optimize(size)]
     pub(super) fn find_object(&self, document: &Document, around: bool, character: char) -> Option<Reach> {
         let count = self.pending.total();
         let (text, at) = (document.text(), document.caret());

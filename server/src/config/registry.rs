@@ -2,15 +2,15 @@
 
 use lang::{Label, Language};
 
-use super::field::{Choice, FolderPath, Number, PinCode, Spelled, Switch, Texts};
+use super::field::{Choice, FolderPath, Number, PinCode, Spelled, Switch, told};
 pub use super::field::{Kind, Spot, Value};
 use super::marks::{self, Mark};
 use super::names::{Direction, Lid, level_texts, number_texts};
 use super::pacing;
 use super::zone::ZoneSetting;
 use super::{
-    EditorKeys, Order, PORTS, Question, ScreensOff, ScreenshotKeys, Screenshots, Settings, TouchDelay,
-    UNDO_SPACE_OFFERED, UndoSpace,
+    EditorKeys, Order, PORTS, Question, ScreensOff, ScreenshotKeys, Screenshots, Settings, Theme, TouchDelay,
+    UNDO_SPACE_OFFERED, UndoSpace, WebTheme,
 };
 use crate::time::{self, OFFSETS, Zone, is_offset};
 
@@ -62,7 +62,7 @@ pub static ENTRIES: [Entry; 70] = [
             |settings| Lid::of(settings.serves_with_lid_closed),
             |settings, lid| settings.serves_with_lid_closed = lid.keeps_serving(),
         )
-        .texts(Texts::Labels(|lid| match lid {
+        .texts(told::Labels(|lid| match lid {
             Lid::Serve => Spelled {
                 card: Label::SettingPreviewKeepServing,
                 long: Some(Label::SettingLongKeepServing),
@@ -77,7 +77,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "screens_off",
         &Choice::new(|settings| settings.screens_off, |settings, after| settings.screens_off = after).texts(
-            Texts::Labels(|after| {
+            told::Labels(|after| {
                 let card = match after {
                     ScreensOff::Never => Label::SettingPreviewNever,
                     ScreensOff::OneMinute => Label::SettingPreviewOneMinute,
@@ -93,7 +93,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "touch_delay",
         &Choice::new(|settings| settings.touch_delay, |settings, delay| settings.touch_delay = delay)
-            .texts(Texts::Hundredths(TouchDelay::hundredths)),
+            .texts(told::Hundredths(TouchDelay::hundredths)),
     )
     .shown(Row::new(Group::Console, Label::SettingTouchDelay).naming_default().noting(&[Label::SettingTouchDelayNote]))
     .saved(Saved::UnlessDefault),
@@ -106,7 +106,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "editor_keys",
         &Choice::new(|settings| settings.editor_keys, |settings, keys| settings.editor_keys = keys).texts(
-            Texts::Labels(|keys| match keys {
+            told::Labels(|keys| match keys {
                 EditorKeys::Standard => Spelled::plain(Label::ValueStandard),
                 EditorKeys::Vim => Spelled::plain(Label::ValueVim),
             }),
@@ -120,7 +120,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "date",
         &Choice::new(|settings| settings.date, |settings, date| settings.date = date)
-            .texts(Texts::Formats(time::format_date)),
+            .texts(told::Formats(time::format_date)),
     )
     .shown(Row::new(Group::Console, Label::SettingDate).naming_default())
     .saved(Saved::UnlessDefault)
@@ -128,7 +128,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "time",
         &Choice::new(|settings| settings.time, |settings, time| settings.time = time)
-            .texts(Texts::Formats(time::format_time)),
+            .texts(told::Formats(time::format_time)),
     )
     .shown(Row::new(Group::Console, Label::SettingTime).naming_default())
     .saved(Saved::UnlessDefault)
@@ -157,13 +157,13 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "theme",
         &Choice::new(|settings| settings.theme, |settings, theme| settings.theme = theme)
-            .texts(Texts::Labels(|theme| Spelled::plain(theme.label()))),
+            .texts(told::Labels(|theme: Theme| Spelled::plain(theme.label()))),
     )
     .shown(Row::new(Group::Display, Label::SettingTheme).naming_default().noting(&[Label::SettingThemeNote])),
     Entry::new(
         "web_theme",
         &Choice::new(|settings| settings.web_theme, |settings, theme| settings.web_theme = theme)
-            .texts(Texts::Labels(|theme| Spelled::plain(theme.label()))),
+            .texts(told::Labels(|theme: WebTheme| Spelled::plain(theme.label()))),
     )
     .shown(Row::new(Group::Display, Label::SettingWebTheme).naming_default().noting(&[Label::SettingWebThemeNote]))
     .saved(Saved::UnlessDefault)
@@ -171,7 +171,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "language",
         &Choice::new(|settings| settings.language, |settings, language| settings.language = language)
-            .texts(Texts::Own(Language::name)),
+            .texts(told::Own(Language::name)),
     )
     .shown(Row::new(Group::Display, Label::SettingLanguage).naming_default().noting(&[Label::SettingLanguageNote])),
     Entry::new(
@@ -193,7 +193,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "number_format",
         &Choice::new(|settings| settings.number_format, |settings, format| settings.number_format = format)
-            .texts(Texts::Sampled(number_texts)),
+            .texts(told::Sampled(number_texts)),
     )
     .shown(
         Row::new(Group::Console, Label::SettingNumberFormat).naming_default().noting(&[Label::SettingNumberFormatNote]),
@@ -287,7 +287,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "undo_space",
         &Choice::new(|settings| settings.undo_space, |settings, size| settings.undo_space = size)
-            .texts(Texts::Megabytes(UndoSpace::megabytes)),
+            .texts(told::Megabytes(UndoSpace::megabytes)),
     )
     .shown_if(
         UNDO_SPACE_OFFERED,
@@ -303,14 +303,14 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "system_log",
         &Choice::new(Settings::system_log_level, |settings, level| settings.system_log = Some(level))
-            .texts(Texts::Labels(level_texts)),
+            .texts(told::Labels(level_texts)),
     )
     .shown(Row::new(Group::System, Label::SettingSystemLog).naming_default())
     .saved(Saved::While(|settings| settings.system_log.is_some())),
     Entry::new(
         "screenshot_keys",
         &Choice::new(|settings| settings.screenshot_keys, |settings, keys| settings.screenshot_keys = keys).texts(
-            Texts::Labels(|keys| match keys {
+            told::Labels(|keys| match keys {
                 ScreenshotKeys::XAndY => Spelled::plain(Label::ValueXAndY),
                 ScreenshotKeys::ZlAndZr => Spelled::plain(Label::ValueZlAndZr),
             }),
@@ -326,7 +326,7 @@ pub static ENTRIES: [Entry; 70] = [
     Entry::new(
         "screenshots",
         &Choice::new(|settings| settings.screenshots, |settings, layout| settings.screenshots = layout).texts(
-            Texts::Labels(|layout| match layout {
+            told::Labels(|layout| match layout {
                 Screenshots::Merged => {
                     Spelled { row: Label::ValueBothInOne, ..Spelled::plain(Label::SettingPreviewBothInOne) }
                 }

@@ -109,6 +109,7 @@ fn end_fields(end: &JobEnd) -> (&'static str, String, &str) {
     }
 }
 
+#[optimize(size)]
 pub(super) fn install_line(install: &FinishedInstall) -> String {
     let Versions { from, to, of } = install.versions;
     let line = Line::new(INSTALL)
@@ -136,6 +137,7 @@ pub(super) fn install_line(install: &FinishedInstall) -> String {
     if install.is_old_gone { line.plain(1).0 } else { line.0 }
 }
 
+#[optimize(size)]
 fn job_line(ended: &FinishedJob) -> String {
     let (tag, first, second) = subject_fields(&ended.job.subject);
     let (end, argument, detail) = end_fields(&ended.end);
@@ -160,6 +162,7 @@ fn job_line(ended: &FinishedJob) -> String {
 }
 
 /// The rows as the file holds them.
+#[optimize(size)]
 pub(super) fn encode(rows: &[Finished]) -> String {
     let line = |row: &Finished| match row {
         Finished::Install(install) => install_line(install),
@@ -257,6 +260,7 @@ impl<'a> Fields<'a> {
 }
 
 /// Unescapes tab, newline, return and backslash in a field.
+#[optimize(size)]
 fn unescape(raw: &str, is_bad: &mut bool) -> String {
     let mut text = String::new();
     let mut characters = raw.chars();
@@ -327,6 +331,7 @@ fn end(fields: &mut Fields<'_>) -> Option<JobEnd> {
     })
 }
 
+#[optimize(size)]
 fn install_row(mut fields: Fields<'_>) -> Option<Finished> {
     let name = fields.words();
     let (from, to) = (fields.version(), fields.version());
@@ -353,6 +358,7 @@ fn install_row(mut fields: Fields<'_>) -> Option<Finished> {
     (!fields.is_bad).then_some(Finished::Install(install))
 }
 
+#[optimize(size)]
 fn job_row(mut fields: Fields<'_>) -> Option<Finished> {
     let kind = Kind::of(fields.raw())?;
     let job = Job::new(kind, subject(&mut fields)?);
@@ -390,6 +396,7 @@ pub(super) fn row(line: &str) -> Option<Finished> {
 }
 
 /// The newest rows of a file; none if damaged.
+#[optimize(size)]
 pub(super) fn decode(bytes: &[u8]) -> Option<Vec<Finished>> {
     let text = std::str::from_utf8(bytes).ok()?;
     let (body, last) = text.split_at(text.strip_suffix('\n')?.rfind('\n')? + 1);

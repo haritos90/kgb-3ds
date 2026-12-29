@@ -342,9 +342,19 @@ pub struct Noted {
 }
 
 impl Noted {
+    #[optimize(size)]
     fn new(runs: Vec<Installed>) -> Noted {
-        let there = runs.into_iter().filter(|run| !run.is_gone);
-        let (unfinished, installed) = there.partition(|run| run.is_unfinished);
+        let (mut installed, mut unfinished) = (Vec::new(), Vec::new());
+        for run in runs {
+            if run.is_gone {
+                continue;
+            }
+            if run.is_unfinished {
+                unfinished.push(run);
+            } else {
+                installed.push(run);
+            }
+        }
         Noted { installed, unfinished }
     }
 

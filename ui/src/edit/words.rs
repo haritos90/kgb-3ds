@@ -1,8 +1,5 @@
 //! The word strip: the file's own words fitting the caret.
 
-use std::cmp::Reverse;
-use std::collections::BTreeMap;
-
 use super::clusters::is_word;
 
 /// Most words the strip offers.
@@ -75,14 +72,31 @@ fn value_of(line: &str) -> Option<&str> {
 }
 
 /// `words` without repeats, the commonest first, ties as they came.
+#[optimize(size)]
 fn by_count<'a>(words: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
-    let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let mut ranked: Vec<(&'a str, usize, usize)> = Vec::new();
     for (i, word) in words.enumerate() {
-        counts.entry(word).or_insert((0, i)).0 += 1;
+        if let Some(slot) = ranked.iter_mut().find(|(known, _, _)| *known == word) {
+            slot.1 += 1;
+        } else {
+            ranked.push((word, 1, i));
+        }
     }
-    let mut ranked: Vec<(&str, (usize, usize))> = counts.into_iter().collect();
-    ranked.sort_by_key(|(_, (count, first))| (Reverse(*count), *first));
-    ranked.into_iter().map(|(word, _)| word).collect()
+    for i in 1..ranked.len() {
+        let mut at = i;
+        while at > 0
+            && (ranked[at].1 > ranked[at - 1].1
+                || (ranked[at].1 == ranked[at - 1].1 && ranked[at].2 < ranked[at - 1].2))
+        {
+            ranked.swap(at - 1, at);
+            at -= 1;
+        }
+    }
+    let mut out = Vec::with_capacity(ranked.len());
+    for (word, _, _) in ranked {
+        out.push(word);
+    }
+    out
 }
 
 /// The strip at byte `at`: opposite, words begun, common values.

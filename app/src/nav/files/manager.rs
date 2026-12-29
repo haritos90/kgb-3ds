@@ -1,6 +1,6 @@
 //! Marks, clipboard and typing of the Files tab.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use server::files::Weight;
@@ -45,7 +45,7 @@ pub struct Measured {
 #[derive(Default)]
 pub struct Manager {
     /// Names marked in the folder on screen.
-    pub marked: BTreeSet<String>,
+    pub marked: HashSet<String>,
     pub clipboard: Option<Clipboard>,
     pub typing: Option<Typing>,
     /// Filled by the job that Properties starts.

@@ -75,6 +75,7 @@ impl Column {
     }
 }
 
+#[optimize(size)]
 fn columns(sheet: &Sheet, top: i32) -> Vec<Column> {
     let widths: Vec<i32> =
         sheet.fields.iter().map(|field| (Text::Title.width(&field.value) + FIELD_PAD).max(FIELD_WIDTH)).collect();
@@ -96,6 +97,7 @@ fn columns(sheet: &Sheet, top: i32) -> Vec<Column> {
 }
 
 /// Room for `n` buttons sharing a line at `y`.
+#[optimize(size)]
 fn shares(n: usize, y: i32) -> Vec<Rect> {
     let (room, n) = (CARD.w - 2 * PAD_X, n.max(1) as i32);
     let (width, spare) = ((room - BUTTON_GAP * (n - 1)) / n, (room - BUTTON_GAP * (n - 1)) % n);
@@ -109,6 +111,7 @@ fn shares(n: usize, y: i32) -> Vec<Rect> {
 }
 
 /// Lines of buttons, the last one at the bottom.
+#[optimize(size)]
 fn buttons<'a>(sheet: &'a Sheet, card: Rect, pad: i32) -> Vec<Button<'a>> {
     let lines = sheet.buttons.len() as i32;
     let first = card.bottom() - pad - lines * BUTTON_HEIGHT - (lines - 1).max(0) * BUTTON_GAP;
@@ -120,8 +123,13 @@ fn buttons<'a>(sheet: &'a Sheet, card: Rect, pad: i32) -> Vec<Button<'a>> {
         let look = if is_listed { Look::Listed(tint, &sheet_button.note) } else { Look::Wide(tint) };
         Button::new(sheet_button.key, sheet_button.label.as_str(), look, rect)
     };
-    let lines = sheet.buttons.iter().enumerate();
-    lines.flat_map(|(i, line)| shares(line.len(), first + i as i32 * pitch).into_iter().zip(line)).map(place).collect()
+    let mut out = Vec::new();
+    for (i, line) in sheet.buttons.iter().enumerate() {
+        for (area, sheet_button) in shares(line.len(), first + i as i32 * pitch).into_iter().zip(line) {
+            out.push(place((area, sheet_button)));
+        }
+    }
+    out
 }
 
 /// The card height: title, fields, rows, buttons, padding.
@@ -134,6 +142,7 @@ fn card_height(sheet: &Sheet, Spacing { pad, gap }: Spacing) -> i32 {
     2 * pad + TITLE_HEIGHT + gap + fields + rows + buttons
 }
 
+#[optimize(size)]
 fn layout(sheet: &Sheet) -> Layout<'_> {
     // Plain, or tight around fields.
     let spacing = if sheet.fields.is_empty() { sheet::CLOCKS } else { sheet::CLOCKS_TIGHT };
@@ -146,6 +155,7 @@ fn layout(sheet: &Sheet) -> Layout<'_> {
     Layout { card, pad, columns, rows, buttons: buttons(sheet, card, pad) }
 }
 
+#[optimize(size)]
 fn draw_column(canvas: &mut Canvas, column: &Column, value: &str, unit: &str, is_current: bool) {
     let colors = canvas.palette;
     // The pad steps the current field alone.
@@ -162,6 +172,7 @@ fn draw_column(canvas: &mut Canvas, column: &Column, value: &str, unit: &str, is
     put_mid(canvas, Text::Caption, rect(field.x, column.unit, field.w, UNIT_HEIGHT), unit);
 }
 
+#[optimize(size)]
 pub(super) fn sheet(canvas: &mut Canvas, sheet: &Sheet) {
     let colors = canvas.palette;
     let layout = layout(sheet);

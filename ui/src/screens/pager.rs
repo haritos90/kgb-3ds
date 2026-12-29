@@ -154,28 +154,38 @@ pub fn fact_column<'a>(labels: impl IntoIterator<Item = &'a str>) -> i32 {
 }
 
 /// Headings and facts; long values continue under their label.
+#[optimize(size)]
 pub fn property_rows(groups: &[FactGroup]) -> Vec<FactRow> {
-    let facts = || groups.iter().flat_map(|group| &group.facts);
-    let value_left = fact_column(facts().map(|fact| fact.label.as_str()));
-    let fact_rows = |group: &FactGroup, (at, Pair { label, value }): (usize, &Pair)| {
-        let parts = wrap(value, Text::Value, VALUE_RIGHT - value_left).into_iter();
-        let labels = std::iter::once(label.clone()).chain(std::iter::repeat(String::new()));
-        let values = parts.map(|(start, end)| value[start..end].to_string());
-        let tone = group.toned.iter().find(|(place, _)| *place == at).map_or(Tone::Plain, |(_, tone)| *tone);
-        labels.zip(values).map(|(label, value)| FactRow::Fact { label, value, tone }).collect::<Vec<_>>()
-    };
-    let group_rows = |group: &FactGroup| {
-        let heading = FactRow::Heading(group.heading.clone());
-        let note = (!group.note.is_empty()).then(|| FactRow::Note(group.note.clone()));
-        let part = |line: &str, (start, end)| FactRow::Line(line[start..end].to_string());
-        let lines = group.lines.iter().flat_map(|line| {
-            wrap(line, Text::Detail, VALUE_RIGHT - LABEL_LEFT).into_iter().map(move |at| part(line, at))
-        });
-        let facts = group.facts.iter().enumerate().flat_map(|fact| fact_rows(group, fact));
-        std::iter::once(heading).chain(facts).chain(lines).chain(note).collect::<Vec<_>>()
-    };
-    let is_filled = |group: &&FactGroup| !group.facts.is_empty() || !group.lines.is_empty();
-    groups.iter().filter(is_filled).flat_map(group_rows).collect()
+    let mut labels = Vec::new();
+    for group in groups {
+        for fact in &group.facts {
+            labels.push(fact.label.as_str());
+        }
+    }
+    let value_left = fact_column(labels);
+    let mut out = Vec::new();
+    for group in groups {
+        if group.facts.is_empty() && group.lines.is_empty() {
+            continue;
+        }
+        out.push(FactRow::Heading(group.heading.clone()));
+        for (at, Pair { label, value }) in group.facts.iter().enumerate() {
+            let tone = group.toned.iter().find(|(place, _)| *place == at).map_or(Tone::Plain, |(_, tone)| *tone);
+            for (part_i, (start, end)) in wrap(value, Text::Value, VALUE_RIGHT - value_left).into_iter().enumerate() {
+                let row_label = if part_i == 0 { label.clone() } else { String::new() };
+                out.push(FactRow::Fact { label: row_label, value: value[start..end].to_string(), tone });
+            }
+        }
+        for line in &group.lines {
+            for (start, end) in wrap(line, Text::Detail, VALUE_RIGHT - LABEL_LEFT) {
+                out.push(FactRow::Line(line[start..end].to_string()));
+            }
+        }
+        if !group.note.is_empty() {
+            out.push(FactRow::Note(group.note.clone()));
+        }
+    }
+    out
 }
 
 /// The scroll thumb beside the page, in pixels.

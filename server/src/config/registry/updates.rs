@@ -2,7 +2,7 @@
 
 use lang::Label;
 
-use super::super::field::{Choice, OFF, Spelled, Switch, Texts};
+use super::super::field::{Choice, OFF, Spelled, Switch, told};
 use super::super::updates::FormerCheck;
 use super::super::{AppUpdates, Check, Settings};
 use super::{ENTRIES, Entry, Group, PageRow, Row, Saved};
@@ -75,7 +75,7 @@ pub(super) const HOMEBREW_LIST_CHECK: Entry = Entry::new(
 pub(super) const APP_CHECK: Entry = Entry::new(
     "app_check",
     &Choice::new(|settings| settings.app_check, |settings, updates| settings.app_check = updates)
-        .texts(Texts::Labels(spelled_updates)),
+        .texts(told::Labels(spelled_updates)),
 );
 
 pub(super) const HOMEBREW_AT_START: Entry = Entry::new(

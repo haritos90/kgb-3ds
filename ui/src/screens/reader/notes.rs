@@ -24,14 +24,19 @@ pub enum Paragraph {
 }
 
 /// Each version's heading and notes, a gap between versions.
+#[optimize(size)]
 pub fn paragraphs(releases: &[Release]) -> Vec<Paragraph> {
-    let release = |(i, release): (usize, &Release)| {
-        let gap = (i > 0).then_some(Paragraph::Gap);
-        let heading = Paragraph::Version(release.version.to_string());
-        let notes = release.notes.iter().map(|note| Paragraph::Note(note.replace(CODE_MARK, ""))).collect::<Vec<_>>();
-        gap.into_iter().chain([heading]).chain(notes)
-    };
-    releases.iter().enumerate().flat_map(release).collect()
+    let mut out = Vec::new();
+    for (i, release) in releases.iter().enumerate() {
+        if i > 0 {
+            out.push(Paragraph::Gap);
+        }
+        out.push(Paragraph::Version(release.version.to_string()));
+        for note in release.notes {
+            out.push(Paragraph::Note(note.replace(CODE_MARK, "")));
+        }
+    }
+    out
 }
 
 /// The notes at one size: rows, and where each starts.

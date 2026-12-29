@@ -159,6 +159,7 @@ fn is_valid_tag(text: &str) -> bool {
 }
 
 /// Encodes `resume` with a trailing CRC32 checksum.
+#[optimize(size)]
 pub fn encode(resume: &Resume) -> Option<String> {
     if !is_valid_path(&resume.track_path) {
         return None;
@@ -202,6 +203,7 @@ pub fn encode(resume: &Resume) -> Option<String> {
 }
 
 /// Decodes a saved resume snapshot; none when damaged or unknown.
+#[optimize(size)]
 pub fn decode(bytes: &[u8]) -> Option<Resume> {
     if bytes.len() > FILE_BYTES_MAX {
         return None;

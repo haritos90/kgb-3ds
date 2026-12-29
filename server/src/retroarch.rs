@@ -76,7 +76,11 @@ pub fn handoff(path: &str) -> Result<Handoff, Failure> {
     if game.len() > ARGUMENT_MAX_BYTES {
         return Err(Failure::CorePathTooLong);
     }
-    let arguments = [PROGRAM, game.as_str()].into_iter().flat_map(|argument| argument.bytes().chain([0]));
-    let parameter = ARGUMENT_COUNT.to_le_bytes().into_iter().chain(arguments).collect();
+    let mut parameter = Vec::with_capacity(4 + PROGRAM.len() + 1 + game.len() + 1);
+    parameter.extend_from_slice(&ARGUMENT_COUNT.to_le_bytes());
+    parameter.extend_from_slice(PROGRAM.as_bytes());
+    parameter.push(0);
+    parameter.extend_from_slice(game.as_bytes());
+    parameter.push(0);
     Ok(Handoff { parameter, hmac: ARGUMENTS_HMAC })
 }

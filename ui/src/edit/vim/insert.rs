@@ -47,6 +47,7 @@ impl Insert {
 
 impl Vim {
     /// `i a I A o O`: Insert, the caret placed.
+    #[optimize(size)]
     pub(super) fn begin_insert(&mut self, document: &mut Document, command: char) {
         let count = self.pending.total();
         document.history.hold();
@@ -71,6 +72,7 @@ impl Vim {
         self.enter_insert(count, matches!(command, 'o' | 'O'));
     }
 
+    #[optimize(size)]
     pub(super) fn insert_key(&mut self, document: &mut Document, key: VimKey, now_ms: u64) {
         if key == VimKey::Char('j') && self.is_second_j(document, now_ms) {
             self.take_back(document);
@@ -119,6 +121,7 @@ impl Vim {
     }
 
     /// Escape: the count's repeats, then the caret back one.
+    #[optimize(size)]
     fn end_insert(&mut self, document: &mut Document) {
         let typed = std::mem::take(&mut self.insert.typed);
         if self.insert.count > 1 && !self.insert.is_too_long {
@@ -136,6 +139,7 @@ impl Vim {
     }
 
     /// The stay's keys typed `times` more, put as one edit.
+    #[optimize(size)]
     fn type_again(&self, document: &mut Document, typed: &[VimKey], times: usize) {
         let (text, caret, newline) = (document.text(), document.caret(), document.newline().as_str());
         let is_replacing = self.mode == VimMode::Replace;

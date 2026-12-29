@@ -44,19 +44,35 @@ pub struct Cover {
 }
 
 /// Every pixel a PIN may ink from `x` on `baseline`.
+#[optimize(size)]
 fn pin_area(pin: &str, (x, baseline): (i32, i32)) -> Option<Rect> {
     let face = PIN_TEXT.face();
     let shown = spaced(pin);
-    let alike = |digit: char| shown.chars().map(|ch| if ch.is_whitespace() { ch } else { digit }).collect::<String>();
-    let inked = |text: String| {
-        face.extent(&text).map(|ink| Extent {
-            left: x + ink.left,
-            top: baseline + ink.top,
-            right: x + ink.right,
-            bottom: baseline + ink.bottom,
-        })
+    let mut reach: Option<Extent> = None;
+    let mut fold = |text: &str| {
+        if let Some(ink) = face.extent(text) {
+            let moved = Extent {
+                left: x + ink.left,
+                top: baseline + ink.top,
+                right: x + ink.right,
+                bottom: baseline + ink.bottom,
+            };
+            reach = Some(match reach {
+                Some(acc) => acc.joined(moved),
+                None => moved,
+            });
+        }
     };
-    let reach = ('0'..='9').map(alike).chain([shown.clone()]).filter_map(inked).reduce(Extent::joined)?;
+    let mut buf = String::with_capacity(shown.len());
+    for digit in '0'..='9' {
+        buf.clear();
+        for ch in shown.chars() {
+            buf.push(if ch.is_whitespace() { ch } else { digit });
+        }
+        fold(&buf);
+    }
+    fold(&shown);
+    let reach = reach?;
     Some(rect(reach.left, reach.top, reach.width(), reach.height()))
 }
 

@@ -3,7 +3,7 @@
 use lang::Label;
 
 use super::super::LinkLife;
-use super::super::field::{Choice, PasswordCode, SignOut, Switch, Texts};
+use super::super::field::{Choice, PasswordCode, SignOut, Switch, told};
 use super::{Entry, Group, Row, Saved};
 
 pub(super) const PIN: Entry = Entry::new(
@@ -17,7 +17,7 @@ pub(super) const PIN: Entry = Entry::new(
 pub(super) const LINK_LIFE: Entry = Entry::new(
     "link_life",
     &Choice::new(|settings| settings.link_life, |settings, life| settings.link_life = life)
-        .texts(Texts::Minutes(LinkLife::minutes)),
+        .texts(told::Minutes(LinkLife::minutes)),
 )
 .shown(Row::new(Group::Access, Label::SettingQrLife).naming_default().noting(&[Label::SettingQrLifeNote]))
 .needing("pin")

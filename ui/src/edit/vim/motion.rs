@@ -90,6 +90,7 @@ fn target(at: usize, kind: Kind, want: Want) -> Target {
 }
 
 /// Where `motion` goes from `at`; none when it cannot move.
+#[optimize(size)]
 pub fn apply(text: &str, at: usize, motion: Move, context: Context) -> Option<Target> {
     let cursor = Cursor::new(text, at);
     match motion {

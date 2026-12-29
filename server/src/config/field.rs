@@ -4,17 +4,17 @@ use std::borrow::Cow;
 use std::io;
 use std::str::FromStr;
 
-use lang::{Label, Language, Locale};
+use lang::{Label, Locale};
 
 use super::Folder;
 use super::{AppPassword, Offer, Pin, Settings};
 use crate::time::Zone;
 
 mod secret;
-mod told;
+pub(super) mod told;
 
 pub(super) use secret::{PasswordCode, PinCode};
-use told::{Told, sample_number};
+use told::{Allow, Any, Names, Only, TextKind};
 
 /// Words read as on; the first is written.
 const ON_WORDS: [&str; 4] = ["on", "true", "1", "yes"];
@@ -206,7 +206,8 @@ impl Field for Switch {
     #[optimize(size)]
     fn offer(&self, settings: &Settings, default: &Settings) -> Offer<Value> {
         let first = (self.get)(default);
-        Offer::listed(vec![Value::Switch(first), Value::Switch(!first)], &self.value(settings), &self.value(default))
+        let current = (self.get)(settings);
+        Offer::listed(vec![Value::Switch(first), Value::Switch(!first)], &Value::Switch(current), &Value::Switch(first))
     }
 
     #[optimize(size)]
@@ -233,69 +234,44 @@ fn place<T: Listed>(value: T) -> usize {
     T::VALUES.iter().position(|known| *known == value).unwrap_or_default()
 }
 
-/// How a choice's values read on screen.
-pub(super) enum Texts<T: 'static> {
-    /// Its word in the file.
-    Names,
-    /// Its file word; the card shows the time now.
-    Formats(fn(u64, T, Language) -> String),
-    /// A name of its own, such as a language's.
-    Own(fn(T) -> &'static str),
-    Labels(fn(T) -> Spelled),
-    /// Labels where it has some, else its sample number.
-    Sampled(fn(T) -> Option<Spelled>),
-    /// A size in whole megabytes; zero is off.
-    Megabytes(fn(T) -> u32),
-    /// A time in hundredths of a second; zero is off.
-    Hundredths(fn(T) -> u32),
-    /// A time in whole minutes.
-    Minutes(fn(T) -> u32),
-}
-
 /// One value of a list.
-pub(super) struct Choice<T: 'static> {
-    pub get: fn(&Settings) -> T,
-    pub set: fn(&mut Settings, T),
-    pub texts: Texts<T>,
+#[repr(C)]
+pub(super) struct Choice<T: 'static, M = Names, A = Any> {
     /// What an unknown word reads as; none skips it.
     pub otherwise: Option<T>,
-    /// Whether the file may hold it.
-    pub is_allowed: fn(T) -> bool,
+    pub get: fn(&Settings) -> T,
+    pub set: fn(&mut Settings, T),
+    pub texts: M,
+    pub allow: A,
 }
 
-impl<T: Listed> Choice<T> {
+impl<T: Listed> Choice<T, Names, Any> {
     /// Named by its words, any value allowed.
-    pub const fn new(get: fn(&Settings) -> T, set: fn(&mut Settings, T)) -> Choice<T> {
-        Choice { get, set, texts: Texts::Names, otherwise: None, is_allowed: |_| true }
+    pub const fn new(get: fn(&Settings) -> T, set: fn(&mut Settings, T)) -> Choice<T, Names, Any> {
+        Choice { get, set, texts: Names, otherwise: None, allow: Any }
+    }
+}
+
+impl<T: Listed, M: Copy, A: Copy> Choice<T, M, A> {
+    pub const fn texts<Next: TextKind<T>>(self, texts: Next) -> Choice<T, Next, A> {
+        Choice { get: self.get, set: self.set, texts, otherwise: self.otherwise, allow: self.allow }
     }
 
-    pub const fn texts(self, texts: Texts<T>) -> Choice<T> {
-        Choice { texts, ..self }
-    }
-
-    pub const fn otherwise(self, value: T) -> Choice<T> {
+    pub const fn otherwise(self, value: T) -> Choice<T, M, A> {
         Choice { otherwise: Some(value), ..self }
     }
 
-    pub const fn allowing(self, is_allowed: fn(T) -> bool) -> Choice<T> {
-        Choice { is_allowed, ..self }
+    pub const fn allowing(self, is_allowed: fn(T) -> bool) -> Choice<T, M, Only<T>> {
+        Choice { get: self.get, set: self.set, texts: self.texts, otherwise: self.otherwise, allow: Only(is_allowed) }
     }
 
     fn at(value: Value) -> Option<T> {
         let Value::Choice(at) = value else { return None };
         T::VALUES.get(at).copied()
     }
-
-    /// The sample number in `settings`' marks once `value` is chosen.
-    #[inline(never)]
-    #[optimize(size)]
-    fn written(&self, mut settings: Settings, value: T) -> String {
-        (self.set)(&mut settings, value);
-        sample_number(settings.locale())
-    }
 }
 
-impl<T: Listed> Field for Choice<T> {
+impl<T: Listed, M: TextKind<T>, A: Allow<T>> Field for Choice<T, M, A> {
     fn kind(&self) -> Kind {
         Kind::Choice
     }
@@ -314,7 +290,7 @@ impl<T: Listed> Field for Choice<T> {
 
     #[optimize(size)]
     fn read(&self, word: &str) -> Option<Value> {
-        let named = T::named(word).filter(|value| (self.is_allowed)(*value));
+        let named = T::named(word).filter(|value| self.allow.allows(*value));
         named.or(self.otherwise).map(|value| Value::Choice(place(value)))
     }
 
@@ -330,29 +306,16 @@ impl<T: Listed> Field for Choice<T> {
 
     #[optimize(size)]
     fn text(&self, value: Value, spot: Spot, locale: Locale) -> String {
-        let Some(value) = Self::at(value) else { return String::new() };
-        let told = match (&self.texts, spot.as_card()) {
-            (Texts::Sampled(_), Spot::Card { .. }) => Told::Sample,
-            (Texts::Sampled(spelled), _) => match spelled(value) {
-                Some(spelled) => Told::Label(spelled),
-                None => return self.written(defaults_in(locale.language), value),
-            },
-            (Texts::Labels(spelled), _) => Told::Label(spelled(value)),
-            (Texts::Formats(sample), Spot::Card { now }) => return sample(now, value, locale.language),
-            (Texts::Names | Texts::Formats(_), _) => Told::Name(value.name()),
-            (Texts::Own(name), _) => Told::Name(name(value)),
-            (Texts::Megabytes(megabytes), _) => Told::Megabytes(megabytes(value)),
-            (Texts::Hundredths(hundredths), _) => Told::Hundredths(hundredths(value)),
-            (Texts::Minutes(minutes), _) => Told::Minutes(minutes(value)),
-        };
-        told.text(spot, locale)
+        match Self::at(value) {
+            Some(value) => self.texts.text(value, spot, locale, self.set),
+            None => String::new(),
+        }
     }
 
     /// Labelled options write their sample beside the label.
     #[optimize(size)]
     fn sample(&self, settings: &Settings, value: Value) -> Option<String> {
-        let (Texts::Sampled(spelled), Some(value)) = (&self.texts, Self::at(value)) else { return None };
-        spelled(value).map(|_| self.written(*settings, value))
+        self.texts.sample(settings, Self::at(value)?, self.set)
     }
 }
 
@@ -364,11 +327,11 @@ fn offer_choices(len: usize, current: usize, default: usize) -> Offer<Value> {
     Offer { values, selected: (current < len).then_some(current), default: (default < len).then_some(default) }
 }
 
-/// Default settings with `language` selected.
+/// Shared sorted offer builder for every number setting.
 #[inline(never)]
 #[optimize(size)]
-fn defaults_in(language: Language) -> Settings {
-    Settings { language, ..Settings::default() }
+fn offer_numbers(offered: &[i64], current: Option<i64>, default: Option<i64>) -> Offer<Value> {
+    Offer::sorted(offered, current, default).map(|number| Value::Number(Some(number)))
 }
 
 /// Number value formatted as a settings file word.
@@ -380,11 +343,12 @@ fn number_word(value: Value) -> Cow<'static, str> {
 }
 
 /// A number offered from a list.
+#[repr(C)]
 pub(super) struct Number<T: 'static> {
-    pub get: fn(&Settings) -> Option<T>,
-    pub set: fn(&mut Settings, Option<T>),
     /// What the list offers besides the value in use.
     pub offered: &'static [T],
+    pub get: fn(&Settings) -> Option<T>,
+    pub set: fn(&mut Settings, Option<T>),
     /// Whether the file may hold it.
     pub is_allowed: fn(T) -> bool,
     /// A bad number unsets it.
@@ -424,8 +388,8 @@ where
 
     #[optimize(size)]
     fn offer(&self, settings: &Settings, default: &Settings) -> Offer<Value> {
-        let offer = Offer::sorted(self.offered, (self.get)(settings), (self.get)(default));
-        offer.map(|number| Value::Number(Some(number.into())))
+        let offered: Vec<i64> = self.offered.iter().copied().map(Into::into).collect();
+        offer_numbers(&offered, (self.get)(settings).map(Into::into), (self.get)(default).map(Into::into))
     }
 
     #[optimize(size)]

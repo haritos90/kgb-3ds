@@ -262,18 +262,31 @@ impl Zone {
     }
 
     /// Places, uncovered plain offsets and `extra`, by offset at `utc`.
+    #[optimize(size)]
     pub fn listed(extra: &[Zone], utc: u64) -> Vec<Zone> {
-        let is_unnamed =
-            |minutes: &&i16| !PLACES.iter().any(|place| place.rule == Rule::None && place.standard == **minutes);
-        let places = (0..PLACES.len()).filter_map(|at| u8::try_from(at).ok()).map(Zone::Place);
-        let offsets = OFFSETS.iter().filter(is_unnamed).copied().map(Zone::Offset);
-        let mut zones: Vec<Zone> = places.chain(offsets).collect();
+        let mut zones = Vec::with_capacity(PLACES.len() + OFFSETS.len() + extra.len());
+        for at in 0..PLACES.len() {
+            if let Ok(index) = u8::try_from(at) {
+                zones.push(Zone::Place(index));
+            }
+        }
+        for &minutes in &OFFSETS {
+            if !PLACES.iter().any(|place| place.rule == Rule::None && place.standard == minutes) {
+                zones.push(Zone::Offset(minutes));
+            }
+        }
         for zone in extra {
             if !zones.contains(zone) {
                 zones.push(*zone);
             }
         }
-        zones.sort_by_key(|zone| zone.offset_at(utc));
+        for i in 1..zones.len() {
+            let mut at = i;
+            while at > 0 && zones[at - 1].offset_at(utc) > zones[at].offset_at(utc) {
+                zones.swap(at - 1, at);
+                at -= 1;
+            }
+        }
         zones
     }
 }

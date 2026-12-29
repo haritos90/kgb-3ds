@@ -1,6 +1,6 @@
 //! The folder on its way, read off the screen thread.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -314,7 +314,7 @@ impl State {
     }
 
     /// The names of those items.
-    fn acted_on(&self) -> Option<BTreeSet<String>> {
+    fn acted_on(&self) -> Option<HashSet<String>> {
         let targets = self.targets(self.acts_from()?);
         Some(targets.into_iter().map(|entry| entry.name.clone()).collect())
     }

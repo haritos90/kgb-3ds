@@ -115,6 +115,7 @@ fn fits(path: &str) -> bool {
 }
 
 /// The file's text: a line a row, a checksum last.
+#[optimize(size)]
 fn encode(plays: &Plays) -> String {
     let mut body = format!("{MAGIC}{FIELD}{FORMAT}\n");
     let mut count = 0usize;
@@ -147,6 +148,7 @@ fn encode(plays: &Plays) -> String {
 }
 
 /// One row into `plays`; an unknown one is skipped.
+#[optimize(size)]
 fn read_row(line: &str, plays: &mut Plays) {
     let fields: Vec<&str> = line.split(FIELD).collect();
     match fields.as_slice() {
@@ -169,6 +171,7 @@ fn read_row(line: &str, plays: &mut Plays) {
 }
 
 /// A file's rows; none if damaged or cut short.
+#[optimize(size)]
 fn decode(bytes: &[u8]) -> Option<Plays> {
     let text = std::str::from_utf8(bytes).ok()?;
     let (body, last) = text.split_at(text.strip_suffix('\n')?.rfind('\n')? + 1);

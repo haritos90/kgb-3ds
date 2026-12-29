@@ -1,13 +1,11 @@
 //! A game's versions on the card, read from its folders.
 
-use std::cmp::Reverse;
-
 use super::info::{INFO_BYTES_MAX, Info};
 use super::layout::{data_root, info_path, locate, old_folder};
 use super::{Backup, DEPTH_MAX, order_of};
 use crate::card;
 use crate::paths;
-use crate::platform::{Entry, Fs};
+use crate::platform::Fs;
 use crate::storage::saves::Game;
 
 /// A version folder, as read.
@@ -32,16 +30,30 @@ pub(super) fn read_info(fs: &dyn Fs, version: &str) -> Option<Box<Info>> {
     Info::parse(&String::from_utf8_lossy(&bytes)).map(Box::new)
 }
 
+#[optimize(size)]
+fn sort_newest(found: &mut [Found]) {
+    for i in 1..found.len() {
+        let mut at = i;
+        while at > 0 && found[at - 1].rank() < found[at].rank() {
+            found.swap(at - 1, at);
+            at -= 1;
+        }
+    }
+}
+
 /// The versions in `folder`, newest first.
+#[optimize(size)]
 pub(super) fn found_in(fs: &dyn Fs, folder: &str) -> Vec<Found> {
-    let version = |entry: Entry| {
-        let order = order_of(&entry.name)?;
+    let mut found = Vec::new();
+    for entry in card::listed(fs, folder) {
+        if !entry.is_folder {
+            continue;
+        }
+        let Some(order) = order_of(&entry.name) else { continue };
         let path = paths::join(folder, &entry.name);
-        Some(Found { info: read_info(fs, &path), path, order })
-    };
-    let folders = card::listed(fs, folder).into_iter().filter(|entry| entry.is_folder);
-    let mut found: Vec<Found> = folders.filter_map(version).collect();
-    found.sort_by_key(|each| Reverse(each.rank()));
+        found.push(Found { info: read_info(fs, &path), path, order });
+    }
+    sort_newest(&mut found);
     found
 }
 
@@ -58,6 +70,6 @@ pub fn backups(fs: &dyn Fs, game: &Game) -> Vec<Backup> {
     let old = old_folder(game).map_or_default(|folder| found_in(fs, &folder));
     let mut found = found_in(fs, &locate(fs, game));
     found.extend(old);
-    found.sort_by_key(|each| Reverse(each.rank()));
+    sort_newest(&mut found);
     found.iter().map(|each| backup_of(fs, each)).collect()
 }

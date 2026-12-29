@@ -1,6 +1,5 @@
 //! Each title's tickets kept in the undo space, then deleted.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
 
@@ -210,8 +209,13 @@ impl Sweep<'_> {
 #[inline(never)]
 #[optimize(size)]
 fn plan(system: &dyn Titles, tickets: &[Unused], room: usize) -> (Vec<Turn>, Vec<Item>, Vec<(u64, io::Error)>) {
-    let mut by_title: BTreeMap<u64, Vec<Unused>> = BTreeMap::new();
-    tickets.iter().for_each(|ticket| by_title.entry(ticket.title).or_default().push(*ticket));
+    let mut by_title: Vec<(u64, Vec<Unused>)> = Vec::new();
+    for ticket in tickets {
+        match by_title.binary_search_by_key(&ticket.title, |(title, _)| *title) {
+            Ok(at) => by_title[at].1.push(*ticket),
+            Err(at) => by_title.insert(at, (ticket.title, vec![*ticket])),
+        }
+    }
     let (mut turns, mut items, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for (title, chosen) in by_title {
         let ids = match system.ticket_ids(title) {

@@ -52,23 +52,26 @@ fn pill_label(filter: StoreFilter) -> Label {
 
 /// Each filter's pill: its name, and its rows once counted.
 fn pill_labels(locale: Locale, filters: &[StoreFilter], counts: &[usize]) -> Vec<String> {
-    let label = |(i, filter): (usize, &StoreFilter)| match counts.get(i) {
-        Some(count) => locale.language.fill(pill_label(*filter), &[&locale.marks.count(*count as u64)]),
-        None => locale.language.text(chip_label(*filter)).to_string(),
-    };
-    filters.iter().enumerate().map(label).collect()
+    let mut out = Vec::with_capacity(filters.len());
+    for (i, filter) in filters.iter().enumerate() {
+        out.push(match counts.get(i) {
+            Some(count) => locale.language.fill(pill_label(*filter), &[&locale.marks.count(*count as u64)]),
+            None => locale.language.text(chip_label(*filter)).to_string(),
+        });
+    }
+    out
 }
 
 /// Each dynamic shelf's pill: its name, and rows once counted.
 fn shelf_pill_labels(locale: Locale, shelves: &[String], counts: &[usize]) -> Vec<String> {
-    shelves
-        .iter()
-        .enumerate()
-        .map(|(i, name)| match counts.get(i) {
+    let mut out = Vec::with_capacity(shelves.len());
+    for (i, name) in shelves.iter().enumerate() {
+        out.push(match counts.get(i) {
             Some(count) => locale.language.fill(Label::PillNamed, &[name, &locale.marks.count(*count as u64)]),
             None => name.clone(),
-        })
-        .collect()
+        });
+    }
+    out
 }
 
 /// The note's slot: a search's chip, or the sort.

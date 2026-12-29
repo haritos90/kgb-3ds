@@ -3,7 +3,6 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
 
@@ -263,11 +262,19 @@ impl Apps {
         };
         let counts = Counts::by(|filter| kept.iter().filter(|app| has_category(app) && keeps(filter, app)).count());
         kept.retain(|app| keeps(view.filter, app));
-        let mut categories = BTreeMap::new();
-        for name in kept.iter().flat_map(|app| &app.release.categories) {
-            *categories.entry(name.as_str()).or_insert(0) += 1;
+        let mut counts_by_cat: Vec<(&str, usize)> = Vec::new();
+        for app in &kept {
+            for name in &app.release.categories {
+                match counts_by_cat.binary_search_by_key(&name.as_str(), |(key, _)| *key) {
+                    Ok(at) => counts_by_cat[at].1 += 1,
+                    Err(at) => counts_by_cat.insert(at, (name.as_str(), 1)),
+                }
+            }
         }
-        let categories = categories.into_iter().map(|(name, count)| (name.to_string(), count)).collect();
+        let mut categories = Vec::with_capacity(counts_by_cat.len());
+        for (name, count) in counts_by_cat {
+            categories.push((name.to_string(), count));
+        }
         let every = kept.len();
         kept.retain(has_category);
         order(&mut kept, view.sort);

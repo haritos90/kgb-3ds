@@ -62,6 +62,7 @@ pub(super) fn wrap(style: Text, text: &str, room: i32) -> Vec<String> {
 }
 
 /// `text` in up to `most` rows; the last is clipped.
+#[optimize(size)]
 pub(super) fn wrap_rows(style: Text, text: &str, room: i32, most: usize) -> Vec<String> {
     let (mut rows, mut rest) = (Vec::new(), text);
     while rows.len() + 1 < most {
@@ -89,6 +90,7 @@ fn address_break(text: &str) -> usize {
     slash.map_or(fitting, |at| at + 1)
 }
 
+#[optimize(size)]
 fn address_rows(mut text: &str) -> Vec<String> {
     let mut rows = Vec::new();
     while !text.is_empty() {
@@ -100,6 +102,7 @@ fn address_rows(mut text: &str) -> Vec<String> {
 }
 
 /// A link's `address` whole; a long one loses its middle.
+#[optimize(size)]
 pub fn address_lines(address: &str) -> Vec<Line> {
     let (host, path) = address.split_at(address.find('/').unwrap_or(address.len()));
     let mut rows = if address_rows(host).len() > HOST_ROWS {
@@ -116,6 +119,7 @@ pub fn address_lines(address: &str) -> Vec<Line> {
 }
 
 /// `text` as one row, or two of about equal width.
+#[optimize(size)]
 pub(super) fn balanced(style: Text, text: &str, room: i32) -> Vec<String> {
     let face = style.face();
     if face.holds(text, room) {
@@ -147,6 +151,7 @@ pub(super) struct Flowed {
 }
 
 /// Text filling a row, then the next, up to `rows`.
+#[optimize(size)]
 pub(super) fn flow(lines: &[Line], rows: i32) -> Flowed {
     let (mut x, mut row) = (LINE_LEFT, 0);
     let mut flowed = Flowed { runs: Vec::new(), left_out: Vec::new() };
@@ -185,6 +190,7 @@ pub fn sheet_lines(lines: Vec<Line>, language: Language) -> Vec<Line> {
 }
 
 /// What `most` rows hold; a cut says so.
+#[optimize(size)]
 pub(super) fn leading(mut lines: Vec<Line>, most: i32, language: Language) -> Vec<Line> {
     if flow(&lines, ALL_ROWS).rows() <= most {
         return lines;
@@ -258,6 +264,7 @@ fn buttons(prompt: &Prompt, y: i32) -> Vec<Button<'_>> {
     vec![cancel(left), Button::new(*key, label.as_str(), Look::Wide(tint), area)]
 }
 
+#[optimize(size)]
 fn frame(prompt: &Prompt) -> Frame<'_> {
     let facts = !prompt.facts.is_empty();
     let y = if facts { BUTTONS_FACTS } else { BUTTONS_PLAIN };
@@ -283,6 +290,7 @@ pub(super) fn card(prompt: &Prompt) -> Rect {
     if super::choose::is_wanted(prompt) { super::choose::card(prompt) } else { frame(prompt).card }
 }
 
+#[optimize(size)]
 pub(super) fn draw(canvas: &mut Canvas, prompt: &Prompt) {
     if super::pick::is_wanted(prompt) {
         return super::pick::draw(canvas, prompt);

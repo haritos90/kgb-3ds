@@ -1,6 +1,6 @@
 //! The Files tab's search: the folder narrowed by name.
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::mem;
 
 use server::platform::Entry;
@@ -25,7 +25,7 @@ struct Before {
     text: String,
     file: RowCursor,
     name: Option<String>,
-    marked: BTreeSet<String>,
+    marked: HashSet<String>,
 }
 
 impl Narrowed {

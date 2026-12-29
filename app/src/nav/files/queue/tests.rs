@@ -20,7 +20,8 @@ fn packages_the_queue_has_no_room_for_stay_marked_and_are_told_once() {
     confirm(&mut bench);
     let refused = prompt(&mut bench);
     assert_eq!((refused.title.as_str(), refused.name.as_str()), ("Cannot install", "2 items"));
-    let marked: Vec<&String> = bench.nav.files.manager.marked.iter().collect();
+    let mut marked: Vec<&String> = bench.nav.files.manager.marked.iter().collect();
+    marked.sort();
     assert_eq!(marked, ["p128.cia", "p129.cia"]);
     assert_eq!(bench.app.state.transfers().len(), 128);
     bench.app.state.cancel_installs(true);

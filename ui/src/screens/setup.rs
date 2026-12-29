@@ -115,7 +115,10 @@ pub(super) fn top(canvas: &mut Canvas, setup_question: &SetupQuestion) {
     panel(canvas, TOP_CARD);
     let greeting = rows_within(GREETING.0, &setup_question.greeting, ROOM, 1);
     let title = rows(QUESTION.0, &setup_question.title, ROOM);
-    let lines: Vec<String> = setup_question.lines.iter().flat_map(|line| rows(LINE.0, line, ROOM)).collect();
+    let mut lines = Vec::new();
+    for line in &setup_question.lines {
+        lines.extend(rows(LINE.0, line, ROOM));
+    }
     let step_top = rows_down(canvas, GREETING, (LEFT, BLOCKS_TOP, BLOCKS_END), &greeting) + GAP;
     step(canvas, setup_question, step_top);
     let title_end = rows_down(canvas, QUESTION, (LEFT, step_top + STEP_HEIGHT + GAP, BLOCKS_END), &title);

@@ -131,7 +131,12 @@ fn notice(phase: &Phase) -> Notice {
         Phase::Installing { done, total, change, is_sent } => {
             let amounts = language::fill(Label::DeviceAmounts, &[&language::size(*done), &language::size(*total)]);
             let status = language::string(installing(*done, *total, *is_sent));
-            let lines = change.iter().cloned().chain([status, amounts]).map(line).collect();
+            let mut lines = Vec::with_capacity(3);
+            if let Some(change) = change {
+                lines.push(line(change.clone()));
+            }
+            lines.push(line(status));
+            lines.push(line(amounts));
             let part = (done.min(total) * 800).checked_div(*total).unwrap_or(0);
             (
                 language::string(Label::UpdateTitle),

@@ -144,7 +144,13 @@ impl Index {
         for line in lines {
             rows.push(Row::parse(line)?);
         }
-        rows.sort_by(|left, right| left.key.cmp(&right.key));
+        for i in 1..rows.len() {
+            let mut at = i;
+            while at > 0 && rows[at - 1].key > rows[at].key {
+                rows.swap(at - 1, at);
+                at -= 1;
+            }
+        }
         rows.windows(2).all(|pair| pair[0].key != pair[1].key).then_some(Index { rows })
     }
 

@@ -102,7 +102,13 @@ fn walk(
         entries.push(entry);
         true
     })?;
-    entries.sort_by(|left, right| left.name.cmp(&right.name));
+    for i in 1..entries.len() {
+        let mut at = i;
+        while at > 0 && entries[at - 1].name > entries[at].name {
+            entries.swap(at - 1, at);
+            at -= 1;
+        }
+    }
     for entry in entries {
         let path = if below.is_empty() { entry.name } else { format!("{below}/{}", entry.name) };
         if entry.is_folder {

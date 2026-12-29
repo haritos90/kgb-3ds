@@ -57,8 +57,15 @@ struct Seen {
 type Shared = Arc<Mutex<Vec<Seen>>>;
 
 /// The hash over `seen`: each path, size and file digest.
+#[optimize(size)]
 fn combine(mut seen: Vec<Seen>) -> Hash {
-    seen.sort_by(|left, right| left.path.cmp(&right.path));
+    for i in 1..seen.len() {
+        let mut at = i;
+        while at > 0 && seen[at - 1].path > seen[at].path {
+            seen.swap(at - 1, at);
+            at -= 1;
+        }
+    }
     let mut sha = Sha256::new();
     for each in &seen {
         sha.update([u8::from(each.digest.is_some())]);

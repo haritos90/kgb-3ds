@@ -52,6 +52,7 @@ impl Vim {
     }
 
     /// A key typed in Replace mode.
+    #[optimize(size)]
     pub(super) fn replace_key(&mut self, document: &mut Document, key: VimKey) {
         let (text, caret) = (document.text(), document.caret());
         match key {
@@ -77,6 +78,7 @@ impl Vim {
     }
 
     /// Backspace: what the last key wrote over comes back.
+    #[optimize(size)]
     pub(super) fn put_back(&mut self, document: &mut Document) {
         let (text, caret) = (document.text(), document.caret());
         let Some((over, typed)) = self.insert.replaced.pop() else {

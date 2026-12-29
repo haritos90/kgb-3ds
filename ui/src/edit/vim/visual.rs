@@ -62,6 +62,7 @@ impl Vim {
         Reach { start, end, kind, is_fixed: true, is_visual: true }
     }
 
+    #[optimize(size)]
     pub(super) fn visual(&mut self, document: &mut Document, key: VimKey) {
         let character = match key {
             VimKey::Char(character) => character,
@@ -126,6 +127,7 @@ impl Vim {
     }
 
     /// `d c y x` on the selection, kept for `.`.
+    #[optimize(size)]
     fn visual_operate(&mut self, document: &mut Document, operator: Operator, character: char) {
         let reach = self.reach(document);
         let area = self.area(document, reach);

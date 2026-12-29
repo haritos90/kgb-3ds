@@ -227,6 +227,15 @@ impl Out<'_> {
         self.read_rows(frame, items.into_iter().map(Ok), row)
     }
 
+    #[inline(never)]
+    #[optimize(size)]
+    fn write_row(&mut self, index: usize, text: &str) -> io::Result<()> {
+        if index > 0 {
+            self.chunk(",")?;
+        }
+        self.chunk(text)
+    }
+
     /// The same of items that may fail to read.
     #[optimize(size)]
     fn read_rows<T>(
@@ -238,12 +247,8 @@ impl Out<'_> {
         self.chunk(&frame.open)?;
         let mut text = String::new();
         for (n, item) in items.into_iter().enumerate() {
-            let item = item?;
-            if n > 0 {
-                self.chunk(",")?;
-            }
-            text = row(item, Object::reusing(text)).end();
-            self.chunk(&text)?;
+            text = row(item?, Object::reusing(text)).end();
+            self.write_row(n, &text)?;
         }
         self.chunk(frame.close)
     }
