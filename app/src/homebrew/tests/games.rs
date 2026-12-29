@@ -237,3 +237,84 @@ fn both_tables_placed_on_the_card_are_taken_without_wifi() {
     assert!(homebrew.take_new() && homebrew.library().take_new());
     has_logged(&bench.app, "Check game library 1 game, table from card");
 }
+
+#[test]
+fn games_check_refreshes_signed_store_indexes_without_preloading_platforms() {
+    use server::host::{Served as HostServed, Site as HostSite};
+    use server::lock::LockExt;
+    use server::store::catalog::sync::StoreSources;
+    use sha2::{Digest, Sha256};
+
+    use crate::nav::RETRO_TURN_TEST;
+    use crate::nav::store_platforms as platforms;
+    use crate::tests::updates::{extras_signer, retro_signer};
+
+    let _serial = RETRO_TURN_TEST.locked();
+    let sha_hex = |bytes: &[u8]| server::bytes::hex(&Sha256::digest(bytes)).to_ascii_lowercase();
+    let serve = |bench: &Bench, url: &str, bytes: Vec<u8>| {
+        bench.fake.host.sites.serve(url, HostSite::File(HostServed { bytes, ..HostServed::default() }));
+    };
+
+    // Unreachable Store indexes never fail Check::Games or bump turn.
+    let before_empty = platforms::catalog_refresh_turn();
+    let unreachable = Bench::on_console("games-store-offline", &games_only(), Fake::installed(OWN, one_game("Zorbel")));
+    unreachable.tick();
+    assert_eq!(ends(&unreachable.app), [(GAMES, JobEnd::Done)]);
+    assert_eq!(platforms::catalog_refresh_turn(), before_empty);
+
+    // Valid signed Store indexes refresh and bump without preloading tables.
+    let extras_pair = extras_signer();
+    let retro_pair = retro_signer();
+    let sources = StoreSources::with_keys(Some(*extras_pair.pk), *retro_pair.pk);
+    let extras = &sources.extras_base_url;
+    let retro = &sources.retro_base_url;
+    let dummy_sha = sha_hex(b"dummy");
+    let retro_idx =
+        format!("table\trows\tsha256\tbytes\tpacked\ngba\t1\t{dummy_sha}\t10\t10\nsnes\t1\t{dummy_sha}\t10\t10\n");
+    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None).as_ref().to_vec();
+    let ranks_idx = format!("table\trows\tsha256\tbytes\tpacked\ngba.ranks\t1\t{dummy_sha}\t10\t10\n");
+    let ranks_sig = retro_pair.sk.sign(ranks_idx.as_bytes(), None).as_ref().to_vec();
+    let store_idx = format!(
+        "kind\tkey\tsha256\traw_bytes\tpacked_bytes\tcount\textra\n\
+         meta\tschema_version\t1\t0\t0\t0\t\n\
+         meta\tsigned_at\t1700009000\t0\t0\t0\t\n\
+         meta\t3dsdb_commit\t0123456789abcdef0123456789abcdef01234567\t0\t0\t0\t\n\
+         meta\tretro_index_sha256\t{}\t0\t0\t0\t\n",
+        sha_hex(retro_idx.as_bytes()),
+    );
+    let store_sig = extras_pair.sk.sign(store_idx.as_bytes(), None).as_ref().to_vec();
+
+    let bench = Bench::on_console("games-store-indexes", &games_only(), Fake::installed(OWN, one_game("Zorbel")));
+    serve(&bench, &format!("{extras}/store.index.tsv"), store_idx.into_bytes());
+    serve(&bench, &format!("{extras}/store.index.tsv.sig"), store_sig);
+    serve(&bench, &format!("{retro}/tables/index.tsv"), retro_idx.as_bytes().to_vec());
+    serve(&bench, &format!("{retro}/tables/index.tsv.sig"), retro_sig.clone());
+    serve(&bench, &format!("{retro}/tables/ranks.index.tsv"), ranks_idx.as_bytes().to_vec());
+    serve(&bench, &format!("{retro}/tables/ranks.index.tsv.sig"), ranks_sig.clone());
+    serve(&bench, &format!("{retro}/tables/gba.tsv.gz"), b"unused".to_vec());
+    serve(&bench, &format!("{retro}/tables/snes.tsv.gz"), b"unused".to_vec());
+    serve(&bench, &format!("{retro}/tables/gba.ranks.tsv.gz"), b"unused".to_vec());
+
+    let before_ok = platforms::catalog_refresh_turn();
+    bench.tick();
+    assert_eq!(ends(&bench.app), [(GAMES, JobEnd::Done)]);
+    assert_ne!(platforms::catalog_refresh_turn(), before_ok);
+    let sync = platforms::store_sync();
+    assert!(sync.load_cached_index(bench.app.sd.as_ref()).unwrap().is_some());
+    assert!(sync.load_cached_retro_index(bench.app.sd.as_ref()).unwrap().is_some());
+    assert!(sync.load_cached_retro_ranks_index(bench.app.sd.as_ref()).unwrap().is_some());
+    let asked = bench.fake.host.sites.asked();
+    assert!(!asked.iter().any(|url| url.ends_with(".tsv.gz")), "must not preload tables: {asked:?}");
+
+    // Unreachable extras still lets retro indexes refresh cleanly.
+    let retro_only = Bench::on_console("games-retro-only", &games_only(), Fake::installed(OWN, one_game("Zorbel")));
+    serve(&retro_only, &format!("{retro}/tables/index.tsv"), retro_idx.into_bytes());
+    serve(&retro_only, &format!("{retro}/tables/index.tsv.sig"), retro_sig);
+    serve(&retro_only, &format!("{retro}/tables/ranks.index.tsv"), ranks_idx.into_bytes());
+    serve(&retro_only, &format!("{retro}/tables/ranks.index.tsv.sig"), ranks_sig);
+    let before_retro = platforms::catalog_refresh_turn();
+    retro_only.tick();
+    assert_eq!(ends(&retro_only.app), [(GAMES, JobEnd::Done)]);
+    assert_ne!(platforms::catalog_refresh_turn(), before_retro);
+    assert!(sync.load_cached_retro_ranks_index(retro_only.app.sd.as_ref()).unwrap().is_some());
+}

@@ -12,6 +12,7 @@ mod media;
 mod options;
 mod placing;
 mod platforms;
+mod refresh;
 mod review;
 mod sections;
 mod shared;
@@ -45,7 +46,7 @@ use crate::tests::{Bench, Installed, answered};
 use crate::whole::FsExt;
 
 /// Serializes tests sharing the global retro turn counter.
-pub(super) static RETRO_TURN_TEST: Mutex<()> = Mutex::new(());
+pub(crate) static RETRO_TURN_TEST: Mutex<()> = Mutex::new(());
 
 const HEADER: &str = "name\tversion\treleased\tids\tfiles\tauthor\tcategories\tlicence\tstars\tdescription\tapp\tsaves";
 /// Each row's own file name, as the table gives it.

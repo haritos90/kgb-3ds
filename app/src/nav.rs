@@ -64,6 +64,9 @@ pub use self::keys::{Filtered, Keys, LoneKeys, shot_keys};
 pub use self::lane::{Lane, SIGNALS, Signals, mark_finished};
 pub use self::pace::retry_refused;
 pub use self::refusals::Refusals;
+pub(crate) use self::store::platforms as store_platforms;
+#[cfg(test)]
+pub(crate) use self::store::tests::RETRO_TURN_TEST;
 pub use self::system::{CoreSourceConfig, CoreUpdates, EmuPrefs};
 pub use self::titles::NotedJumps;
 use self::when_done::Plan;

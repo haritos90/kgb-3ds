@@ -19,7 +19,7 @@ mod options;
 mod orders;
 mod pages;
 mod placing;
-mod platforms;
+pub(crate) mod platforms;
 mod reading;
 mod retro;
 mod retro_card;
@@ -30,7 +30,7 @@ mod shelf;
 mod shots;
 mod shown;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod views;
 mod work;
 
@@ -170,7 +170,8 @@ pub fn stamp(app: &App, shown: Stamp) -> Stamp {
         .with(u64::from(app.homebrew.stamp()))
         .with(u64::from(play_later::turn()))
         .with(u64::from(bookmarks::turn()))
-        .with(u64::from(retro::turn()));
+        .with(u64::from(retro::turn()))
+        .with(u64::from(platforms::catalog_refresh_turn()));
     shown.with_hashed(&added::listed(app))
 }
 

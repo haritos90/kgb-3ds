@@ -17,6 +17,7 @@ use server::net::anchors::floor::FLOOR;
 use server::platform::{System, Worker};
 use server::signature::Key;
 use server::state::{JobEnd, Note, Transfer};
+use server::store::catalog::sync::WebFetcher;
 use server::time;
 use server::toast::Toast;
 
@@ -25,6 +26,7 @@ use super::tables::{Order, Tables, Work};
 use super::update::Latest;
 use super::{Brought, CheckState, Kept, Library};
 use crate::language;
+use crate::nav::store_platforms as platforms;
 use crate::platform::Download;
 
 /// Clears the downloading version when the download ends.
@@ -318,8 +320,21 @@ impl TablesRun {
         state.log(note(outcome));
         if job.check == Check::List {
             self.bring_icons(shared, &mut get, row);
+        } else if job.check == Check::Games && shared.has_wifi && !row.is_cancelled() && !state.is_closing() {
+            TablesRun::refresh_store_indexes(shared, &|| row.is_cancelled() || state.is_closing());
         }
         Ok(())
+    }
+
+    /// Refreshes signed Store indexes without preloading platform tables.
+    #[optimize(size)]
+    #[inline(never)]
+    fn refresh_store_indexes(shared: &Shared, stop: &dyn Fn() -> bool) {
+        let sync = platforms::store_sync();
+        let web = WebFetcher::from_system(shared.plat.as_ref());
+        if sync.refresh_signed_indexes(shared.sd.as_ref(), &web, stop) {
+            platforms::bump_catalog_refresh_turn();
+        }
     }
 
     /// Fetches the icons the kept table names, if others.

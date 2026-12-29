@@ -1,5 +1,7 @@
 //! Store platform metadata, localized names, and sync wiring.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use server::store::catalog::cache_fs::StoreCacheFs;
 use server::store::catalog::sync::{StoreSources, StoreSync};
 use server::store::catalog::{ShelfId, ShelfSummary, StorePlatform, StoreSort};
@@ -110,6 +112,18 @@ pub fn shelf_title(shelf: &ShelfSummary) -> String {
         ShelfId::Achievements => language::string(Label::ChipAchievements),
         ShelfId::Collection(_) => shelf.title.clone(),
     }
+}
+
+static CATALOG_REFRESH_TURN: AtomicU32 = AtomicU32::new(0);
+
+/// Monotonic turn bumped when signed Store indexes refresh.
+pub fn catalog_refresh_turn() -> u32 {
+    CATALOG_REFRESH_TURN.load(Ordering::Acquire)
+}
+
+/// Advances the signed Store index refresh turn.
+pub fn bump_catalog_refresh_turn() {
+    CATALOG_REFRESH_TURN.fetch_add(1, Ordering::AcqRel);
 }
 
 /// Builds the verified Store catalog sync client.

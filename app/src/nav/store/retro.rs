@@ -64,6 +64,7 @@ pub struct Retro {
     state: LoadState,
     /// Status badge while refreshing an already-cached table.
     refresh: Option<StoreCheck>,
+    refresh_turn: u32,
     load_gen: u64,
     lane: Lane<(u64, StorePlatform, PlatformLoad)>,
     stop: Arc<AtomicBool>,
@@ -84,6 +85,7 @@ impl Default for Retro {
             shelf: RetroShelf::default(),
             state: LoadState::Idle,
             refresh: None,
+            refresh_turn: platforms::catalog_refresh_turn(),
             load_gen: 0,
             lane: Lane::default(),
             stop: Arc::default(),
@@ -161,16 +163,17 @@ impl Retro {
         if !can_start || !self.is_retro() || app.state.is_closing() {
             return;
         }
-        let needs_load = match &self.state {
-            LoadState::Idle => true,
+        let (needs_load, force_network) = match &self.state {
+            LoadState::Idle => (true, false),
             LoadState::Loading(plat)
             | LoadState::NotDownloaded(plat)
             | LoadState::Offline(plat)
-            | LoadState::Failed(plat) => *plat != self.platform,
-            LoadState::Ready(bundle) => bundle.view.platform() != self.platform,
+            | LoadState::Failed(plat) => (*plat != self.platform, false),
+            LoadState::Ready(bundle) if bundle.view.platform() != self.platform => (true, false),
+            LoadState::Ready(_) => (self.refresh_turn != platforms::catalog_refresh_turn(), true),
         };
         if needs_load && self.lane.is_free() {
-            self.start_load(app, false);
+            self.start_load(app, force_network);
         }
     }
 
@@ -184,6 +187,7 @@ impl Retro {
         self.stop = Arc::new(AtomicBool::new(false));
         self.load_gen = self.load_gen.wrapping_add(1);
         let token = self.load_gen;
+        let turn = platforms::catalog_refresh_turn();
         let (stop, sd, plat, state, sync) =
             (self.stop.clone(), app.sd.clone(), app.plat.clone(), app.state.clone(), platforms::store_sync());
         let was_idle = matches!(self.state, LoadState::Idle);
@@ -203,6 +207,7 @@ impl Retro {
             (token, platform, loaded)
         };
         if self.lane.start(app, job) {
+            self.refresh_turn = turn;
             bump_turn();
         } else if has_ready {
             self.refresh = prev_refresh;
