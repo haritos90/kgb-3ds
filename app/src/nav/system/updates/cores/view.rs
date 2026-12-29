@@ -139,7 +139,7 @@ impl CoreView {
     /// Whether selecting Core templates shows per-core breakdown facts.
     pub(in crate::nav::system::updates) fn shows_breakdown(&self) -> bool {
         self.available
-            && !matches!(self.state, CoreState::Failed(_))
+            && matches!(self.state, CoreState::Idle | CoreState::Ok)
             && self.checked_at.is_some()
             && !self.batches.is_empty()
     }

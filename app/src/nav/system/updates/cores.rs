@@ -1,30 +1,26 @@
 //! Signed core template checks, planning, and batch in-place updates.
 
 mod view;
+mod work;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use server::failure::{Failure, Fault};
 use server::lock::LockExt;
-use server::platform::Media;
 use server::signature::{CORES_KEY, Key};
-use server::state::{Job, JobEnd, Kind, Reach, Subject};
-use server::time;
 use server::toast::Toast;
-use server::wrap::install::{GameOutcome, rgb565_to_rgb888};
 use server::wrap::manifest::Manifest;
-use server::wrap::sync::jobs::{
-    CoreSource, CoreUpdateOptions, collect_installed_wrappers, run_core_updates, transfer_stopped,
-};
-use server::wrap::sync::{CORES_BASE_URL, CoreCacheFs, CoreSync, SyncError, WebCoreFetcher};
+use server::wrap::sync::jobs::collect_installed_wrappers;
+use server::wrap::sync::{CORES_BASE_URL, CoreCacheFs, CoreSync, SyncError};
 use server::wrap::updates::{CoreUpdatePlan, InstalledWrapper};
 use ui::Label;
 
 pub(super) use self::view::{CoreAct, CoreBatchSummary, CoreView};
+use self::work::{run_batch_worker, run_check_worker, tell_check_failed};
 use crate::app::App;
 use crate::language;
-use crate::nav::{Lane, Refusals};
+use crate::nav::Lane;
 
 /// Signed core template source URL, verifying key, and shared cache.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,23 +56,32 @@ pub enum CoreState {
     Failed(Fault),
 }
 
-#[derive(Default)]
-struct Live {
-    state: CoreState,
-    checked_at: Option<u64>,
-    manifest: Option<Arc<Manifest>>,
-    /// Titles updated while waiting for the title list rescan.
-    just_updated: Option<(u32, Vec<u64>)>,
+struct CachedView {
+    stamp: u32,
+    titles_stamp: u32,
+    available: bool,
+    is_new_3ds: bool,
+    view: Arc<CoreView>,
 }
 
 #[derive(Default)]
-struct Inner {
-    live: Mutex<Live>,
+pub(super) struct Live {
+    pub(super) state: CoreState,
+    pub(super) checked_at: Option<u64>,
+    pub(super) manifest: Option<Arc<Manifest>>,
+    /// Titles updated while waiting for the title list rescan.
+    pub(super) just_updated: Option<(u32, Vec<u64>)>,
+    cached: Option<CachedView>,
+}
+
+#[derive(Default)]
+pub(super) struct Inner {
+    pub(super) live: Mutex<Live>,
     stamp: AtomicU32,
 }
 
 impl Inner {
-    fn bump(&self) {
+    pub(super) fn bump(&self) {
         self.stamp.fetch_add(1, Ordering::AcqRel);
     }
 }
@@ -109,28 +114,55 @@ impl CoreUpdates {
         self.lane.has_result()
     }
 
+    fn store_cached(
+        &self,
+        stamp: u32,
+        titles_stamp: u32,
+        available: bool,
+        is_new_3ds: bool,
+        view: Arc<CoreView>,
+    ) -> Arc<CoreView> {
+        let mut live = self.inner.live.locked();
+        if self.stamp() == stamp {
+            live.cached = Some(CachedView { stamp, titles_stamp, available, is_new_3ds, view: view.clone() });
+        }
+        view
+    }
+
     /// Computes in-memory core update status with zero SD I/O.
     #[inline(never)]
     #[optimize(size)]
-    pub(super) fn view(&self, app: &App) -> CoreView {
-        if app.core_source.pubkey.is_none() {
-            return CoreView::default();
-        }
+    pub(super) fn view(&self, app: &App) -> Arc<CoreView> {
+        let available = app.core_source.pubkey.is_some();
+        let stamp = self.stamp();
+        let titles_stamp = app.plat.titles_stamp();
+        let is_new_3ds = app.plat.is_new_3ds();
         let (state, checked_at, manifest, just_updated) = {
             let live = self.inner.live.locked();
+            if let Some(cached) = &live.cached
+                && cached.stamp == stamp
+                && cached.titles_stamp == titles_stamp
+                && cached.available == available
+                && cached.is_new_3ds == is_new_3ds
+            {
+                return cached.view.clone();
+            }
             (live.state.clone(), live.checked_at, live.manifest.clone(), live.just_updated.clone())
         };
-        let (titles_known, game_count, batches) = match manifest {
+        if !available {
+            return self.store_cached(stamp, titles_stamp, false, is_new_3ds, Arc::new(CoreView::default()));
+        }
+        let own = app.plat.own_title().map(|(id, _)| id);
+        let (titles_known, game_count, batches, cacheable) = match manifest {
             Some(ref manifest) => {
-                let titles_stamp = app.plat.titles_stamp();
                 let planned = app.plat.with_known_titles_now(|titles, _| {
-                    let mut installed = collect_installed_wrappers(titles, language::current());
-                    if let Some((stamp, ref ids)) = just_updated
-                        && stamp == titles_stamp
+                    let mut installed = collect_installed_wrappers(titles, own, language::current());
+                    if let Some((saved_stamp, ref ids)) = just_updated
+                        && saved_stamp == titles_stamp
                     {
                         installed.retain(|item| !ids.contains(&item.title_id));
                     }
-                    let plan = CoreUpdatePlan::build(&installed, manifest, app.plat.is_new_3ds());
+                    let plan = CoreUpdatePlan::build(&installed, manifest, is_new_3ds);
                     let summaries: Vec<CoreBatchSummary> = plan
                         .batches
                         .iter()
@@ -149,20 +181,15 @@ impl CoreUpdates {
                     (plan.game_count(), summaries)
                 });
                 match planned {
-                    Some((count, summaries)) => (true, count, summaries),
-                    None => (false, 0, Vec::new()),
+                    Some((count, summaries)) => (true, count, summaries, true),
+                    None => (false, 0, Vec::new(), false),
                 }
             }
-            None => (false, 0, Vec::new()),
+            None => (false, 0, Vec::new(), true),
         };
-        CoreView { available: true, state, checked_at, titles_known, game_count, batches }
+        let view = Arc::new(CoreView { available: true, state, checked_at, titles_known, game_count, batches });
+        if cacheable { self.store_cached(stamp, titles_stamp, true, is_new_3ds, view) } else { view }
     }
-}
-
-#[optimize(size)]
-fn tell_check_failed(refusals: &Refusals, fault: &Fault) {
-    let name = language::string(Label::MenuCheckCores);
-    refusals.toast(Toast::NotChecked, &[&name, &fault.cause(language::current())]);
 }
 
 impl App {
@@ -178,7 +205,7 @@ impl App {
     #[inline(never)]
     #[optimize(size)]
     pub fn check_cores(&self, notify_failure: bool) {
-        if self.core_source.pubkey.is_none() {
+        if self.core_source.pubkey.is_none() || self.state.is_closing() {
             return;
         }
         self.core_updates.settle();
@@ -246,6 +273,9 @@ impl App {
     #[inline(never)]
     #[optimize(size)]
     pub fn update_cores(&self) {
+        if self.state.is_closing() {
+            return;
+        }
         self.core_updates.settle();
         if !self.core_updates.is_free() {
             return;
@@ -265,10 +295,11 @@ impl App {
         let Some(manifest) = manifest else { return };
         let is_new_3ds = self.plat.is_new_3ds();
         let titles_stamp = self.plat.titles_stamp();
+        let own = self.plat.own_title().map(|(id, _)| id);
         let mut outdated: Vec<InstalledWrapper> = self
             .plat
             .with_known_titles_now(|titles, _| {
-                let mut installed = collect_installed_wrappers(titles, language::current());
+                let mut installed = collect_installed_wrappers(titles, own, language::current());
                 if let Some((stamp, ref ids)) = just_updated
                     && stamp == titles_stamp
                 {
@@ -314,155 +345,5 @@ impl App {
             self.core_updates.inner.bump();
             self.refusals.because(Toast::NotStarted, Failure::NoThread);
         }
-    }
-}
-
-#[expect(clippy::too_many_arguments, reason = "worker task borrows console handles and check state")]
-#[inline(never)]
-#[optimize(size)]
-fn run_check_worker(
-    sd: &dyn server::platform::Fs,
-    plat: &dyn crate::platform::Platform,
-    state: &Arc<server::state::State>,
-    refusals: &Refusals,
-    inner: &Inner,
-    sync: &CoreSync,
-    base_url: &str,
-    job_name: String,
-    notify_failure: bool,
-) {
-    let job = Job::new(Kind::Check, Subject::Title(job_name));
-    let active = state.begin(job, 1, Reach::Anywhere);
-    let fetched = {
-        let stop = transfer_stopped(&active.transfer);
-        let fetcher = WebCoreFetcher::new(plat);
-        sync.refresh_manifest(sd, &fetcher, &stop)
-    };
-    active.transfer.add(1);
-    let is_cancelled = active.transfer.is_cancelled() || matches!(fetched, Err(SyncError::Cancelled));
-    if is_cancelled {
-        let mut live = inner.live.locked();
-        live.state = if live.manifest.is_some() { CoreState::Ok } else { CoreState::Idle };
-        drop(live);
-        inner.bump();
-        active.end(JobEnd::Cancelled);
-        return;
-    }
-    match fetched {
-        Ok(manifest) => {
-            let now = time::now();
-            let mut live = inner.live.locked();
-            live.manifest = Some(Arc::new(manifest));
-            live.checked_at = Some(now);
-            live.state = CoreState::Ok;
-            drop(live);
-            inner.bump();
-            active.end(JobEnd::Done);
-        }
-        Err(err) => {
-            let fault = err.fault(Some(base_url));
-            inner.live.locked().state = CoreState::Failed(fault.clone());
-            inner.bump();
-            active.end(JobEnd::Failed(fault.clone()));
-            if notify_failure {
-                tell_check_failed(refusals, &fault);
-            }
-        }
-    }
-}
-
-#[expect(clippy::too_many_arguments, reason = "worker task borrows console handles and batch state")]
-#[inline(never)]
-#[optimize(size)]
-fn run_batch_worker(
-    sd: &dyn server::platform::Fs,
-    plat: &dyn crate::platform::Platform,
-    state: &Arc<server::state::State>,
-    refusals: &Refusals,
-    inner: &Inner,
-    sync: &CoreSync,
-    manifest: &Manifest,
-    outdated: &mut [InstalledWrapper],
-    is_new_3ds: bool,
-    titles_stamp: u32,
-    job_name: &str,
-) {
-    let cert_chain = match plat.cert_chain() {
-        Ok(chain) => chain,
-        Err(err) => {
-            let fail = Failure::of_io(&err);
-            inner.live.locked().state = CoreState::Failed(fail.into());
-            inner.bump();
-            refusals.because(Toast::NotStarted, fail);
-            return;
-        }
-    };
-    for wrapper in outdated.iter_mut() {
-        wrapper.icon_rgb8 = plat.large_icon(wrapper.title_id, Media::Sd).and_then(|icon| rgb565_to_rgb888(&icon));
-    }
-    let fetcher = WebCoreFetcher::new(plat);
-    let source = CoreSource { sync, manifest, fetcher: &fetcher };
-    let options = CoreUpdateOptions { cert_chain: &cert_chain, is_new_3ds, job_name };
-    match run_core_updates(sd, plat, plat, state, &source, outdated, &options) {
-        Ok(report) => finish_batch_report(plat, refusals, inner, titles_stamp, &report),
-        Err(Failure::Cancelled) => {
-            inner.live.locked().state = CoreState::Ok;
-            inner.bump();
-        }
-        Err(fail) => {
-            inner.live.locked().state = CoreState::Failed(fail.into());
-            inner.bump();
-            refusals.because(Toast::NotStarted, fail);
-        }
-    }
-}
-
-#[inline(never)]
-#[optimize(size)]
-fn finish_batch_report(
-    plat: &dyn crate::platform::Platform,
-    refusals: &Refusals,
-    inner: &Inner,
-    titles_stamp: u32,
-    report: &server::wrap::sync::jobs::CoreUpdateReport,
-) {
-    let mut updated_ids = Vec::new();
-    let mut first_fail: Option<Failure> = None;
-    for batch in &report.batches {
-        if let Some(fail) = batch.template_error
-            && fail != Failure::Cancelled
-        {
-            first_fail.get_or_insert(fail);
-        }
-        for item in &batch.results {
-            match item.outcome {
-                GameOutcome::Updated(_) => updated_ids.push(item.title_id),
-                GameOutcome::Failed(fail) if fail != Failure::Cancelled => {
-                    first_fail.get_or_insert(fail);
-                }
-                GameOutcome::Failed(_) | GameOutcome::SkippedCancelled => {}
-            }
-        }
-    }
-    if report.updated > 0 {
-        plat.recheck_games();
-    }
-    {
-        let mut live = inner.live.locked();
-        if !updated_ids.is_empty() {
-            match &mut live.just_updated {
-                Some((stamp, kept)) if *stamp == titles_stamp => kept.extend(updated_ids),
-                slot => *slot = Some((titles_stamp, updated_ids)),
-            }
-        }
-        live.state = if report.failed > 0 {
-            CoreState::Failed(first_fail.unwrap_or(Failure::Failed).into())
-        } else {
-            CoreState::Ok
-        };
-    }
-    inner.bump();
-    if report.failed > 0 {
-        refusals.because(Toast::NotStarted, first_fail.unwrap_or(Failure::Failed));
     }
 }

@@ -199,6 +199,7 @@ impl Nav {
             self.files.reload();
         }
         self.take_launch(frame.app);
+        self.titles.prepare_launch_as(frame.app);
         let patching_ask = self.titles.finish_game_patching(frame.app);
         match self.tab {
             Tab::Homebrew | Tab::Store => {

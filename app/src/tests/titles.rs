@@ -22,12 +22,16 @@ pub struct WrapMocks {
     pub cert_chain: Mutex<Option<Vec<u8>>>,
     pub large_icons: Mutex<Vec<(u64, Icon)>>,
     pub icon_reads: Mutex<Vec<(u64, ThreadId)>>,
+    pub close_on_icon: Mutex<Option<Arc<server::state::State>>>,
     pub rechecks: AtomicUsize,
 }
 
 impl WrapMocks {
     pub(super) fn large_icon(&self, id: u64) -> Option<Icon> {
         self.icon_reads.locked().push((id, std::thread::current().id()));
+        if let Some(state) = self.close_on_icon.locked().as_ref() {
+            state.begin_closing();
+        }
         self.large_icons.locked().iter().find(|(title, _)| *title == id).map(|(_, icon)| icon.clone())
     }
 

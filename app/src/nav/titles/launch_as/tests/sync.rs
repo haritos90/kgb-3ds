@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use server::emu::prefs::LaunchTarget;
 use server::failure::Failure;
 use server::homebrew::fetch::FetchError;
-use server::host::Site;
+use server::host::{Served, Site};
 use server::lock::LockExt;
 use server::platform::{InstallMode, Titles};
 use server::state::{Finished, JobEnd, Kind, Which};
@@ -209,4 +209,115 @@ fn bad_manifest_signature_fails_closed_without_opening_am() {
         Finished::Job(done) if done.end == JobEnd::Failed(Failure::PublishedSignatureWrong.into())
     )));
     assert!(bench.toast().is_some());
+}
+
+#[test]
+fn launch_as_holds_at_work_and_settling_and_aborts_on_closing() {
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(1_800_000_500, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-live-settling");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM");
+    let mut bench = bench_on_gb_rom(fake, sd, true);
+    bench.app.should_serve = false;
+    serve_core_files(&bench.fake, tsv, sig, &[("gambatte.kct", gb.bytes)]);
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+
+    // Queued Launch as keeps is_at_work and is_settling true.
+    let held = bench.fake.lane_pause.hold();
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    assert!(bench.app.is_at_work(), "Launch as counts as work");
+    assert!(bench.app.is_settling(), "closing waits for Launch as");
+
+    // Closing before worker runs aborts without opening AM.
+    bench.app.state.begin_closing();
+    drop(held);
+    wait_idle(&mut bench);
+    assert!(bench.fake.host.install_modes.locked().is_empty());
+    assert!(bench.toast().is_none(), "closing never toasts an error");
+    assert!(!bench.app.is_at_work() && !bench.app.is_settling());
+}
+
+#[test]
+fn launch_as_harvests_failure_and_completion_across_home_and_system_tabs() {
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(1_800_000_600, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-cross-tab-harvest");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM");
+    let mut bench = bench_on_gb_rom(fake, sd, true);
+    serve_core_files(&bench.fake, tsv, sig, &[]);
+    bench
+        .fake
+        .host
+        .sites
+        .serve(&format!("{CORES_TEST_URL}/gambatte.kct"), Site::File(Served { busy: 10, ..Served::default() }));
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+
+    // Switch to Home while HTTP 503 fails Launch as.
+    let held = bench.fake.lane_pause.hold();
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    bench.tap(Touch::Tab(Tab::Home));
+    bench.screens();
+    drop(held);
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.titles.is_launch_as_idle()
+        },
+        "Home tab harvested Launch as failure",
+    );
+    let toast = bench.toast().expect("HTTP 503 toast harvested on Home");
+    assert!(toast.contains("503") && !toast.contains("()"), "{toast}");
+
+    // Switch to System while successful Launch as completes via prepare.
+    bench.fake.host.sites.serve(
+        &format!("{CORES_TEST_URL}/gambatte.kct"),
+        Site::Body { length: Some(gb.bytes.len() as u64), bytes: gb.bytes },
+    );
+    bench.tap(Touch::Tab(Tab::Titles));
+    bench.screens();
+    bench.press(Key::A);
+    let rechecks_before = bench.fake.wraps.rechecks.load(Ordering::Acquire);
+    let held = bench.fake.lane_pause.hold();
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    bench.tap(Touch::Tab(Tab::System));
+    bench.screens();
+    drop(held);
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.titles.is_launch_as_idle()
+        },
+        "System tab harvested Launch as completion",
+    );
+    assert!(bench.fake.wraps.rechecks.load(Ordering::Acquire) > rechecks_before);
+    assert!(bench.nav.titles.built.is_none(), "titles marked for reload");
+    assert!(bench.toast().is_none());
+
+    // Tick while on Home also harvests completion and bumps news.
+    bench.tap(Touch::Tab(Tab::Titles));
+    bench.screens();
+    bench.press(Key::A);
+    let news_before = bench.nav.news;
+    let held = bench.fake.lane_pause.hold();
+    pick_option(&mut bench, "ROM folder (Gambatte)");
+    bench.tap(Touch::Tab(Tab::Home));
+    bench.screens();
+    drop(held);
+    wait_until(
+        || {
+            bench.nav.tick(&bench.app, true);
+            bench.nav.titles.is_launch_as_idle()
+        },
+        "Home tab tick harvested Launch as completion",
+    );
+    assert!(bench.nav.news > news_before, "tick records Launch as outcome");
+    assert!(bench.toast().is_none());
 }

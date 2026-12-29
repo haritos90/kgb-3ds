@@ -1641,6 +1641,7 @@ toast_queued_already	BODY	300	43	Queued already: {}
 toast_not_copied	BODY	300	43	Not copied: {}
 toast_not_converted	BODY	300	43	Not converted: {}
 toast_not_started	BODY	300	43	Not started: {}
+toast_not_completed	BODY	300	43	Not completed: {}
 toast_not_opened	BODY	300	43	Not opened: {}
 toast_folder_not_read	BODY	300	43	Folder not read: {}
 toast_nothing_to_undo	BODY	300	43	Nothing to undo here

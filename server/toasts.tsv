@@ -16,6 +16,7 @@ queued_already	warning	toast_queued_already
 not_copied	error	toast_not_copied	
 not_converted	error	toast_not_converted	
 not_started	error	toast_not_started	
+not_completed	error	toast_not_completed	
 not_opened	error	toast_not_opened	
 folder_not_read	error	toast_folder_not_read	
 nothing_to_undo	info	toast_nothing_to_undo	

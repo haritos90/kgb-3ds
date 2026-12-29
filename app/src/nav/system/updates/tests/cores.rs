@@ -20,21 +20,21 @@ use super::*;
 use crate::platform::Platform;
 use crate::tests::cores::{CORES_TEST_URL, build_kct, cores_pubkey, manifest_row, serve_core_files, signed_manifest};
 
-const WRAP_GB_1: u64 = 0x0004_0000_0F11_0100;
-const WRAP_GB_2: u64 = 0x0004_0000_0F11_0200;
+pub(super) const WRAP_GB_1: u64 = 0x0004_0000_0F11_0100;
+pub(super) const WRAP_GB_2: u64 = 0x0004_0000_0F11_0200;
 const WRAP_GB_OK: u64 = 0x0004_0000_0F11_0300;
 const WRAP_SNES: u64 = 0x0004_0000_0F11_0400;
 const WRAP_SHARED: u64 = 0x0004_0000_0F11_0500;
 
-struct WrapperSpec {
-    id: u64,
-    rom_path: String,
-    core: String,
-    core_ver: Option<u16>,
-    mode: CoreMode,
-    short_name: String,
-    long_name: String,
-    publisher: String,
+pub(super) struct WrapperSpec {
+    pub(super) id: u64,
+    pub(super) rom_path: String,
+    pub(super) core: String,
+    pub(super) core_ver: Option<u16>,
+    pub(super) mode: CoreMode,
+    pub(super) short_name: String,
+    pub(super) long_name: String,
+    pub(super) publisher: String,
 }
 
 struct WrapperShelf(Vec<WrapperSpec>);
@@ -102,20 +102,25 @@ impl TitleSource for WrapperShelf {
     }
 }
 
-fn seed_rom(sd: &dyn Fs, path: &str) {
+pub(super) fn seed_rom(sd: &dyn Fs, path: &str) {
     sd.mkdirs(server::paths::parent(path)).unwrap();
     sd.write_all(path, b"ROM-BYTES").unwrap();
 }
 
-fn load_wrappers(bench: &Bench, specs: Vec<WrapperSpec>) {
+pub(super) fn load_wrappers(bench: &Bench, specs: Vec<WrapperSpec>) {
     let shelf = WrapperShelf(specs);
     let listing = bench.fake.listing();
     listing.list(&shelf, Some(bench.app.sd.as_ref())).unwrap();
     read_all(listing, &shelf, Some(bench.app.sd.as_ref()), None);
     listing.check_games(Some(bench.app.sd.as_ref()));
+    listing.with_now(|titles| {
+        for title in titles {
+            bench.fake.host.add_title(title.clone());
+        }
+    });
 }
 
-fn keyed_bench(name: &str, is_new_3ds: bool) -> Bench {
+pub(super) fn keyed_bench(name: &str, is_new_3ds: bool) -> Bench {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() };
     let mut fake = Fake::installed(OWN, full_site(server::VERSION, &other()));
     fake.is_new_3ds = is_new_3ds;
@@ -124,14 +129,14 @@ fn keyed_bench(name: &str, is_new_3ds: bool) -> Bench {
     bench
 }
 
-fn goto_cores_row(bench: &mut Bench) {
+pub(super) fn goto_cores_row(bench: &mut Bench) {
     open_updates(bench);
     for _ in 0..3 {
         bench.press(Button::Down);
     }
 }
 
-fn wait_cores_free(bench: &mut Bench) {
+pub(super) fn wait_cores_free(bench: &mut Bench) {
     wait_until(
         || {
             bench.app.core_updates.settle();
@@ -206,7 +211,7 @@ fn keyed_core_check_reads_zero_sd_on_open_handles_offline_and_shows_up_to_date()
     assert!(bench.fake.host.sites.asked().len() > before, "X Check all refreshes cores");
 }
 
-fn wrapper_spec(
+pub(super) fn wrapper_spec(
     id: u64,
     rom_path: &str,
     core: &str,
@@ -308,6 +313,9 @@ fn outdated_wrappers_show_breakdown_and_batch_update_preserves_icons_in_place() 
     bench.press(Button::A);
     wait_until(|| shown_on(&mut bench, "Core templates").0 == "Updating", "row shows Updating");
     assert_eq!(a_hint(&mut bench), None);
+    let updating_top = readings(&mut bench);
+    assert!(updating_top.iter().any(|row| row.label == "Installed"), "updating hides stale breakdown");
+    assert!(updating_top.iter().all(|row| row.label != "Gambatte"));
     assert!(bench.app.is_at_work());
     let spawns_before = bench.fake.lane_spawns.load(Ordering::Acquire);
     bench.press(Button::A);
@@ -442,7 +450,8 @@ fn missing_certs_and_partial_failure_surface_errors_cleanly() {
     wait_cores_free(&mut bench);
     assert!(bench.fake.host.install_modes.locked().is_empty());
     assert_eq!(shown_on(&mut bench, "Core templates").1, Tone::Warn);
-    assert!(bench.toast().is_some());
+    let cert_toast = bench.toast().expect("missing cert toast");
+    assert!(cert_toast.starts_with("Not started:"), "{cert_toast}");
 
     // Missing ROM produces partial update and warning.
     *bench.fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
@@ -454,7 +463,8 @@ fn missing_certs_and_partial_failure_surface_errors_cleanly() {
     assert_eq!(*bench.fake.host.install_modes.locked(), [InstallMode::Overwrite]);
     assert!(bench.fake.wraps.rechecks.load(Ordering::Acquire) >= 1);
     assert_eq!(shown_on(&mut bench, "Core templates").1, Tone::Warn);
-    assert!(bench.toast().is_some());
+    let partial_toast = bench.toast().expect("partial failure toast");
+    assert!(partial_toast.starts_with("Not completed:"), "{partial_toast}");
     assert!(bench.app.state.finished().into_iter().any(|item| matches!(
         item,
         Finished::Job(done) if done.job.kind == Kind::Install && matches!(done.end, JobEnd::Failed(_))

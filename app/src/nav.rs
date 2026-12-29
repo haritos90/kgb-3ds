@@ -200,6 +200,7 @@ impl Nav {
             app.install_when_free();
         }
         self.take_launch(app);
+        let has_launch_as = self.titles.prepare_launch_as(app);
         self.sample_meter(app, is_lit);
         self.home.sample(app);
         self.files.pump(app);
@@ -234,8 +235,9 @@ impl Nav {
         self.titles.follow(app);
         let has_outdated = self.titles.outdated_homebrew() != was_outdated;
         let has_resume = self.music.keep_ready(app, self.titles.has_read(), is_lit && self.tab == Tab::Music);
-        self.news =
-            self.news.wrapping_add(u32::from(has_news || has_releases || is_asked_anew || has_outdated || has_resume));
+        self.news = self.news.wrapping_add(u32::from(
+            has_news || has_releases || is_asked_anew || has_outdated || has_resume || has_launch_as,
+        ));
         self.titles.prepare_unseen(app);
         self.store.tick(app, &self.titles);
     }

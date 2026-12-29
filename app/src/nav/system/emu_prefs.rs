@@ -26,6 +26,7 @@ struct Inner {
     /// Serializes SD writes on workers and shutdown.
     card: Mutex<()>,
     stamp: AtomicU32,
+    active_jobs: AtomicU32,
     has_unsaved: AtomicBool,
     is_refused: AtomicBool,
 }
@@ -55,11 +56,26 @@ impl Inner {
     }
 }
 
+/// RAII guard keeping closing waiting while an external job runs.
+pub struct WorkGuard(Arc<Inner>);
+
+impl Drop for WorkGuard {
+    fn drop(&mut self) {
+        self.0.active_jobs.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Worker handle merging completed per-game writes into live prefs.
 #[derive(Clone)]
 pub struct EmuPrefsSync(Arc<Inner>);
 
 impl EmuPrefsSync {
+    /// Tracks an active conversion worker until the guard drops.
+    pub fn begin_work(&self) -> WorkGuard {
+        self.0.active_jobs.fetch_add(1, Ordering::AcqRel);
+        WorkGuard(self.0.clone())
+    }
+
     /// Current save turn counter before starting a disk update.
     pub fn save_turn(&self) -> u32 {
         self.0.live.locked().save_turns
@@ -110,6 +126,7 @@ impl EmuPrefs {
                 live: Mutex::new(Live { prefs, save_turns: 0 }),
                 card: Mutex::new(()),
                 stamp: AtomicU32::new(0),
+                active_jobs: AtomicU32::new(0),
                 has_unsaved: AtomicBool::new(false),
                 is_refused: AtomicBool::new(false),
             }),
@@ -173,9 +190,9 @@ impl EmuPrefs {
         self.lane.take();
     }
 
-    /// Whether no background save worker is currently running.
+    /// Whether no background save or conversion worker runs.
     pub fn is_free(&self) -> bool {
-        self.lane.is_free()
+        self.lane.is_free() && self.inner.active_jobs.load(Ordering::Acquire) == 0
     }
 
     /// Whether a queued edit waits for the next tick.

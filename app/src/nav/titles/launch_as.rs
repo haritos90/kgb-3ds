@@ -7,7 +7,7 @@ mod tests;
 use server::emu::ConsoleModel;
 use server::emu::limits::{self, Incoming};
 use server::emu::prefs::LaunchTarget;
-use server::failure::Failure;
+use server::failure::{Failure, Fault};
 use server::toast::Toast;
 use server::wrap::install::rgb565_to_rgb888;
 use server::wrap::sync::WebCoreFetcher;
@@ -53,7 +53,7 @@ enum ConvertJob {
 
 /// Result returned when a Launch as worker finishes.
 struct ConvertOutcome {
-    result: Result<(), Failure>,
+    result: Result<(), Fault>,
     relist_titles: bool,
 }
 
@@ -339,19 +339,27 @@ impl State {
 
     #[optimize(size)]
     fn spawn_convert(&self, app: &App, job: ConvertJob) {
+        if app.state.is_closing() {
+            return;
+        }
         if self.launch_as.is_busy() {
             app.refusals.because(Toast::NotStarted, Failure::AlreadyRunning);
             return;
         }
         let (sd, plat, state, emu_sync, core_source) =
             (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle(), app.core_source.clone());
+        let work = emu_sync.begin_work();
         let started = self.launch_as.lane.start(app, move || {
+            let _work = work;
+            if state.is_closing() {
+                return ConvertOutcome { result: Err(Failure::Cancelled.into()), relist_titles: false };
+            }
             let turn_before = emu_sync.save_turn();
             match job {
                 ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds, has_wifi } => {
                     let sync = match core_source.sync() {
                         Ok(sync) => sync,
-                        Err(fail) => return ConvertOutcome { result: Err(fail), relist_titles: false },
+                        Err(fail) => return ConvertOutcome { result: Err(fail.into()), relist_titles: false },
                     };
                     let fetcher = WebCoreFetcher::new(plat.as_ref());
                     let template_source = match sync.as_ref() {
@@ -388,7 +396,7 @@ impl State {
                             emu_sync.merge_game(sd.as_ref(), &state, &rom_path, target, &outcome.prefs, turn_before);
                             ConvertOutcome { result: Ok(()), relist_titles: true }
                         }
-                        Err(err) => ConvertOutcome { result: Err(err.failure), relist_titles: err.titles_changed },
+                        Err(err) => ConvertOutcome { result: Err(err.fault), relist_titles: err.titles_changed },
                     }
                 }
                 ConvertJob::Remove(req) => {
@@ -397,7 +405,7 @@ impl State {
                             emu_sync.merge_game(sd.as_ref(), &state, &req.rom_path, req.target, &prefs, turn_before);
                             ConvertOutcome { result: Ok(()), relist_titles: true }
                         }
-                        Err(err) => ConvertOutcome { result: Err(err.failure), relist_titles: err.titles_changed },
+                        Err(err) => ConvertOutcome { result: Err(err.fault), relist_titles: err.titles_changed },
                     }
                 }
                 ConvertJob::SavePref { rom_path, target } => {
@@ -406,7 +414,7 @@ impl State {
                             emu_sync.merge_game(sd.as_ref(), &state, &rom_path, target, &prefs, turn_before);
                             ConvertOutcome { result: Ok(()), relist_titles: false }
                         }
-                        Err(err) => ConvertOutcome { result: Err(Failure::of_io(&err)), relist_titles: false },
+                        Err(err) => ConvertOutcome { result: Err(Fault::of_io(&err)), relist_titles: false },
                     }
                 }
             }
@@ -419,16 +427,17 @@ impl State {
     /// Harvests completed Launch as conversion results.
     #[inline(never)]
     #[optimize(size)]
-    pub(super) fn prepare_launch_as(&mut self, app: &App) {
-        if let Some(done) = self.launch_as.lane.take() {
-            if done.relist_titles {
-                self.reload();
-                app.plat.recheck_games();
-            }
-            match done.result {
-                Ok(()) | Err(Failure::Cancelled) => {}
-                Err(fail) => app.refusals.because(Toast::NotStarted, fail),
-            }
+    pub fn prepare_launch_as(&mut self, app: &App) -> bool {
+        let Some(done) = self.launch_as.lane.take() else { return false };
+        if done.relist_titles {
+            self.reload();
+            app.plat.recheck_games();
         }
+        match done.result {
+            Ok(()) => {}
+            Err(fault) if fault.is_cancelled() => {}
+            Err(fault) => app.refusals.because(Toast::NotStarted, fault),
+        }
+        true
     }
 }
