@@ -405,30 +405,89 @@ class Banner(unittest.TestCase):
     def test_the_banner_holds_the_model_and_a_whole_sound(self):
         found = banner.check(self.banner, self.model)
         sound = banner.word(self.banner, banner.CBMD_SOUND)
+        info = banner.check_sound(self.banner)
         self.assertEqual(self.banner[:4], banner.CBMD_MAGIC)
         self.assertEqual(sound % banner.SOUND_ALIGN, 0)
         self.assertEqual(self.banner[sound:], self.flat[banner.word(self.flat, banner.CBMD_SOUND) :])
+        self.assertEqual((info.encoding, info.loop, info.channels, info.sample_rate), (1, 0, 2, 32000))
+        self.assertEqual(info.file_size % 4, 0)
+        self.assertEqual([((8 + off) % 32) for off in info.offsets], [0, 0])
         self.assertEqual(len(found.shapes), 3)
 
     def test_another_model_fails_the_check(self):
         with self.assertRaises(ValueError):
             banner.check(self.banner, banner.common_model(self.flat))
 
+    def test_bad_cwav_headers_and_silence_fail_the_check(self):
+        sound = banner.word(self.banner, banner.CBMD_SOUND)
+        info_off, data_off, data_size = (banner.word(self.banner, sound + at) for at in (0x18, 0x24, 0x28))
+        ch1_at = sound + info_off + 0x1C + banner.word(self.banner, sound + info_off + 0x2C) + 4
+
+        def patched(edits, extra=b""):
+            buf = bytearray(self.banner + extra)
+            for at, fmt, val in edits:
+                struct.pack_into(fmt, buf, at, val)
+            return bytes(buf)
+
+        silent = bytearray(self.banner)
+        silent[sound + data_off + 0x20 :] = bytes(data_size - 0x20)
+        cases = (
+            ("mono", patched([(sound + info_off + 0x1C, "<I", 1)])),
+            (
+                "unaligned-size",
+                patched(
+                    [(sound + 0x0C, "<I", len(self.banner) - sound + 2), (sound + 0x28, "<I", data_size + 2), (sound + data_off + 4, "<I", data_size + 2)],
+                    b"\x00\x00",
+                ),
+            ),
+            ("too-long", patched([(sound + info_off + 0x14, "<I", 32000 * 3 + 16)])),
+            ("looping", patched([(sound + info_off + 0x09, "<B", 1)])),
+            ("unaligned-ch1", patched([(ch1_at, "<I", banner.word(self.banner, ch1_at) + 2)])),
+            ("silent", bytes(silent)),
+        )
+        for label, broken in cases:
+            with self.subTest(label), self.assertRaises(ValueError):
+                banner.check(broken, self.model)
+
+
+def decode_morse(samples, rate):
+    """Decodes Morse KGB letters from signed 16-bit PCM samples."""
+    code, unit = {"-.-": "K", "--.": "G", "-...": "B"}, 0.056
+    win = int(rate * 0.006)
+    thresh = (0.55 * 0.35 * 32767) ** 2 * win
+    sq = [sample * sample for sample in samples]
+    half, acc, loud = win // 2, sum(sq[:win]), [False] * len(samples)
+    for i in range(half, len(samples) - (win - half)):
+        loud[i] = acc > thresh
+        acc += sq[i + (win - half)] - sq[i - half]
+    edges = [i for i in range(len(loud) + 1) if (loud[i] if i < len(loud) else False) != (loud[i - 1] if i > 0 else False)]
+    marks, text = "", ""
+    for i in range(0, len(edges), 2):
+        marks += "-" if (edges[i + 1] - edges[i]) / rate > 2 * unit else "."
+        gap = (edges[i + 2] - edges[i + 1]) / rate if i + 2 < len(edges) else 1.0
+        if gap > 2 * unit:
+            text, marks = text + code.get(marks, "?"), ""
+    return text
+
 
 class Sound(unittest.TestCase):
-    def test_the_sound_is_short_clean_mono_pcm(self):
+    def test_the_sound_is_short_clean_stereo_morse_pcm(self):
         with wave.open(SOUND, "rb") as sound:
-            self.assertEqual((sound.getnchannels(), sound.getsampwidth(), sound.getframerate()), (1, 2, 22050))
-            frames = sound.getnframes()
-            duration = frames / sound.getframerate()
+            self.assertEqual((sound.getnchannels(), sound.getsampwidth(), sound.getframerate()), (2, 2, 32000))
+            frames, rate = sound.getnframes(), sound.getframerate()
+            self.assertEqual(frames % 16, 0)
+            duration = frames / rate
             self.assertGreaterEqual(duration, 1.5)
             self.assertLessEqual(duration, 3.0)
-            samples = struct.unpack(f"<{frames}h", sound.readframes(frames))
-        peak = max(abs(sample) for sample in samples)
+            samples = struct.unpack(f"<{frames * 2}h", sound.readframes(frames))
+        left, right = samples[0::2], samples[1::2]
+        self.assertEqual(left, right)
+        peak = max(abs(sample) for sample in left)
         self.assertGreater(peak, 16000)
         self.assertLess(peak, 26000)
-        self.assertEqual(max(abs(sample) for sample in samples[:200]), 0)
-        self.assertEqual(max(abs(sample) for sample in samples[-200:]), 0)
+        self.assertEqual(max(abs(sample) for sample in left[:200]), 0)
+        self.assertEqual(max(abs(sample) for sample in left[-200:]), 0)
+        self.assertEqual((decode_morse(left, rate), decode_morse(right, rate)), ("KGB", "KGB"))
 
 
 if __name__ == "__main__":

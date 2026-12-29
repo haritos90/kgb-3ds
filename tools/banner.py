@@ -13,8 +13,10 @@ fails unless BANNER.bnr holds MODEL.cgfx and a sound, and the model is one the H
 at every angle of a turn. `flat` saves the card seen straight on, enlarged, for the README.
 """
 
+import itertools
 import math
 import os
+import struct
 import sys
 from typing import NamedTuple
 
@@ -77,7 +79,15 @@ CBMD_MAGIC, CWAV_MAGIC = b"CBMD", b"CWAV"
 CBMD_COMMON, CBMD_SOUND, CBMD_HEADER = 0x08, 0x84, 0x88
 CBMD_LANGUAGES = range(0x0C, 0x40, 4)
 SOUND_ALIGN = 0x10
-SOUND_SIZE = 0x0C
+CWAV_BOM = 0xFEFF
+CWAV_HEADER_SIZE = 0x40
+CWAV_INFO_MAGIC, CWAV_DATA_MAGIC = b"INFO", b"DATA"
+CWAV_REF_INFO, CWAV_REF_DATA = 0x7000, 0x7001
+CWAV_REF_CHANNEL, CWAV_REF_SAMPLES = 0x7100, 0x1F00
+CWAV_PCM16, CWAV_DSP_ADPCM = 1, 2
+CWAV_CHANNELS = 2
+CWAV_SAMPLE_ALIGN = 32
+MAX_SOUND_SECONDS = 3.0
 LZ11 = 0x11
 
 require = banner_read.require
@@ -88,6 +98,16 @@ class Quad(NamedTuple):
     box: banner_art.Box
     cell: banner_art.Cell
     height: float
+
+
+class CwavInfo(NamedTuple):
+    encoding: int
+    loop: int
+    sample_rate: int
+    frames: int
+    channels: int
+    file_size: int
+    offsets: tuple[int, ...]
 
 
 def unpack_lz11(data):
@@ -153,12 +173,71 @@ def check_model(model):
     return found
 
 
-def check(banner, model):
-    """Fails unless `banner` holds `model` and a whole sound after it, and the model is drawable."""
-    require(common_model(banner) == model, "the banner holds another model")
+def check_sound(banner):
+    """Fails unless `banner` ends with a valid 2-channel stereo CWAV under 3 s."""
+    require(len(banner) >= CBMD_HEADER and banner[:4] == CBMD_MAGIC, "not a banner")
     sound = word(banner, CBMD_SOUND)
-    require(sound % SOUND_ALIGN == 0 and banner[sound : sound + 4] == CWAV_MAGIC, "no sound after the model")
-    require(word(banner, sound + SOUND_SIZE) == len(banner) - sound, "a sound that does not end the banner")
+    require(sound >= CBMD_HEADER and sound % SOUND_ALIGN == 0, "no sound after the model")
+    cwav = banner[sound:]
+    require(len(cwav) >= CWAV_HEADER_SIZE and cwav[:4] == CWAV_MAGIC, "no sound after the model")
+    bom, header_size, _version, file_size, num_blocks, _reserved = struct.unpack_from("<HHIIHH", cwav, 4)
+    require(bom == CWAV_BOM, f"unexpected CWAV BOM {bom:#x}")
+    require(header_size == CWAV_HEADER_SIZE, f"unexpected CWAV header size {header_size:#x}")
+    require(file_size == len(cwav), "a sound that does not end the banner")
+    require(file_size % 4 == 0, f"unaligned CWAV size {file_size}")
+    require(num_blocks == 2, f"expected 2 CWAV blocks, got {num_blocks}")
+    info_type, _, info_off, info_size, data_type, _, data_off, data_size = struct.unpack_from("<HHIIHHII", cwav, 0x14)
+    require(
+        info_type == CWAV_REF_INFO and info_off >= header_size and info_size >= 0x20 and info_off + info_size <= file_size,
+        "invalid CWAV INFO reference",
+    )
+    require(
+        data_type == CWAV_REF_DATA and data_off >= info_off + info_size and data_size >= 8 and data_off + data_size == file_size,
+        "invalid CWAV DATA reference",
+    )
+    require(data_off % CWAV_SAMPLE_ALIGN == 0, f"unaligned CWAV DATA block at {data_off:#x}")
+    require(cwav[info_off : info_off + 4] == CWAV_INFO_MAGIC and word(cwav, info_off + 4) == info_size, "invalid CWAV INFO header")
+    require(cwav[data_off : data_off + 4] == CWAV_DATA_MAGIC and word(cwav, data_off + 4) == data_size, "invalid CWAV DATA header")
+    encoding, loop, _, sample_rate, _loop_start, frames, _, channels = struct.unpack_from("<BBHIIIII", cwav, info_off + 8)
+    require(encoding in (CWAV_PCM16, CWAV_DSP_ADPCM), f"unsupported CWAV encoding {encoding}")
+    require(loop == 0, "HOME Menu banner sound must not loop")
+    require(channels == CWAV_CHANNELS, f"HOME Menu banner sound must be stereo, got {channels} channel(s)")
+    require(sample_rate > 0 and frames > 0, "empty CWAV audio")
+    duration = frames / sample_rate
+    require(duration <= MAX_SOUND_SECONDS, f"CWAV duration {duration:.2f} s exceeds {MAX_SOUND_SECONDS:.1f} s")
+    table_at = info_off + 0x1C
+    require(table_at + 4 + channels * 8 <= info_off + info_size, "truncated CWAV channel table")
+    offsets = []
+    for ch in range(channels):
+        ref_type, _, ref_off = struct.unpack_from("<HHI", cwav, table_at + 4 + ch * 8)
+        require(ref_type == CWAV_REF_CHANNEL, f"invalid CWAV channel ref type {ref_type:#x}")
+        ch_at = table_at + ref_off
+        require(ch_at + 20 <= info_off + info_size, "CWAV channel info out of bounds")
+        samp_type, _, samp_off = struct.unpack_from("<HHI", cwav, ch_at)
+        require(samp_type == CWAV_REF_SAMPLES, f"invalid CWAV sample ref type {samp_type:#x}")
+        rel = 8 + samp_off
+        require(rel % CWAV_SAMPLE_ALIGN == 0, f"CWAV channel {ch} offset {rel:#x} off 32 bytes")
+        require(rel < data_size, f"CWAV channel {ch} offset {rel:#x} past DATA")
+        offsets.append(samp_off)
+    if encoding == CWAV_PCM16:
+        ch_bytes = frames * 2
+    else:
+        rem = frames % 14
+        ch_bytes = (frames // 14) * 8 + (0 if rem == 0 else 1 + (rem + 1) // 2)
+    starts = sorted(8 + off for off in offsets)
+    require(all(start + ch_bytes <= data_size for start in starts), "CWAV channel samples past DATA")
+    require(all(a + ch_bytes <= b for a, b in itertools.pairwise(starts)), "overlapping CWAV channels")
+    if encoding == CWAV_PCM16:
+        for ch, off in enumerate(offsets):
+            abs_start = data_off + 8 + off
+            require(bool(cwav[abs_start : abs_start + ch_bytes].lstrip(b"\x00")), f"silent CWAV channel {ch}")
+    return CwavInfo(encoding, loop, sample_rate, frames, channels, file_size, tuple(offsets))
+
+
+def check(banner, model):
+    """Fails unless `banner` holds `model` and a valid stereo sound after it, and the model is drawable."""
+    require(common_model(banner) == model, "the banner holds another model")
+    check_sound(banner)
     return check_model(model)
 
 

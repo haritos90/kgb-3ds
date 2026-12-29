@@ -39,6 +39,34 @@ def make_3dsx(smdh_bytes):
     return bytes(hdr) + smdh_bytes
 
 
+def make_banner(channels=2, frames=32, sample_rate=32000, loop=0, silent=False):
+    """Builds a minimal CBMD banner ending with a PCM16 CWAV sound."""
+    info_size = ((0x20 + channels * 28) + 0x1F) & ~0x1F
+    data_size = 0x20 + channels * frames * 2
+    file_size = 0x40 + info_size + data_size
+    cwav = bytearray(file_size)
+    cwav[0:4] = b"CWAV"
+    struct.pack_into("<HHIIHH", cwav, 4, 0xFEFF, 0x40, 0x02010000, file_size, 2, 0)
+    struct.pack_into("<HHIIHHII", cwav, 0x14, 0x7000, 0, 0x40, info_size, 0x7001, 0, 0x40 + info_size, data_size)
+    cwav[0x40:0x44] = b"INFO"
+    struct.pack_into("<IBBHIIIII", cwav, 0x44, info_size, 1, loop, 0, sample_rate, 0, frames, 0, channels)
+    table_at = 0x40 + 0x1C
+    for ch in range(channels):
+        ref_off = 4 + channels * 8 + ch * 20
+        struct.pack_into("<HHI", cwav, table_at + 4 + ch * 8, 0x7100, 0, ref_off)
+        struct.pack_into("<HHIHHI", cwav, table_at + ref_off, 0x1F00, 0, 0x18 + ch * frames * 2, 0, 0, 0xFFFFFFFF)
+    data_off = 0x40 + info_size
+    cwav[data_off : data_off + 4] = b"DATA"
+    struct.pack_into("<I", cwav, data_off + 4, data_size)
+    if not silent:
+        sample = struct.pack("<h", 8192)
+        cwav[data_off + 0x20 :] = sample * (channels * frames)
+    cbmd = bytearray(0x90)
+    cbmd[0:4] = b"CBMD"
+    struct.pack_into("<I", cbmd, 0x84, 0x90)
+    return bytes(cbmd + cwav)
+
+
 def make_cia(
     title_id=0x000400000F3D5E00,
     product_code="CTR-H-KGB",
@@ -49,11 +77,12 @@ def make_cia(
     services=("APT:U", "ndm:u"),
     svcs=(1, 3),
     smdh_bytes=None,
-    banner_bytes=b"CBMD-banner",
+    banner_bytes=None,
     code_bytes=b"CODE",
     corrupt_exefs_hash=False,
 ):
     smdh_bytes = smdh_bytes if smdh_bytes is not None else make_smdh()
+    banner_bytes = banner_bytes if banner_bytes is not None else make_banner()
     hdr_sz = cia_read.CIA_HEADER_SIZE
     cert_sz = 0x40
     tik_sz = 0x140 + 0x100
@@ -163,13 +192,14 @@ def write_package_dir(
     version="0.34.15",
     cia_kwargs=None,
     smdh_kwargs=None,
+    banner_bytes=None,
     zip_mode=0o644,
     zip_skew=False,
     qr_files=None,
 ):
     os.makedirs(folder, exist_ok=True)
     smdh = make_smdh(**(smdh_kwargs or {}))
-    bnr = b"CBMD-banner"
+    bnr = banner_bytes if banner_bytes is not None else make_banner()
     dsx = make_3dsx(smdh)
     cia = make_cia(smdh_bytes=smdh, banner_bytes=bnr, **(cia_kwargs or {}))
     files = {
@@ -295,6 +325,21 @@ class PackageIntegrity(unittest.TestCase):
         errors = check_package.check_package(out_dir, self.rsf, "0.34.15", 559, 0x6875623364, require_sig=True)
         joined = "\n".join(errors)
         self.assertIn("Ed25519 verification failed", joined)
+
+    def test_catches_mono_or_invalid_cia_banner_cwav(self):
+        cases = [
+            ("mono", make_banner(channels=1), "must be stereo"),
+            ("looping", make_banner(loop=1), "must not loop"),
+            ("too-long", make_banner(frames=32000 * 3 + 16), "exceeds 3.0 s"),
+            ("silent", make_banner(silent=True), "silent CWAV channel"),
+        ]
+        for label, bad_bnr, expected in cases:
+            out_dir = os.path.join(SCRATCH, f"banner-{label}")
+            write_package_dir(out_dir, banner_bytes=bad_bnr)
+            errors = check_package.check_package(out_dir, self.rsf, "0.34.15", 559, 0x6875623364)
+            joined = "\n".join(errors)
+            self.assertIn("kgb.cia ExeFS banner CWAV invalid", joined, label)
+            self.assertIn(expected, joined, label)
 
     def test_catches_missing_qr_pngs(self):
         for missing in check_package.QR_PNG_FILES:

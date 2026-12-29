@@ -15,6 +15,7 @@ import zlib
 
 # Run with -I, Python leaves the tool's own folder off the path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import banner
 import cia_read
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -270,8 +271,14 @@ def check_package(
             errors.append("kgb.cia ExeFS icon differs from out/kgb.smdh")
         if cia.meta_icon != smdh_bytes:
             errors.append("kgb.cia Meta icon differs from out/kgb.smdh")
-        if cia.exefs.get("banner") != bnr_bytes:
+        cia_banner = cia.exefs.get("banner")
+        if cia_banner != bnr_bytes:
             errors.append("kgb.cia ExeFS banner differs from out/kgb.bnr")
+        if cia_banner is not None:
+            try:
+                banner.check_sound(cia_banner)
+            except ValueError as err:
+                errors.append(f"kgb.cia ExeFS banner CWAV invalid: {err}")
 
         rsf_services = {svc[:8] for svc in rsf.services}
         cia_services = {svc[:8] for svc in cia.services}
