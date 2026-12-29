@@ -41,12 +41,16 @@ fn store_tops() -> Vec<(&'static str, TopScreen)> {
 }
 
 #[test]
-fn seven_tabs_take_adaptive_slots() {
+fn seven_tabs_take_equal_slots() {
     let screen = sample("store-panel");
     let found: Vec<Touch> = (0..BOTTOM.0).map(|x| touch(&screen, x, BAR_ROW).unwrap()).collect();
     let widths = Tab::ALL.map(|tab| found.iter().filter(|each| **each == Touch::Tab(tab)).count());
-    assert_eq!(widths, [44, 44, 43, 43, 60, 43, 43]);
+    assert_eq!(widths, [46, 46, 46, 46, 46, 45, 45]);
+    assert!(widths.iter().max().unwrap() - widths.iter().min().unwrap() <= 1);
     assert_eq!(widths.iter().sum::<usize>(), found.len());
+    let mut order = found.clone();
+    order.dedup();
+    assert_eq!(order, Tab::ALL.map(Touch::Tab));
     assert_ne!(touch(&screen, 10, 201), Some(Touch::Tab(Tab::Home)));
     assert_eq!(touch(&screen, 10, 202), Some(Touch::Tab(Tab::Home)));
 }
@@ -84,18 +88,20 @@ fn no_tab_name_is_cut_or_shrunk_in_any_theme() {
         }
     }
     samples::texts::set_language(Language::DEFAULT);
-    // At full size: each tab's name fits its adaptive slot.
+    // At full size: each tab's name fits with side padding.
     let names = [
-        (Label::TabHome, 44),
-        (Label::TabTitles, 44),
-        (Label::TabFiles, 43),
-        (Label::TabMusic, 43),
-        (Label::TabHomebrew, 60),
-        (Label::TabStore, 43),
-        (Label::TabSystem, 43),
+        (Label::TabHome, 46),
+        (Label::TabTitles, 46),
+        (Label::TabFiles, 46),
+        (Label::TabMusic, 46),
+        (Label::BarHomebrew, 46),
+        (Label::TabStore, 45),
+        (Label::TabSystem, 45),
     ];
-    for (name, width) in names {
-        assert!(SMALL.width(Language::DEFAULT.text(name)) <= width - 2, "{name:?}");
+    for language in Language::ALL {
+        for (name, width) in names {
+            assert!(SMALL.width(language.text(name)) <= width - 4, "{language:?} {name:?}");
+        }
     }
 }
 
@@ -486,6 +492,6 @@ fn a_slide_draws_the_chips_alone() {
 #[test]
 fn the_open_tab_lights_when_touched() {
     let held = BottomScreen { held: Some(Held::Tab(Tab::Homebrew)), ..sample("store-panel") };
-    let lit = inked(&bottom(&held), (174, 202, 60, 38), DARK.warning);
-    assert!(lit > inked(&bottom(&sample("store-panel")), (174, 202, 60, 38), DARK.warning));
+    let lit = inked(&bottom(&held), (184, 202, 46, 38), DARK.warning);
+    assert!(lit > inked(&bottom(&sample("store-panel")), (184, 202, 46, 38), DARK.warning));
 }

@@ -107,6 +107,7 @@ store_read_failed	store-added-list-unread	note beside the pills
 switch_default_off	settings-status-marks-on	default mark after a long switch name
 switch_default_on	updates-homebrew	default mark after a long switch name
 system_snes	settings-games-old	menu row beside its selected auto pill
+tab_system	home	tab bar slot
 time_pm	titles-panel-restore-widest	backup date and time
 title_type_virtual_console	titles-panel-game-boy	value in the title card's table
 uninstall_base_with_saves	titles-panel-uninstall-mods	tick row of the uninstall question

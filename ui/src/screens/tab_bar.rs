@@ -29,95 +29,33 @@ const FLOW_HEIGHT: i32 = FLOW_BOTTOM - FLOW_TOP;
 const FLOW_STEP: i32 = 2;
 /// Steps until the arrows are back where they began.
 const FLOW_STEPS: u32 = (FLOW_HEIGHT / FLOW_STEP) as u32;
-/// Room kept between a label and its slot's sides.
+/// Room kept on each side of a tab's label.
 const LABEL_INSET: i32 = 2;
-/// Least width an adaptive slot may take.
-const MIN_ADAPTIVE_SLOT: i32 = 38;
 
 /// Where tab `tab` sits on the bar.
 fn place(tab: Tab) -> usize {
     Tab::ALL.iter().position(|each| *each == tab).unwrap_or_default()
 }
 
-/// Equal widths across `N` slots; the first take spare pixels.
-fn equal_widths<const N: usize>() -> [i32; N] {
-    let count = N as i32;
+/// Tab `i`'s slot; the first take spare pixels.
+fn slot(i: usize) -> Rect {
+    let (i, count) = (i as i32, Tab::ALL.len() as i32);
     let (each, spare) = (TABS.w / count, TABS.w % count);
-    std::array::from_fn(|i| each + i32::from((i as i32) < spare))
+    rect(TABS.x + each * i + i.min(spare), TABS.y, each + i32::from(i < spare), TABS.h)
 }
 
-/// Fits `labels` into the bar in `face`, widening overflowing slots.
-fn fit_adaptive<const N: usize>(labels: [&str; N], face: Text) -> Option<[i32; N]> {
-    let needed = labels.map(|text| face.width(text) + LABEL_INSET);
-    let mut locked = [0i32; N];
-    loop {
-        let reserved: i32 = locked.iter().sum();
-        let rest = locked.iter().filter(|width| **width == 0).count() as i32;
-        if rest == 0 {
-            if reserved > TABS.w {
-                return None;
-            }
-            let spare = TABS.w - reserved;
-            let (extra, rem) = (spare / N as i32, spare % N as i32);
-            return Some(std::array::from_fn(|i| locked[i] + extra + i32::from((i as i32) < rem)));
-        }
-        let available = TABS.w - reserved;
-        let each = available / rest;
-        if each < MIN_ADAPTIVE_SLOT {
-            return None;
-        }
-        let spare = available % rest;
-        let (mut unlocked, mut changed) = (0, false);
-        for i in 0..N {
-            if locked[i] != 0 {
-                continue;
-            }
-            let share = each + i32::from(unlocked < spare);
-            unlocked += 1;
-            if needed[i] > share {
-                locked[i] = ((needed[i] + 1) & !1).max(MIN_ADAPTIVE_SLOT);
-                changed = true;
-            }
-        }
-        if !changed {
-            let mut unlocked = 0;
-            return Some(std::array::from_fn(|i| {
-                if locked[i] != 0 {
-                    locked[i]
-                } else {
-                    let width = each + i32::from(unlocked < spare);
-                    unlocked += 1;
-                    width
-                }
-            }));
-        }
-    }
+/// Equal-width slots spanning the bar.
+fn slots() -> [Rect; Tab::ALL.len()] {
+    std::array::from_fn(slot)
 }
 
-/// Places `widths` edge to edge across the bar.
-fn rects<const N: usize>(widths: [i32; N]) -> [Rect; N] {
-    let mut x = TABS.x;
-    widths.map(|width| {
-        let slot = rect(x, TABS.y, width, TABS.h);
-        x += width;
-        slot
-    })
-}
-
-/// One uniform face and adaptive slots for `labels`.
-fn layout_for<const N: usize>(labels: [&str; N]) -> (Text, [Rect; N]) {
-    if let Some(widths) = fit_adaptive(labels, Text::Detail) {
-        return (Text::Detail, rects(widths));
-    }
-    if let Some(widths) = fit_adaptive(labels, Text::Tiny) {
-        return (Text::Tiny, rects(widths));
-    }
-    (Text::Tiny, rects(equal_widths()))
-}
-
-/// The bar's uniform face and slot boxes in `language`.
-fn layout(language: Language) -> (Text, [Rect; Tab::ALL.len()]) {
-    layout_for(Tab::ALL.map(|tab| language.text(face(tab).1)))
+/// One uniform face for the bar in `language`.
+fn text_face(language: Language, slots: [Rect; Tab::ALL.len()]) -> Text {
+    let fits = Tab::ALL
+        .into_iter()
+        .zip(slots)
+        .all(|(tab, slot)| Text::Detail.width(language.text(face(tab).1)) <= slot.w - 2 * LABEL_INSET);
+    if fits { Text::Detail } else { Text::Tiny }
 }
 
 /// A tab's icon and label.
@@ -127,7 +65,7 @@ fn face(tab: Tab) -> (&'static [ink::Shape], Label) {
         Tab::Titles => (ink::TITLES, Label::TabTitles),
         Tab::Files => (ink::FOLDER, Label::TabFiles),
         Tab::Music => (ink::NOTES, Label::TabMusic),
-        Tab::Homebrew => (ink::HOMEBREW, Label::TabHomebrew),
+        Tab::Homebrew => (ink::HOMEBREW, Label::BarHomebrew),
         Tab::Store => (ink::STORE, Label::TabStore),
         Tab::System => (ink::SYSTEM, Label::TabSystem),
     }
@@ -186,15 +124,16 @@ fn icon(canvas: &mut Canvas, slot: Rect, i: usize, flow: Option<Flowing>, (ink, 
 pub(super) fn draw(canvas: &mut Canvas, on: Tab, flow: Option<Flowing>) {
     let colors = canvas.palette;
     canvas.rect(TABS.x, TABS.y, TABS.w, TABS.h, colors.bar);
-    let (text_face, slots) = layout(canvas.language);
+    let slots = slots();
+    let label_face = text_face(canvas.language, slots);
     for (i, tab) in Tab::ALL.iter().enumerate() {
         let slot = slots[i];
         let (fill, ink, sign) = colours(canvas, slot, i, on);
         canvas.rect(slot.x, slot.y, slot.w, slot.h, fill);
         icon(canvas, slot, i, flow, (ink, sign));
         let text = canvas.label(face(*tab).1);
-        let text = clip(text_face, text, slot.w - LABEL_INSET, Cut::End);
-        canvas.text_center(text_face.inked(ink), slot.x + slot.w / 2, TAB_LABEL_BASELINE, &text);
+        let text = clip(label_face, text, slot.w - 2 * LABEL_INSET, Cut::End);
+        canvas.text_center(label_face.inked(ink), slot.x + slot.w / 2, TAB_LABEL_BASELINE, &text);
         if *tab == on {
             mark(canvas, slot, ink);
         }
@@ -229,10 +168,9 @@ fn dance(canvas: &mut Canvas, slot: Rect, steps: u32, ink: u32) {
 
 /// Repaints the signs alone; the tabs show uncovered.
 pub(super) fn redraw_flow(canvas: &mut Canvas, bottom_screen: &BottomScreen) {
-    let (_, slots) = layout(canvas.language);
     for tab in [Tab::Home, Tab::Music] {
         let i = place(tab);
-        let (slot, at) = (slots[i], flow_box(slots[i]));
+        let (slot, at) = (slot(i), flow_box(slot(i)));
         let (fill, ink, sign) = colours(canvas, slot, i, bottom_screen.tab);
         canvas.rect(at.x, at.y, at.w, at.h, fill);
         icon(canvas, slot, i, bottom_screen.flow, (ink, sign));
@@ -240,9 +178,8 @@ pub(super) fn redraw_flow(canvas: &mut Canvas, bottom_screen: &BottomScreen) {
 }
 
 /// The tab under a tap.
-pub(super) fn hit(language: Language, x: i32, y: i32) -> Option<Touch> {
-    let (_, slots) = layout(language);
-    Tab::ALL.iter().zip(slots).find(|(_, slot)| slot.has(x, y)).map(|(tab, _)| Touch::Tab(*tab))
+pub(super) fn hit(x: i32, y: i32) -> Option<Touch> {
+    Tab::ALL.iter().zip(slots()).find(|(_, slot)| slot.has(x, y)).map(|(tab, _)| Touch::Tab(*tab))
 }
 
 #[cfg(test)]
@@ -252,50 +189,69 @@ mod tests {
     use crate::palette::{Theme, ThemePalette};
 
     fn default_slot(tab: Tab) -> Rect {
-        layout(Language::DEFAULT).1[place(tab)]
+        slot(place(tab))
     }
 
     #[test]
-    fn slots_fill_the_bar_with_adaptive_widths() {
-        let (face, slots) = layout(Language::DEFAULT);
-        assert_eq!(face, Text::Detail);
-        assert_eq!(slots.map(|slot| slot.w), [44, 44, 43, 43, 60, 43, 43]);
-        assert_eq!((slots[0].x, slots[Tab::ALL.len() - 1].right()), (TABS.x, TABS.right()));
-        assert!(slots.windows(2).all(|pair| pair[0].right() == pair[1].x));
+    fn slots_fill_the_bar_with_equal_widths() {
+        let bar = slots();
+        let widths = bar.map(|slot| slot.w);
+        assert_eq!(widths, [46, 46, 46, 46, 46, 45, 45]);
+        let (min, max) = (widths.into_iter().min().unwrap_or(0), widths.into_iter().max().unwrap_or(0));
+        assert!(max - min <= 1, "widths differ by more than 1 px: {widths:?}");
+        assert_eq!(widths.into_iter().sum::<i32>(), TABS.w);
+        assert_eq!((bar[0].x, bar[Tab::ALL.len() - 1].right()), (TABS.x, TABS.right()));
+        assert!(bar.windows(2).all(|pair| pair[0].right() == pair[1].x));
+        for (tab, slot) in Tab::ALL.into_iter().zip(bar) {
+            for x in slot.x..slot.right() {
+                assert_eq!(hit(x, TABS.y), Some(Touch::Tab(tab)), "{tab:?} x={x}");
+                assert_eq!(hit(x, TABS.bottom() - 1), Some(Touch::Tab(tab)), "{tab:?} x={x}");
+            }
+        }
+        assert_eq!(hit(0, TABS.y - 1), None);
+        assert_eq!(hit(TABS.right(), TABS.y), None);
     }
 
     #[test]
-    fn adaptive_slots_keep_one_face_and_fit_seven_and_eight_tabs() {
-        let seven = ["Home", "Titles", "Files", "Music", "Homebrew", "Store", "System"];
-        let (face, slots) = layout_for(seven);
-        assert_eq!(face, Text::Detail);
-        assert_eq!(slots.map(|slot| slot.w), [44, 44, 43, 43, 60, 43, 43]);
-        assert_eq!((slots[0].x, slots[6].right()), (TABS.x, TABS.right()));
-        assert!(slots.windows(2).all(|pair| pair[0].right() == pair[1].x));
-        let eight = ["Home", "Titles", "Saves", "Files", "Music", "Homebrew", "Store", "System"];
-        let (face, slots) = layout_for(eight);
-        assert_eq!(face, Text::Tiny);
-        assert_eq!(slots.map(|slot| slot.w), [39, 39, 39, 39, 38, 50, 38, 38]);
-        assert_eq!((slots[0].x, slots[7].right()), (TABS.x, TABS.right()));
-    }
-
-    #[test]
-    fn tab_labels_draw_in_one_uniform_face_without_clipping() {
-        for language in [Language::DEFAULT, Language::PSEUDO] {
+    fn every_language_fits_equal_slots_with_side_padding() {
+        let bar = slots();
+        for language in Language::ALL {
+            assert_eq!(text_face(language, bar), Text::Detail, "{language:?}");
+            for (tab, slot) in Tab::ALL.into_iter().zip(bar) {
+                let text = language.text(face(tab).1);
+                let width = Text::Detail.width(text);
+                assert!(
+                    width <= slot.w - 2 * LABEL_INSET,
+                    "{language:?} {tab:?} {text:?}: {width} px exceeds {} px slot room",
+                    slot.w - 2 * LABEL_INSET
+                );
+            }
             let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
             canvas.set_language(language);
             crate::canvas::record::start();
             draw(&mut canvas, Tab::Home, None);
             let (clips, drawn) = crate::canvas::record::finish_with_texts();
             assert!(clips.is_empty(), "{language:?}: {clips:?}");
-            let first = drawn[0].face;
-            assert!(drawn.iter().all(|text| std::ptr::eq(text.face, first)), "{language:?}: mixed tab faces");
-            let (_, slots) = layout(language);
-            for (tab, slot) in Tab::ALL.into_iter().zip(slots) {
-                assert_eq!(hit(language, slot.x, TABS.y), Some(Touch::Tab(tab)), "{language:?} {tab:?}");
-                assert_eq!(hit(language, slot.right() - 1, TABS.bottom() - 1), Some(Touch::Tab(tab)));
-            }
+            assert!(drawn.iter().all(|text| std::ptr::eq(text.face, Text::Detail.face())), "{language:?}: wrong face");
+            assert_eq!(drawn[place(Tab::Homebrew)].text, language.text(Label::BarHomebrew));
         }
+        assert_eq!(Language::DEFAULT.text(Label::BarHomebrew), "Brew");
+        assert_eq!(Language::DEFAULT.text(Label::TabHomebrew), "Homebrew");
+    }
+
+    #[test]
+    fn pseudo_language_keeps_one_uniform_face_across_equal_slots() {
+        let bar = slots();
+        assert_eq!(text_face(Language::PSEUDO, bar), Text::Tiny);
+        let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
+        canvas.set_language(Language::PSEUDO);
+        crate::canvas::record::start();
+        draw(&mut canvas, Tab::Home, None);
+        let (_, drawn) = crate::canvas::record::finish_with_texts();
+        assert_eq!(drawn.len(), Tab::ALL.len());
+        let first = drawn[0].face;
+        assert!(std::ptr::eq(first, Text::Tiny.face()));
+        assert!(drawn.iter().all(|text| std::ptr::eq(text.face, first)));
     }
 
     #[test]
@@ -303,7 +259,7 @@ mod tests {
         assert_eq!(TAB_LABEL_TOP, TAB_LABEL_BASELINE - i32::from(Text::Detail.face().glyph('A').top));
         let slot = default_slot(Tab::Home);
         let at = flow_box(slot);
-        assert_eq!((at.x, at.y, at.w, at.h), (14, 207, 16, 16));
+        assert_eq!((at.x, at.y, at.w, at.h), (15, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
         assert!(slot.x < at.x && at.right() < slot.right());
@@ -349,7 +305,7 @@ mod tests {
     fn the_music_note_dances_between_the_border_and_the_label() {
         let slot = default_slot(Tab::Music);
         let at = flow_box(slot);
-        assert_eq!((at.x, at.y, at.w, at.h), (144, 207, 16, 16));
+        assert_eq!((at.x, at.y, at.w, at.h), (153, 207, 16, 16));
         assert!(at.y > TABS.y + MARK_ROWS);
         assert!(TAB_ICON_TOP + TAB_ICON < at.y + at.h && at.y + at.h < TAB_LABEL_TOP);
         assert!(slot.x < at.x && at.right() < slot.right());
