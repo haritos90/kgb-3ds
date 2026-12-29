@@ -32,7 +32,7 @@ use crate::app::App;
 use crate::meter::Meter;
 use crate::platform::{PadReading, UpdateStage};
 
-pub use self::emu_prefs::EmuPrefs;
+pub use self::emu_prefs::{EmuPrefs, WorkGuard};
 pub(super) use self::sweep::Sweep;
 pub use self::updates::{CoreSourceConfig, CoreUpdates};
 

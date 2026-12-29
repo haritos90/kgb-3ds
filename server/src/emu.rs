@@ -90,7 +90,9 @@ pub enum Old3dsTier {
 /// Old 3DS compatibility tier for RetroArch `core_key`.
 pub fn core_old3ds_tier(core_key: &str) -> Old3dsTier {
     match core_key {
-        "snes9x2010" | "snes9x2005_plus" | "snes9x" | "pcsx_rearmed" | "fbneo" => Old3dsTier::NewOnly,
+        "quicknes" | "picodrive" | "smsplus" | "gearsystem" | "gambatte" | "gearboy" | "tgbdual" | "mgba"
+        | "mednafen_ngp" | "race" | "mednafen_wswan" | "stella2014" | "stella" | "prosystem" | "pokemini"
+        | "doublecherrygb" | "bluemsx" | "handy" => Old3dsTier::Good,
         "fceumm"
         | "nestopia"
         | "snes9x2005"
@@ -99,7 +101,7 @@ pub fn core_old3ds_tier(core_key: &str) -> Old3dsTier {
         | "genesis_plus_gx_wide"
         | "mednafen_pce_fast"
         | "mednafen_vb" => Old3dsTier::Slow,
-        _ => Old3dsTier::Good,
+        _ => Old3dsTier::NewOnly,
     }
 }
 

@@ -41,7 +41,7 @@ use server::config::Layout;
 use server::file_type::{self, Action, Viewer};
 use server::files::{Details, Recent};
 use server::paths;
-use server::platform::{Entry, SysInfo, Title};
+use server::platform::{Entry, SysInfo};
 use server::state::Queue;
 use server::storage::Storage;
 use ui::model::controls;
@@ -476,25 +476,24 @@ impl State {
         }
     }
 
-    /// `titles` are the installed ones, for a package's facts.
-    pub fn bottom(&self, frame: &Frame, titles: &[Title]) -> Bottom {
+    pub fn bottom(&self, frame: &Frame) -> Bottom {
         if let Some(bottom) = self.listing_bottom().or_else(|| self.watching_bottom()) {
             return bottom;
         }
         match self.page {
-            Page::List => Bottom::FilePanel(self.panel(frame, titles)),
-            Page::Actions { cursor, from } => self.actions_bottom(frame, titles, cursor, from),
+            Page::Actions { cursor, from } => self.actions_bottom(frame, cursor, from),
             Page::View { cursor, .. } => self.view_bottom(cursor),
-            Page::Properties { from } => self.properties_bottom(frame, titles, from),
             Page::Picture => self.picture_bottom(),
             Page::Text => self.text_bottom(),
             Page::Dump => self.dump_bottom(frame),
-            Page::Edit => self.edit_bottom(frame, titles),
             Page::Storages => Bottom::FilePanel(self.shelf_panel(frame)),
             Page::Card { cursor } => card::bottom(frame.app, cursor),
-            Page::Convert { cursor } => {
-                self.convert_bottom(cursor).unwrap_or_else(|| Bottom::FilePanel(self.panel(frame, titles)))
-            }
+            page => frame.app.plat.with_listed(|titles| match page {
+                Page::Properties { from } => self.properties_bottom(frame, titles, from),
+                Page::Edit => self.edit_bottom(frame, titles),
+                Page::Convert { cursor } if let Some(bottom) = self.convert_bottom(cursor) => bottom,
+                _ => Bottom::FilePanel(self.panel(frame, titles)),
+            }),
         }
     }
 }

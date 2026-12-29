@@ -178,25 +178,30 @@ fn detects_in_folder_roms_case_insensitively_and_existing_wrappers() {
     assert_eq!(nested.dest_path, "/roms/gb/Favorites/Starlight.gbc");
     assert_eq!(nested.install_home_icon.as_deref(), Some("gambatte"));
 
-    // Existing SD wrapper disables icon build in folder.
-    let existing = wrapper_title(WRAPPER_ID, Media::Sd, "/roms/gb/starlight.gbc", "gambatte", Some(true));
-    let wrapped =
-        plan_retro_install("/ROMS/GB/Starlight.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[existing]).unwrap();
-    assert_eq!(wrapped.existing_wrapper, Some(WRAPPER_ID));
-    assert_eq!(wrapped.install_home_icon, None);
-    assert!(!wrapped.is_actionable());
-
-    // Missing, unverified, or NAND entries do not block building.
-    for ignored in [
-        wrapper_title(WRAPPER_ID, Media::Sd, "/roms/gb/Starlight.gbc", "gambatte", Some(false)),
-        wrapper_title(WRAPPER_ID, Media::Sd, "/roms/gb/Starlight.gbc", "gambatte", None),
-        wrapper_title(WRAPPER_ID, Media::Nand, "/roms/gb/Starlight.gbc", "gambatte", Some(true)),
-    ] {
-        let plan = plan_retro_install("/roms/gb/Starlight.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[ignored])
-            .unwrap();
-        assert_eq!(plan.existing_wrapper, None);
-        assert_eq!(plan.install_home_icon.as_deref(), Some("gambatte"));
+    // Any installed SD wrapper blocks duplicate icon building.
+    for state in [Some(true), Some(false), None] {
+        let existing = wrapper_title(WRAPPER_ID, Media::Sd, "/roms/gb/starlight.gbc", "gambatte", state);
+        let wrapped =
+            plan_retro_install("/ROMS/GB/Starlight.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[existing])
+                .unwrap();
+        assert_eq!(wrapped.existing_wrapper, Some(WRAPPER_ID), "{state:?}");
+        assert_eq!(wrapped.install_home_icon, None, "{state:?}");
+        assert!(!wrapped.is_actionable(), "{state:?}");
     }
+
+    // Orphaned SD wrapper copies ROM without duplicating icon.
+    let orphaned = wrapper_title(WRAPPER_ID, Media::Sd, "/roms/gb/Starlight.gbc", "gambatte", Some(false));
+    let copied =
+        plan_retro_install("/downloads/Starlight.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[orphaned]).unwrap();
+    assert_eq!(copied.existing_wrapper, Some(WRAPPER_ID));
+    assert!(copied.needs_copy && copied.install_home_icon.is_none() && copied.is_actionable());
+
+    // NAND titles never block SD wrapper building.
+    let nand = wrapper_title(WRAPPER_ID, Media::Nand, "/roms/gb/Starlight.gbc", "gambatte", Some(true));
+    let plan =
+        plan_retro_install("/roms/gb/Starlight.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[nand]).unwrap();
+    assert_eq!(plan.existing_wrapper, None);
+    assert_eq!(plan.install_home_icon.as_deref(), Some("gambatte"));
 }
 
 #[test]
@@ -283,4 +288,118 @@ fn rejects_non_sd_and_malformed_paths() {
     for bad in ["", "/", "/downloads/", "relative/Starlight.gbc", "/:ctrnand/Starlight.gbc", "/downloads/../a.gbc"] {
         assert_eq!(plan_retro_install(bad, System::Gbc, &prefs, ConsoleModel::New3ds, &[]), None, "{bad}");
     }
+}
+
+#[test]
+fn fails_closed_on_invalid_and_cross_system_overrides() {
+    // GB overridden to PS1 core never builds wrapper.
+    let gb_psx = Prefs::parse("[systems]\ngb = home_icon:pcsx_rearmed\n");
+    for model in [ConsoleModel::New3ds, ConsoleModel::Old3ds] {
+        let plan = plan_retro_install("/downloads/Pebble.gb", System::Gb, &gb_psx, model, &[]).unwrap();
+        assert_eq!(plan.dest_dir, "/roms/gb");
+        assert!(plan.needs_copy);
+        assert_eq!(plan.install_home_icon, None, "{model:?}");
+    }
+
+    // MD .bin overridden to Atari core is rejected.
+    let md_atari = Prefs::parse("[systems]\nmd = home_icon:stella2014\n");
+    let plan = plan_retro_install("/roms/gen/Comet.bin", System::Md, &md_atari, ConsoleModel::New3ds, &[]).unwrap();
+    assert_eq!(plan.install_home_icon, None);
+    assert!(!plan.is_actionable());
+
+    // Old 3DS rejects unknown unverified cores.
+    let heavy = Prefs::parse("[systems]\ngb = home_icon:unknown_heavy\nlynx = home_icon:unknown_heavy\n");
+    let gb_old = plan_retro_install("/downloads/Pebble.gb", System::Gb, &heavy, ConsoleModel::Old3ds, &[]).unwrap();
+    assert_eq!(gb_old.install_home_icon, None);
+    let lynx_old =
+        plan_for_key("/downloads/Dune.lnx", "lynx", "/roms/lynx", &heavy, ConsoleModel::Old3ds, &[]).unwrap();
+    assert_eq!(lynx_old.install_home_icon, None);
+
+    // GB overridden to DaedalusX64 falls back to GB default.
+    let gb_n64 = Prefs::parse("[systems]\ngb = standalone:daedalusx64\n");
+    for model in [ConsoleModel::New3ds, ConsoleModel::Old3ds] {
+        let plan = plan_retro_install("/downloads/Pebble.gb", System::Gb, &gb_n64, model, &[]).unwrap();
+        assert_eq!(plan.dest_dir, "/roms/gb", "{model:?}");
+        assert_eq!(plan.dest_path, "/roms/gb/Pebble.gb");
+        assert_eq!(plan.plan.mode, InstallMode::HomeIcon);
+        assert_eq!(plan.install_home_icon.as_deref(), Some("gambatte"));
+    }
+
+    // Non-System canonical keys accept only their own cores.
+    let fds_quick = Prefs::parse("[systems]\nfds = home_icon:quicknes\n");
+    let fds_bad = plan_retro_install("/roms/nes/Moon.fds", System::Nes, &fds_quick, ConsoleModel::New3ds, &[]).unwrap();
+    assert_eq!(fds_bad.install_home_icon, None);
+    let fds_ok = Prefs::parse("[systems]\nfds = home_icon:nestopia\n");
+    let fds_good = plan_retro_install("/roms/nes/Moon.fds", System::Nes, &fds_ok, ConsoleModel::New3ds, &[]).unwrap();
+    assert_eq!(fds_good.install_home_icon.as_deref(), Some("nestopia"));
+
+    let bad_non_sys = Prefs::parse(
+        "[systems]\npsx = home_icon:gambatte\nmegacd = home_icon:stella2014\n32x = home_icon:genesis_plus_gx\n\
+         pico = home_icon:gambatte\nlynx = home_icon:gambatte\narcade = home_icon:gambatte\nn64 = home_icon:gambatte\n",
+    );
+    for (key, rom, dir) in [
+        ("psx", "/roms/psx/Prism.chd", "/roms/psx"),
+        ("megacd", "/roms/megacd/Echo.chd", "/roms/megacd"),
+        ("32x", "/roms/32x/Spark.32x", "/roms/32x"),
+        ("pico", "/roms/pico/Draw.bin", "/roms/pico"),
+        ("lynx", "/roms/lynx/Dune.lnx", "/roms/lynx"),
+        ("arcade", "/roms/arcade/Rally.zip", "/roms/arcade"),
+        ("n64", "/roms/n64/Valley.z64", "/roms/n64"),
+    ] {
+        let plan = plan_for_key(rom, key, dir, &bad_non_sys, ConsoleModel::New3ds, &[]).unwrap();
+        assert_eq!(plan.install_home_icon, None, "{key}");
+    }
+}
+
+#[test]
+fn normalizes_dest_path_when_already_in_folder() {
+    let prefs = Prefs::default();
+    for raw in ["//roms/gb/Starlight.gbc", "/roms/./gb/Starlight.gbc"] {
+        let plan = plan_retro_install(raw, System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+        assert!(!plan.needs_copy, "{raw}");
+        assert_eq!(plan.dest_path, "/roms/gb/Starlight.gbc", "{raw}");
+        assert_eq!(plan.install_home_icon.as_deref(), Some("gambatte"), "{raw}");
+    }
+}
+
+#[test]
+fn honors_per_game_overrides_in_folder_and_at_destination() {
+    let prefs = Prefs::parse(
+        "[games]\n\
+         /roms/gb/gear.gbc = home_icon:gearboy\n\
+         /roms/gb/folder.gbc = rom_folder\n\
+         /roms/gb/yob.gbc = standalone:gameyob\n\
+         /roms/gb/bad.gbc = standalone:daedalusx64\n",
+    );
+
+    // Already in folder: honors core, rom_folder, and standalone overrides.
+    let gear = plan_retro_install("/roms/gb/Gear.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+    assert!(!gear.needs_copy);
+    assert_eq!(gear.install_home_icon.as_deref(), Some("gearboy"));
+
+    let folder = plan_retro_install("/roms/gb/Folder.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+    assert!(!folder.needs_copy && folder.install_home_icon.is_none() && !folder.is_actionable());
+
+    let yob = plan_retro_install("/roms/gb/Yob.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+    assert_eq!(yob.plan.mode, InstallMode::Standalone(StandaloneEmu::GameYob));
+    assert!(!yob.needs_copy && yob.install_home_icon.is_none() && !yob.is_actionable());
+
+    // Copying from downloads: re-resolves against destination path.
+    let gear_dl = plan_retro_install("/downloads/Gear.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+    assert!(gear_dl.needs_copy);
+    assert_eq!(gear_dl.dest_path, "/roms/gb/Gear.gbc");
+    assert_eq!(gear_dl.install_home_icon.as_deref(), Some("gearboy"));
+
+    let folder_dl =
+        plan_retro_install("/downloads/Folder.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+    assert!(folder_dl.needs_copy && folder_dl.install_home_icon.is_none() && folder_dl.is_actionable());
+
+    let yob_dl = plan_retro_install("/downloads/Yob.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+    assert_eq!(yob_dl.plan.mode, InstallMode::Standalone(StandaloneEmu::GameYob));
+    assert!(yob_dl.needs_copy && yob_dl.install_home_icon.is_none());
+
+    // Cross-system standalone in [games] still fails closed.
+    let bad_dl = plan_retro_install("/downloads/Bad.gbc", System::Gbc, &prefs, ConsoleModel::New3ds, &[]).unwrap();
+    assert_eq!(bad_dl.dest_dir, "/roms/gb");
+    assert_eq!(bad_dl.install_home_icon.as_deref(), Some("gambatte"));
 }

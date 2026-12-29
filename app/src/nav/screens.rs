@@ -362,7 +362,7 @@ impl Nav {
             _ if let Some(typing) = &self.typing => Bottom::Keyboard(typing.board.clone()),
             Tab::Home => self.home.bottom(frame, &self.plan),
             Tab::Titles => self.titles.bottom(frame),
-            Tab::Files => frame.app.plat.with_listed(|titles| self.files.bottom(frame, titles)),
+            Tab::Files => self.files.bottom(frame),
             Tab::Music => self.music.bottom(frame),
             Tab::Homebrew | Tab::Store => self.store.bottom(frame),
             Tab::System => self.system.bottom(frame, &self.meter, self.store.homebrew_updates(&self.titles)),

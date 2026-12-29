@@ -2,6 +2,7 @@
 
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use server::browse::DirStatsCache;
@@ -162,6 +163,8 @@ pub struct App {
     pub core_source: Box<CoreSourceConfig>,
     /// Off-thread core template checks and batch updates.
     pub core_updates: CoreUpdates,
+    /// Single-flight gate for retro ROM install workers.
+    pub retro_install_busy: Arc<AtomicBool>,
     /// How jobs wake the screen loop.
     pub signals: &'static Signals,
 }
@@ -219,6 +222,7 @@ impl App {
             emu_prefs,
             core_source: Box::new(CoreSourceConfig::production()),
             core_updates: CoreUpdates::default(),
+            retro_install_busy: Arc::default(),
             signals: &SIGNALS,
         };
         for problem in app.plat.problems() {

@@ -195,7 +195,7 @@ fn every_retroarch_table_system_has_a_default_plan() {
 
 #[test]
 fn old_3ds_core_tiers_and_standalone_systems_stay_consistent() {
-    for core in ["snes9x2010", "snes9x2005_plus", "snes9x", "pcsx_rearmed", "fbneo"] {
+    for core in ["snes9x2010", "snes9x2005_plus", "snes9x", "pcsx_rearmed", "fbneo", "unknown_heavy_core"] {
         assert_eq!(core_old3ds_tier(core), Old3dsTier::NewOnly, "{core}");
         assert!(!is_core_allowed(core, ConsoleModel::Old3ds), "{core}");
         assert!(is_core_allowed(core, ConsoleModel::New3ds), "{core}");
@@ -203,6 +203,12 @@ fn old_3ds_core_tiers_and_standalone_systems_stay_consistent() {
     assert_eq!(core_old3ds_tier("snes9x2005"), Old3dsTier::Slow);
     assert!(is_core_allowed("snes9x2005", ConsoleModel::Old3ds));
     assert_eq!(core_old3ds_tier("picodrive"), Old3dsTier::Good);
+    for system in System::ALL {
+        for core in system.cores() {
+            let new_only = matches!(core.key, "snes9x2010" | "snes9x2005_plus" | "snes9x");
+            assert_eq!(is_core_allowed(core.key, ConsoleModel::Old3ds), !new_only, "{}", core.key);
+        }
+    }
 
     assert_eq!(standalones_for("md"), &[StandaloneEmu::PicoDrive3ds]);
     assert_eq!(standalones_for("sms"), &[]);

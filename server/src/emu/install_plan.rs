@@ -2,10 +2,13 @@
 
 use super::limits::{self, Incoming};
 use super::prefs::Prefs;
-use super::{ConsoleModel, InstallMode, Plan, Support, canonical_system_key, is_core_allowed};
+use super::{
+    ConsoleModel, GlobalDefault, InstallMode, Plan, Support, canonical_system_key, default_plan, is_core_allowed,
+    standalones_for,
+};
 use crate::paths;
 use crate::platform::{Media, Title};
-use crate::retroarch::system::{Core, System};
+use crate::retroarch::system::System;
 use crate::storage::Storage;
 use crate::wrap;
 
@@ -76,8 +79,52 @@ pub fn existing_wrapper_for(titles: &[Title], dest_path: &str) -> Option<u64> {
         }
         let starts = title.starts.as_deref()?;
         let path = starts.card_path()?;
-        (starts.is_there == Some(true) && paths::is_same(path, dest_path)).then_some(title.id)
+        paths::is_same(path, dest_path).then_some(title.id)
     })
+}
+
+/// Rejects standalone overrides incompatible with `canonical`.
+#[optimize(size)]
+fn sanitize_plan(canonical: &str, model: ConsoleModel, global: GlobalDefault, plan: Plan) -> Option<Plan> {
+    match plan.mode {
+        InstallMode::Standalone(emu) if !standalones_for(canonical).contains(&emu) => {
+            default_plan(canonical, model, global)
+        }
+        _ => Some(plan),
+    }
+}
+
+/// Normalized SD destination folder for `plan`.
+#[optimize(size)]
+fn dest_dir_for(plan: &Plan, default_dir: &str) -> Option<String> {
+    let chosen_dir = match plan.mode {
+        InstallMode::Standalone(emu) => emu.rom_folder().unwrap_or(default_dir),
+        _ => default_dir,
+    };
+    let dest_dir = paths::normalize(chosen_dir)?;
+    (dest_dir != "/" && Storage::of(&dest_dir) == Some(Storage::Sd)).then_some(dest_dir)
+}
+
+/// Whether `core_key` is valid for `canonical`, `dest_path`, and `model`.
+#[optimize(size)]
+fn is_core_allowed_for(canonical: &str, core_key: &str, dest_path: &str, model: ConsoleModel) -> bool {
+    if !is_core_allowed(core_key, model) {
+        return false;
+    }
+    if let Some(system) = System::ALL.into_iter().find(|sys| canonical_system_key(sys.key()) == Some(canonical)) {
+        return system.cores().iter().any(|core| core.key == core_key && core.takes(dest_path));
+    }
+    match canonical {
+        "fds" => System::Nes.cores().iter().any(|core| core.key == core_key && core.takes(dest_path)),
+        "ngpc" => System::Ngp.cores().iter().any(|core| core.key == core_key && core.takes(dest_path)),
+        "wsc" => System::Ws.cores().iter().any(|core| core.key == core_key && core.takes(dest_path)),
+        "megacd" => matches!(core_key, "genesis_plus_gx" | "picodrive"),
+        "32x" | "pico" => core_key == "picodrive",
+        "psx" => core_key == "pcsx_rearmed",
+        "lynx" => core_key == "handy",
+        "arcade" => core_key == "fbneo",
+        _ => false,
+    }
 }
 
 /// Whether building a wrapper for `dest_path` exceeds 300 SD titles.
@@ -129,18 +176,23 @@ pub fn plan_for_key(
         return None;
     }
 
-    let plan = prefs.resolve(canonical, None, model)?;
-    let chosen_dir = match plan.mode {
-        InstallMode::Standalone(emu) => emu.rom_folder().unwrap_or(default_dir),
-        _ => default_dir,
-    };
-    let dest_dir = paths::normalize(chosen_dir)?;
-    if dest_dir == "/" || Storage::of(&dest_dir) != Some(Storage::Sd) {
-        return None;
-    }
+    let mut plan = sanitize_plan(canonical, model, prefs.global, prefs.resolve(canonical, Some(&normalized), model)?)?;
+    let mut dest_dir = dest_dir_for(&plan, default_dir)?;
 
     let parent = paths::parent(&normalized);
-    let in_folder = paths::is_same(parent, &dest_dir) || paths::is_inside(&dest_dir, parent);
+    let mut in_folder = paths::is_same(parent, &dest_dir) || paths::is_inside(&dest_dir, parent);
+    if !in_folder {
+        let joined = paths::join(&dest_dir, file_name);
+        if paths::normalize(&joined).is_some()
+            && Storage::of(&joined) == Some(Storage::Sd)
+            && prefs.game(&joined).is_some()
+        {
+            plan = sanitize_plan(canonical, model, prefs.global, prefs.resolve(canonical, Some(&joined), model)?)?;
+            dest_dir = dest_dir_for(&plan, default_dir)?;
+            in_folder = paths::is_same(parent, &dest_dir) || paths::is_inside(&dest_dir, parent);
+        }
+    }
+
     let is_enabled = plan.mode != InstallMode::Off && plan.support != Support::UnsupportedOnOld3ds;
     let needs_copy = is_enabled && !in_folder;
     let dest_path = if needs_copy {
@@ -150,7 +202,7 @@ pub fn plan_for_key(
         }
         joined
     } else {
-        rom_path.to_string()
+        normalized
     };
 
     let existing_wrapper = existing_wrapper_for(titles, &dest_path);
@@ -160,8 +212,7 @@ pub fn plan_for_key(
     let install_home_icon = wants_icon
         .then(|| plan.core_key())
         .flatten()
-        .filter(|key| is_core_allowed(key, model))
-        .filter(|key| Core::by_key(key).is_none_or(|core| core.takes(&dest_path)))
+        .filter(|key| is_core_allowed_for(canonical, key, &dest_path, model))
         .map(str::to_string);
     let home_limit_exceeded =
         install_home_icon.as_deref().is_some_and(|core_key| exceeds_home_limit(titles, core_key, &dest_path));

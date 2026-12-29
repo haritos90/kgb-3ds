@@ -301,3 +301,20 @@ fn the_options_name_a_file_by_how_it_ends_and_count_several() {
     bench.press(Key::X);
     assert_eq!(drawn(&mut bench, "selected"), ["2 selected"]);
 }
+
+#[test]
+fn non_actionable_retro_rom_never_opens_empty_cia_install_prompt() {
+    let mut bench = files("retro-no-empty-ask", &["Starlight.gbc", "a.txt"]);
+    let mut prefs = server::emu::prefs::Prefs::default();
+    assert!(prefs.set_system("gbc", server::emu::prefs::SystemOverride::Off));
+    bench.app.emu_prefs.apply(&bench.app, prefs);
+
+    let frame = Frame::new(&bench.app, &bench.view);
+    let rom = bench.nav.files.entries.iter().find(|entry| entry.name == "Starlight.gbc").unwrap().clone();
+    let effect = bench.nav.files.install(&frame, &[rom], &["/Starlight.gbc".into()]);
+    assert!(matches!(effect, Effect::None), "non-actionable retro ROM never opens Ask::Install");
+
+    let text = bench.nav.files.entries.iter().find(|entry| entry.name == "a.txt").unwrap().clone();
+    let text_effect = bench.nav.files.install(&frame, &[text], &["/a.txt".into()]);
+    assert!(matches!(text_effect, Effect::None), "zero packages never opens Ask::Install");
+}

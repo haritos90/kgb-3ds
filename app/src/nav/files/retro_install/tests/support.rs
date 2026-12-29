@@ -4,7 +4,7 @@ use std::io;
 use std::net::{Ipv4Addr, TcpStream};
 use std::os::fd::RawFd;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 use server::clock::{Change, Reading};
@@ -14,153 +14,76 @@ use server::loader::Message;
 use server::music::player::Output;
 use server::net::waits::{Deadline, Wake, Watch};
 use server::platform::{
-    Answer, Console, ExefsPart, FileRead, Fs, InstallMode, InstallSink, Installs, Internet, Io, Media, Named, Pacing,
-    Package, PlayEvent, Power, Probed, Random, Rest, SaveArchive, SaveFormat, Sockets, Space, Stage, SysInfo, Threads,
-    Ticket, TicketCopy, Title, Titles, Trust, Worker,
+    Answer, Console, ExefsPart, FileRead, Fs, InstallMode, InstallSink, Installs, Internet, Io, Media, Pacing, Package,
+    PlayEvent, Power, Random, Rest, SaveArchive, SaveFormat, Sockets, Space, Stage, SysInfo, Threads, Ticket,
+    TicketCopy, Title, Titles, Trust, Worker,
 };
 use server::state::{Note, State};
 use server::storage::joined::Storages;
 use server::storage::{GameCardSlot, Storage};
 use server::time::Formats;
 use server::titles::contents::Content;
-use server::titles::kept::Build;
-use server::titles::listing::{Details, Found, Listing, TitleSource};
+use server::titles::listing::Listing;
 use server::wrap::cia::unsigned_cert_chain;
-use server::wrap::kct::{EXHEADER_BYTES, FLAG_BLZ_COMPRESSED, FLAG_HAS_EXHEADER_ACDESC, FORMAT_VERSION, MAGIC};
-use sha2::{Digest, Sha256};
 use ui::model::{Facts, Icon};
 
 use crate::app::App;
 use crate::platform::{
     Battery, Camera, Download, Failed, Fixed, Inserted, Known, Pattern, Platform, Readings, Section, Slow, UpdateStage,
 };
-use crate::tests::{Bench, Fake, answered, card};
+use crate::tests::{Bench, Fake, Gate, answered, card};
 use crate::whole::FsExt;
 
-/// Delegates `Platform` to `Fake` while providing certs and counting rechecks.
+/// Shared latches and counters controlling `CertPlat` worker timing.
+#[derive(Clone)]
+pub(super) struct PlatHooks {
+    pub rechecks: Arc<AtomicUsize>,
+    pub titles_gate: Arc<Gate>,
+    pub cert_gate: Arc<Gate>,
+    pub recheck_gate: Arc<Gate>,
+    pub unread_on_forget: Arc<AtomicBool>,
+    pub was_forgotten: Arc<AtomicBool>,
+}
+
+impl PlatHooks {
+    fn new() -> PlatHooks {
+        PlatHooks {
+            rechecks: Arc::new(AtomicUsize::new(0)),
+            titles_gate: Arc::new(Gate::open()),
+            cert_gate: Arc::new(Gate::open()),
+            recheck_gate: Arc::new(Gate::open()),
+            unread_on_forget: Arc::new(AtomicBool::new(false)),
+            was_forgotten: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+/// Delegates `Platform` to `Fake` while providing certs and hooks.
 pub(super) struct CertPlat {
     pub fake: Arc<Fake>,
-    pub rechecks: Arc<AtomicUsize>,
+    pub hooks: PlatHooks,
     pub with_certs: bool,
 }
 
 impl CertPlat {
     /// Builds a bench with console certificates and recheck tracking.
     pub fn bench(name: &str, is_new_3ds: bool, with_certs: bool) -> (Bench, Arc<AtomicUsize>) {
+        let (bench, hooks) = CertPlat::bench_with_hooks(name, is_new_3ds, with_certs);
+        (bench, hooks.rechecks)
+    }
+
+    /// Builds a bench with gates and hooks for worker races.
+    pub fn bench_with_hooks(name: &str, is_new_3ds: bool, with_certs: bool) -> (Bench, PlatHooks) {
         let sd = card(name);
         sd.mkdirs(server::card::dirs::APP).unwrap();
         answered().save(sd.as_ref(), Formats::default()).unwrap();
         let mut raw = Fake::new();
         raw.is_new_3ds = is_new_3ds;
         let fake = Arc::new(raw);
-        let rechecks = Arc::new(AtomicUsize::new(0));
-        let plat: Arc<dyn Platform> = Arc::new(CertPlat { fake: fake.clone(), rechecks: rechecks.clone(), with_certs });
-        (Bench::with(App::new(plat, sd), fake), rechecks)
+        let hooks = PlatHooks::new();
+        let plat: Arc<dyn Platform> = Arc::new(CertPlat { fake: fake.clone(), hooks: hooks.clone(), with_certs });
+        (Bench::with(App::new(plat, sd), fake), hooks)
     }
-}
-
-/// Writes a valid cached `<core>.kct` template into `/3ds/kgb/cores`.
-pub(super) fn seed_kct(sd: &dyn Fs, core: &str, systems: &str) {
-    let services = ["APT:U", "fs:USER", "ps:ps", "soc:U"];
-    let mut exheader = [0u8; EXHEADER_BYTES];
-    exheader[0x00D] = 0x03;
-    exheader[0x00E..0x010].copy_from_slice(&2u16.to_le_bytes());
-    exheader[0x208..0x20C].copy_from_slice(&2u32.to_le_bytes());
-    for (slot, service) in services.iter().enumerate() {
-        for base in [0x250usize, 0x650usize] {
-            let at = base + slot * 8;
-            exheader[at..at + service.len()].copy_from_slice(service.as_bytes());
-        }
-    }
-    let meta = format!(
-        "core={core}\n\
-         core_rev=c0d68b5558324305da54bd5d1a31af66c4b0bf5a\n\
-         core_ver=1\n\
-         license=GPL-2.0\n\
-         ra_rev=25c29457b6d21076e1c79d9b3b07d63945a24301\n\
-         sac_services=APT:U,fs:USER,ps:ps,soc:U\n\
-         systems={systems}\n"
-    );
-    let code: Vec<u8> = (0..4096).map(|i| ((i * 29 + 7) % 251) as u8).collect();
-    let flags = FLAG_BLZ_COMPRESSED | FLAG_HAS_EXHEADER_ACDESC;
-    let mut out = Vec::new();
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&flags.to_le_bytes());
-    out.extend_from_slice(&16_384u32.to_le_bytes());
-    out.extend_from_slice(&(code.len() as u32).to_le_bytes());
-    out.extend_from_slice(&(exheader.len() as u32).to_le_bytes());
-    out.extend_from_slice(&(meta.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&Sha256::digest(&code));
-    out.extend_from_slice(&Sha256::digest(exheader));
-    out.extend_from_slice(meta.as_bytes());
-    out.extend_from_slice(&exheader);
-    out.extend_from_slice(&code);
-    let path = server::wrap::cache_fs::default_kct_path(core).unwrap();
-    sd.mkdirs(server::paths::parent(&path)).unwrap();
-    sd.write_all(&path, &out).unwrap();
-}
-
-struct SeedSource<'a>(&'a [Title]);
-
-impl TitleSource for SeedSource<'_> {
-    fn builds(&self, media: Media) -> io::Result<Vec<Build>> {
-        Ok(self
-            .0
-            .iter()
-            .filter(|title| title.media == Some(media))
-            .map(|title| Build { id: title.id, media, version: title.version, size: title.size })
-            .collect())
-    }
-
-    fn build(&self, id: u64, media: Media) -> io::Result<Option<Build>> {
-        Ok(self.0.iter().find(|title| title.id == id && title.media == Some(media)).map(|title| Build {
-            id: title.id,
-            media,
-            version: title.version,
-            size: title.size,
-        }))
-    }
-
-    fn named(&self, build: &Build) -> io::Result<Named> {
-        let title = self
-            .0
-            .iter()
-            .find(|title| title.id == build.id && title.media == Some(build.media))
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        Ok(Named { name: title.name.clone(), ..Named::default() })
-    }
-
-    fn details(&self, _build: &Build) -> Details {
-        Details::default()
-    }
-}
-
-/// Seeds `titles` into both `HostSystem` and `Listing`, including `starts`.
-pub(super) fn seed_sd_titles(bench: &Bench, titles: &[Title]) {
-    let listing = bench.fake.listing();
-    listing.forget();
-    for title in titles {
-        bench.fake.host.add_title(title.clone());
-    }
-    let source = SeedSource(titles);
-    listing.list(&source, None).unwrap();
-    while let Some(task) = listing.next() {
-        let found = if task.stage == Stage::Named {
-            Found::Named(source.named(&task.build).ok())
-        } else {
-            let starts = titles
-                .iter()
-                .find(|title| title.id == task.build.id && title.media == Some(task.build.media))
-                .and_then(|title| title.starts.as_deref())
-                .map(|starts| Probed { path: starts.path.clone(), runner: starts.runner.clone() });
-            Found::Details { details: Details::default(), installed: None, starts }
-        };
-        listing.take(&task, found);
-    }
-    listing.check_games(Some(bench.app.sd.as_ref()));
 }
 
 impl Threads for CertPlat {
@@ -241,10 +164,27 @@ impl Titles for CertPlat {
         self.fake.own_program()
     }
     fn titles(&self, reads_names: bool) -> io::Result<Vec<Title>> {
-        self.fake.titles(reads_names)
+        self.hooks.titles_gate.pass();
+        let mut titles = self.fake.titles(reads_names)?;
+        if self.hooks.unread_on_forget.load(Ordering::Acquire) && self.hooks.was_forgotten.load(Ordering::Acquire) {
+            for title in &mut titles {
+                if title.media == Some(Media::Sd) {
+                    title.stage = Stage::Listed;
+                    title.starts = None;
+                }
+            }
+        }
+        Ok(titles)
     }
     fn listed(&self, read: &mut dyn FnMut(&[Title])) -> bool {
         self.fake.listed(read)
+    }
+    fn forget_titles(&self) {
+        self.fake.host.forget_titles();
+        self.hooks.was_forgotten.store(true, Ordering::Release);
+        if self.hooks.unread_on_forget.load(Ordering::Acquire) {
+            self.fake.listing().forget();
+        }
     }
     fn delete_title(&self, id: u64, media: Media) -> io::Result<()> {
         self.fake.delete_title(id, media)
@@ -364,7 +304,8 @@ impl Platform for CertPlat {
         self.fake.listing()
     }
     fn recheck_games(&self) {
-        self.rechecks.fetch_add(1, Ordering::AcqRel);
+        self.hooks.rechecks.fetch_add(1, Ordering::AcqRel);
+        self.hooks.recheck_gate.pass();
     }
     fn reread_facts(&self) {
         self.fake.reread_facts();
@@ -415,6 +356,7 @@ impl Platform for CertPlat {
         self.fake.remove_stale_tickets(title)
     }
     fn cert_chain(&self) -> io::Result<Vec<u8>> {
+        self.hooks.cert_gate.pass();
         if self.with_certs { Ok(unsigned_cert_chain()) } else { self.fake.cert_chain() }
     }
     fn read_clocks(&self) -> io::Result<Reading> {

@@ -1,6 +1,7 @@
 //! Off-thread retro ROM placement and HOME Menu icon installation.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use server::emu::ConsoleModel;
 use server::emu::install_plan::{RetroInstallPlan, exceeds_home_limit, existing_wrapper_for, plan_retro_install};
@@ -8,7 +9,7 @@ use server::emu::prefs::LaunchTarget;
 use server::failure::{Failure, Fault};
 use server::files::{self as jobs, Job};
 use server::paths;
-use server::platform::{Entry, Fs, Title, Worker};
+use server::platform::{Entry, Fs, Media, Title, Worker};
 use server::retroarch::System;
 use server::state::{self, JobEnd, Note, Reach, State, Subject};
 use server::toast::Toast;
@@ -18,8 +19,24 @@ use ui::Label;
 use super::work;
 use crate::app::App;
 use crate::language;
-use crate::nav::Refusals;
+use crate::nav::system::WorkGuard;
+use crate::nav::{Refusals, Signals};
 use crate::platform::Platform;
+
+/// Releases single-flight gate, work guard, and wakes UI on drop.
+struct RunGuard {
+    busy: Arc<AtomicBool>,
+    signals: &'static Signals,
+    work: Option<WorkGuard>,
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        self.busy.store(false, Ordering::Release);
+        self.work.take();
+        self.signals.mark_finished();
+    }
+}
 
 /// How a lone retro ROM installs from Files Options.
 #[derive(Clone, PartialEq, Eq)]
@@ -55,11 +72,8 @@ pub(super) fn plan_for_entry(app: &App, dir: &str, entry: &Entry) -> Option<(Sys
 /// Summarizes `entry`'s install target for Files Options, without I/O.
 #[inline(never)]
 #[optimize(size)]
-pub(super) fn target_for(app: &App, dir: &str, entry: &Entry, titles: Option<&[Title]>) -> Option<RetroTarget> {
-    let (_, plan) = match titles {
-        Some(known) => plan_for_titles(app, dir, entry, known)?,
-        None => plan_for_entry(app, dir, entry)?,
-    };
+pub(super) fn target_for(app: &App, dir: &str, entry: &Entry) -> Option<RetroTarget> {
+    let (_, plan) = plan_for_entry(app, dir, entry)?;
     target_of(&plan)
 }
 
@@ -71,8 +85,7 @@ pub(super) fn try_install(app: &App, dir: &str, entry: &Entry, path: &str) -> bo
     if !plan.is_actionable() {
         return false;
     }
-    install(app, path.to_string(), system, plan);
-    true
+    install(app, path.to_string(), system, plan)
 }
 
 /// Summarizes `plan` for the Files Options Install cell.
@@ -97,7 +110,9 @@ fn copy_rom_step(sd: &dyn Fs, state: &Arc<State>, refusals: &Refusals, rom_path:
     match jobs::copy_into_checked(sd, state, rom_path, dest_dir, Reach::Anywhere) {
         JobEnd::Done => true,
         JobEnd::Failed(fault) | JobEnd::Dropped(fault) | JobEnd::Warned(fault) => {
-            refusals.because(Toast::NotCopied, fault.failure);
+            if !state.is_closing() {
+                refusals.because(Toast::NotCopied, fault.failure);
+            }
             false
         }
         JobEnd::Cancelled | JobEnd::Newer(_) | JobEnd::Ready => false,
@@ -118,12 +133,22 @@ fn allow_wrapper_build(
     let live_titles = match plat.titles(false) {
         Ok(titles) => titles,
         Err(err) => {
-            state.log(Note::install_refused(game_name, Fault::of_io(&err)));
-            refusals.because(Toast::NotStarted, Failure::of_io(&err));
+            if !state.is_closing() {
+                state.log(Note::install_refused(game_name, Fault::of_io(&err)));
+                refusals.because(Toast::NotStarted, Failure::of_io(&err));
+            }
             return false;
         }
     };
+    if state.is_closing() {
+        return false;
+    }
     if existing_wrapper_for(&live_titles, dest_path).is_some() {
+        return false;
+    }
+    if live_titles.iter().any(|title| title.media == Some(Media::Sd) && title.is_reading()) {
+        state.log(Note::install_refused(game_name, Failure::TitlesUnread));
+        refusals.because(Toast::NotStarted, Failure::TitlesUnread);
         return false;
     }
     if exceeds_home_limit(&live_titles, core_key, dest_path) {
@@ -141,19 +166,26 @@ fn allow_wrapper_build(
 /// Copies a retro ROM and builds its HOME Menu icon.
 #[inline(never)]
 #[optimize(size)]
-pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroInstallPlan) {
-    if !plan.is_actionable() {
-        return;
+pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroInstallPlan) -> bool {
+    if !plan.is_actionable() || app.state.is_closing() {
+        return false;
     }
     if work::refuses_undo(app, &[&rom_path, &plan.dest_path], Toast::NotCopied, Note::copy_item_failed) {
-        return;
+        return false;
     }
-    let (sd, plat, state, refusals, emu_sync) =
-        (app.sd.clone(), app.plat.clone(), app.state.clone(), app.refusals.clone(), app.emu_prefs.sync_handle());
-    let is_new_3ds = app.plat.is_new_3ds();
     let file_name = paths::name(&plan.dest_path);
     let stem = paths::stem(file_name);
     let game_name = if stem.is_empty() { file_name.to_string() } else { stem.to_string() };
+    if app.retro_install_busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        app.state.log(Note::install_refused(&game_name, Failure::AlreadyRunning));
+        app.refusals.because(Toast::NotStarted, Failure::AlreadyRunning);
+        return false;
+    }
+    let (sd, plat, state, refusals, emu_sync) =
+        (app.sd.clone(), app.plat.clone(), app.state.clone(), app.refusals.clone(), app.emu_prefs.sync_handle());
+    let guard =
+        RunGuard { busy: app.retro_install_busy.clone(), signals: app.signals, work: Some(emu_sync.begin_work()) };
+    let is_new_3ds = app.plat.is_new_3ds();
     let publisher = language::string(system.name());
     let job = if plan.needs_copy {
         jobs::job(Job::Copy, std::slice::from_ref(&rom_path))
@@ -161,23 +193,33 @@ pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroIn
         state::Job::new(state::Kind::Install, Subject::Title(game_name.clone()))
     };
     let run = Box::new(move || {
+        let _guard = guard;
         let mut copied_rom = false;
         if plan.needs_copy {
+            if state.is_closing() {
+                return;
+            }
             if !copy_rom_step(sd.as_ref(), &state, &refusals, &rom_path, &plan.dest_dir) {
                 return;
             }
             copied_rom = true;
         }
         let Some(core_key) = plan.install_home_icon.as_deref() else {
-            if copied_rom {
+            if copied_rom && !state.is_closing() {
                 plat.recheck_games();
             }
             return;
         };
+        if state.is_closing() {
+            return;
+        }
         if !allow_wrapper_build(plat.as_ref(), &state, &refusals, &game_name, core_key, &plan.dest_path) {
-            if copied_rom {
+            if copied_rom && !state.is_closing() {
                 plat.recheck_games();
             }
+            return;
+        }
+        if state.is_closing() {
             return;
         }
         let turn_before = emu_sync.save_turn();
@@ -203,16 +245,16 @@ pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroIn
             }
             Err(err) => {
                 // Keep any copied ROM intact when wrapper building fails.
-                if err.failure != Failure::Cancelled {
+                if err.failure != Failure::Cancelled && !state.is_closing() {
                     refusals.because(Toast::NotStarted, err.failure);
                 }
-                if copied_rom || err.titles_changed {
+                if (copied_rom || err.titles_changed) && !state.is_closing() {
                     plat.recheck_games();
                 }
             }
         }
     });
-    work::begin(app, Worker::Copy, &job, run);
+    work::begin(app, Worker::Copy, &job, run)
 }
 
 #[cfg(test)]

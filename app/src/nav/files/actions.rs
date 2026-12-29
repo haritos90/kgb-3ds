@@ -4,7 +4,7 @@ use server::ds;
 use server::file_type::{self, Viewer};
 use server::files::Weight;
 use server::paths::{self, MAX_NAME_UNITS};
-use server::platform::{Entry, Title};
+use server::platform::Entry;
 use server::retroarch::system::{self, System};
 use server::storage::{Change, OnClash, Storage};
 use server::undo::{self, Kind};
@@ -68,23 +68,14 @@ const COLUMNS: usize = 2;
 impl Action {
     /// Whether it writes where it acts; a read-only folder refuses.
     fn writes(self) -> bool {
-        matches!(
-            self,
-            Action::Move
-                | Action::Delete
-                | Action::Paste
-                | Action::Rename
-                | Action::New
-                | Action::Extract
-                | Action::Undo
-                | Action::Edit
-        )
+        use Action::{Delete, Edit, Extract, Move, New, Paste, Rename, Undo};
+        matches!(self, Move | Delete | Paste | Rename | New | Extract | Undo | Edit)
     }
 
     /// Whether it asks a further question.
     fn opens_more(self, scope: &Scope) -> bool {
         match self {
-            Action::Install => !scope.copies() && !scope.installs_retro(),
+            Action::Install => !scope.copies() && !matches!(scope.sole, Some(Sole::Retro(Some(_)))),
             _ => matches!(self, Action::Extract | Action::New),
         }
     }
@@ -146,7 +137,6 @@ enum Sole {
     /// A game file or save, and its allowed folder.
     Ds {
         folder: Option<String>,
-        /// A DS game on the SD card.
         starts: bool,
     },
     /// An older system's game on the SD card.
@@ -197,11 +187,6 @@ impl Scope {
         matches!(self.sole, Some(Sole::Homebrew { .. } | Sole::Ds { .. } | Sole::Retro(Some(RetroTarget::Folder(_)))))
     }
 
-    /// Whether Install acts on a lone retro ROM.
-    fn installs_retro(&self) -> bool {
-        matches!(self.sole, Some(Sole::Retro(Some(_))))
-    }
-
     /// Value shown in the Install cell for one game.
     fn install_value(&self) -> String {
         match &self.sole {
@@ -229,9 +214,14 @@ impl Scope {
             Action::Open => matches!(self.sole, Some(Sole::Openable | Sole::Audio { .. })) || self.launches(),
             Action::Install => {
                 self.packages > 0
-                    || matches!(self.sole, Some(Sole::Homebrew { is_placeable: true, .. }))
-                    || matches!(self.sole, Some(Sole::Ds { folder: Some(_), .. }))
-                    || self.installs_retro()
+                    || matches!(
+                        self.sole,
+                        Some(
+                            Sole::Homebrew { is_placeable: true, .. }
+                                | Sole::Ds { folder: Some(_), .. }
+                                | Sole::Retro(Some(_))
+                        )
+                    )
             }
             Action::Extract => matches!(self.sole, Some(Sole::Archive | Sole::Image)),
             Action::New | Action::GoTo | Action::Refresh => true,
@@ -265,11 +255,11 @@ impl State {
         found.filter(|folder| !ds::holds(folder, &self.dir))
     }
 
-    fn scope(&self, frame: &Frame, titles: Option<&[Title]>, from: Origin) -> Scope {
+    fn scope(&self, frame: &Frame, from: Origin) -> Scope {
         let targets = self.targets(from);
         let sole = |one: &Entry| match kinds::action(one) {
             _ if self.installs_here() && self.is_retro(one) => {
-                Sole::Retro(retro_install::target_for(frame.app, &self.dir, one, titles))
+                Sole::Retro(retro_install::target_for(frame.app, &self.dir, one))
             }
             Some(file_type::Action::CopyTo) if kinds::is_homebrew(&one.name) => {
                 Sole::Homebrew { is_placeable: self.places_homebrew(), is_on_sd: self.installs_here() }
@@ -323,7 +313,7 @@ impl State {
         }
         let cursor = step(cursor, ACTIONS.len(), COLUMNS, keys.up_down, keys.side);
         self.page = Page::Actions { cursor, from };
-        let scope = self.scope(frame, None, from);
+        let scope = self.scope(frame, from);
         let is_open = |i: &usize| ACTIONS.get(*i).is_some_and(|action| scope.allows(*action));
         let chosen = keys.row.filter(is_open).or(keys.is_pressed(Key::A).then_some(cursor).filter(is_open));
         let Some(i) = chosen else { return Effect::None };
@@ -447,25 +437,27 @@ impl State {
         if let ([entry], [path]) = (targets, paths)
             && !entry.is_folder
         {
-            let handled = (self.installs_here()
-                && self.is_retro(entry)
-                && retro_install::try_install(frame.app, &self.dir, entry, path))
-                || if kinds::is_homebrew(&entry.name) {
-                    super::work::place(frame.app, path.clone());
-                    true
-                } else if self.ds_target(entry).is_some() {
-                    super::work::copy_ds(frame.app, path.clone());
-                    true
-                } else {
-                    false
-                };
+            let handled = if self.installs_here() && self.is_retro(entry) {
+                retro_install::try_install(frame.app, &self.dir, entry, path)
+            } else if kinds::is_homebrew(&entry.name) {
+                super::work::place(frame.app, path.clone());
+                true
+            } else if self.ds_target(entry).is_some() {
+                super::work::copy_ds(frame.app, path.clone());
+                true
+            } else {
+                false
+            };
             if handled {
                 self.unmark(paths);
                 return Effect::None;
             }
         }
-        let chosen = targets.iter().zip(paths).filter(|(entry, _)| is_package(entry));
-        let packages: Vec<String> = chosen.map(|(_, path)| path.clone()).collect();
+        let packages: Vec<String> =
+            targets.iter().zip(paths).filter(|(entry, _)| is_package(entry)).map(|(_, path)| path.clone()).collect();
+        if packages.is_empty() {
+            return Effect::None;
+        }
         let size = targets.iter().filter(|entry| is_package(entry)).map(|entry| entry.size).sum();
         let skipped: Vec<String> =
             targets.iter().filter(|entry| !is_package(entry)).map(|entry| entry.name.clone()).collect();
@@ -474,8 +466,8 @@ impl State {
         super::ask_install(frame, packages, size, skipped, older)
     }
 
-    pub(super) fn actions_bottom(&self, frame: &Frame, titles: &[Title], cursor: usize, from: Origin) -> Bottom {
-        let scope = self.scope(frame, Some(titles), from);
+    pub(super) fn actions_bottom(&self, frame: &Frame, cursor: usize, from: Origin) -> Bottom {
+        let scope = self.scope(frame, from);
         let note = match (from, self.manager.marked.len()) {
             (Origin::List, 0) | (Origin::Picture, _) => self
                 .entries

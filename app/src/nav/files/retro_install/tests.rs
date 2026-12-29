@@ -1,5 +1,7 @@
 //! End-to-end tests for Files Options retro ROM installation.
 
+mod fixtures;
+mod hardening;
 mod support;
 
 use std::sync::Arc;
@@ -16,7 +18,8 @@ use server::wrap::sync::jobs::{EMU_PREFS_PATH, load_prefs};
 use ui::Label;
 use ui::model::{Bottom, Cell, Key, Tab, Touch};
 
-use self::support::{CertPlat, seed_kct, seed_sd_titles};
+use self::fixtures::{seed_kct, seed_sd_titles};
+use self::support::CertPlat;
 use crate::language;
 use crate::nav::files::actions::{Action, position};
 use crate::nav::tests::{choose, select};

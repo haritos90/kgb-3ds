@@ -107,3 +107,25 @@ fn merge_game_reconciles_concurrent_settings_edits_on_memory_and_disk() {
     assert_eq!(live2.game(rom2), Some(&target2));
     assert_eq!(prefs::load(bench.app.sd.as_ref()).unwrap(), live2);
 }
+
+#[test]
+fn work_guard_holds_app_settling_until_dropped() {
+    let mut bench = on("emu_prefs_work_guard", Tab::Home);
+    bench.app.should_serve = false;
+    assert!(bench.app.emu_prefs.is_free());
+    assert!(!bench.app.is_at_work() && !bench.app.is_settling());
+
+    let sync = bench.app.emu_prefs.sync_handle();
+    let first = sync.begin_work();
+    let second = sync.begin_work();
+    assert!(!bench.app.emu_prefs.is_free());
+    assert!(bench.app.is_at_work() && bench.app.is_settling());
+
+    drop(first);
+    assert!(!bench.app.emu_prefs.is_free());
+    assert!(bench.app.is_at_work() && bench.app.is_settling());
+
+    drop(second);
+    assert!(bench.app.emu_prefs.is_free());
+    assert!(!bench.app.is_at_work() && !bench.app.is_settling());
+}
