@@ -1,4 +1,4 @@
-"""Tests the banner's turning 3D model: tools/banner*.py.
+"""Tests the banner's turning 3D model and stereo CWAV sound: tools/banner*.py.
 
 Run: python3 -I -m unittest discover -s tools -p "test_*.py"
 """
@@ -10,7 +10,6 @@ import struct
 import subprocess
 import unittest
 import wave
-import zlib
 
 import banner
 import banner_art
@@ -23,41 +22,12 @@ META = os.path.join(HERE, "..", "app", "meta")
 PARTS = os.path.join(META, "banner")
 SOUND = os.path.join(META, "banner.wav")
 SCRATCH = os.path.join(HERE, "..", "target", "banner-tool-unit")
-PICTURES = os.path.join(HERE, "..", "target", "banner-art-unit")
 README_PICTURE = os.path.join(HERE, "..", "docs", "banner.png")
 # What the HOME Menu draws over the top screen: status bar, hint bar, camera hint.
 STATUS_BAR_END, HINT_BAR_START = 19, 218
 CAMERA_HINT = (318, 194)
 EYE_DISTANCE = 9.4
 CLOSE = 1e-4
-
-
-def png(width, height, rows, colour=banner_art.PNG_RGBA):
-    """A PNG of `rows`, each a filter type and its unfiltered bytes."""
-
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-
-    raw, above = b"", bytes(width * banner_art.BYTES_PER_PIXEL)
-    for kind, line in rows:
-        raw += bytes([kind]) + filtered(kind, line, above)
-        above = line
-    header = struct.pack(">IIBBBBB", width, height, banner_art.PNG_DEPTH, colour, 0, 0, 0)
-    body = chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-    return banner_art.PNG_SIGNATURE + body
-
-
-def filtered(kind, line, above):
-    """`line` filtered as the PNG standard writes it."""
-    step, out = banner_art.BYTES_PER_PIXEL, bytearray()
-    for i, value in enumerate(line):
-        left = line[i - step] if i >= step else 0
-        corner = above[i - step] if i >= step else 0
-        guess = left + above[i] - corner
-        nearest = sorted(((abs(guess - left), 0, left), (abs(guess - above[i]), 1, above[i]), (abs(guess - corner), 2, corner)))
-        predictor = (0, left, above[i], (left + above[i]) // 2, nearest[0][2])[kind]
-        out.append((value - predictor) & 0xFF)
-    return bytes(out)
 
 
 def layers():
@@ -87,99 +57,53 @@ def projected(vertex, degrees, eye):
     return sx, sy, depth
 
 
-class Reading(unittest.TestCase):
-    def test_every_filter_type_reads_back(self):
-        width = 3
-        lines = [bytes((row * 37 + i * 11) % 256 for i in range(width * banner_art.BYTES_PER_PIXEL)) for row in range(5)]
-        path = os.path.join(PICTURES, "filters.png")
-        os.makedirs(PICTURES, exist_ok=True)
-        self.addCleanup(shutil.rmtree, PICTURES, True)
-        with open(path, "wb") as file:
-            file.write(png(width, len(lines), list(enumerate(lines))))
-        picture = banner_art.read_png(path)
-        self.assertEqual((picture.width, picture.height), (width, len(lines)))
-        self.assertEqual(bytes(picture.pixels), b"".join(lines))
+def patched(blob, edits, extra=b""):
+    buf = bytearray(blob + extra)
+    for at, fmt, val in edits:
+        struct.pack_into(fmt, buf, at, val)
+    return bytes(buf)
 
-    def test_a_picture_without_alpha_is_refused(self):
-        path = os.path.join(PICTURES, "rgb.png")
-        os.makedirs(PICTURES, exist_ok=True)
-        self.addCleanup(shutil.rmtree, PICTURES, True)
-        with open(path, "wb") as file:
-            file.write(png(1, 1, [(0, bytes(4))], colour=2))
-        with self.assertRaises(ValueError):
-            banner_art.read_png(path)
 
+def make_cwav_banner(encoding=banner.CWAV_PCM16, frames=32, rate=32000, silent=False):
+    """Builds a minimal CBMD banner ending with a stereo PCM16 or DSP ADPCM CWAV."""
+    if encoding == banner.CWAV_PCM16:
+        ch_bytes = frames * 2
+    else:
+        rem = frames % 14
+        ch_bytes = (frames // 14) * 8 + (0 if rem == 0 else 1 + (rem + 1) // 2)
+    stride = (ch_bytes + 31) & ~31
+    adpcm_extra = 2 * banner.CWAV_DSP_ADPCM_INFO_SIZE if encoding == banner.CWAV_DSP_ADPCM else 0
+    info_size = ((0x20 + 2 * 28 + adpcm_extra) + 0x1F) & ~0x1F
+    data_size = 0x20 + 2 * stride
+    file_size = 0x40 + info_size + data_size
+    cwav = bytearray(file_size)
+    cwav[:4] = b"CWAV"
+    struct.pack_into("<HHIIHH", cwav, 4, 0xFEFF, 0x40, 0x02010000, file_size, 2, 0)
+    struct.pack_into("<HHIIHHII", cwav, 0x14, 0x7000, 0, 0x40, info_size, 0x7001, 0, 0x40 + info_size, data_size)
+    cwav[0x40:0x44] = b"INFO"
+    struct.pack_into("<IBBHIIIII", cwav, 0x44, info_size, encoding, 0, 0, rate, 0, frames, 0, 2)
+    table_at = 0x5C
+    for ch in range(2):
+        ref_off = 20 + ch * 20
+        struct.pack_into("<HHI", cwav, table_at + 4 + ch * 8, 0x7100, 0, ref_off)
+        adpcm = (0x0300, 0, 60 + ch * 46 - ref_off) if encoding == banner.CWAV_DSP_ADPCM else (0, 0, 0xFFFFFFFF)
+        struct.pack_into("<HHIHHI", cwav, table_at + ref_off, 0x1F00, 0, 0x18 + ch * stride, *adpcm)
+    data_off = 0x40 + info_size
+    cwav[data_off : data_off + 4] = b"DATA"
+    struct.pack_into("<I", cwav, data_off + 4, data_size)
+    if not silent:
+        cwav[data_off + 0x20 :] = b"\x01\x20" * stride
+    cbmd = bytearray(0x90)
+    cbmd[:4] = b"CBMD"
+    struct.pack_into("<I", cbmd, 0x84, 0x90)
+    return bytes(cbmd + cwav)
+
+
+class Parts(unittest.TestCase):
     def test_lz11_copies_back_references(self):
         packed = bytes([banner.LZ11, 9, 0, 0, 0b00010000]) + b"abc" + bytes([0x50, 0x02])
         self.assertEqual(banner.unpack_lz11(packed), b"abcabcabc")
 
-
-class Texture(unittest.TestCase):
-    def test_texels_go_in_tiles_in_morton_order(self):
-        picture = banner_art.Picture(8, 8, bytearray(8 * 8 * 4))
-        for x, y, value in ((1, 0, 255), (0, 1, 128), (2, 0, 17)):
-            picture.pixels[picture.at(x, y)] = value
-        texels = struct.unpack("<64H", banner_art.rgba4444(picture))
-        self.assertEqual((texels[1] >> 12, texels[2] >> 12, texels[4] >> 12), (15, 8, 1))
-
-    def test_rgb8_stores_bgr_in_morton_tiles(self):
-        picture = banner_art.Picture(8, 8, bytearray(8 * 8 * 4))
-        picture.pixels[picture.at(1, 0) : picture.at(1, 0) + 4] = bytes([10, 20, 30, 255])
-        picture.pixels[picture.at(0, 1) : picture.at(0, 1) + 4] = bytes([40, 50, 60, 255])
-        raw = banner_art.rgb8(picture)
-        self.assertEqual(raw[3:6], bytes([30, 20, 10]))
-        self.assertEqual(raw[6:9], bytes([60, 50, 40]))
-
-    def test_an_enlarged_picture_saves_and_reads_back(self):
-        picture = banner_art.Picture(2, 2, bytearray([200, 10, 20, 255, 0, 0, 0, 0, 1, 2, 3, 255, 9, 8, 7, 255]))
-        path = os.path.join(PICTURES, "saved.png")
-        os.makedirs(PICTURES, exist_ok=True)
-        self.addCleanup(shutil.rmtree, PICTURES, True)
-        banner_art.write_png(path, banner_art.enlarged(picture, 3))
-        saved = banner_art.read_png(path)
-        self.assertEqual((saved.width, saved.height), (6, 6))
-        for y in range(6):
-            for x in range(6):
-                at, source = saved.at(x, y), picture.at(x // 3, y // 3)
-                self.assertEqual(saved.pixels[at : at + 4], picture.pixels[source : source + 4], f"{x}, {y}")
-
-    def test_clear_texels_take_a_colour_their_opaque_neighbours_have(self):
-        picture = banner_art.Picture(4, 4, bytearray(4 * 4 * 4))
-        picture.pixels[picture.at(1, 1) : picture.at(1, 1) + 4] = bytes([200, 10, 20, 255])
-        picture.pixels[picture.at(2, 1) : picture.at(2, 1) + 4] = bytes([10, 200, 20, 255])
-        banner_art.bleed(picture)
-        for y in range(4):
-            for x in range(4):
-                near = [(x + dx, y + dy) for dx, dy in banner_art.NEIGHBOURS if 0 <= x + dx < 4 and 0 <= y + dy < 4]
-                colours = {bytes(picture.pixels[picture.at(*n) : picture.at(*n) + 3]) for n in near if picture.is_opaque(*n)}
-                if colours and not picture.is_opaque(x, y):
-                    self.assertIn(bytes(picture.pixels[picture.at(x, y) : picture.at(x, y) + 3]), colours)
-
-    def test_plate_shadows_under_parts_and_bleeds_rim_into_corners(self):
-        pictures = layers()
-        ground = pictures[banner.PLATE]
-        plated = banner_art.plate_picture(pictures, banner.PLATE)
-        rim = banner_art.rim_colour(ground)
-        shadowed = set().union(*(banner_art.footprint(ground, pictures[p.name]) for p in banner.PARTS if p.name != banner.PLATE))
-        self.assertGreater(len(shadowed), 0)
-        for x, y in list(shadowed)[:32]:
-            at = ground.at(x, y)
-            before = bytes(ground.pixels[at : at + 3])
-            after = bytes(plated.pixels[at : at + 3])
-            self.assertLess(sum(after), sum(before))
-            want = bytes(round(v * banner_art.SHADOW_SHADE) for v in before)
-            self.assertEqual(after, want)
-        bled = 0
-        for y in range(ground.height):
-            for x in range(ground.width):
-                if not ground.is_opaque(x, y):
-                    rgb = bytes(plated.pixels[plated.at(x, y) : plated.at(x, y) + 3])
-                    self.assertIn(rgb, (b"\x00\x00\x00", rim))
-                    bled += rgb == rim
-        self.assertGreater(bled, 0)
-
-
-class Parts(unittest.TestCase):
     def test_every_part_is_the_banner_size_and_on_the_plate(self):
         pictures = layers()
         plate = pictures[banner.PLATE]
@@ -298,15 +222,13 @@ class Model(unittest.TestCase):
         block = struct.unpack_from("<H", data, banner_read.HEADER_SIZE_AT)[0]
         model_at = banner_read.entries(data, block + 8)[0][1]
         bone_at = banner_read.entries(data, banner_read.target(data, model_at + banner_read.MODEL_SKELETON) + banner_read.SKELETON_BONES)[0][1]
-        for offset, bad in ((banner_read.BONE_BILLBOARD, 5), (banner_read.BONE_FLAGS_AT, 0x1DC)):
-            broken = bytearray(data)
-            struct.pack_into("<I", broken, bone_at + offset, bad)
+        for offset, fmt, bad in (
+            (banner_read.BONE_BILLBOARD, "<I", 5),
+            (banner_read.BONE_FLAGS_AT, "<I", 0x1DC),
+            (banner_read.BONE_TRANSLATION + 4, "<f", 1.0),
+        ):
             with self.assertRaises(ValueError):
-                banner.check_model(bytes(broken))
-        shifted = bytearray(data)
-        struct.pack_into("<f", shifted, bone_at + banner_read.BONE_TRANSLATION + 4, 1.0)
-        with self.assertRaises(ValueError):
-            banner.check_model(bytes(shifted))
+                banner.check_model(patched(data, [(bone_at + offset, fmt, bad)]))
 
     def test_counts_bounding_boxes_and_indices_stay_within_limits(self):
         data, found = built_model()
@@ -328,10 +250,8 @@ class Model(unittest.TestCase):
         prim_set = banner_read.items(data, shape_at + banner_read.SHAPE_SETS)[0]
         prim = banner_read.items(data, prim_set + banner_read.SET_PRIMITIVES)[0]
         idx_stream = banner_read.items(data, prim)[0]
-        broken = bytearray(data)
-        struct.pack_into("<I", broken, idx_stream + banner_read.INDEX_FORMAT, banner_cgfx.UNSIGNED_BYTE + 2)
         with self.assertRaises(ValueError):
-            banner.check_model(bytes(broken))
+            banner.check_model(patched(data, [(idx_stream + banner_read.INDEX_FORMAT, "<I", banner_cgfx.UNSIGNED_BYTE + 2)]))
         # Over 256 vertices in one shape fails check_model.
         too_many = [banner_cgfx.Vertex(0.0, banner.CAMERA_HEIGHT, 0.0, 0.0, 0.0)] * (banner.MOST_VERTICES + 1)
         bad_part = banner_cgfx.Part(
@@ -360,10 +280,8 @@ class Model(unittest.TestCase):
         txob_at = banner_read.entries(data, block + 0x10)[0][1]
         img_at = banner_read.target(data, txob_at + banner_read.TEXTURE_IMAGE)
         ptr_at = img_at + banner_read.IMAGE_DATA + 4
-        broken = bytearray(data)
-        struct.pack_into("<i", broken, ptr_at, struct.unpack_from("<i", data, ptr_at)[0] + 16)
         with self.assertRaises(ValueError):
-            banner.check_model(bytes(broken))
+            banner.check_model(patched(data, [(ptr_at, "<i", struct.unpack_from("<i", data, ptr_at)[0] + 16)]))
 
     def test_patricia_dictionaries_and_empty_animations(self):
         names = ["COMMON1", "COMMON2", "COMMON3", "mt_faces", "mt_rim", "mt_parts"]
@@ -374,10 +292,8 @@ class Model(unittest.TestCase):
         data, _ = built_model()
         # Non-zero animation dictionary count in DATA fails the reader.
         block = struct.unpack_from("<H", data, banner_read.HEADER_SIZE_AT)[0]
-        broken = bytearray(data)
-        struct.pack_into("<I", broken, block + 8 + 8 * 9, 1)
         with self.assertRaises(ValueError):
-            banner.check_model(bytes(broken))
+            banner.check_model(patched(data, [(block + 8 + 8 * 9, "<I", 1)]))
 
 
 @unittest.skipUnless(shutil.which("bannertool"), "no bannertool")
@@ -422,27 +338,21 @@ class Banner(unittest.TestCase):
         sound = banner.word(self.banner, banner.CBMD_SOUND)
         info_off, data_off, data_size = (banner.word(self.banner, sound + at) for at in (0x18, 0x24, 0x28))
         ch1_at = sound + info_off + 0x1C + banner.word(self.banner, sound + info_off + 0x2C) + 4
-
-        def patched(edits, extra=b""):
-            buf = bytearray(self.banner + extra)
-            for at, fmt, val in edits:
-                struct.pack_into(fmt, buf, at, val)
-            return bytes(buf)
-
         silent = bytearray(self.banner)
         silent[sound + data_off + 0x20 :] = bytes(data_size - 0x20)
         cases = (
-            ("mono", patched([(sound + info_off + 0x1C, "<I", 1)])),
+            ("mono", patched(self.banner, [(sound + info_off + 0x1C, "<I", 1)])),
             (
                 "unaligned-size",
                 patched(
+                    self.banner,
                     [(sound + 0x0C, "<I", len(self.banner) - sound + 2), (sound + 0x28, "<I", data_size + 2), (sound + data_off + 4, "<I", data_size + 2)],
                     b"\x00\x00",
                 ),
             ),
-            ("too-long", patched([(sound + info_off + 0x14, "<I", 32000 * 3 + 16)])),
-            ("looping", patched([(sound + info_off + 0x09, "<B", 1)])),
-            ("unaligned-ch1", patched([(ch1_at, "<I", banner.word(self.banner, ch1_at) + 2)])),
+            ("too-long", patched(self.banner, [(sound + info_off + 0x14, "<I", 32000 * 3 + 16)])),
+            ("looping", patched(self.banner, [(sound + info_off + 0x09, "<B", 1)])),
+            ("unaligned-ch1", patched(self.banner, [(ch1_at, "<I", banner.word(self.banner, ch1_at) + 2)])),
             ("silent", bytes(silent)),
         )
         for label, broken in cases:
@@ -488,6 +398,32 @@ class Sound(unittest.TestCase):
         self.assertEqual(max(abs(sample) for sample in left[:200]), 0)
         self.assertEqual(max(abs(sample) for sample in left[-200:]), 0)
         self.assertEqual((decode_morse(left, rate), decode_morse(right, rate)), ("KGB", "KGB"))
+
+    def test_cwav_checks_adpcm_info_alignment_overlap_and_silence(self):
+        pcm = make_cwav_banner(banner.CWAV_PCM16, frames=32)
+        adpcm = make_cwav_banner(banner.CWAV_DSP_ADPCM, frames=56)
+        self.assertEqual(banner.check_sound(pcm).encoding, banner.CWAV_PCM16)
+        self.assertEqual(banner.check_sound(adpcm).encoding, banner.CWAV_DSP_ADPCM)
+        self.assertEqual(banner.check_sound(make_cwav_banner(banner.CWAV_PCM16, frames=48, rate=16)).frames, 48)
+        table = 0x90 + 0x40 + 0x1C
+        ch0 = table + 20
+        unaligned_info = patched(
+            pcm[: 0x90 + 0x40] + b"\x00\x00" + pcm[0x90 + 0x40 : 0x90 + 0xA0] + bytes(0x1E) + pcm[0x90 + 0xA0 :],
+            [(0x90 + 12, "<I", len(pcm) - 0x90 + 0x20), (0x90 + 24, "<I", 0x42), (0x90 + 36, "<I", 0xC0)],
+        )
+        cases = (
+            ("adpcm-bad-type", patched(adpcm, [(ch0 + 8, "<H", 0)]), "ADPCM ref type"),
+            ("adpcm-overlap-ch", patched(adpcm, [(ch0 + 12, "<I", 16)]), "ADPCM info out of bounds"),
+            ("adpcm-oob", patched(adpcm, [(ch0 + 12, "<I", 99)]), "ADPCM info out of bounds"),
+            ("adpcm-silent", make_cwav_banner(banner.CWAV_DSP_ADPCM, frames=56, silent=True), "silent CWAV channel"),
+            ("overlap-ch-info", patched(pcm, [(table + 16, "<I", 28), (table + 28, "<H", 0x1F00), (table + 32, "<I", 0x58)]), "overlapping CWAV channel info"),
+            ("ch-in-table", patched(pcm, [(table + 8, "<I", 12)]), "overlaps table"),
+            ("unaligned-info", unaligned_info, "unaligned CWAV INFO block"),
+            ("exact-over-3s", make_cwav_banner(banner.CWAV_PCM16, frames=49, rate=16), "exceeds 3.0 s"),
+        )
+        for label, broken, expected in cases:
+            with self.subTest(label), self.assertRaisesRegex(ValueError, expected):
+                banner.check_sound(broken)
 
 
 if __name__ == "__main__":

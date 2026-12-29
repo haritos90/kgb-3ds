@@ -83,11 +83,12 @@ CWAV_BOM = 0xFEFF
 CWAV_HEADER_SIZE = 0x40
 CWAV_INFO_MAGIC, CWAV_DATA_MAGIC = b"INFO", b"DATA"
 CWAV_REF_INFO, CWAV_REF_DATA = 0x7000, 0x7001
-CWAV_REF_CHANNEL, CWAV_REF_SAMPLES = 0x7100, 0x1F00
+CWAV_REF_CHANNEL, CWAV_REF_SAMPLES, CWAV_REF_DSP_ADPCM = 0x7100, 0x1F00, 0x0300
+CWAV_CHANNEL_INFO_SIZE, CWAV_DSP_ADPCM_INFO_SIZE = 20, 46
 CWAV_PCM16, CWAV_DSP_ADPCM = 1, 2
 CWAV_CHANNELS = 2
 CWAV_SAMPLE_ALIGN = 32
-MAX_SOUND_SECONDS = 3.0
+MAX_SOUND_SECONDS = 3
 LZ11 = 0x11
 
 require = banner_read.require
@@ -191,6 +192,7 @@ def check_sound(banner):
         info_type == CWAV_REF_INFO and info_off >= header_size and info_size >= 0x20 and info_off + info_size <= file_size,
         "invalid CWAV INFO reference",
     )
+    require(info_off % 4 == 0, f"unaligned CWAV INFO block at {info_off:#x}")
     require(
         data_type == CWAV_REF_DATA and data_off >= info_off + info_size and data_size >= 8 and data_off + data_size == file_size,
         "invalid CWAV DATA reference",
@@ -203,22 +205,37 @@ def check_sound(banner):
     require(loop == 0, "HOME Menu banner sound must not loop")
     require(channels == CWAV_CHANNELS, f"HOME Menu banner sound must be stereo, got {channels} channel(s)")
     require(sample_rate > 0 and frames > 0, "empty CWAV audio")
-    duration = frames / sample_rate
-    require(duration <= MAX_SOUND_SECONDS, f"CWAV duration {duration:.2f} s exceeds {MAX_SOUND_SECONDS:.1f} s")
-    table_at = info_off + 0x1C
-    require(table_at + 4 + channels * 8 <= info_off + info_size, "truncated CWAV channel table")
-    offsets = []
+    require(
+        frames <= sample_rate * MAX_SOUND_SECONDS,
+        f"CWAV duration {frames / sample_rate:.2f} s exceeds {MAX_SOUND_SECONDS:.1f} s",
+    )
+    table_at, table_end = info_off + 0x1C, 4 + channels * 8
+    require(table_at + table_end <= info_off + info_size, "truncated CWAV channel table")
+    refs, offsets = [], []
     for ch in range(channels):
         ref_type, _, ref_off = struct.unpack_from("<HHI", cwav, table_at + 4 + ch * 8)
         require(ref_type == CWAV_REF_CHANNEL, f"invalid CWAV channel ref type {ref_type:#x}")
+        require(ref_off >= table_end, "CWAV channel info overlaps table")
         ch_at = table_at + ref_off
-        require(ch_at + 20 <= info_off + info_size, "CWAV channel info out of bounds")
+        require(ch_at + CWAV_CHANNEL_INFO_SIZE <= info_off + info_size, "CWAV channel info out of bounds")
         samp_type, _, samp_off = struct.unpack_from("<HHI", cwav, ch_at)
         require(samp_type == CWAV_REF_SAMPLES, f"invalid CWAV sample ref type {samp_type:#x}")
+        if encoding == CWAV_DSP_ADPCM:
+            adpcm_type, _, adpcm_off = struct.unpack_from("<HHI", cwav, ch_at + 8)
+            require(adpcm_type == CWAV_REF_DSP_ADPCM, f"invalid CWAV ADPCM ref type {adpcm_type:#x}")
+            require(
+                adpcm_off >= CWAV_CHANNEL_INFO_SIZE and ch_at + adpcm_off + CWAV_DSP_ADPCM_INFO_SIZE <= info_off + info_size,
+                "CWAV ADPCM info out of bounds",
+            )
         rel = 8 + samp_off
         require(rel % CWAV_SAMPLE_ALIGN == 0, f"CWAV channel {ch} offset {rel:#x} off 32 bytes")
         require(rel < data_size, f"CWAV channel {ch} offset {rel:#x} past DATA")
+        refs.append(ref_off)
         offsets.append(samp_off)
+    require(
+        all(a + CWAV_CHANNEL_INFO_SIZE <= b for a, b in itertools.pairwise(sorted(refs))),
+        "overlapping CWAV channel info",
+    )
     if encoding == CWAV_PCM16:
         ch_bytes = frames * 2
     else:
@@ -227,10 +244,9 @@ def check_sound(banner):
     starts = sorted(8 + off for off in offsets)
     require(all(start + ch_bytes <= data_size for start in starts), "CWAV channel samples past DATA")
     require(all(a + ch_bytes <= b for a, b in itertools.pairwise(starts)), "overlapping CWAV channels")
-    if encoding == CWAV_PCM16:
-        for ch, off in enumerate(offsets):
-            abs_start = data_off + 8 + off
-            require(bool(cwav[abs_start : abs_start + ch_bytes].lstrip(b"\x00")), f"silent CWAV channel {ch}")
+    for ch, off in enumerate(offsets):
+        abs_start = data_off + 8 + off
+        require(bool(cwav[abs_start : abs_start + ch_bytes].lstrip(b"\x00")), f"silent CWAV channel {ch}")
     return CwavInfo(encoding, loop, sample_rate, frames, channels, file_size, tuple(offsets))
 
 
