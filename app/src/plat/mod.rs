@@ -165,6 +165,8 @@ pub struct Plat {
     /// The room uploads share, sized from the heap.
     budget: Arc<Budget>,
     relisten: AtomicBool,
+    /// Set once the startup banner check has run.
+    banner_checked: AtomicBool,
     /// A view wants verbose lines: requests and scans are noted.
     is_verbose: AtomicBool,
     stage: Arc<SharedStage>,
@@ -275,6 +277,7 @@ impl Plat {
             buffers: sockets::Buffers::default(),
             budget: Arc::new(Budget::for_heap(live::heap_bytes())),
             relisten: AtomicBool::new(false),
+            banner_checked: AtomicBool::new(false),
             is_verbose: AtomicBool::new(false),
             stage: Arc::default(),
             is_random_failing: AtomicBool::new(false),

@@ -170,6 +170,8 @@ ticket_stats	info	log_ticket_stats	title:name stored:text listed:text reported:n
 pending_stats	info	log_pending_stats	sd:text nand:text	verbose
 forwarder_path_ignored	info	log_forwarder_path_ignored	title:name cause	verbose
 app_updated	success	log_app_updated	from:name to:name	key
+banner_invalid	warning	log_banner_invalid		key
+banner_install_cia	warning	log_banner_install_cia		key
 update_restarting	success	log_update_restarting		key
 closing_for_action	info	log_closing_for_action		key
 restart_waits_for_lid	warning	log_restart_waits_for_lid		key

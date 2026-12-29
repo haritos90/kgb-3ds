@@ -97,8 +97,10 @@ impl InstallSink for Sink {
             // SAFETY: the open install, finished once.
             Package::Ticket => check(unsafe { AMNET_InstallTicketFinish(h) }),
         };
-        if finished.is_ok() {
-            self.unfinished = None;
+        if finished.is_ok()
+            && let Some((_, media)) = self.unfinished.take()
+        {
+            refresh_database(media);
         }
         finished
     }

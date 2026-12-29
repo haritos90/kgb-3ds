@@ -138,6 +138,9 @@ impl Plat {
 
     /// The reader's run, on its own thread.
     fn read_waiting(&self, state: &Arc<State>) {
+        if !self.banner_checked.swap(true, Ordering::Relaxed) {
+            server::titles::banner::check_own(self, state);
+        }
         let storages = self.storages();
         let is_verbose = self.is_verbose.load(Ordering::Relaxed);
         server::titles::scan(&self.titles, self.names.as_ref(), state, storages.as_deref().map(as_fs), is_verbose);

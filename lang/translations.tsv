@@ -387,6 +387,8 @@ log_ticket_stats	SMALL	316	53	STAT ticket {title}: record {stored}, list {listed
 log_pending_stats	SMALL	316	53	STAT pending installs: SD {sd}, NAND {nand}
 log_forwarder_path_ignored	SMALL	316	53	READ {title} game path: {cause}
 log_app_updated	SMALL	316	53	UPDATE KGB from {from} to {to}
+log_banner_invalid	SMALL	316	53	CHECK banner: invalid or mono HOME Menu jingle
+log_banner_install_cia	SMALL	316	53	INSTALL kgb.cia for HOME Menu banner and jingle
 log_update_restarting	SMALL	316	53	RESTART for the installed update
 log_closing_for_action	SMALL	316	53	CLOSE for the requested action
 log_restart_waits_for_lid	SMALL	316	53	RESTART waits for the lid to open
