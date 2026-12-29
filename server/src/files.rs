@@ -173,13 +173,21 @@ pub fn measure(fs: &dyn Fs, state: &Arc<State>, sources: &[String]) -> Option<We
     Some(weight)
 }
 
-/// Copies `source` into `folder`, made when missing, as a job.
-pub fn copy_into(fs: &dyn Fs, state: &Arc<State>, source: &str, folder: &str, reach: Reach) {
+/// Copies `source` into `folder`, returning how the job ended.
+#[inline(never)]
+#[optimize(size)]
+pub fn copy_into_checked(fs: &dyn Fs, state: &Arc<State>, source: &str, folder: &str, reach: Reach) -> JobEnd {
     if let Err(error) = card::ensure_dirs(fs, folder) {
         state.log(Note::create_failed(folder, &error));
-        return;
+        return JobEnd::Failed(Fault::of_io(&error));
     }
-    run(fs, state, Job::Copy, &[source.to_string()], folder, reach);
+    let sources = [source.to_string()];
+    run_as(begin(state, Job::Copy, &sources, reach), fs, state, Job::Copy, &sources, folder, OnClash::Fail)
+}
+
+/// Copies `source` into `folder`, made when missing, as a job.
+pub fn copy_into(fs: &dyn Fs, state: &Arc<State>, source: &str, folder: &str, reach: Reach) {
+    copy_into_checked(fs, state, source, folder, reach);
 }
 
 /// `job` on `sources`, as the job list shows it.
@@ -256,7 +264,7 @@ pub fn delete_kept(active: Active, fs: &dyn Fs, state: &Arc<State>, sources: &[S
 }
 
 /// Deletes `sources` as `active`, kept for undo when they fit.
-fn delete_all(active: Active, fs: &dyn Fs, state: &Arc<State>, sources: &[String], is_kept_only: bool) {
+fn delete_all(active: Active, fs: &dyn Fs, state: &Arc<State>, sources: &[String], is_kept_only: bool) -> JobEnd {
     let transfer = &active.transfer;
     let mut remover = if is_kept_only {
         Remover::kept_only(fs, state, sources, transfer)
@@ -292,7 +300,8 @@ fn delete_all(active: Active, fs: &dyn Fs, state: &Arc<State>, sources: &[String
             first.map_or(JobEnd::Done, JobEnd::Failed)
         }
     };
-    active.end(end);
+    active.end(end.clone());
+    end
 }
 
 /// Logs a job that ran through; `failed` items did not.
@@ -403,10 +412,12 @@ pub fn run_as(
     sources: &[String],
     target: &str,
     on_clash: OnClash,
-) {
+) -> JobEnd {
     if let Some(failure) = refusal(job, sources, target) {
         log_refused(state, job, sources, &failure.into());
-        return active.end(JobEnd::Failed(failure.into()));
+        let end = JobEnd::Failed(failure.into());
+        active.end(end.clone());
+        return end;
     }
     if job == Job::Delete {
         return delete_all(active, fs, state, sources, false);
@@ -418,7 +429,11 @@ pub fn run_as(
     let (skipped, placed): (Vec<&String>, Vec<&String>) = sources.iter().partition(skips);
     let measure = match plan(fs, state, job, &placed, target, transfer, &what) {
         Ok(measure) => measure,
-        Err(fault) => return active.end(JobEnd::Failed(fault)),
+        Err(fault) => {
+            let end = JobEnd::Failed(fault);
+            active.end(end.clone());
+            return end;
+        }
     };
     let copies = placed.iter().any(|source| is_copied(job, source, target)).then(|| state.copies_in(fs, target));
     let (room, placed_none) = (measure.room.as_ref(), Placed::default());
@@ -459,7 +474,8 @@ pub fn run_as(
         Some(fault) => JobEnd::Failed(fault),
         None => JobEnd::Done,
     };
-    active.end(end);
+    active.end(end.clone());
+    end
 }
 
 /// Lists renames made at once, as one undo change.

@@ -192,6 +192,14 @@ impl StandaloneEmu {
         self.meta().forwarder_save_rule
     }
 
+    /// Dedicated SD ROM folder when separate from `/roms/<sys>`.
+    pub fn rom_folder(self) -> Option<&'static str> {
+        match self {
+            StandaloneEmu::DaedalusX64 => Some("/3ds/DaedalusX64/Roms"),
+            _ => None,
+        }
+    }
+
     /// Checks whether `id` matches any verified ID of `self`.
     pub fn matches_id(self, id: u64) -> bool {
         title_id::high(id) == GAME && self.title_ids().contains(&id)

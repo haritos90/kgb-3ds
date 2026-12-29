@@ -1,6 +1,7 @@
 //! Hardware-aware emulator launch policy and default plans.
 
 pub mod detect;
+pub mod install_plan;
 pub mod limits;
 pub mod prefs;
 mod standalone;
