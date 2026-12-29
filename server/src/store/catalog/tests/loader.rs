@@ -114,9 +114,18 @@ fn cache_fs_migrates_legacy_play_later_txt_and_bumps_bookmark_turn() {
 
     let before = bookmarks::turn();
     let gba = BookmarkKey::for_platform(StorePlatform::Gba, "bpee").unwrap();
-    let updated = cache.toggle_bookmark(&fs, gba.clone(), true).unwrap().unwrap();
+    let (updated, turn_added) = cache.toggle_bookmark_with_turn(&fs, gba.clone(), true).unwrap().unwrap();
     assert!(updated.contains(&tsv_ctr) && updated.contains(&gba));
-    assert_ne!(bookmarks::turn(), before);
+    assert_ne!(turn_added, before);
+
+    // No-op toggle preserves the locked turn without bumping.
+    let (same, turn_noop) = cache.toggle_bookmark_with_turn(&fs, gba.clone(), true).unwrap().unwrap();
+    assert_eq!(same, updated);
+    assert_eq!(turn_noop, turn_added);
+
+    let (reloaded, turn_loaded) = cache.load_bookmarks_with_turn(&fs).unwrap();
+    assert_eq!(reloaded, updated);
+    assert_eq!(turn_loaded, turn_added);
 
     let removed = cache.toggle_bookmark(&fs, gba.clone(), false).unwrap().unwrap();
     assert!(!removed.contains(&gba) && removed.contains(&tsv_ctr));

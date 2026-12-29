@@ -149,25 +149,40 @@ impl StoreCacheFs {
         Ok(Bookmarks::new())
     }
 
-    /// Writes `bookmarks` atomically to `<root>/bookmarks.txt`.
+    /// Reads migrating bookmarks and their turn under the lock.
     #[optimize(size)]
     #[inline(never)]
-    pub fn save_bookmarks(&self, fs: &dyn Fs, bookmarks: &Bookmarks) -> io::Result<()> {
+    pub fn load_bookmarks_with_turn(&self, fs: &dyn Fs) -> io::Result<(Bookmarks, u32)> {
+        let _guard = bookmarks::lock();
+        let set = self.load_bookmarks_migrating(fs)?;
+        Ok((set, bookmarks::turn()))
+    }
+
+    #[optimize(size)]
+    fn save_bookmarks_locked(&self, fs: &dyn Fs, bookmarks: &Bookmarks) -> io::Result<()> {
         let body = bookmarks.serialize();
         write_atomic(fs, &self.bookmarks_path(), body.as_bytes())?;
         bookmarks::bump_turn();
         Ok(())
     }
 
-    /// Adds or removes `key` under a lock and persists atomically.
+    /// Writes `bookmarks` atomically to `<root>/bookmarks.txt`.
     #[optimize(size)]
     #[inline(never)]
-    pub fn toggle_bookmark(
+    pub fn save_bookmarks(&self, fs: &dyn Fs, bookmarks: &Bookmarks) -> io::Result<()> {
+        let _guard = bookmarks::lock();
+        self.save_bookmarks_locked(fs, bookmarks)
+    }
+
+    /// Toggles `key` under a lock, returning bookmarks and turn.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn toggle_bookmark_with_turn(
         &self,
         fs: &dyn Fs,
         key: BookmarkKey,
         is_wanted: bool,
-    ) -> io::Result<Result<Bookmarks, BookmarkError>> {
+    ) -> io::Result<Result<(Bookmarks, u32), BookmarkError>> {
         let _guard = bookmarks::lock();
         let mut set = self.load_bookmarks_migrating(fs)?;
         let changed = if is_wanted {
@@ -179,9 +194,21 @@ impl StoreCacheFs {
             set.remove(&key)
         };
         if changed || read_bounded(fs, &self.bookmarks_path(), MAX_BOOKMARKS_BYTES)?.is_none() {
-            self.save_bookmarks(fs, &set)?;
+            self.save_bookmarks_locked(fs, &set)?;
         }
-        Ok(Ok(set))
+        Ok(Ok((set, bookmarks::turn())))
+    }
+
+    /// Adds or removes `key` under a lock and persists atomically.
+    #[optimize(size)]
+    #[inline(never)]
+    pub fn toggle_bookmark(
+        &self,
+        fs: &dyn Fs,
+        key: BookmarkKey,
+        is_wanted: bool,
+    ) -> io::Result<Result<Bookmarks, BookmarkError>> {
+        self.toggle_bookmark_with_turn(fs, key, is_wanted).map(|res| res.map(|(set, _)| set))
     }
 
     /// Stores a compressed shard under the SD LRU budget.

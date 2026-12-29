@@ -175,7 +175,7 @@ impl Source {
 
 /// Result of loading or updating cross-platform Play later bookmarks.
 pub enum BookmarkOutcome {
-    Updated(Bookmarks),
+    Updated(Bookmarks, u32),
     Full,
     Failed(io::Error),
 }
@@ -183,8 +183,8 @@ pub enum BookmarkOutcome {
 /// Loads cross-platform Play later bookmarks, migrating legacy files.
 #[optimize(size)]
 pub fn load_bookmarks(fs: &dyn Fs) -> BookmarkOutcome {
-    match StoreCacheFs::default().load_bookmarks_migrating(fs) {
-        Ok(bookmarks) => BookmarkOutcome::Updated(bookmarks),
+    match StoreCacheFs::default().load_bookmarks_with_turn(fs) {
+        Ok((bookmarks, turn)) => BookmarkOutcome::Updated(bookmarks, turn),
         Err(err) => BookmarkOutcome::Failed(err),
     }
 }
@@ -192,8 +192,8 @@ pub fn load_bookmarks(fs: &dyn Fs) -> BookmarkOutcome {
 /// Toggles one cross-platform Play later bookmark on SD.
 #[optimize(size)]
 pub fn toggle_bookmark(fs: &dyn Fs, key: BookmarkKey, is_wanted: bool) -> BookmarkOutcome {
-    match StoreCacheFs::default().toggle_bookmark(fs, key, is_wanted) {
-        Ok(Ok(bookmarks)) => BookmarkOutcome::Updated(bookmarks),
+    match StoreCacheFs::default().toggle_bookmark_with_turn(fs, key, is_wanted) {
+        Ok(Ok((bookmarks, turn))) => BookmarkOutcome::Updated(bookmarks, turn),
         Ok(Err(_)) => BookmarkOutcome::Full,
         Err(err) => BookmarkOutcome::Failed(err),
     }

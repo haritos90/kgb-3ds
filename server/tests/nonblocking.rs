@@ -188,8 +188,10 @@ const FS_PATTERNS: &[&str] = &[
     "flush_bookmarks(",
     ".load_bookmarks(",
     ".load_bookmarks_migrating(",
+    ".load_bookmarks_with_turn(",
     ".save_bookmarks(",
     ".toggle_bookmark(",
+    ".toggle_bookmark_with_turn(",
     "StoreCacheFs::new(",
     "StoreCacheFs::with_shard_budget(",
 ];
