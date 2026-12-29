@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use server::emu::prefs::{LaunchTarget, PREFS_FILE, Prefs, SystemOverride};
-use server::emu::{GlobalDefault, StandaloneEmu};
+use server::emu::{ConsoleModel, GlobalDefault, StandaloneEmu};
 use server::platform::Media;
 use ui::Label;
 use ui::model::{Bottom, Key, MenuRow, SettingHelp, Tab, Top, Touch};
@@ -214,4 +214,171 @@ fn edits_undo_and_persist_off_thread_to_emu_ini_and_reload() {
     // Reloading on the same SD card restores the saved preferences.
     let reloaded = Bench::on(bench.app.sd.clone());
     assert_eq!(reloaded.app.emu_prefs.current(), parsed);
+}
+
+#[test]
+fn tab_switch_preserves_concurrent_per_game_and_other_system_overrides() {
+    let mut bench = on("games_preserve_concurrent", Tab::Home);
+    open_games(&mut bench);
+    bench.tap(Touch::Tab(Tab::Titles));
+
+    bench.app.emu_prefs.update(&bench.app, |prefs| {
+        assert!(prefs.set_game("/roms/snes/cinder.sfc", LaunchTarget::Standalone(StandaloneEmu::Snes9x3ds)));
+        assert!(prefs.set_system("nes", SystemOverride::Off));
+    });
+
+    bench.tap(Touch::Tab(Tab::System));
+    go_to_row(&mut bench, Label::EmuSysNes);
+    assert_eq!(current_row(&mut bench).value, language::text(Label::EmuValueOff));
+
+    go_to_row(&mut bench, Label::EmuSysSnes);
+    pick_option(&mut bench, "Snes9x 2005");
+    bench.press(Key::B);
+    bench.press(Key::B);
+
+    let saved = bench.app.emu_prefs.current();
+    assert_eq!(saved.game("/roms/snes/cinder.sfc"), Some(&LaunchTarget::Standalone(StandaloneEmu::Snes9x3ds)));
+    assert_eq!(saved.system("nes"), SystemOverride::Off);
+    assert_eq!(
+        saved.system("snes"),
+        SystemOverride::Concrete(LaunchTarget::HomeIcon { core: Some("snes9x2005".into()) })
+    );
+    let disk = Prefs::parse(&String::from_utf8(bench.app.sd.read_all(PREFS_FILE).unwrap()).unwrap());
+    assert_eq!(disk, saved);
+}
+
+#[test]
+fn old_3ds_coreless_override_matches_prefs_resolve() {
+    let mut bench = Bench::old_3ds("games_old3ds_coreless", &answered());
+    let mut prefs = Prefs::default();
+    assert!(prefs.set_system("snes", SystemOverride::Concrete(LaunchTarget::HomeIcon { core: None })));
+    bench.app.emu_prefs.apply(&bench.app, prefs.clone());
+    assert_eq!(prefs.resolve("snes", None, ConsoleModel::Old3ds).unwrap().core_key(), Some("snes9x2005"));
+
+    open_games(&mut bench);
+    go_to_row(&mut bench, Label::EmuSysSnes);
+    assert_eq!(current_row(&mut bench).value, "Snes9x 2005");
+}
+
+#[test]
+fn old_3ds_gates_new_only_cores_orders_fast_first_and_warns_slow() {
+    let mut bench = Bench::old_3ds("games_old3ds_gating", &answered());
+    open_games(&mut bench);
+
+    go_to_row(&mut bench, Label::EmuSysSnes);
+    bench.press(Key::A);
+    let picker = current_menu(&mut bench).picker.expect("SNES picker open");
+    assert!(!picker.options.iter().any(|opt| opt == "Snes9x 2010" || opt == "Snes9x 2005+"), "{:?}", picker.options);
+    let i2005 = picker.options.iter().position(|opt| opt == "Snes9x 2005").expect("Snes9x 2005 present");
+    let i2002 = picker.options.iter().position(|opt| opt == "Snes9x 2002").expect("Snes9x 2002 present");
+    assert_eq!(picker.samples[i2005].as_deref(), Some("Slow on Old 3DS"));
+    assert_eq!(picker.samples[i2002].as_deref(), Some("Slow on Old 3DS"));
+    bench.press(Key::B);
+
+    pick_option(&mut bench, "Snes9x 2005");
+    let snes_note = current_card(&mut bench).note.unwrap_or_default();
+    assert!(snes_note.contains("May run slowly on Old 3DS."), "{snes_note}");
+
+    go_to_row(&mut bench, Label::EmuSysNes);
+    bench.press(Key::A);
+    let nes = current_menu(&mut bench).picker.expect("NES picker open");
+    let quick = nes.options.iter().position(|opt| opt == "QuickNES").unwrap();
+    let fceumm = nes.options.iter().position(|opt| opt == "FCeumm").unwrap();
+    let nestopia = nes.options.iter().position(|opt| opt == "Nestopia").unwrap();
+    assert!(quick < fceumm && quick < nestopia, "{:?}", nes.options);
+    assert_eq!(nes.samples[quick], None);
+    assert_eq!(nes.samples[fceumm].as_deref(), Some("Slow on Old 3DS"));
+    bench.press(Key::B);
+
+    go_to_row(&mut bench, Label::EmuSysMd);
+    bench.press(Key::A);
+    let md = current_menu(&mut bench).picker.expect("MD picker open");
+    let pico = md.options.iter().position(|opt| opt == "Picodrive").unwrap();
+    let gpgx = md.options.iter().position(|opt| opt == "GenPlus GX").unwrap();
+    assert!(pico < gpgx, "{:?}", md.options);
+    assert_eq!(md.samples[pico], None);
+    assert_eq!(md.samples[gpgx].as_deref(), Some("Slow on Old 3DS"));
+    bench.press(Key::B);
+
+    // New 3DS still exposes Snes9x 2010 first without slowdown warning.
+    let mut new_bench = on("games_new3ds_snes_picker", Tab::Home);
+    open_games(&mut new_bench);
+    go_to_row(&mut new_bench, Label::EmuSysSnes);
+    new_bench.press(Key::A);
+    let new_picker = current_menu(&mut new_bench).picker.expect("New 3DS SNES picker");
+    let i2010 = new_picker.options.iter().position(|opt| opt == "Snes9x 2010").expect("Snes9x 2010 on New 3DS");
+    let i2005_new = new_picker.options.iter().position(|opt| opt == "Snes9x 2005").unwrap();
+    assert!(i2010 < i2005_new);
+    assert_eq!(new_picker.samples[i2010], None);
+}
+
+#[test]
+fn split_combined_keys_show_mixed_and_preserve_until_explicit_choice() {
+    let mut bench = on("games_split_mixed", Tab::Home);
+    let mut prefs = Prefs::default();
+    assert!(prefs.set_system("gbc", SystemOverride::Concrete(LaunchTarget::Standalone(StandaloneEmu::GameYob))));
+    bench.app.emu_prefs.apply(&bench.app, prefs);
+
+    open_settings(&mut bench);
+    go_to_row(&mut bench, Label::SettingGamesSystems);
+    assert_eq!(current_row(&mut bench).value, "1 custom");
+
+    bench.press(Key::A);
+    go_to_row(&mut bench, Label::EmuSysGbGbc);
+    assert_eq!(current_row(&mut bench).value, "Mixed");
+    let card = current_card(&mut bench);
+    assert_eq!(card.preview, "Mixed");
+    let note = card.note.unwrap_or_default();
+    assert!(note.contains("Gambatte (Auto)") && note.contains("GameYob"), "{note}");
+
+    bench.press(Key::A);
+    let picker = current_menu(&mut bench).picker.expect("picker open");
+    assert_eq!(picker.selected, None, "Mixed must not mark Auto selected");
+    bench.press(Key::B);
+    bench.press(Key::B);
+    bench.press(Key::B);
+    assert_eq!(
+        bench.app.emu_prefs.current().system("gbc"),
+        SystemOverride::Concrete(LaunchTarget::Standalone(StandaloneEmu::GameYob))
+    );
+
+    // Explicitly picking Auto unifies both gb and gbc.
+    bench.press(Key::A);
+    go_to_row(&mut bench, Label::SettingGamesSystems);
+    bench.press(Key::A);
+    go_to_row(&mut bench, Label::EmuSysGbGbc);
+    pick_option(&mut bench, language::text(Label::EmuValueAuto));
+    bench.press(Key::B);
+    bench.press(Key::B);
+    assert_eq!(bench.app.emu_prefs.current().system("gb"), SystemOverride::Auto);
+    assert_eq!(bench.app.emu_prefs.current().system("gbc"), SystemOverride::Auto);
+}
+
+#[test]
+fn changing_global_mode_surfaces_pinned_core_mode_and_allows_reselect() {
+    let mut bench = on("games_pinned_mode", Tab::Home);
+    open_games(&mut bench);
+    go_to_row(&mut bench, Label::EmuSysSnes);
+    pick_option(&mut bench, "Snes9x 2005");
+
+    // Switch Default mode to ROM folders while snes is still home_icon:snes9x2005.
+    go_to_row(&mut bench, Label::SettingGamesDefaultMode);
+    pick_option(&mut bench, language::text(Label::EmuModeRomFolders));
+    go_to_row(&mut bench, Label::EmuSysSnes);
+    assert_eq!(current_row(&mut bench).value, "Snes9x 2005 · HOME icon");
+
+    bench.press(Key::A);
+    let picker = current_menu(&mut bench).picker.expect("SNES picker open");
+    assert_eq!(picker.selected, None, "mismatched mode must not show checked");
+    bench.press(Key::B);
+
+    // Re-selecting Snes9x 2005 updates it to the current Default mode.
+    pick_option(&mut bench, "Snes9x 2005");
+    assert_eq!(current_row(&mut bench).value, "Snes9x 2005");
+    bench.press(Key::B);
+    bench.press(Key::B);
+    assert_eq!(
+        bench.app.emu_prefs.current().system("snes"),
+        SystemOverride::Concrete(LaunchTarget::RomFolder { core: Some("snes9x2005".into()) })
+    );
 }

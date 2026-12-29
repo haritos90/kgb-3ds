@@ -214,7 +214,10 @@ impl State {
                 .with(app.state.device_count() as u64)
                 .with(u64::from(app.homebrew.stamp()))
                 .with(u64::from(app.plat.titles_stamp())),
-            Page::Limits | Page::Settings | Page::Games => shown.with(u64::from(app.plat.titles_stamp())),
+            Page::Limits => shown.with(u64::from(app.plat.titles_stamp())),
+            Page::Settings | Page::Games => {
+                shown.with(u64::from(app.plat.titles_stamp())).with(u64::from(app.emu_prefs.stamp()))
+            }
             Page::Updates => shown.with(u64::from(app.homebrew.stamp())).with_hashed(&updates),
             Page::Log | Page::Debug | Page::Diag | Page::Clocks | Page::Tickets | Page::Mods => shown,
         }

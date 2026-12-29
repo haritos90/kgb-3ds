@@ -259,6 +259,11 @@ impl Prefs {
         self.systems.len()
     }
 
+    /// Number of per-system entries set to anything other than `Auto`.
+    pub fn custom_system_count(&self) -> usize {
+        self.systems.iter().filter(|(_, setting)| *setting != SystemOverride::Auto).count()
+    }
+
     pub fn game(&self, rom_path: &str) -> Option<&LaunchTarget> {
         let folded = fold_rom_key(rom_path)?;
         let at = self.games.binary_search_by(|(key, _)| key.as_str().cmp(folded.as_str())).ok()?;

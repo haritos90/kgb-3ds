@@ -2582,14 +2582,21 @@ emu_value_auto	BODY	120	17	Auto
 emu_value_auto_tag	BOLD	170	23	{} (Auto)
 emu_value_off	BODY	120	17	Off
 emu_value_off_card	BIG	356	26	Off
+emu_value_mixed	BOLD	170	23	Mixed
+emu_value_mixed_card	BIG	356	26	Mixed
+emu_value_home_icon_core	BOLD	170	23	{} · HOME icon
+emu_value_shared_core	BOLD	170	23	{} · Shared
 emu_value_rom_folder_core	BOLD	170	23	{} · ROM folder
 emu_value_new_3ds_only	BIG	356	26	New 3DS only
 emu_note_unsupported_old	SMALL	170	28	Unsupported on Old 3DS
 emu_card_unsupported_old	SMALL	1068	180	Unsupported on Old 3DS. Requires a New 3DS for playable speed.
 emu_status_installed	SMALL	100	16	Installed
 emu_status_not_installed	SMALL	100	16	Not installed
+emu_status_slow_old	SMALL	120	20	Slow on Old 3DS
 emu_note_installed	SMALL	712	120	{} is installed.
 emu_note_not_installed	SMALL	712	120	{} is not installed.
+emu_note_slow_old	SMALL	712	120	May run slowly on Old 3DS.
+emu_note_mixed	SMALL	712	120	{first} / {second}. Choosing an option updates both.
 emu_note_snes_old	SMALL	712	120	Full speed on Old 3DS, Softcore RetroAchievements.
 emu_note_pce_old	SMALL	712	120	Full speed on Old 3DS. No RetroAchievements.
 emu_note_vb	SMALL	712	120	Full speed stereoscopic 3D. No RetroAchievements.

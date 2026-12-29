@@ -68,7 +68,7 @@ impl State {
             Item::Settings => {
                 self.setting = Place::headed(&SETTINGS_HEADINGS);
                 self.edited.begin(frame.app.wanted(&frame.settings));
-                self.games.begin(frame.app.emu_prefs.current());
+                self.games.begin(frame.app);
                 self.page = Page::Settings;
             }
             Item::Pending => {

@@ -1,5 +1,6 @@
 //! Settings > Games: hardware-aware emulator defaults and per-system overrides.
 
+mod draft;
 mod spec;
 #[cfg(test)]
 mod tests;
@@ -10,10 +11,11 @@ use ui::Label;
 use ui::model::{Bottom, Command, Key, Menu, MenuRow, Opens, Picker, Place, SettingHelp, Tone, Top};
 use ui::screens::MENU_WINDOW;
 
+use self::draft::PrefsDraft;
 use self::spec::{
-    DetectedCache, MODES, SYSTEMS, SystemChoice, SystemSpec, choices_for, core_name, core_target, is_supported,
-    mode_card_text, mode_option_text, mode_row_text, plan_runner, selected_choice, standalone_name, system_note,
-    system_value,
+    DetectedCache, MODES, Old3dsTier, RowOverride, SYSTEMS, SystemChoice, SystemSpec, choices_for, core_name,
+    core_old3ds_tier, core_target, is_supported, mode_card_text, mode_option_text, mode_row_text, plan_runner,
+    row_override, selected_choice, standalone_name, system_note, system_value,
 };
 use super::pick::{self, Picked};
 use crate::app::App;
@@ -22,45 +24,6 @@ use crate::nav::{Control, Frame, Keys};
 
 /// Heading row inside `Page::Games` separating global mode from systems.
 const GAMES_HEADINGS: [usize; 1] = [1];
-
-/// Draft state for non-Copy `Prefs` edits with undo support.
-#[derive(Default)]
-struct PrefsDraft {
-    opened: Prefs,
-    edited: Option<Prefs>,
-}
-
-impl PrefsDraft {
-    fn begin(&mut self, saved: Prefs) {
-        self.opened = saved;
-        self.edited = None;
-    }
-
-    fn edit(&mut self) -> &mut Prefs {
-        let opened = &self.opened;
-        self.edited.get_or_insert_with(|| opened.clone())
-    }
-
-    fn shown(&self) -> &Prefs {
-        self.edited.as_ref().unwrap_or(&self.opened)
-    }
-
-    fn has_changes(&self) -> bool {
-        self.edited.as_ref().is_some_and(|edited| *edited != self.opened)
-    }
-
-    fn discard(&mut self) {
-        self.edited = None;
-    }
-
-    fn take(&mut self) -> Option<Prefs> {
-        let edited = self.edited.take()?;
-        (edited != self.opened).then(|| {
-            self.opened = edited.clone();
-            edited
-        })
-    }
-}
 
 /// State of `Settings > Games` and its `emu.ini` draft.
 pub(super) struct Games {
@@ -152,8 +115,8 @@ pub(super) fn default_mode_card(prefs: &Prefs) -> Top {
 
 impl Games {
     /// Starts a fresh draft from persisted preferences.
-    pub fn begin(&mut self, saved: Prefs) {
-        self.edited.begin(saved);
+    pub fn begin(&mut self, app: &App) {
+        self.edited.begin(app.emu_prefs.current(), app.emu_prefs.stamp());
         self.pick = None;
     }
 
@@ -179,16 +142,30 @@ impl Games {
         self.pick = None;
     }
 
-    /// Applies edited emulator preferences off-thread if changed.
+    /// Merges edited global/system deltas into live preferences off-thread.
+    #[optimize(size)]
     pub fn apply_edited(&mut self, app: &App) {
-        if let Some(edited) = self.edited.take() {
-            app.emu_prefs.apply(app, edited);
+        if let Some((global, systems)) = self.edited.take() {
+            app.emu_prefs.update(app, |live| {
+                if let Some(mode) = global {
+                    live.global = mode;
+                }
+                for (key, setting) in systems {
+                    if setting == SystemOverride::Auto {
+                        live.clear_system(key);
+                    } else {
+                        live.set_system(key, setting);
+                    }
+                }
+            });
+            self.edited.sync(app);
         }
     }
 
-    /// Refreshes standalone emulator detection cache without blocking.
+    /// Refreshes standalone detection and live preference state without blocking.
     pub fn prepare(&mut self, app: &App) {
         self.detected.prepare(app);
+        self.edited.sync(app);
     }
 
     /// Preferences currently displayed, borrowing the active draft.
@@ -198,12 +175,12 @@ impl Games {
 
     /// Updates global default mode inside the active draft.
     pub fn set_global(&mut self, mode: GlobalDefault) {
-        self.edited.edit().global = mode;
+        self.edited.set_global(mode);
     }
 
+    #[optimize(size)]
     fn set_system(&mut self, spec: &SystemSpec, choice: SystemChoice) {
-        let draft = self.edited.edit();
-        let global = draft.global;
+        let global = self.shown().global;
         let setting = match choice {
             SystemChoice::Auto => SystemOverride::Auto,
             SystemChoice::Standalone(emu) => SystemOverride::Concrete(LaunchTarget::Standalone(emu)),
@@ -212,19 +189,15 @@ impl Games {
             SystemChoice::Off => SystemOverride::Off,
         };
         for &key in spec.keys {
-            if setting == SystemOverride::Auto {
-                draft.clear_system(key);
-            } else {
-                draft.set_system(key, setting.clone());
-            }
+            self.edited.set_system_key(key, setting.clone());
         }
+        self.edited.rebuild();
     }
 
     /// Summary row inside `Page::Settings` that opens `Page::Games`.
     #[optimize(size)]
     pub fn settings_systems_row(&self) -> MenuRow {
-        let prefs = self.shown();
-        let custom = SYSTEMS.iter().filter(|spec| prefs.system(spec.keys[0]) != SystemOverride::Auto).count();
+        let custom = self.shown().custom_system_count();
         let value = if custom == 0 {
             language::string(Label::SettingGamesAutoTag)
         } else {
@@ -268,7 +241,7 @@ impl Games {
             let len = if cursor == 0 {
                 mode_count()
             } else {
-                SYSTEMS.get(cursor.saturating_sub(2)).map_or(0, |spec| choices_for(spec).len())
+                SYSTEMS.get(cursor.saturating_sub(2)).map_or(0, |spec| choices_for(spec, model).len())
             };
             self.pick = match pick::input(&mut place, keys, len) {
                 Picked::Stay => Some(place),
@@ -279,7 +252,7 @@ impl Games {
                             self.set_global(mode);
                         }
                     } else if let Some(spec) = SYSTEMS.get(cursor.saturating_sub(2))
-                        && let Some(&choice) = choices_for(spec).get(index)
+                        && let Some(&choice) = choices_for(spec, model).get(index)
                     {
                         self.set_system(spec, choice);
                     }
@@ -312,8 +285,14 @@ impl Games {
         } else if let Some(spec) = SYSTEMS.get(cursor.saturating_sub(2))
             && is_supported(spec, model)
         {
-            let choices = choices_for(spec);
-            let opening = selected_choice(&choices, &self.shown().system(spec.keys[0])).unwrap_or(0);
+            let prefs = self.shown();
+            let choices = choices_for(spec, model);
+            let opening = match row_override(spec, prefs) {
+                RowOverride::Unified(ref current) => {
+                    selected_choice(&choices, current, prefs.global, spec.keys[0]).unwrap_or(0)
+                }
+                RowOverride::Mixed => 0,
+            };
             self.pick = Some(pick::open(opening, choices.len()));
         }
         true
@@ -344,15 +323,17 @@ impl Games {
         };
         let model = ConsoleModel::from_is_new(frame.app.plat.is_new_3ds());
         let supported = is_supported(spec, model);
-        let current = prefs.system(spec.keys[0]);
+        let state = row_override(spec, prefs);
         let preview = if !supported {
             language::string(Label::EmuValueNew3dsOnly)
-        } else if current == SystemOverride::Off {
-            language::string(Label::EmuValueOffCard)
         } else {
-            system_value(spec, prefs, model)
+            match state {
+                RowOverride::Mixed => language::string(Label::EmuValueMixedCard),
+                RowOverride::Unified(SystemOverride::Off) => language::string(Label::EmuValueOffCard),
+                RowOverride::Unified(_) => system_value(spec, prefs, model),
+            }
         };
-        let default = (supported && current != SystemOverride::Auto)
+        let default = (supported && state != RowOverride::Unified(SystemOverride::Auto))
             .then(|| default_plan(spec.keys[0], model, prefs.global).map(|plan| plan_runner(&plan).into_owned()))
             .flatten();
         let needs = (!supported).then(|| language::string(Label::SettingNew3ds));
@@ -361,7 +342,7 @@ impl Games {
 
     #[optimize(size)]
     fn system_picker(&self, spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel, place: Place) -> Picker {
-        let choices = choices_for(spec);
+        let choices = choices_for(spec, model);
         let auto_name = default_plan(spec.keys[0], model, prefs.global).map(|plan| plan_runner(&plan).into_owned());
         let options = choices
             .iter()
@@ -384,11 +365,19 @@ impl Games {
                         Label::EmuStatusNotInstalled
                     })
                 }),
+                SystemChoice::Core(key)
+                    if model == ConsoleModel::Old3ds && core_old3ds_tier(spec, key) == Some(Old3dsTier::Slow) =>
+                {
+                    Some(language::string(Label::EmuStatusSlowOld))
+                }
                 SystemChoice::RomFolder => Some(language::string(Label::EmuModeRomFoldersSample)),
                 SystemChoice::Core(_) | SystemChoice::Off => None,
             })
             .collect();
-        let selected = selected_choice(&choices, &prefs.system(spec.keys[0]));
+        let selected = match row_override(spec, prefs) {
+            RowOverride::Unified(ref current) => selected_choice(&choices, current, prefs.global, spec.keys[0]),
+            RowOverride::Mixed => None,
+        };
         build_picker(spec.name.text(), options, samples, selected, place)
     }
 

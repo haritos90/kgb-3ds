@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use server::emu::prefs::{LaunchTarget, Prefs, SystemOverride};
 use server::emu::{
     Achievements, ConsoleModel, GlobalDefault, InstallMode, Plan, StandaloneEmu, Support, default_plan, detect,
+    fallback_retroarch_core,
 };
 use server::retroarch::Core;
 use ui::Label;
@@ -15,6 +16,25 @@ use crate::language;
 /// Global install modes offered in picker order.
 pub(super) const MODES: [GlobalDefault; 3] =
     [GlobalDefault::HomeIcon, GlobalDefault::RomFolder, GlobalDefault::SharedCoreIcon];
+
+/// Hardware suitability of one RetroArch core on Old 3DS.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Old3dsTier {
+    Good,
+    Slow,
+    NewOnly,
+}
+
+/// One RetroArch core entry with Old 3DS compatibility tier.
+#[derive(Clone, Copy)]
+pub(super) struct CoreSpec {
+    pub key: &'static str,
+    pub old_3ds: Old3dsTier,
+}
+
+const fn core(key: &'static str, old_3ds: Old3dsTier) -> CoreSpec {
+    CoreSpec { key, old_3ds }
+}
 
 /// Display name of one emulated system row.
 #[derive(Clone, Copy)]
@@ -38,7 +58,7 @@ impl SystemName {
 pub(super) struct SystemSpec {
     pub name: SystemName,
     pub keys: &'static [&'static str],
-    pub cores: &'static [&'static str],
+    pub cores: &'static [CoreSpec],
     pub standalones: &'static [StandaloneEmu],
 }
 
@@ -47,49 +67,66 @@ pub(super) const SYSTEMS: [SystemSpec; 10] = [
     SystemSpec {
         name: SystemName::Single(Label::EmuSysGbGbc),
         keys: &["gb", "gbc"],
-        cores: &["gambatte", "gearboy", "tgbdual"],
+        cores: &[
+            core("gambatte", Old3dsTier::Good),
+            core("gearboy", Old3dsTier::Good),
+            core("tgbdual", Old3dsTier::Good),
+        ],
         standalones: &[StandaloneEmu::GameYob, StandaloneEmu::Mgba],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysNes),
         keys: &["nes"],
-        cores: &["fceumm", "quicknes", "nestopia"],
+        cores: &[
+            core("fceumm", Old3dsTier::Slow),
+            core("quicknes", Old3dsTier::Good),
+            core("nestopia", Old3dsTier::Slow),
+        ],
         standalones: &[StandaloneEmu::VirtuaNes],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysSnes),
         keys: &["snes"],
-        cores: &["snes9x2010", "snes9x2005", "snes9x2005_plus", "snes9x2002"],
+        cores: &[
+            core("snes9x2010", Old3dsTier::NewOnly),
+            core("snes9x2005_plus", Old3dsTier::NewOnly),
+            core("snes9x2005", Old3dsTier::Slow),
+            core("snes9x2002", Old3dsTier::Slow),
+        ],
         standalones: &[StandaloneEmu::Snes9x3ds],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysMd),
         keys: &["md"],
-        cores: &["genesis_plus_gx", "picodrive"],
+        cores: &[core("genesis_plus_gx", Old3dsTier::Slow), core("picodrive", Old3dsTier::Good)],
         standalones: &[StandaloneEmu::PicoDrive3ds],
     },
     SystemSpec {
         name: SystemName::Pair(Label::SystemSms, Label::FormGg),
         keys: &["sms", "gg"],
-        cores: &["genesis_plus_gx", "picodrive", "smsplus"],
+        cores: &[
+            core("genesis_plus_gx", Old3dsTier::Slow),
+            core("picodrive", Old3dsTier::Good),
+            core("smsplus", Old3dsTier::Good),
+        ],
         standalones: &[],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysPce),
         keys: &["pce"],
-        cores: &["mednafen_pce_fast"],
+        cores: &[core("mednafen_pce_fast", Old3dsTier::Slow)],
         standalones: &[StandaloneEmu::TemperPce],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysVb),
         keys: &["vb"],
-        cores: &["mednafen_vb"],
+        cores: &[core("mednafen_vb", Old3dsTier::Slow)],
         standalones: &[StandaloneEmu::RedViper],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysPsx),
         keys: &["psx"],
-        cores: &["pcsx_rearmed"],
+        cores: &[core("pcsx_rearmed", Old3dsTier::NewOnly)],
         standalones: &[],
     },
     SystemSpec {
@@ -101,7 +138,7 @@ pub(super) const SYSTEMS: [SystemSpec; 10] = [
     SystemSpec {
         name: SystemName::Single(Label::EmuSysArcade),
         keys: &["arcade"],
-        cores: &["fbneo"],
+        cores: &[core("fbneo", Old3dsTier::NewOnly)],
         standalones: &[],
     },
 ];
@@ -114,6 +151,22 @@ pub(super) enum SystemChoice {
     Core(&'static str),
     RomFolder,
     Off,
+}
+
+/// Combined override state across every key of a `SystemSpec`.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum RowOverride {
+    Unified(SystemOverride),
+    Mixed,
+}
+
+pub(super) fn row_override(spec: &SystemSpec, prefs: &Prefs) -> RowOverride {
+    let first = prefs.system(spec.keys[0]);
+    if spec.keys[1..].iter().all(|key| prefs.system(key) == first) {
+        RowOverride::Unified(first)
+    } else {
+        RowOverride::Mixed
+    }
 }
 
 /// Non-blocking cache of installed standalone emulators as a bitmask.
@@ -191,6 +244,8 @@ const STANDALONE_LABELS: [Option<Label>; 8] = [
     Some(Label::EmuAppDaedalusx64),
 ];
 
+const _: () = assert!(StandaloneEmu::ALL.len() == STANDALONE_LABELS.len() && StandaloneEmu::ALL.len() <= 8);
+
 pub(super) fn standalone_name(emu: StandaloneEmu) -> &'static str {
     let index = StandaloneEmu::ALL.iter().position(|known| *known == emu).unwrap_or(0);
     match STANDALONE_LABELS[index] {
@@ -205,6 +260,10 @@ pub(super) fn core_name(key: &str) -> Cow<'static, str> {
         "fbneo" => Cow::Borrowed(language::text(Label::EmuCoreFbneo)),
         _ => Core::by_key(key).map_or_else(|| Cow::Owned(key.to_string()), |core| Cow::Borrowed(core.short)),
     }
+}
+
+pub(super) fn core_old3ds_tier(spec: &SystemSpec, key: &str) -> Option<Old3dsTier> {
+    spec.cores.iter().find(|entry| entry.key == key).map(|entry| entry.old_3ds)
 }
 
 pub(super) fn plan_runner(plan: &Plan) -> Cow<'static, str> {
@@ -238,24 +297,35 @@ pub(super) fn mode_option_text(mode: GlobalDefault) -> &'static str {
     language::text(mode_labels(mode).0)
 }
 
+fn expected_mode(global: GlobalDefault, system_key: &str) -> InstallMode {
+    if system_key == "arcade" { InstallMode::RomFolder } else { global.install_mode() }
+}
+
 pub(super) fn core_target(global: GlobalDefault, system_key: &str, core: &str) -> LaunchTarget {
     let core = Some(core.to_string());
-    if system_key == "arcade" {
-        return LaunchTarget::RomFolder { core };
-    }
-    match global {
-        GlobalDefault::HomeIcon => LaunchTarget::HomeIcon { core },
-        GlobalDefault::SharedCoreIcon => LaunchTarget::SharedCoreIcon { core },
-        GlobalDefault::RomFolder => LaunchTarget::RomFolder { core },
+    match expected_mode(global, system_key) {
+        InstallMode::HomeIcon => LaunchTarget::HomeIcon { core },
+        InstallMode::SharedCoreIcon => LaunchTarget::SharedCoreIcon { core },
+        InstallMode::RomFolder | InstallMode::Standalone(_) | InstallMode::Off => LaunchTarget::RomFolder { core },
     }
 }
 
 #[optimize(size)]
-pub(super) fn choices_for(spec: &SystemSpec) -> Vec<SystemChoice> {
+pub(super) fn choices_for(spec: &SystemSpec, model: ConsoleModel) -> Vec<SystemChoice> {
     let mut list = vec![SystemChoice::Auto];
     list.extend(spec.standalones.iter().copied().map(SystemChoice::Standalone));
-    list.extend(spec.cores.iter().copied().map(SystemChoice::Core));
-    if !spec.cores.is_empty() && spec.keys[0] != "arcade" {
+    let before_cores = list.len();
+    match model {
+        ConsoleModel::New3ds => list.extend(spec.cores.iter().map(|entry| SystemChoice::Core(entry.key))),
+        ConsoleModel::Old3ds => {
+            for tier in [Old3dsTier::Good, Old3dsTier::Slow] {
+                list.extend(
+                    spec.cores.iter().filter(|entry| entry.old_3ds == tier).map(|entry| SystemChoice::Core(entry.key)),
+                );
+            }
+        }
+    }
+    if list.len() > before_cores && spec.keys[0] != "arcade" {
         list.push(SystemChoice::RomFolder);
     }
     list.push(SystemChoice::Off);
@@ -263,7 +333,12 @@ pub(super) fn choices_for(spec: &SystemSpec) -> Vec<SystemChoice> {
 }
 
 #[optimize(size)]
-pub(super) fn selected_choice(choices: &[SystemChoice], current: &SystemOverride) -> Option<usize> {
+pub(super) fn selected_choice(
+    choices: &[SystemChoice],
+    current: &SystemOverride,
+    global: GlobalDefault,
+    system_key: &str,
+) -> Option<usize> {
     match current {
         SystemOverride::Auto => Some(0),
         SystemOverride::Off => choices.iter().position(|choice| *choice == SystemChoice::Off),
@@ -274,10 +349,12 @@ pub(super) fn selected_choice(choices: &[SystemChoice], current: &SystemOverride
             choices.iter().position(|choice| *choice == SystemChoice::RomFolder)
         }
         SystemOverride::Concrete(
-            LaunchTarget::HomeIcon { core: Some(key) }
+            target @ (LaunchTarget::HomeIcon { core: Some(key) }
             | LaunchTarget::SharedCoreIcon { core: Some(key) }
-            | LaunchTarget::RomFolder { core: Some(key) },
-        ) => choices.iter().position(|choice| matches!(choice, SystemChoice::Core(name) if *name == key.as_str())),
+            | LaunchTarget::RomFolder { core: Some(key) }),
+        ) if target.install_mode() == expected_mode(global, system_key) => {
+            choices.iter().position(|choice| matches!(choice, SystemChoice::Core(name) if *name == key.as_str()))
+        }
         SystemOverride::Concrete(_) => None,
     }
 }
@@ -288,24 +365,28 @@ pub(super) fn is_supported(spec: &SystemSpec, model: ConsoleModel) -> bool {
 }
 
 #[optimize(size)]
-fn resolved_plan(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel) -> Option<Plan> {
-    let base = default_plan(spec.keys[0], model, prefs.global)?;
-    let plan = match prefs.system(spec.keys[0]) {
+fn resolved_plan(
+    system_key: &str,
+    current: &SystemOverride,
+    global: GlobalDefault,
+    model: ConsoleModel,
+) -> Option<Plan> {
+    let base = default_plan(system_key, model, global)?;
+    let plan = match current {
         SystemOverride::Auto => base,
         SystemOverride::Off => Plan { mode: InstallMode::Off, core: None, achievements: Achievements::None, ..base },
         SystemOverride::Concrete(LaunchTarget::Standalone(emu)) => {
-            Plan { mode: InstallMode::Standalone(emu), core: None, achievements: emu.achievements(), ..base }
+            Plan { mode: InstallMode::Standalone(*emu), core: None, achievements: emu.achievements(), ..base }
         }
         SystemOverride::Concrete(
-            ref target @ (LaunchTarget::HomeIcon { ref core }
-            | LaunchTarget::SharedCoreIcon { ref core }
-            | LaunchTarget::RomFolder { ref core }),
+            target @ (LaunchTarget::HomeIcon { core }
+            | LaunchTarget::SharedCoreIcon { core }
+            | LaunchTarget::RomFolder { core }),
         ) => {
             let core_key = core
                 .as_deref()
                 .map(|name| Cow::Owned(name.to_string()))
-                .or_else(|| base.core.clone())
-                .or_else(|| spec.cores.first().copied().map(Cow::Borrowed));
+                .or_else(|| fallback_retroarch_core(system_key, model).map(Cow::Borrowed));
             match core_key {
                 Some(name) => Plan {
                     mode: target.install_mode(),
@@ -321,30 +402,54 @@ fn resolved_plan(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel) -> Optio
 }
 
 #[optimize(size)]
-pub(super) fn system_value(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel) -> String {
-    let Some(plan) = resolved_plan(spec, prefs, model) else {
+fn system_value_for(system_key: &str, current: &SystemOverride, prefs: &Prefs, model: ConsoleModel) -> String {
+    let Some(plan) = resolved_plan(system_key, current, prefs.global, model) else {
         return language::string(Label::EmuValueOff);
     };
     if plan.support == Support::UnsupportedOnOld3ds {
         return String::new();
     }
-    let current = prefs.system(spec.keys[0]);
     match current {
         SystemOverride::Auto => language::fill(Label::EmuValueAutoTag, &[&plan_runner(&plan)]),
         SystemOverride::Off => language::string(Label::EmuValueOff),
         SystemOverride::Concrete(LaunchTarget::RomFolder { core: None }) => {
             language::string(Label::EmuModeRomFoldersRow)
         }
-        SystemOverride::Concrete(LaunchTarget::RomFolder { .. }) if prefs.global != GlobalDefault::RomFolder => {
-            language::fill(Label::EmuValueRomFolderCore, &[&plan_runner(&plan)])
+        SystemOverride::Concrete(
+            target @ (LaunchTarget::HomeIcon { .. }
+            | LaunchTarget::SharedCoreIcon { .. }
+            | LaunchTarget::RomFolder { .. }),
+        ) if target.install_mode() != expected_mode(prefs.global, system_key) => {
+            let label = match target.install_mode() {
+                InstallMode::HomeIcon => Label::EmuValueHomeIconCore,
+                InstallMode::SharedCoreIcon => Label::EmuValueSharedCore,
+                _ => Label::EmuValueRomFolderCore,
+            };
+            language::fill(label, &[&plan_runner(&plan)])
         }
         SystemOverride::Concrete(_) => plan_runner(&plan).into_owned(),
     }
 }
 
 #[optimize(size)]
+pub(super) fn system_value(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel) -> String {
+    match row_override(spec, prefs) {
+        RowOverride::Mixed => language::string(Label::EmuValueMixed),
+        RowOverride::Unified(ref current) => system_value_for(spec.keys[0], current, prefs, model),
+    }
+}
+
+#[optimize(size)]
 pub(super) fn system_note(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel, detected: &DetectedCache) -> String {
-    let Some(plan) = resolved_plan(spec, prefs, model) else {
+    let current = match row_override(spec, prefs) {
+        RowOverride::Mixed => {
+            let first = system_value_for(spec.keys[0], &prefs.system(spec.keys[0]), prefs, model);
+            let second = system_value_for(spec.keys[1], &prefs.system(spec.keys[1]), prefs, model);
+            return language::fill(Label::EmuNoteMixed, &[&first, &second]);
+        }
+        RowOverride::Unified(current) => current,
+    };
+    let Some(plan) = resolved_plan(spec.keys[0], &current, prefs.global, model) else {
         return language::string(Label::EmuNoteOff);
     };
     if plan.support == Support::UnsupportedOnOld3ds {
@@ -363,7 +468,17 @@ pub(super) fn system_note(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel,
             Achievements::None => Label::EmuNoteRaNone,
         },
     };
-    let mut parts = vec![language::string(primary)];
+    let mut parts = Vec::new();
+    if model == ConsoleModel::Old3ds
+        && let Some(tier) = plan.core_key().and_then(|key| core_old3ds_tier(spec, key))
+    {
+        match tier {
+            Old3dsTier::Slow => parts.push(language::string(Label::EmuNoteSlowOld)),
+            Old3dsTier::NewOnly => parts.push(language::string(Label::EmuCardUnsupportedOld)),
+            Old3dsTier::Good => {}
+        }
+    }
+    parts.push(language::string(primary));
     if let InstallMode::Standalone(emu) = plan.mode {
         let name = standalone_name(emu);
         let status = match detected.status(emu) {
