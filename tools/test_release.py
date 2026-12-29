@@ -114,7 +114,7 @@ def plain_env(**extra):
     """The environment without what changes a build, git or make."""
     cargo = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_PROFILE_RELEASE_")
     compiler = ("RUSTUP_TOOLCHAIN", "RUSTC", "CARGO_BUILD_RUSTC")
-    ambient = ("GIT_", "MAKE", "CI", "GNUMAKEFLAGS", "MFLAGS", *cargo, *compiler)
+    ambient = ("GIT_", "MAKE", "CI", "GNUMAKEFLAGS", "MFLAGS", "RELEASE_REPO", *cargo, *compiler)
     return {**{name: value for name, value in os.environ.items() if not name.startswith(ambient)}, **extra}
 
 
@@ -245,6 +245,32 @@ class ReleaseTree(unittest.TestCase):
     def test_dist_checks_the_tree_before_it_builds(self):
         self.assertIn("tools/release-tree.sh", recipe("dist")[0])
 
+    def make_cargo_stub(self):
+        stub_dir = os.path.join(REPO, "bin")
+        os.makedirs(stub_dir, exist_ok=True)
+        cargo = os.path.join(stub_dir, "cargo")
+        with open(cargo, "w", encoding="utf-8") as file:
+            file.write('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CARGO_STUB_LOG"\n')
+        os.chmod(cargo, 0o755)
+        return stub_dir
+
+    def run_make_qr(self, extra_args=(), extra_env=None):
+        stub_dir = self.make_cargo_stub()
+        log_path = os.path.join(REPO, "cargo.log")
+        if os.path.exists(log_path):
+            os.remove(log_path)
+        out_dir = os.path.join(REPO, "qr-out")
+        base_env = plain_env(**(extra_env or {}))
+        base_env["PATH"] = stub_dir + os.pathsep + base_env.get("PATH", "")
+        base_env["CARGO_STUB_LOG"] = log_path
+        command = ["make", "--no-print-directory", "-C", os.path.join(HERE, ".."), "qr", f"OUT={out_dir}", *extra_args]
+        result = subprocess.run(command, env=base_env, capture_output=True, text=True, check=False)
+        logged = ""
+        if os.path.exists(log_path):
+            with open(log_path, encoding="utf-8") as file:
+                logged = file.read()
+        return result, logged
+
     def test_qr_recipe_generates_both_release_qr_pngs(self):
         command = [
             "make",
@@ -258,10 +284,58 @@ class ReleaseTree(unittest.TestCase):
         found = subprocess.run(command, env=plain_env(), capture_output=True, text=True, check=True)
         joined = found.stdout.replace("\\\n", " ")
         self.assertIn("--example release_qr --", joined)
+        self.assertNotIn("sample/fork", joined)
         self.assertRegex(
-            joined, r'"https://github\.com/sample/fork/releases/download/v\d+\.\d+\.\d+/kgb\.cia"\s+out/kgb-cia-qr\.png'
+            joined, r'"https://github\.com/\$RELEASE_REPO/releases/download/v\d+\.\d+\.\d+/kgb\.cia"\s+out/kgb-cia-qr\.png'
         )
         self.assertRegex(
             joined,
-            r'"https://github\.com/sample/fork/releases/download/v\d+\.\d+\.\d+/kgb\.3dsx"\s+out/kgb-3dsx-qr\.png',
+            r'"https://github\.com/\$RELEASE_REPO/releases/download/v\d+\.\d+\.\d+/kgb\.3dsx"\s+out/kgb-3dsx-qr\.png',
         )
+
+        cases = [
+            ("default", (), None, "haritos90/kgb-3ds"),
+            ("env", (), {"RELEASE_REPO": "sample/env-fork"}, "sample/env-fork"),
+            ("cli", ("RELEASE_REPO=sample/cli-fork",), None, "sample/cli-fork"),
+        ]
+        for label, extra_args, extra_env, expected_repo in cases:
+            result, logged = self.run_make_qr(extra_args=extra_args, extra_env=extra_env)
+            self.assertEqual(result.returncode, 0, f"{label}: {result.stderr}")
+            self.assertRegex(
+                logged,
+                rf"https://github\.com/{re.escape(expected_repo)}/releases/download/v\d+\.\d+\.\d+/kgb\.cia",
+                label,
+            )
+            self.assertRegex(
+                logged,
+                rf"https://github\.com/{re.escape(expected_repo)}/releases/download/v\d+\.\d+\.\d+/kgb\.3dsx",
+                label,
+            )
+
+    def test_qr_recipe_rejects_empty_and_malformed_release_repo(self):
+        marker = os.path.join(REPO, "pwned")
+        cases = [
+            ("empty-cli", ("RELEASE_REPO=",), None),
+            ("empty-env", (), {"RELEASE_REPO": ""}),
+            ("inject-cli", ('RELEASE_REPO=a/b"; echo PWNED; "',), None),
+            ("inject-env", (), {"RELEASE_REPO": 'a/b"; echo PWNED; "'}),
+            ("touch-cli", (f'RELEASE_REPO=a/b"; touch "{marker}"; "',), None),
+            ("touch-env", (), {"RELEASE_REPO": f'a/b"; touch "{marker}"; "'}),
+            ("newline-env", (), {"RELEASE_REPO": "a/b\necho PWNED"}),
+            ("trailing-nl-env", (), {"RELEASE_REPO": "a/b\n"}),
+            ("subshell-env", (), {"RELEASE_REPO": "a/b$(echo PWNED)"}),
+            ("backtick-env", (), {"RELEASE_REPO": "a/b`echo PWNED`"}),
+            ("dotdot-env", (), {"RELEASE_REPO": "a/../b"}),
+            ("dot-seg-env", (), {"RELEASE_REPO": "a/."}),
+            ("extra-slash-env", (), {"RELEASE_REPO": "a/b/c"}),
+            ("no-slash-env", (), {"RELEASE_REPO": "only-one"}),
+            ("space-env", (), {"RELEASE_REPO": "a/b c"}),
+        ]
+        for label, extra_args, extra_env in cases:
+            result, logged = self.run_make_qr(extra_args=extra_args, extra_env=extra_env)
+            self.assertNotEqual(result.returncode, 0, label)
+            self.assertIn("invalid RELEASE_REPO", result.stderr, label)
+            self.assertEqual(result.stdout, "", label)
+            self.assertNotIn("PWNED", result.stdout + result.stderr, label)
+            self.assertEqual(logged, "", label)
+            self.assertFalse(os.path.exists(marker), label)

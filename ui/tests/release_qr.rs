@@ -7,7 +7,7 @@
 mod release_qr;
 
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use png::{BitDepth, ColorType, Decoder};
 use release_qr::{MODULE_PIXELS, QUIET_MODULES, encode_png, run_args};
@@ -20,11 +20,28 @@ fn release_urls() -> [(&'static str, String); 2] {
     [("kgb-cia-qr.png", format!("{base}/kgb.cia")), ("kgb-3dsx-qr.png", format!("{base}/kgb.3dsx"))]
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/release-qr-unit").join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// Scratch directory cleaned up automatically on drop.
+struct ScratchDir(PathBuf);
+
+impl ScratchDir {
+    fn new(name: &str) -> Self {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/release-qr-unit")
+            .join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Decodes a square 8-bit greyscale PNG and checks borders.
@@ -64,9 +81,9 @@ fn decode_and_check_png(bytes: &[u8]) -> (usize, Vec<u8>) {
 
 #[test]
 fn release_urls_round_trip_through_png_and_scanner() {
-    let dir = scratch("round-trip");
+    let dir = ScratchDir::new("round-trip");
     for (file, url) in release_urls() {
-        let out = dir.join(file);
+        let out = dir.path().join(file);
         run_args([url.clone(), out.to_string_lossy().into_owned()]).unwrap();
         let bytes = std::fs::read(&out).unwrap();
         let (side, pixels) = decode_and_check_png(&bytes);
@@ -76,15 +93,14 @@ fn release_urls_round_trip_through_png_and_scanner() {
         assert_eq!(decoded.text, url);
         assert_eq!(decoded.level, Level::Medium);
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn two_runs_produce_identical_png_bytes() {
-    let dir = scratch("determinism");
+    let dir = ScratchDir::new("determinism");
     for (file, url) in release_urls() {
-        let first = dir.join(format!("first-{file}"));
-        let second = dir.join(format!("second-{file}"));
+        let first = dir.path().join(format!("first-{file}"));
+        let second = dir.path().join(format!("second-{file}"));
         run_args([url.clone(), first.to_string_lossy().into_owned()]).unwrap();
         run_args([url.clone(), second.to_string_lossy().into_owned()]).unwrap();
         let bytes_first = std::fs::read(&first).unwrap();
@@ -92,7 +108,6 @@ fn two_runs_produce_identical_png_bytes() {
         assert_eq!(bytes_first, bytes_second);
         assert_eq!(bytes_first, encode_png(&url).unwrap());
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

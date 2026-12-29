@@ -26,6 +26,9 @@ QR_PNG_FILES = ("kgb-cia-qr.png", "kgb-3dsx-qr.png")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PNG_GRAYSCALE = 0
 PNG_BIT_DEPTH = 8
+PNG_MAX_CHUNK_LEN = 0x7FFFFFFF
+PNG_MAX_FILTER = 4
+MAX_QR_PNG_BYTES = 2 * 1024 * 1024
 QR_MIN_PX = 200
 QR_MAX_PX = 1024
 ED25519_SIG_BYTES = 64
@@ -72,22 +75,31 @@ def verify_signature(version_path, sig_path, pub_key_path):
 
 
 def verify_qr_png(path, label=None):
-    """Validates a square 8-bit grayscale release QR PNG with non-empty IDAT."""
+    """Validates a square 8-bit grayscale release QR PNG with strict chunk and zlib checks."""
     name = label or os.path.basename(path)
+    size = os.path.getsize(path)
+    if size > MAX_QR_PNG_BYTES:
+        return [f"{name}: PNG size {size} B exceeds {MAX_QR_PNG_BYTES} B limit"]
     with open(path, "rb") as handle:
-        data = handle.read()
+        data = handle.read(MAX_QR_PNG_BYTES + 1)
+    if len(data) > MAX_QR_PNG_BYTES:
+        return [f"{name}: PNG size exceeds {MAX_QR_PNG_BYTES} B limit"]
     if len(data) < len(PNG_SIGNATURE) or data[: len(PNG_SIGNATURE)] != PNG_SIGNATURE:
         return [f"{name}: missing PNG signature"]
 
     offset = len(PNG_SIGNATURE)
     ihdr = None
     idat = bytearray()
+    idat_state = 0
     saw_iend = False
-    first_chunk = True
     while offset < len(data):
         if offset + 12 > len(data):
             return [f"{name}: truncated PNG chunk header at offset {offset}"]
         length, kind = struct.unpack_from(">I4s", data, offset)
+        if length > PNG_MAX_CHUNK_LEN:
+            return [f"{name}: PNG {kind!r} chunk length {length} exceeds {PNG_MAX_CHUNK_LEN}"]
+        if not all((65 <= byte <= 90) or (97 <= byte <= 122) for byte in kind):
+            return [f"{name}: invalid PNG chunk type {kind!r}"]
         body_start = offset + 8
         body_end = body_start + length
         if body_end + 4 > len(data):
@@ -97,12 +109,16 @@ def verify_qr_png(path, label=None):
         actual_crc = zlib.crc32(kind + body) & 0xFFFFFFFF
         if actual_crc != expected_crc:
             return [f"{name}: corrupt CRC in {kind!r} chunk"]
-        if first_chunk:
+        if ihdr is None:
             if kind != b"IHDR" or length != 13:
                 return [f"{name}: first chunk must be 13-byte IHDR, got {kind!r} ({length} B)"]
             ihdr = struct.unpack(">IIBBBBB", body)
-            first_chunk = False
+        elif kind == b"IHDR":
+            return [f"{name}: duplicate IHDR chunk"]
         elif kind == b"IDAT":
+            if idat_state == 2:
+                return [f"{name}: non-consecutive IDAT chunk"]
+            idat_state = 1
             idat.extend(body)
         elif kind == b"IEND":
             if length != 0:
@@ -110,6 +126,11 @@ def verify_qr_png(path, label=None):
             saw_iend = True
             offset = body_end + 4
             break
+        else:
+            if (kind[0] & 0x20) == 0:
+                return [f"{name}: unsupported critical PNG chunk {kind!r}"]
+            if idat_state == 1:
+                idat_state = 2
         offset = body_end + 4
 
     if ihdr is None:
@@ -134,14 +155,28 @@ def verify_qr_png(path, label=None):
     if not idat:
         errors.append(f"{name}: empty IDAT payload")
     elif not errors:
+        expected_raw = height * (1 + width)
+        decompressor = zlib.decompressobj()
         try:
-            raw = zlib.decompress(bytes(idat))
+            raw = decompressor.decompress(bytes(idat), expected_raw + 1)
         except zlib.error as err:
             errors.append(f"{name}: corrupt IDAT zlib stream: {err}")
         else:
-            expected_raw = height * (1 + width)
-            if len(raw) != expected_raw:
+            if decompressor.unconsumed_tail or len(raw) > expected_raw:
+                errors.append(f"{name}: decompressed IDAT exceeds expected {expected_raw} B")
+            elif not decompressor.eof:
+                errors.append(f"{name}: truncated IDAT zlib stream")
+            elif decompressor.unused_data:
+                errors.append(f"{name}: trailing garbage after IDAT zlib stream ({len(decompressor.unused_data)} B)")
+            elif len(raw) != expected_raw:
                 errors.append(f"{name}: decompressed IDAT is {len(raw)} B, expected {expected_raw} B")
+            else:
+                stride = 1 + width
+                for row in range(height):
+                    filter_byte = raw[row * stride]
+                    if filter_byte > PNG_MAX_FILTER:
+                        errors.append(f"{name}: invalid PNG filter byte {filter_byte:#x} on row {row}")
+                        break
     return errors
 
 

@@ -1,5 +1,6 @@
 APP_ID  := kgb
 RELEASE_REPO ?= haritos90/kgb-3ds
+export RELEASE_REPO
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 MAJOR   := $(word 1,$(subst ., ,$(VERSION)))
 MINOR   := $(word 2,$(subst ., ,$(VERSION)))
@@ -69,11 +70,15 @@ cia: elf $(OUT)/$(APP_ID).smdh $(OUT)/$(APP_ID).bnr
 	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p server --example ciaver -- $(OUT)/$(APP_ID).cia $(TITLE_VERSION)
 
 qr:
+	@test "$$(printf '%s\n' "$$RELEASE_REPO" | wc -l | tr -d ' \t')" -eq 1 && \
+		printf '%s\n' "$$RELEASE_REPO" | LC_ALL=C grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$$' && \
+		! printf '%s\n' "$$RELEASE_REPO" | LC_ALL=C grep -Eq '(^|/)\.(/|$$)|\.\.' || \
+		{ echo "invalid RELEASE_REPO: expected name/repo" >&2; exit 1; }
 	@mkdir -p $(OUT)
 	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p ui --example release_qr -- \
-		"https://github.com/$(RELEASE_REPO)/releases/download/v$(VERSION)/$(APP_ID).cia" $(OUT)/$(APP_ID)-cia-qr.png
+		"https://github.com/$$RELEASE_REPO/releases/download/v$(VERSION)/$(APP_ID).cia" $(OUT)/$(APP_ID)-cia-qr.png
 	RUSTFLAGS="$(strip $(RUSTFLAGS) -D warnings)" cargo run -q --locked --release -p ui --example release_qr -- \
-		"https://github.com/$(RELEASE_REPO)/releases/download/v$(VERSION)/$(APP_ID).3dsx" $(OUT)/$(APP_ID)-3dsx-qr.png
+		"https://github.com/$$RELEASE_REPO/releases/download/v$(VERSION)/$(APP_ID).3dsx" $(OUT)/$(APP_ID)-3dsx-qr.png
 
 # The release from its clean tag, signed when KGB_SIGNING_KEY names the key.
 dist:

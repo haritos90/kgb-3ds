@@ -4,6 +4,7 @@ import hashlib
 import os
 import shutil
 import struct
+import tracemalloc
 import unittest
 import zipfile
 import zlib
@@ -136,6 +137,10 @@ def _png_chunk(kind, body, bad_crc=False):
     if bad_crc:
         crc ^= 0x1
     return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+
+def _png_from_chunks(*chunks):
+    return check_package.PNG_SIGNATURE + b"".join(chunks)
 
 
 def make_qr_png(width=360, height=360, bit_depth=8, color_type=0, idat=None, include_iend=True, bad_crc=False):
@@ -321,6 +326,76 @@ class PackageIntegrity(unittest.TestCase):
             joined = "\n".join(errors)
             self.assertIn("kgb-cia-qr.png", joined, label)
             self.assertIn(expected, joined, label)
+
+    def test_hardened_qr_png_checks(self):
+        side = 360
+        ihdr = _png_chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+        valid_raw = (b"\x00" + b"\xff" * side) * side
+        valid_z = zlib.compress(valid_raw)
+        valid_idat = _png_chunk(b"IDAT", valid_z)
+        iend = _png_chunk(b"IEND", b"")
+
+        # Valid split consecutive IDATs and ancillary chunks still pass.
+        mid = len(valid_z) // 2
+        split_ok = _png_from_chunks(
+            ihdr,
+            _png_chunk(b"tEXt", b"k\x00v"),
+            _png_chunk(b"IDAT", valid_z[:mid]),
+            _png_chunk(b"IDAT", valid_z[mid:]),
+            _png_chunk(b"tEXt", b"a\x00b"),
+            iend,
+        )
+        ok_path = os.path.join(SCRATCH, "split-ok.png")
+        with open(ok_path, "wb") as handle:
+            handle.write(split_ok)
+        self.assertEqual(check_package.verify_qr_png(ok_path), [])
+
+        bad_filter_raw = (b"\x00" + b"\xff" * side) * (side - 1) + (b"\x63" + b"\xff" * side)
+        huge_chunk_len = check_package.PNG_SIGNATURE + struct.pack(">I4s", 0x80000000, b"IHDR") + b"\x00" * 17
+        oversized_file = check_package.PNG_SIGNATURE + b"\x00" * check_package.MAX_QR_PNG_BYTES
+
+        cases = [
+            ("dup-ihdr", _png_from_chunks(ihdr, ihdr, valid_idat, iend), "duplicate IHDR chunk"),
+            (
+                "non-consec-idat",
+                _png_from_chunks(
+                    ihdr,
+                    _png_chunk(b"IDAT", valid_z[:mid]),
+                    _png_chunk(b"tEXt", b"gap\x00here"),
+                    _png_chunk(b"IDAT", valid_z[mid:]),
+                    iend,
+                ),
+                "non-consecutive IDAT chunk",
+            ),
+            ("plte", _png_from_chunks(ihdr, _png_chunk(b"PLTE", b"\x00\x00\x00"), valid_idat, iend), "critical PNG chunk b'PLTE'"),
+            ("unknown-critical", _png_from_chunks(ihdr, _png_chunk(b"ZZZZ", b"abc"), valid_idat, iend), "critical PNG chunk b'ZZZZ'"),
+            ("trailing-after-iend", _png_from_chunks(ihdr, valid_idat, iend) + b"tail", "trailing data after IEND"),
+            ("chunk-len-overflow", huge_chunk_len, "exceeds 2147483647"),
+            ("trailing-zlib", _png_from_chunks(ihdr, _png_chunk(b"IDAT", valid_z + b"JUNK"), iend), "trailing garbage after IDAT zlib stream"),
+            ("truncated-zlib", _png_from_chunks(ihdr, _png_chunk(b"IDAT", valid_z[:-2]), iend), "truncated IDAT zlib stream"),
+            ("bad-filter", _png_from_chunks(ihdr, _png_chunk(b"IDAT", zlib.compress(bad_filter_raw)), iend), "invalid PNG filter byte 0x63 on row 359"),
+            ("oversized-file", oversized_file, f"exceeds {check_package.MAX_QR_PNG_BYTES} B limit"),
+        ]
+        for label, blob, expected in cases:
+            path = os.path.join(SCRATCH, f"{label}.png")
+            with open(path, "wb") as handle:
+                handle.write(blob)
+            errors = check_package.verify_qr_png(path, label)
+            self.assertIn(expected, "\n".join(errors), label)
+
+        # Oversized zlib bomb must hit the decompression cap without allocating 50 MiB.
+        bomb_z = zlib.compress(b"\x00" * (50 * 1024 * 1024), level=1)
+        bomb_path = os.path.join(SCRATCH, "zlib-bomb.png")
+        with open(bomb_path, "wb") as handle:
+            handle.write(_png_from_chunks(ihdr, _png_chunk(b"IDAT", bomb_z), iend))
+        tracemalloc.start()
+        try:
+            errors = check_package.verify_qr_png(bomb_path, "zlib-bomb.png")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertIn("decompressed IDAT exceeds expected", "\n".join(errors))
+        self.assertLess(peak, 10 * 1024 * 1024)
 
 
 if __name__ == "__main__":
