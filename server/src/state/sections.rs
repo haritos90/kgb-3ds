@@ -210,6 +210,49 @@ impl Sections {
         self.done.get(index).map(|listed| listed.number)
     }
 
+    /// Lines taken by active and queued sections, headings counted.
+    pub fn upper_lines(&self) -> usize {
+        let part = |count: usize| if count > 0 { count + 1 } else { 0 };
+        part(self.active.len()) + part(self.queued.len())
+    }
+
+    /// Kept downloads currently listed ahead of finished rows.
+    pub fn unfinished_count(&self) -> usize {
+        self.unfinished.len()
+    }
+
+    /// Number of the newest finished row, if any.
+    pub fn done_top_number(&self) -> Option<u32> {
+        self.done.first().map(|listed| listed.number)
+    }
+
+    /// Number of the finished row on line `at`.
+    pub fn done_number(&self, at: usize) -> Option<u32> {
+        self.number_at(at)
+    }
+
+    /// Finished row numbers newer than `since`, newest first.
+    pub fn done_numbers_above(&self, since: u32) -> impl Iterator<Item = u32> + '_ {
+        self.done.iter().take_while(move |listed| listed.number > since).map(|listed| listed.number)
+    }
+
+    /// Finished row with `number`, if still listed.
+    pub fn finished_by_number(&self, number: u32) -> Option<&Finished> {
+        self.done.iter().find(|listed| listed.number == number).map(|listed| &listed.row)
+    }
+
+    /// Newest finished row above `since` matching `job`.
+    pub fn finished_since(&self, since: u32, job: &Job) -> Option<(u32, usize, &Finished)> {
+        let at = self
+            .done
+            .iter()
+            .take_while(|listed| listed.number > since)
+            .position(|listed| is_finished_work(&listed.row, job))?;
+        let line = self.line_of(Section::Done, self.unfinished.len() + at)?;
+        let listed = &self.done[at];
+        Some((listed.number, line, &listed.row))
+    }
+
     /// What line `at` holds, to find it once moved.
     pub fn mark(&self, at: usize) -> Option<Mark> {
         Some(match self.row_at(at)? {

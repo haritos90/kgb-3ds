@@ -183,7 +183,7 @@ fn transfer_row(transfer: &Transfer, id: usize) -> JobRow {
     let versions = transfer.versions();
     let ((folder, name), (note, tone)) = (shown_parts(transfer.job(), &versions), standing(transfer));
     let (kind, version) = (transfer_kind(transfer), version_part(&versions));
-    JobRow { id, kind, folder, name, version, note, tone, is_over: false }
+    JobRow { id, kind, folder, name, version, note, tone, is_over: false, slide_x: 0 }
 }
 
 /// How a job ended, in a word.
@@ -206,6 +206,7 @@ fn installed_row(install: &FinishedInstall, id: usize) -> JobRow {
         note: ending(install.outcome()),
         tone: tone(install.outcome()),
         is_over: true,
+        slide_x: 0,
     }
 }
 
@@ -226,7 +227,17 @@ fn ended_row(job: &FinishedJob, id: usize) -> JobRow {
         JobEnd::Failed(_) => ending(Outcome::Failure),
         _ => ending(job.outcome()),
     };
-    JobRow { id, kind, folder, name, version: news(&job.end), note, tone: tone(job.outcome()), is_over: true }
+    JobRow {
+        id,
+        kind,
+        folder,
+        name,
+        version: news(&job.end),
+        note,
+        tone: tone(job.outcome()),
+        is_over: true,
+        slide_x: 0,
+    }
 }
 
 /// What a kept download waits for: Resume, or its link.
@@ -245,6 +256,7 @@ fn unfinished_row(kept: &Unfinished, id: usize) -> JobRow {
         note: waits_for(kept),
         tone: Tone::Warn,
         is_over: false,
+        slide_x: 0,
     }
 }
 

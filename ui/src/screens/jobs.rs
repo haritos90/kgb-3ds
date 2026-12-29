@@ -73,17 +73,22 @@ impl JobDetail {
     }
 }
 
-/// The lines in view, and the first one's hidden pixels.
-pub fn jobs_in_view(heights: &[i32], offset: i32) -> (Range<usize>, i32) {
+/// The lines in `room` pixels, and the first's hidden pixels.
+pub fn jobs_in_room(heights: &[i32], offset: i32, room: i32) -> (Range<usize>, i32) {
     let ends = heights.iter().scan(0, |end, height| {
         *end += height;
         Some(*end)
     });
     let ends: Vec<i32> = ends.collect();
     let first = ends.partition_point(|end| *end <= offset);
-    let last = ends.partition_point(|end| *end < offset + LIST.h);
+    let last = ends.partition_point(|end| *end < offset + room);
     let above = if first == 0 { 0 } else { ends[first - 1] };
     (first..(last + 1).min(ends.len()).max(first), offset - above)
+}
+
+/// The lines in view, and the first one's hidden pixels.
+pub fn jobs_in_view(heights: &[i32], offset: i32) -> (Range<usize>, i32) {
+    jobs_in_room(heights, offset, LIST.h)
 }
 
 /// Every line and its area, before the list cuts it.
@@ -95,23 +100,96 @@ fn placed(list: &JobList) -> impl Iterator<Item = (Rect, &JobLine)> {
     })
 }
 
+/// Clips and starting rows for the upper and lower bands.
+struct Bands {
+    upper_count: usize,
+    upper_clip: Rect,
+    upper_y: i32,
+    lower_clip: Rect,
+    lower_y: i32,
+    done_push: i32,
+    is_exiting: bool,
+}
+
+impl Bands {
+    fn of(list: &JobList) -> Bands {
+        let motion = list.motion;
+        if !motion.is_active() {
+            return Bands {
+                upper_count: 0,
+                upper_clip: rect(LIST.x, LIST.y, LIST.w, 0),
+                upper_y: LIST.y,
+                lower_clip: LIST,
+                lower_y: LIST.y - list.shift,
+                done_push: 0,
+                is_exiting: false,
+            };
+        }
+        let upper_count = motion.upper_lines.min(list.lines.len());
+        let upper_on_screen = (motion.upper_shown - list.offset).clamp(0, LIST.h);
+        let upper_clip = rect(LIST.x, LIST.y, LIST.w, upper_on_screen);
+        let upper_y = LIST.y - list.offset + (motion.upper_shown - motion.upper_full);
+        let lower_top = LIST.y + upper_on_screen;
+        let lower_clip = rect(LIST.x, lower_top, LIST.w, LIST.bottom() - lower_top);
+        let lower_y = lower_top - list.shift;
+        Bands {
+            upper_count,
+            upper_clip,
+            upper_y,
+            lower_clip,
+            lower_y,
+            done_push: motion.done_push,
+            is_exiting: motion.is_exiting,
+        }
+    }
+}
+
+fn draw_line(canvas: &mut Canvas, area: Rect, line: &JobLine, tag: i32) {
+    match line {
+        JobLine::Section { name, count } => section(canvas, area, name, *count),
+        JobLine::Job(job) => {
+            row(canvas, rect(LEFT + i32::from(job.slide_x), area.y, WIDTH, area.h), job, (tag, Text::Detail));
+        }
+        JobLine::Open(detail) => {
+            // The Options button lights for the row's key.
+            select::lit(canvas, (area, Some(Lit::Row)), false, |canvas| open(canvas, area, detail, tag));
+        }
+    }
+}
+
+fn draw_run(canvas: &mut Canvas, clip: Rect, mut y: i32, lines: &[JobLine], tag: i32) {
+    if clip.h <= 0 || lines.is_empty() {
+        return;
+    }
+    canvas.clipped(clip.x, clip.y, clip.w, clip.h, |canvas| {
+        for line in lines {
+            let area = rect(LIST.x, y, LIST.w, line.height());
+            y += area.h;
+            if area.bottom() > clip.y && area.y < clip.bottom() {
+                draw_line(canvas, area, line, tag);
+            }
+        }
+    });
+}
+
 pub(super) fn draw(canvas: &mut Canvas, list: &JobList) {
     if list.lines.is_empty() {
         return put_mid(canvas, Text::Empty, LIST, &list.empty);
     }
     let tag = tag_column(canvas.language);
-    canvas.clipped(LIST.x, LIST.y, LIST.w, LIST.h, |canvas| {
-        for (area, line) in placed(list) {
-            match line {
-                JobLine::Section { name, count } => section(canvas, area, name, *count),
-                JobLine::Job(job) => row(canvas, rect(LEFT, area.y, WIDTH, area.h), job, (tag, Text::Detail)),
-                JobLine::Open(detail) => {
-                    // The Options button lights for the row's key.
-                    select::lit(canvas, (area, Some(Lit::Row)), false, |canvas| open(canvas, area, detail, tag));
-                }
-            }
-        }
-    });
+    let bands = Bands::of(list);
+    let (upper, lower) = list.lines.split_at(bands.upper_count);
+    draw_run(canvas, bands.upper_clip, bands.upper_y, upper, tag);
+    if bands.done_push < 0
+        && let Some((head @ JobLine::Section { .. }, rest)) = lower.split_first()
+    {
+        draw_run(canvas, bands.lower_clip, bands.lower_y, std::slice::from_ref(head), tag);
+        let rows_top = (bands.lower_y + JOB_HEADING_HEIGHT).max(bands.lower_clip.y);
+        let rows_clip = rect(LIST.x, rows_top, LIST.w, (LIST.bottom() - rows_top).max(0));
+        draw_run(canvas, rows_clip, bands.lower_y + JOB_HEADING_HEIGHT + bands.done_push, rest, tag);
+    } else {
+        draw_run(canvas, bands.lower_clip, bands.lower_y + bands.done_push, lower, tag);
+    }
     let end = i64::from(JOBS_WINDOW.end(list.height as usize));
     bar::card_thumb(canvas, TRACK, (JOBS_WINDOW.rows, list.height as usize), (i64::from(list.offset), end));
 }
@@ -192,10 +270,44 @@ fn open(canvas: &mut Canvas, area: Rect, detail: &JobDetail, tag: i32) {
     }
 }
 
+fn hit_run(clip: Rect, mut y: i32, lines: &[JobLine], x: i32, py: i32) -> Option<Touch> {
+    if clip.h <= 0 || !clip.has(x, py) {
+        return None;
+    }
+    for line in lines {
+        let h = line.height();
+        let area = rect(LIST.x, y, LIST.w, h);
+        y += h;
+        if let Some(job) = line.job() {
+            let shifted = rect(area.x + i32::from(job.slide_x), area.y, area.w, area.h);
+            if shifted.has(x, py) {
+                return Some(Touch::Row(job.id));
+            }
+        } else if area.has(x, py) {
+            return None;
+        }
+    }
+    None
+}
+
 /// The job under a tap, by its id.
 pub(super) fn hit(list: &JobList, x: i32, y: i32) -> Option<Touch> {
-    let mut under = placed(list).filter(|(area, _)| LIST.has(x, y) && area.has(x, y));
-    under.find_map(|(_, line)| line.job()).map(|job| Touch::Row(job.id))
+    if !LIST.has(x, y) {
+        return None;
+    }
+    let bands = Bands::of(list);
+    let (upper, lower) = list.lines.split_at(bands.upper_count);
+    if bands.upper_clip.has(x, y) {
+        return (!bands.is_exiting).then(|| hit_run(bands.upper_clip, bands.upper_y, upper, x, y)).flatten();
+    }
+    if bands.done_push < 0
+        && let Some((JobLine::Section { .. }, rest)) = lower.split_first()
+    {
+        let rows_top = (bands.lower_y + JOB_HEADING_HEIGHT).max(bands.lower_clip.y);
+        let rows_clip = rect(LIST.x, rows_top, LIST.w, (LIST.bottom() - rows_top).max(0));
+        return hit_run(rows_clip, bands.lower_y + JOB_HEADING_HEIGHT + bands.done_push, rest, x, y);
+    }
+    hit_run(bands.lower_clip, bands.lower_y + bands.done_push, lower, x, y)
 }
 
 /// The list a finger drags, when longer than its room.
@@ -209,8 +321,9 @@ pub(super) fn changed(before: &JobList, after: &JobList) -> Vec<Rect> {
     if before == after {
         return Vec::new();
     }
-    let is_moved = (before.shift, before.offset, before.height) != (after.shift, after.offset, after.height);
-    if is_moved || before.lines.len() != after.lines.len() || before.lines.is_empty() {
+    let is_moved = (before.shift, before.offset, before.height, before.motion)
+        != (after.shift, after.offset, after.height, after.motion);
+    if is_moved || before.lines.len() != after.lines.len() || before.lines.is_empty() || after.motion.is_active() {
         return vec![whole];
     }
     let mut areas = Vec::new();

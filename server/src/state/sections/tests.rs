@@ -200,3 +200,24 @@ fn unfinished_downloads_lead_the_done_section_and_are_followed() {
     assert_eq!(follow(&sections, &mut kept_mark, 1), (2, "kept e.cia".into()));
     assert_eq!(follow(&sections, &mut mark, 2), (3, "d.cia".into()));
 }
+
+#[test]
+fn done_number_helpers_track_upper_lines_and_new_finished_rows() {
+    let state = State::new(Settings::default());
+    let copy = state.begin(named(Kind::Copy, "a"), 1, Reach::Anywhere);
+    let _queued = state.begin_queued("b.cia", 1);
+    let sections = read(&state);
+    assert_eq!((sections.upper_lines(), sections.done_top_number(), sections.unfinished_count()), (4, None, 0));
+    copy.end(JobEnd::Done);
+    state.finish_install(installed("c.cia", 1));
+    let sections = read(&state);
+    let top = sections.done_top_number().unwrap();
+    let above: Vec<u32> = sections.done_numbers_above(0).collect();
+    assert_eq!(above, [top, top - 1]);
+    assert_eq!(sections.done_numbers_above(top - 1).collect::<Vec<_>>(), [top]);
+    assert_eq!(sections.done_number(sections.upper_lines() + 1), Some(top));
+    let (num, line, _) = sections.finished_since(0, &named(Kind::Copy, "a")).unwrap();
+    assert_eq!((num, line), (top - 1, sections.upper_lines() + 2));
+    assert!(sections.finished_since(top - 1, &named(Kind::Copy, "a")).is_none());
+    assert!(sections.finished_by_number(num).is_some());
+}

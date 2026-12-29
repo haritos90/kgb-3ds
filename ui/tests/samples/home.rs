@@ -293,7 +293,8 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("home-widest", widest_top()),
         ("home-stop-ask", links::asking_top(&[(Key::B, Label::ButtonCancel)])),
     ];
-    let running = ["home-installing", "home-waiting", "home-odd", "home-items", "home-paused", "home-unfinished"];
+    let running =
+        ["home-installing", "home-sliding", "home-waiting", "home-odd", "home-items", "home-paused", "home-unfinished"];
     let running = running.into_iter().chain(["home-long", "home-figures", "home-scan", "home-planned"]);
     let over = ["home-failed", "home-done", "home-installs", "home-long-failed", "home-kinds-end", "home-warned"];
     let over = over.into_iter().chain(["home-undoable", "home-cancelled"]);

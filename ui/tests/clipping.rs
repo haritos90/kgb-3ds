@@ -38,7 +38,7 @@ struct Allowed {
 }
 
 /// Names and paths the screens shorten on purpose.
-const ALLOWED: [Allowed; 40] = [
+const ALLOWED: [Allowed; 41] = [
     allow(&["log*", "shot-*"], Screen::Top, (69, 45, 4, 165), "log lines cut their path midway"),
     allow(&["browse*", "shot-saved-list"], Screen::Top, (46, 50, 5, 150), "file names in the Files list"),
     allow(
@@ -108,6 +108,7 @@ const ALLOWED: [Allowed; 40] = [
     allow(&["home-*"], Screen::Top, (27, 130, 1, 45), "device names beside their amounts"),
     allow(&["home-widest"], Screen::Top, (74, 199, 96, 3), "a network and the port give way to two warnings"),
     allow(&["home-*"], Screen::Bottom, (76, 20, 6, 146), "names in the list of jobs"),
+    allow(&["home-sliding"], Screen::Bottom, (-120, 34, 140, 131), "entering activity row slides in from left"),
     allow(&["browse-ask-*"], Screen::Bottom, (24, 42, 10, 60), "file names in prompts"),
     allow(&["home-link-*"], Screen::Bottom, (24, 40, 10, 80), "links shown by their host's end"),
     allow(

@@ -58,6 +58,8 @@ impl Stamp {
 pub enum Pace {
     /// Something moves: built once a frame.
     Moving,
+    /// Something moves, with a sooner step at `until`.
+    Stepping(Instant),
     /// Built when the stamp changes, or once `until` passes.
     Still { stamp: Stamp, until: Option<Instant> },
 }
@@ -101,6 +103,11 @@ impl Glide {
         } else if to != self.to {
             *self = Glide { from: self.place(), to, since: Some(now), built: None, ..*self };
         }
+    }
+
+    /// Starts a slide from `from` to `to` at `now`.
+    pub fn restart(&mut self, from: i32, to: i32, now: Instant) {
+        *self = Glide { from, to, since: Some(now), built: None, ..*self };
     }
 
     /// The place at `now`, slowing as it nears the end.
@@ -163,12 +170,16 @@ impl Frames {
         let is_retry = self.retry.is_some_and(|at| now >= at);
         let reported = match pace {
             Pace::Moving => None,
+            Pace::Stepping(until) => Some(until),
             Pace::Still { until, .. } => until,
         };
         let is_due = is_asked
             || is_retry
             || match pace {
                 Pace::Moving => now >= self.next_frame,
+                Pace::Stepping(_) => {
+                    now >= self.next_frame || self.unreached(reported).min().is_some_and(|at| now >= at)
+                }
                 Pace::Still { stamp, .. } => {
                     self.built != Some(stamp) || self.unreached(reported).min().is_some_and(|at| now >= at)
                 }
@@ -182,7 +193,7 @@ impl Frames {
         (self.until, self.last) = (unreached.clone().min(), unreached.max());
         // After a moving frame the next still pass builds.
         match pace {
-            Pace::Moving => self.built = None,
+            Pace::Moving | Pace::Stepping(_) => self.built = None,
             Pace::Still { stamp, .. } if is_due => self.built = Some(stamp),
             Pace::Still { .. } => {}
         }
@@ -455,5 +466,29 @@ mod tests {
         assert_ne!(base.with_size(1023 * mb + 9 * tenth), base.with_size(1024 * mb));
         assert_eq!(base.with_size(4 << 30), base.with_size((4 << 30) + 1000));
         assert_ne!(base.with_size(1000), base.with_size(1001));
+    }
+
+    #[test]
+    fn stepping_pace_builds_at_slide_rate_then_drops_back_to_frame_rate() {
+        let start = Instant::now();
+        let mut frames = Frames::new(FRAME, start);
+        let mut glide = Glide::new(GLIDE_TIME, GLIDE_STEP);
+        glide.restart(-60, 0, start);
+        assert!(frames.is_due(Pace::Moving, true, start));
+        glide.build(start);
+        assert_eq!(glide.place(), -60);
+        let step = Duration::from_secs(1) / PASSES;
+        let mut fast = 0;
+        for i in 1..=15 {
+            let now = start + step * i;
+            let pace = glide.until().map_or(Pace::Moving, Pace::Stepping);
+            if frames.is_due(pace, false, now) {
+                glide.build(now);
+                fast += 1;
+            }
+        }
+        assert!(fast >= 6 && glide.place() == 0 && glide.until().is_none(), "fast={fast}");
+        let after = start + step * 15;
+        assert_eq!(builds(&mut frames, after, |_| Pace::Moving), 8);
     }
 }

@@ -143,7 +143,9 @@ fn a_name_keeps_clear_of_its_note_and_every_row_of_the_lists_ends() {
     for language in [Language::DEFAULT, Language::PSEUDO] {
         samples::texts::set_language(language);
         for (name, screen) in samples::bottoms() {
-            if screen.prompt.is_some() || matches!(&screen.body, Bottom::Home(tab) if tab.picker.is_some()) {
+            if screen.prompt.is_some()
+                || matches!(&screen.body, Bottom::Home(tab) if tab.picker.is_some() || tab.jobs.motion.is_active())
+            {
                 continue;
             }
             let (_, texts) = drawn(&screen, Theme::Dark);
@@ -279,7 +281,7 @@ fn figures_stand_apart_and_both_amounts_keep_their_unit() {
             if screen.prompt.is_some() || !shown(&screen).iter().any(is_open) {
                 continue;
             }
-            if matches!(&screen.body, Bottom::Home(tab) if tab.picker.is_some()) {
+            if matches!(&screen.body, Bottom::Home(tab) if tab.picker.is_some() || tab.jobs.motion.is_active()) {
                 continue;
             }
             let (canvas, texts) = drawn(&screen, Theme::Dark);

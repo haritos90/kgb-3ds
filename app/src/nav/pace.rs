@@ -44,8 +44,22 @@ impl Nav {
         if let Some(pace) = self.scan.pace() {
             return pace;
         }
+        let until = match self.tab {
+            Tab::Titles => self.titles.until(),
+            Tab::Files => self.files.until(),
+            Tab::Music => self.music.until(),
+            Tab::System => self.system.until(),
+            Tab::Homebrew | Tab::Store => self.store.until(),
+            Tab::Home => self.home.until(),
+        };
         if self.is_moving(app) {
-            return Pace::Moving;
+            return if self.tab == Tab::Home
+                && let Some(until) = until
+            {
+                Pace::Stepping(until)
+            } else {
+                Pace::Moving
+            };
         }
         let shown = self.shown(app, view);
         let stamp = match self.tab {
@@ -54,14 +68,6 @@ impl Nav {
             Tab::Music => self.music.stamp(shown),
             Tab::Homebrew | Tab::Store => store::stamp(app, shown),
             Tab::Titles | Tab::Files => shown,
-        };
-        let until = match self.tab {
-            Tab::Titles => self.titles.until(),
-            Tab::Files => self.files.until(),
-            Tab::Music => self.music.until(),
-            Tab::System => self.system.until(),
-            Tab::Homebrew | Tab::Store => self.store.until(),
-            Tab::Home => None,
         };
         Pace::Still { stamp, until }
     }

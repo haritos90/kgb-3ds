@@ -2,8 +2,8 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Counts, Flowing, HomeControls, JobDetail, JobLine, JobList, JobRow, Kind, Line, Stage, Tab,
-    Tone, WhenDone,
+    Bottom, BottomScreen, Counts, Flowing, HomeControls, JobDetail, JobLine, JobList, JobMotion, JobRow, Kind, Line,
+    Stage, Tab, Tone, WhenDone,
 };
 use ui::screens::{JOBS_WINDOW, clock, job_words, jobs_in_view};
 
@@ -38,7 +38,7 @@ fn row(kind: Kind, name: &str, note: &str, tone: Tone) -> JobRow {
     let id = name.bytes().fold(kind as usize + 7, |sum, byte| sum.wrapping_mul(31) ^ usize::from(byte)) | 1 << 31;
     let (folder, name) = name.rfind('/').map_or(("", name), |at| (&name[..=at], &name[at + 1..]));
     let (folder, name, version, note) = (own(folder), own(name), String::new(), own(note));
-    JobRow { id, kind, folder, name, version, note, tone, is_over: false }
+    JobRow { id, kind, folder, name, version, note, tone, is_over: false, slide_x: 0 }
 }
 
 /// A job `part` of the way through `total` bytes.
@@ -171,7 +171,14 @@ fn list(jobs: &Jobs, selected: Option<usize>, offset: i32) -> JobList {
     let height: i32 = heights.iter().sum();
     let offset = JOBS_WINDOW.clamp(offset, height as usize);
     let (range, shift) = jobs_in_view(&heights, offset);
-    JobList { empty: text(Label::EmptyNoActivity), lines: lines[range].to_vec(), shift, offset, height }
+    JobList {
+        empty: text(Label::EmptyNoActivity),
+        lines: lines[range].to_vec(),
+        shift,
+        offset,
+        height,
+        motion: JobMotion::default(),
+    }
 }
 
 /// The tab over `jobs`, the list `offset` pixels down.
@@ -368,6 +375,23 @@ fn every_end() -> Jobs {
     Jobs { done, ..Jobs::default() }
 }
 
+/// Mid-transition burst: Active drawer sliding down, Done row entering.
+fn sliding() -> BottomScreen {
+    let entering = ok(Kind::Upload, "Checkpoint.cia", 2.1 * MB);
+    let done = [entering].into_iter().chain(earlier()).collect();
+    let jobs = Jobs { active: vec![install()], queued: Vec::new(), done };
+    let mut screen = tab(&jobs, Some(0));
+    if let Bottom::Home(controls) = &mut screen.body {
+        let upper_full: i32 = controls.jobs.lines[..2].iter().map(JobLine::height).sum();
+        if let Some(JobLine::Job(row)) = controls.jobs.lines.get_mut(3) {
+            row.slide_x = -48;
+        }
+        controls.jobs.motion =
+            JobMotion { upper_lines: 2, upper_shown: upper_full - 18, upper_full, done_push: -10, is_exiting: false };
+    }
+    screen
+}
+
 pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let scan = JobDetail { found: 13, ..counting(Kind::Scan, &text(Label::JobTitles), (412, 1240), 8) };
     let cancelled = ended(Kind::Move, &items(5), 40.0 * MB, (&text(Label::JobCancelled), Tone::Muted), &[]);
@@ -376,6 +400,7 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
     let last_kind = kinds.done.len() - 1;
     vec![
         ("home-installing", tab(&busy(), Some(0))),
+        ("home-sliding", sliding()),
         ("home-waiting", tab(&busy(), Some(1))),
         ("home-downloading", stepped(stepping(Label::JobDownloading, "Checkpoint", 0.45, 22.4 * MB), 0)),
         ("home-unpacking", stepped(stepping(Label::JobUnpacking, "Checkpoint", 0.71, 61.0 * MB), 1)),

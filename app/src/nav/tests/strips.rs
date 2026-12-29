@@ -276,7 +276,7 @@ fn every_filter_change_ends_at_rest_however_the_passes_fall() {
 fn stamp(pace: Pace) -> Stamp {
     match pace {
         Pace::Still { stamp, .. } => stamp,
-        Pace::Moving => panic!("the Titles tab moves"),
+        Pace::Moving | Pace::Stepping(_) => panic!("the Titles tab moves"),
     }
 }
 

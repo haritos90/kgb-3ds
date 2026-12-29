@@ -82,7 +82,7 @@ pub use diag::FACT_ROWS;
 pub use editor::{EDITOR_LAYOUT, EDITOR_ROWS, EDITOR_WINDOW, EditorLayout};
 pub use file_panel::mini_player_overflows;
 pub use files::FILE_LIST_ROWS;
-pub use jobs::{JOB_HEADING_HEIGHT, JOB_ROW_HEIGHT, JOBS_WINDOW, job_words, jobs_in_view};
+pub use jobs::{JOB_HEADING_HEIGHT, JOB_ROW_HEIGHT, JOBS_WINDOW, job_words, jobs_in_room, jobs_in_view};
 pub use keyboard::{KEY_PITCH, words_shown};
 pub use leaving::{leaving, staying};
 pub use log_rows::{LogBounds, LogEntry, LogRows};

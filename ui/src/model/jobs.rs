@@ -122,6 +122,8 @@ pub struct JobRow {
     pub tone: Tone,
     /// The note tells how it ended, on a pill.
     pub is_over: bool,
+    /// Horizontal slide-in offset in pixels, zero at rest.
+    pub slide_x: i16,
 }
 
 /// A line of the list: a section's heading or job.
@@ -147,6 +149,28 @@ impl JobLine {
     }
 }
 
+/// Motion state for smooth Activity band transitions; zero at rest.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct JobMotion {
+    /// Leading lines belonging to the upper Active/Queued band.
+    pub upper_lines: usize,
+    /// Visible height of the upper band, in pixels.
+    pub upper_shown: i32,
+    /// Full height of the upper band, in pixels.
+    pub upper_full: i32,
+    /// Vertical push offset for Done rows below the heading.
+    pub done_push: i32,
+    /// Upper lines are sliding away and ignore taps.
+    pub is_exiting: bool,
+}
+
+impl JobMotion {
+    /// Whether any band clip, slide or push is active.
+    pub fn is_active(self) -> bool {
+        self.upper_lines > 0 || self.upper_shown != self.upper_full || self.done_push != 0 || self.is_exiting
+    }
+}
+
 /// The part of the list in view, scrolled in pixels.
 #[derive(Clone, PartialEq, Debug)]
 pub struct JobList {
@@ -160,6 +184,8 @@ pub struct JobList {
     pub offset: i32,
     /// Pixels every line takes together.
     pub height: i32,
+    /// Band motion offsets; default when at rest.
+    pub motion: JobMotion,
 }
 
 /// What follows once every job ends, as its control shows.

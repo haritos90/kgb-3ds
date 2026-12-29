@@ -69,6 +69,9 @@ fn headings_name_their_section_and_count_its_jobs() {
 fn the_open_job_alone_stands_on_the_selected_face() {
     let mut seen = 0;
     for (name, screen) in tabs().into_iter().filter(|(_, screen)| screen.held.is_none()) {
+        if jobs(&screen).motion.is_active() {
+            continue;
+        }
         let canvas = bottom(&screen);
         let lit: Vec<i32> =
             (LIST.1..LIST.1 + LIST.3).filter(|y| canvas.pixel(FACE_X, *y) == packed(SELECTED)).collect();
@@ -86,6 +89,9 @@ fn the_open_job_alone_stands_on_the_selected_face() {
 #[test]
 fn every_row_answers_with_its_own_job_and_a_heading_with_nothing() {
     for (name, screen) in tabs() {
+        if jobs(&screen).motion.is_active() {
+            continue;
+        }
         for (rows, line) in placed(jobs(&screen)) {
             let wanted = line.job().map(|job| Touch::Row(job.id));
             for y in rows {
@@ -212,4 +218,33 @@ fn closed_rows_and_headings_keep_one_height_each() {
             }
         }
     }
+}
+
+#[test]
+fn sliding_bands_clip_strictly_inside_list_and_hit_test_visually() {
+    let screen = sample("home-sliding");
+    let list = jobs(&screen);
+    let motion = list.motion;
+    assert!(motion.is_active() && motion.upper_shown < motion.upper_full && motion.done_push < 0);
+    let canvas = bottom(&screen);
+    // Pixels left of the list stay untouched despite slide_x.
+    assert_plain(&canvas, (0, LIST.1, LIST.0, LIST.3), BG);
+    // Open face stays clipped inside the upper band.
+    let lit: Vec<i32> = (LIST.1..LIST.1 + LIST.3).filter(|y| canvas.pixel(FACE_X, *y) == packed(SELECTED)).collect();
+    assert!(!lit.is_empty() && lit.iter().all(|y| *y < LIST.1 + motion.upper_shown), "{lit:?}");
+    // Open row hits active job; Done heading hits nothing.
+    let active_id = list.lines[1].job().unwrap().id;
+    let entering_id = list.lines[3].job().unwrap().id;
+    assert_eq!(touch(&screen, 160, LIST.1 + motion.upper_shown - 4), Some(Touch::Row(active_id)));
+    assert_eq!(touch(&screen, 160, LIST.1 + motion.upper_shown + 4), None);
+    // Shifted entering row answers inside its visible horizontal span.
+    let entering_y = LIST.1 + motion.upper_shown + JOB_HEADING_HEIGHT + 4;
+    assert_eq!(touch(&screen, 100, entering_y), Some(Touch::Row(entering_id)));
+    assert_eq!(touch(&screen, LIST.0 + LIST.2 - 10, entering_y), None);
+    // Exiting upper band ignores taps.
+    let mut exiting = screen.clone();
+    if let Bottom::Home(tab) = &mut exiting.body {
+        tab.jobs.motion.is_exiting = true;
+    }
+    assert_eq!(touch(&exiting, 160, LIST.1 + motion.upper_shown - 4), None);
 }

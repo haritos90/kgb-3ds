@@ -40,6 +40,8 @@ pub const NOTE_SHOWN: Duration = Duration::from_secs(2);
 pub const SLIDE: Duration = Duration::from_millis(200);
 /// Each step of it waits two vertical blanks.
 pub const SLIDE_STEP: Duration = Duration::from_micros(33_333);
+/// Ended work holds the active drawer open for bursts.
+pub const ACTIVE_HOLD: Duration = Duration::from_millis(300);
 /// Tabs slide over twelve vertical blanks, about a fifth second.
 pub const TAB_SLIDE_FRAMES: u32 = 12;
 /// A resting cursor is read; rows passed over are not.

@@ -50,6 +50,11 @@ impl State {
         self.jobs.has_options()
     }
 
+    /// Next Activity motion deadline; none when at rest.
+    pub fn until(&self) -> Option<Instant> {
+        self.jobs.until()
+    }
+
     /// The jobs' keys, then the server's; Options take all.
     pub fn input(&mut self, frame: &Frame, keys: &Keys, is_guarded: bool) -> Effect {
         let had_options = self.has_options();

@@ -186,7 +186,15 @@ fn a_running_job_and_the_buttons_draw_alone() {
 
 #[test]
 fn a_list_that_moved_grew_or_emptied_draws_in_parts() {
-    let names = ["home-installing", "home-waiting", "home-failed", "home-kinds", "home-kinds-end", "home-empty"];
+    let names = [
+        "home-installing",
+        "home-sliding",
+        "home-waiting",
+        "home-failed",
+        "home-kinds",
+        "home-kinds-end",
+        "home-empty",
+    ];
     for (from, to) in names.iter().zip(names.iter().cycle().skip(1)) {
         assert!(bottom_in_parts(&sample(from), &sample(to)), "{from} to {to}");
     }
@@ -196,6 +204,30 @@ fn a_list_that_moved_grew_or_emptied_draws_in_parts() {
 fn values_over_the_first_tab_draw_whole() {
     let listing = sample("when-done-list");
     assert!(!bottom_in_parts(&listing, &with_tab(&listing, |tab| tab.summary = "0:01 left in all".into())));
+}
+
+#[test]
+fn activity_motion_steps_draw_in_parts_and_match_full_draw() {
+    let base = sample("home-sliding");
+    let settled = with_tab(&base, |tab| {
+        if let Some(JobLine::Job(row)) = tab.jobs.lines.get_mut(3) {
+            row.slide_x = 0;
+        }
+        tab.jobs.motion = ui::model::JobMotion::default();
+    });
+    let mid_left = with_tab(&settled, |tab| {
+        if let Some(JobLine::Job(row)) = tab.jobs.lines.get_mut(3) {
+            row.slide_x = -36;
+        }
+    });
+    let exiting = with_tab(&base, |tab| {
+        tab.jobs.motion.upper_shown = 14;
+        tab.jobs.motion.done_push = -4;
+        tab.jobs.motion.is_exiting = true;
+    });
+    for (from, to) in [(&base, &exiting), (&exiting, &settled), (&settled, &mid_left), (&mid_left, &settled)] {
+        assert!(bottom_in_parts(from, to));
+    }
 }
 
 /// The list moved its cursor `by` rows, the window kept.

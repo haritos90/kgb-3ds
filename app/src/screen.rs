@@ -7,7 +7,9 @@ use server::config::Theme;
 use server::mirror::Withheld;
 use server::screenshot::Progress;
 use server::state::State;
-use ui::model::{AllSpeed, Bottom, BottomScreen, Home, HomeControls, JobList, Serve, Tab, Top, TopScreen, WhenDone};
+use ui::model::{
+    AllSpeed, Bottom, BottomScreen, Home, HomeControls, JobList, JobMotion, Serve, Tab, Top, TopScreen, WhenDone,
+};
 use ui::palette::ThemePalette;
 use ui::screens::{self, Cover};
 use ui::slide::{self, Rows, Run, Slide};
@@ -78,6 +80,7 @@ fn boot(is_updated: bool) -> (TopScreen, BottomScreen) {
             shift: 0,
             offset: 0,
             height: 0,
+            motion: JobMotion::default(),
         },
         has_options: false,
         when_done: WhenDone { value: language::string(Label::WhenDoneNothing), is_set: false, is_enabled: false },

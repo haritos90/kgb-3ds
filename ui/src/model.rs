@@ -44,7 +44,7 @@ pub use files::{
     Storage, Zooming,
 };
 pub use held::Held;
-pub use jobs::{Counts, JobDetail, JobLine, JobList, JobRow, Kind, Stage, WhenDone};
+pub use jobs::{Counts, JobDetail, JobLine, JobList, JobMotion, JobRow, Kind, Stage, WhenDone};
 pub use lists::{
     Action, Focus, Part, Slot, TicketFact, TicketList, TicketPanel, TicketPart, TicketRow, TitleFilter, TitleList,
     TitlePanel,

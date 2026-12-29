@@ -181,6 +181,7 @@ fn long_jobs() -> JobList {
         note: long(),
         tone: Tone::Plain,
         is_over: id > 1,
+        slide_x: 0,
     };
     let open = JobDetail {
         row: row(1),
@@ -198,7 +199,7 @@ fn long_jobs() -> JobList {
     let lines =
         vec![JobLine::Section { name: long(), count: 99_999 }, JobLine::Open(Box::new(open)), JobLine::Job(row(2))];
     let height = lines.iter().map(JobLine::height).sum();
-    JobList { empty: String::new(), lines, shift: 0, offset: 0, height }
+    JobList { empty: String::new(), lines, shift: 0, offset: 0, height, motion: JobMotion::default() }
 }
 
 fn long_bottoms() -> Vec<Bottom> {
