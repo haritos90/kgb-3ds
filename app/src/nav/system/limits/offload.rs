@@ -1,9 +1,14 @@
 //! Candidate collection, offload confirmation notice, and background worker.
 
+use std::io;
+use std::sync::Arc;
+
 use server::emu::limits::{self, Candidate, Packaging};
 use server::emu::prefs::LaunchTarget;
-use server::failure::Failure;
+use server::failure::{Failure, Fault};
+use server::install::Installer;
 use server::platform::{Media, Runner, Title};
+use server::state::State;
 use server::toast::Toast;
 use server::wrap::is_safe_title_id;
 use server::wrap::sync::jobs::{RemoveWrapperRequest, is_protected_title, uninstall_wrapper_to_target};
@@ -43,7 +48,7 @@ pub(super) struct CandidateRow {
     pub(super) can_offload: bool,
 }
 
-/// Pending offload confirmation for one selected ROM icon.
+/// Offload confirmation state for one selected ROM icon.
 pub(super) struct ConfirmState {
     pub(super) title_id: u64,
     pub(super) media: Media,
@@ -55,7 +60,7 @@ pub(super) struct ConfirmState {
 
 /// Result returned when an offload worker finishes.
 pub(super) struct OffloadOutcome {
-    pub(super) result: Result<(), Failure>,
+    pub(super) result: Result<(), Fault>,
     pub(super) removed: Option<(u64, Media)>,
 }
 
@@ -125,6 +130,39 @@ pub(super) fn collect_candidates(titles: &[Title], own_id: Option<u64>) -> Vec<C
         }
     }
     rows
+}
+
+/// Runs `work` with the installer slot held.
+pub(super) fn run_with_installer_hold(
+    state: &State,
+    open: impl FnOnce() -> io::Result<Arc<Installer>>,
+    work: impl FnOnce() -> OffloadOutcome,
+) -> OffloadOutcome {
+    if state.is_closing() {
+        return OffloadOutcome { result: Ok(()), removed: None };
+    }
+    let installer = match open() {
+        Ok(installer) => installer,
+        Err(err) => {
+            let result = if state.is_closing() { Ok(()) } else { Err(Fault::of_io(&err)) };
+            return OffloadOutcome { result, removed: None };
+        }
+    };
+    if state.is_closing() {
+        return OffloadOutcome { result: Ok(()), removed: None };
+    }
+    // Installs wait until wrapper offload ends.
+    let Some(_held) = installer.hold() else {
+        let result = if state.is_closing() {
+            Ok(())
+        } else if state.is_removing_tickets() {
+            Err(Failure::SweepRunning.into())
+        } else {
+            Err(Failure::AlreadyRunning.into())
+        };
+        return OffloadOutcome { result, removed: None };
+    };
+    work()
 }
 
 impl Offload {
@@ -198,8 +236,9 @@ impl Offload {
                 app.plat.recheck_games();
             }
             match done.result {
-                Ok(()) | Err(Failure::Cancelled) => {}
-                Err(fail) => app.refusals.because(Toast::NotStarted, fail),
+                Ok(()) => {}
+                Err(fault) if fault.is_cancelled() => {}
+                Err(fault) => app.refusals.because(Toast::NotStarted, fault),
             }
             return done.removed;
         }
@@ -226,19 +265,24 @@ impl Offload {
             target: LaunchTarget::RomFolder { core: confirm.core },
         };
         let active = (req.title_id, req.media);
-        let (sd, plat, state, emu_sync) =
-            (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle());
+        let (sd, plat, state, emu_sync, open) =
+            (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle(), app.installer_opener());
         let work_guard = emu_sync.begin_work();
         let started = self.lane.start(app, move || {
             let _guard = work_guard;
-            let turn_before = emu_sync.save_turn();
-            match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
-                Ok(prefs) => {
-                    emu_sync.merge_game(sd.as_ref(), &state, &req.rom_path, req.target, &prefs, turn_before);
-                    OffloadOutcome { result: Ok(()), removed: Some(active) }
+            run_with_installer_hold(&state, open, || {
+                let turn_before = emu_sync.save_turn();
+                match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
+                    Ok(prefs) => {
+                        emu_sync.merge_game(sd.as_ref(), &state, &req.rom_path, req.target, &prefs, turn_before);
+                        OffloadOutcome { result: Ok(()), removed: Some(active) }
+                    }
+                    Err(err) => OffloadOutcome {
+                        result: Err(err.failure.into()),
+                        removed: err.titles_changed.then_some(active),
+                    },
                 }
-                Err(err) => OffloadOutcome { result: Err(err.failure), removed: err.titles_changed.then_some(active) },
-            }
+            })
         });
         if started {
             self.active_title = Some(active);

@@ -195,6 +195,7 @@ impl Titles for LivePlat {
 
     fn delete_title(&self, id: u64, media: Media) -> io::Result<()> {
         self.fake.guard.check("Titles::delete_title");
+        self.fake.pause.pass();
         self.fake.deleted.locked().push(id);
         if self.fail_delete.load(Ordering::Acquire) {
             return Err(io::ErrorKind::Unsupported.into());
