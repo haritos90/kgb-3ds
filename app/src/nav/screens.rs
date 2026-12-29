@@ -128,6 +128,7 @@ impl Nav {
 
     /// Drops stale readings and refreshes the meter on relight.
     pub fn relit(&mut self, app: &App) {
+        self.home.reset_motion();
         self.music.reset_marquee();
         self.meter.drop_stale(Instant::now());
         self.sample_meter(app, true);

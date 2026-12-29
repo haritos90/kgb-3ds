@@ -225,7 +225,19 @@ fn activity_motion_steps_draw_in_parts_and_match_full_draw() {
         tab.jobs.motion.done_push = -4;
         tab.jobs.motion.is_exiting = true;
     });
-    for (from, to) in [(&base, &exiting), (&exiting, &settled), (&settled, &mid_left), (&mid_left, &settled)] {
+    let resized = with_tab(&base, |tab| {
+        tab.jobs.motion.upper_shown = tab.jobs.motion.upper_full + 14;
+        tab.jobs.motion.upper_slides_from_top = false;
+        tab.jobs.motion.done_push = 0;
+    });
+    for (from, to) in [
+        (&base, &exiting),
+        (&exiting, &settled),
+        (&settled, &mid_left),
+        (&mid_left, &settled),
+        (&base, &resized),
+        (&resized, &settled),
+    ] {
         assert!(bottom_in_parts(from, to));
     }
 }

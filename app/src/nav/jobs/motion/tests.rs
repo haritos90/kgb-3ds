@@ -334,3 +334,135 @@ fn undo_and_forget_options_remain_available_without_undoable_row_text() {
     let enabled: Vec<&str> = grid.cells.iter().filter(|cell| cell.is_enabled).map(|cell| cell.label.as_str()).collect();
     assert_eq!(enabled, ["Undo", "Delete forever"]);
 }
+
+#[test]
+fn closed_active_and_queued_rows_never_inherit_done_slide_x() {
+    let mut bench = on("motion-no-upper-slide", Tab::Home);
+    let t0 = Instant::now();
+    ended(&bench, "old.zip");
+    let first = upload(&bench, "first.cia");
+    let second = upload(&bench, "second.cia");
+    let queued = bench.app.state.begin_queued("wait.cia", 100);
+    let _ = list_at(&mut bench, t0);
+    let _ = list_at(&mut bench, t0 + SLIDE);
+
+    // Finish another job so Done enters while Active/Queued remain closed.
+    let t1 = t0 + SLIDE + Duration::from_millis(20);
+    ended(&bench, "fresh.cia");
+    let frame = list_at(&mut bench, t1);
+    assert!(find_row(&frame, "fresh.cia").unwrap().slide_x < 0, "entering Done row slides");
+    assert_eq!(find_row(&frame, "first.cia").unwrap().slide_x, 0);
+    assert_eq!(find_row(&frame, "second.cia").unwrap().slide_x, 0, "closed Active stays still");
+    assert_eq!(find_row(&frame, "wait.cia").unwrap().slide_x, 0, "closed Queued stays still");
+    drop((first, second, queued));
+}
+
+#[test]
+fn in_place_upper_resizes_anchor_at_top_while_entry_exit_and_reversal_slide() {
+    let mut bench = on("motion-upper-anchor", Tab::Home);
+    let t0 = Instant::now();
+    ended(&bench, "old.zip");
+    let _ = list_at(&mut bench, t0);
+
+    // Entry from empty slides from the top edge.
+    let first = upload(&bench, "first.cia");
+    let entering = list_at(&mut bench, t0 + Duration::from_millis(20));
+    assert!(entering.motion.upper_slides_from_top && entering.motion.upper_shown < entering.motion.upper_full);
+    let open = list_at(&mut bench, t0 + SLIDE + Duration::from_millis(20));
+    assert!(!open.motion.is_active());
+
+    // Growing with a Queued job stays anchored at top.
+    let t1 = t0 + SLIDE + Duration::from_millis(40);
+    let second = upload(&bench, "second.cia");
+    let queued = bench.app.state.begin_queued("wait.cia", 100);
+    let grow_mid = list_at(&mut bench, t1 + Duration::from_millis(33));
+    assert!(!grow_mid.motion.upper_slides_from_top && grow_mid.motion.upper_shown < grow_mid.motion.upper_full);
+    let _ = list_at(&mut bench, t1 + SLIDE);
+
+    // Shrinking queue and Active count stays anchored at top.
+    let t2 = t1 + SLIDE + Duration::from_millis(20);
+    drop((queued, second));
+    let shrink_mid = list_at(&mut bench, t2 + Duration::from_millis(33));
+    assert!(!shrink_mid.motion.upper_slides_from_top && shrink_mid.motion.upper_shown > shrink_mid.motion.upper_full);
+    let _ = list_at(&mut bench, t2 + SLIDE);
+
+    // Failing into a taller BurstHold stays anchored at top.
+    let t3 = t2 + SLIDE + Duration::from_millis(20);
+    first.end(JobEnd::Failed(Failure::SdFull.into()));
+    let hold_start = list_at(&mut bench, t3);
+    assert!(!hold_start.motion.upper_slides_from_top && hold_start.motion.upper_shown < hold_start.motion.upper_full);
+    let _ = list_at(&mut bench, t3 + SLIDE);
+
+    // Exiting slides from top; a burst mid-exit reverses smoothly.
+    let t4 = t3 + ACTIVE_HOLD;
+    let exiting = list_at(&mut bench, t4);
+    assert!(exiting.motion.is_exiting && exiting.motion.upper_slides_from_top);
+    let mid_exit = list_at(&mut bench, t4 + Duration::from_millis(66));
+    assert!(mid_exit.motion.is_exiting && mid_exit.motion.upper_shown > 0);
+    let burst = upload(&bench, "burst.cia");
+    let reversed = list_at(&mut bench, t4 + Duration::from_millis(80));
+    assert!(!reversed.motion.is_exiting && reversed.motion.upper_slides_from_top);
+    assert!(reversed.motion.upper_shown > 0 && reversed.motion.upper_shown < reversed.motion.upper_full);
+    drop(burst);
+}
+
+#[test]
+fn relit_resets_stale_home_motion_while_keeping_cursor_and_scroll() {
+    let mut bench = on("motion-relit-reset", Tab::Home);
+    let t0 = Instant::now();
+    for i in 0..15 {
+        ended(&bench, &format!("old{i}.zip"));
+    }
+    let job = upload(&bench, "running.cia");
+    let _ = list_at(&mut bench, t0);
+    let _ = list_at(&mut bench, t0 + SLIDE);
+
+    // Job finishes while dark at top; relight replays nothing.
+    bench.app.state.show_screens(false);
+    job.end(JobEnd::Done);
+    ended(&bench, "while-dark.zip");
+    bench.app.state.show_screens(true);
+    bench.nav.relit(&bench.app);
+    assert_eq!(bench.nav.home.until(), None);
+    let after = list_at(&mut bench, t0 + Duration::from_secs(300));
+    assert!(!after.motion.is_active());
+    assert_eq!(find_row(&after, "while-dark.zip").unwrap().slide_x, 0);
+    assert_eq!(bench.nav.home.until(), None);
+
+    // Relight also preserves chosen cursor and manual scroll.
+    bench.press(Key::Down);
+    bench.press(Key::Down);
+    bench.tap(Touch::Scroll(90));
+    let before = list_at(&mut bench, t0 + Duration::from_secs(301));
+    assert_eq!(before.offset, 90);
+    let mark_before = bench.nav.home.jobs.mark.clone();
+    bench.nav.relit(&bench.app);
+    let kept = list_at(&mut bench, t0 + Duration::from_secs(302));
+    assert!(!kept.motion.is_active());
+    assert_eq!(kept.offset, 90);
+    assert_eq!(bench.nav.home.jobs.mark, mark_before);
+}
+
+#[test]
+fn cancelled_lone_queued_transfer_keeps_queued_heading_during_hold_and_exit() {
+    fn first_heading(list: &JobList) -> &str {
+        match list.lines.first() {
+            Some(JobLine::Section { name, .. }) => name.as_str(),
+            other => panic!("expected heading, got {other:?}"),
+        }
+    }
+    let mut bench = on("motion-queued-hold", Tab::Home);
+    let t0 = Instant::now();
+    ended(&bench, "old.zip");
+    let queued = bench.app.state.queue(Job::new(JobKind::Copy, Subject::Name("queued.cia".into())), Reach::Anywhere);
+    let _ = list_at(&mut bench, t0);
+    let _ = list_at(&mut bench, t0 + SLIDE);
+
+    let t1 = t0 + SLIDE + Duration::from_millis(20);
+    queued.end(JobEnd::Cancelled);
+    let held = list_at(&mut bench, t1);
+    assert_eq!(first_heading(&held), "Queued");
+    let exiting = list_at(&mut bench, t1 + ACTIVE_HOLD);
+    assert!(exiting.motion.is_exiting);
+    assert_eq!(first_heading(&exiting), "Queued");
+}

@@ -386,8 +386,14 @@ fn sliding() -> BottomScreen {
         if let Some(JobLine::Job(row)) = controls.jobs.lines.get_mut(3) {
             row.slide_x = -48;
         }
-        controls.jobs.motion =
-            JobMotion { upper_lines: 2, upper_shown: upper_full - 18, upper_full, done_push: -10, is_exiting: false };
+        controls.jobs.motion = JobMotion {
+            upper_lines: 2,
+            upper_shown: upper_full - 18,
+            upper_full,
+            done_push: -10,
+            upper_slides_from_top: true,
+            is_exiting: false,
+        };
     }
     screen
 }

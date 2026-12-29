@@ -221,3 +221,31 @@ fn done_number_helpers_track_upper_lines_and_new_finished_rows() {
     assert!(sections.finished_since(top - 1, &named(Kind::Copy, "a")).is_none());
     assert!(sections.finished_by_number(num).is_some());
 }
+
+#[test]
+fn done_number_ignores_active_queued_headings_and_unfinished_lines() {
+    let state = State::new(Settings::default());
+    let _active = state.begin(named(Kind::Copy, "a"), 1, Reach::Anywhere);
+    let _queued = state.begin_queued("b.cia", 1);
+    state.finish_install(installed("c.cia", 1));
+    state.finish_install(installed("d.cia", 1));
+    let sections = read(&state);
+    // Active, Queued, then Done lines with headings.
+    let top = sections.done_top_number().unwrap();
+    assert_eq!(sections.done_number(0), None);
+    assert_eq!(sections.done_number(1), None);
+    assert_eq!(sections.done_number(2), None);
+    assert_eq!(sections.done_number(3), None);
+    assert_eq!(sections.done_number(4), None);
+    assert_eq!(sections.done_number(5), Some(top));
+    assert_eq!(sections.done_number(6), Some(top - 1));
+
+    // Unfinished downloads sit ahead of finished rows inside Done.
+    state.list_unfinished(kept("e"));
+    let sections = read(&state);
+    assert_eq!(sections.done_number(1), None);
+    assert_eq!(sections.done_number(3), None);
+    assert_eq!(sections.done_number(5), None);
+    assert_eq!(sections.done_number(6), Some(top));
+    assert_eq!(sections.done_number(7), Some(top - 1));
+}

@@ -87,6 +87,11 @@ impl State {
         self.motion.reset();
     }
 
+    /// Resets activity motion on relight, keeping cursor and scroll.
+    pub fn reset_motion(&mut self) {
+        self.motion.reset();
+    }
+
     /// Next animation step or hold deadline; none when idle.
     pub fn until(&self) -> Option<Instant> {
         (!self.has_options()).then(|| self.motion.until()).flatten()
@@ -381,7 +386,7 @@ impl State {
     /// Builds a two-band list while drawer or Done motion runs.
     fn animated_list(&self) -> JobList {
         let (mut upper_vec, upper_full, is_exiting) = if let Some(held) = self.motion.held() {
-            let head = JobLine::Section { name: rows::section_name(Section::Active), count: 1 };
+            let head = JobLine::Section { name: rows::section_name(held.section), count: 1 };
             let full = JOB_HEADING_HEIGHT + held.line.height();
             (vec![head, held.line.clone()], full, false)
         } else if let Some(exiting) = self.motion.exiting() {
@@ -394,6 +399,7 @@ impl State {
             (Vec::new(), 0, false)
         };
         let upper_shown = self.motion.upper_shown();
+        let upper_slides_from_top = self.motion.upper_slides_from_top();
         if self.offset > 0 && self.offset >= upper_shown {
             upper_vec.clear();
         }
@@ -424,7 +430,7 @@ impl State {
             shift,
             offset: self.offset,
             height: upper_shown + lower_total,
-            motion: JobMotion { upper_lines, upper_shown, upper_full, done_push, is_exiting },
+            motion: JobMotion { upper_lines, upper_shown, upper_full, done_push, upper_slides_from_top, is_exiting },
         }
     }
 

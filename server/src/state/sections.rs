@@ -206,7 +206,8 @@ impl Sections {
 
     /// The number of the finished row on line `at`.
     fn number_at(&self, at: usize) -> Option<u32> {
-        let index = self.place(at)?.index.checked_sub(self.unfinished.len())?;
+        let place = self.place(at).filter(|place| place.section == Section::Done)?;
+        let index = place.index.checked_sub(self.unfinished.len())?;
         self.done.get(index).map(|listed| listed.number)
     }
 

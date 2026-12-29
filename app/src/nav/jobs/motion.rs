@@ -22,6 +22,7 @@ const ENTERING_CAP: usize = 8;
 
 /// Snapshot of the last active row before work ended.
 struct LastActive {
+    section: Section,
     job: Job,
     was_open: bool,
     lines: [JobLine; 2],
@@ -30,6 +31,7 @@ struct LastActive {
 
 /// Ended active job kept open briefly for rapid bursts.
 pub(super) struct BurstHold {
+    pub(super) section: Section,
     pub(super) line: JobLine,
     pub(super) number: u32,
     until: Instant,
@@ -60,6 +62,7 @@ pub(super) struct Snapshot<'a> {
 pub(super) struct Motion {
     is_primed: bool,
     snap_next: bool,
+    upper_slides_from_top: bool,
     upper_height: Glide,
     done_push: Glide,
     last_active: Option<LastActive>,
@@ -77,6 +80,7 @@ impl Motion {
         Motion {
             is_primed: false,
             snap_next: false,
+            upper_slides_from_top: false,
             upper_height: Glide::new(SLIDE, SLIDE_STEP),
             done_push: Glide::new(SLIDE, SLIDE_STEP),
             last_active: None,
@@ -99,6 +103,7 @@ impl Motion {
     pub(super) fn commit(&mut self) {
         self.hold = None;
         self.exiting = None;
+        self.upper_slides_from_top = false;
         self.entering = [None; ENTERING_CAP];
         self.entering_next = 0;
         self.snap_next = true;
@@ -114,6 +119,11 @@ impl Motion {
     /// Current visible height of the upper band.
     pub(super) fn upper_shown(&self) -> i32 {
         self.upper_height.place().max(0)
+    }
+
+    /// Whether the upper band slides from the top edge.
+    pub(super) fn upper_slides_from_top(&self) -> bool {
+        self.upper_slides_from_top
     }
 
     /// Current vertical push offset for Done rows.
@@ -173,7 +183,7 @@ impl Motion {
         }
         let prev_upper_shown = self.upper_shown();
         let is_scrolled_past = snap.is_dragged && snap.offset > prev_upper_shown;
-        self.update_upper(snap, is_scrolled_past);
+        self.update_upper(snap, prev_upper_shown, is_scrolled_past);
         let offset_delta = self.update_done(snap, prev_upper_shown, is_scrolled_past);
         self.built = Some(snap.now);
         offset_delta
@@ -182,6 +192,7 @@ impl Motion {
     fn snap_to_live(&mut self, snap: &Snapshot<'_>) {
         self.is_primed = true;
         self.snap_next = false;
+        self.upper_slides_from_top = false;
         self.hold = None;
         self.exiting = None;
         self.entering = [None; ENTERING_CAP];
@@ -196,16 +207,24 @@ impl Motion {
         self.built = Some(snap.now);
     }
 
-    fn update_upper(&mut self, snap: &Snapshot<'_>, is_scrolled_past: bool) {
+    fn update_upper(&mut self, snap: &Snapshot<'_>, prev_upper_shown: i32, is_scrolled_past: bool) {
         if snap.sections.upper_lines() > 0 {
+            let was_exiting = self.exiting.is_some();
             self.hold = None;
             self.exiting = None;
             if is_scrolled_past {
+                self.upper_slides_from_top = false;
                 self.upper_height.restart(snap.live_upper_height, snap.live_upper_height, snap.now);
             } else {
+                if prev_upper_shown == 0 || was_exiting {
+                    self.upper_slides_from_top = true;
+                }
                 self.upper_height.aim(snap.live_upper_height, snap.now);
             }
             self.upper_height.build(snap.now);
+            if self.upper_shown() >= snap.live_upper_height {
+                self.upper_slides_from_top = false;
+            }
             self.last_active = capture_last_active(snap);
             return;
         }
@@ -223,24 +242,34 @@ impl Motion {
                 let target = JOB_HEADING_HEIGHT + held.line.height();
                 self.upper_height.aim(target, snap.now);
                 self.upper_height.build(snap.now);
+                if self.upper_shown() >= target {
+                    self.upper_slides_from_top = false;
+                }
                 return;
             }
             if let Some(held) = self.hold.take() {
                 if is_scrolled_past || snap.has_options || snap.selected_done == Some(held.number) {
+                    self.upper_slides_from_top = false;
                     self.upper_height.restart(0, 0, snap.now);
                 } else {
-                    let heading = JobLine::Section { name: rows::section_name(Section::Active), count: 1 };
+                    let heading = JobLine::Section { name: rows::section_name(held.section), count: 1 };
                     let full_height = JOB_HEADING_HEIGHT + held.line.height();
                     let start = self.upper_shown().min(full_height);
                     self.exiting = Some(Exiting { lines: [heading, held.line], full_height });
+                    self.upper_slides_from_top = true;
                     self.upper_height.restart(start, 0, snap.now);
                 }
                 self.upper_height.build(snap.now);
+                if self.upper_shown() <= 0 {
+                    self.exiting = None;
+                    self.upper_slides_from_top = false;
+                }
                 return;
             }
         }
         if is_scrolled_past {
             self.exiting = None;
+            self.upper_slides_from_top = false;
             self.upper_height.restart(0, 0, snap.now);
         } else {
             self.upper_height.aim(0, snap.now);
@@ -248,6 +277,7 @@ impl Motion {
         self.upper_height.build(snap.now);
         if self.upper_shown() <= 0 {
             self.exiting = None;
+            self.upper_slides_from_top = false;
         }
     }
 
@@ -263,22 +293,28 @@ impl Motion {
                 JobLine::Job(rows::row(Row::Finished(finished), row_id))
             };
             let target = JOB_HEADING_HEIGHT + line.height();
-            self.hold = Some(BurstHold { line, number, until: snap.now + ACTIVE_HOLD });
+            self.hold = Some(BurstHold { section: last.section, line, number, until: snap.now + ACTIVE_HOLD });
             self.upper_height.aim(target, snap.now);
             self.upper_height.build(snap.now);
+            if self.upper_shown() >= target {
+                self.upper_slides_from_top = false;
+            }
             return;
         }
         if is_scrolled_past || snap.has_options || snap.selected_done.is_some() {
             self.exiting = None;
+            self.upper_slides_from_top = false;
             self.upper_height.restart(0, 0, snap.now);
         } else {
             let start = self.upper_shown().min(last.full_height);
             self.exiting = Some(Exiting { lines: last.lines, full_height: last.full_height });
+            self.upper_slides_from_top = true;
             self.upper_height.restart(start, 0, snap.now);
         }
         self.upper_height.build(snap.now);
         if self.upper_shown() <= 0 {
             self.exiting = None;
+            self.upper_slides_from_top = false;
         }
     }
 
@@ -372,12 +408,10 @@ fn capture_last_active(snap: &Snapshot<'_>) -> Option<LastActive> {
         return None;
     }
     let Row::Transfer(transfer) = snap.sections.row_at(1)? else { return None };
-    let heading = match snap.sections.line(0)? {
-        server::state::sections::Line::Heading { section, .. } => {
-            JobLine::Section { name: rows::section_name(section), count: 1 }
-        }
-        server::state::sections::Line::Row(_) => return None,
+    let server::state::sections::Line::Heading { section, .. } = snap.sections.line(0)? else {
+        return None;
     };
+    let heading = JobLine::Section { name: rows::section_name(section), count: 1 };
     let was_open = snap.selected_at == Some(1) && snap.open.is_some();
     let row_line = if was_open && let Some(open) = snap.open {
         JobLine::Open(Box::new(open.clone()))
@@ -386,7 +420,7 @@ fn capture_last_active(snap: &Snapshot<'_>) -> Option<LastActive> {
         JobLine::Job(rows::row(Row::Transfer(transfer), row_id))
     };
     let full_height = JOB_HEADING_HEIGHT + row_line.height();
-    Some(LastActive { job: transfer.job().clone(), was_open, lines: [heading, row_line], full_height })
+    Some(LastActive { section, job: transfer.job().clone(), was_open, lines: [heading, row_line], full_height })
 }
 
 /// Next `step` boundary after `built` within `time` of `since`.

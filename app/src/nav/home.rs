@@ -45,6 +45,11 @@ impl State {
         self.jobs.enter();
     }
 
+    /// Drops stale activity motion while keeping cursor and scroll.
+    pub fn reset_motion(&mut self) {
+        self.jobs.reset_motion();
+    }
+
     /// Whether the Options take the keys.
     pub fn has_options(&self) -> bool {
         self.jobs.has_options()

@@ -160,6 +160,8 @@ pub struct JobMotion {
     pub upper_full: i32,
     /// Vertical push offset for Done rows below the heading.
     pub done_push: i32,
+    /// Upper band enters or exits from the top edge.
+    pub upper_slides_from_top: bool,
     /// Upper lines are sliding away and ignore taps.
     pub is_exiting: bool,
 }

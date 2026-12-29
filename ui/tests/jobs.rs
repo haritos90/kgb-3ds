@@ -248,3 +248,82 @@ fn sliding_bands_clip_strictly_inside_list_and_hit_test_visually() {
     }
     assert_eq!(touch(&exiting, 160, LIST.1 + motion.upper_shown - 4), None);
 }
+
+#[test]
+fn upper_band_resizes_keep_active_anchored_without_void_or_top_clip() {
+    let base = sample("home-installing");
+    let settled_canvas = bottom(&base);
+    let head_box = (LIST.0, LIST.1, LIST.2, JOB_HEADING_HEIGHT);
+    let base_list = jobs(&base);
+    let active_h = base_list.lines[0].height() + base_list.lines[1].height();
+    let active_id = base_list.lines[1].job().unwrap().id;
+    let queued_h = base_list.lines[2].height() + base_list.lines[3].height();
+    let full_h = active_h + queued_h;
+
+    // Shrinking queue leaves Active anchored at top without blank void.
+    let mut shrinking = base.clone();
+    if let Bottom::Home(tab) = &mut shrinking.body {
+        tab.jobs.lines.drain(2..4);
+        tab.jobs.motion = JobMotion {
+            upper_lines: 2,
+            upper_shown: full_h - 14,
+            upper_full: active_h,
+            done_push: 0,
+            upper_slides_from_top: false,
+            is_exiting: false,
+        };
+    }
+    let shrink_canvas = bottom(&shrinking);
+    assert_same(&shrink_canvas, &settled_canvas, head_box);
+    let lit: Vec<i32> =
+        (LIST.1..LIST.1 + LIST.3).filter(|y| shrink_canvas.pixel(FACE_X, *y) == packed(SELECTED)).collect();
+    assert_eq!(lit.first().copied(), Some(LIST.1 + JOB_HEADING_HEIGHT));
+    assert_eq!(touch(&shrinking, 160, LIST.1 + JOB_HEADING_HEIGHT + 4), Some(Touch::Row(active_id)));
+    assert_eq!(touch(&shrinking, 160, LIST.1 + active_h + 4), None);
+    let done_id = jobs(&shrinking).lines[3].job().unwrap().id;
+    assert_eq!(touch(&shrinking, 160, LIST.1 + full_h - 14 + JOB_HEADING_HEIGHT + 4), Some(Touch::Row(done_id)));
+
+    // Growing queue anchors Active and clips Queued at bottom.
+    let mut growing = base.clone();
+    if let Bottom::Home(tab) = &mut growing.body {
+        tab.jobs.motion = JobMotion {
+            upper_lines: 4,
+            upper_shown: active_h + 12,
+            upper_full: full_h,
+            done_push: 0,
+            upper_slides_from_top: false,
+            is_exiting: false,
+        };
+    }
+    let grow_canvas = bottom(&growing);
+    assert_same(&grow_canvas, &settled_canvas, head_box);
+    let lit: Vec<i32> =
+        (LIST.1..LIST.1 + LIST.3).filter(|y| grow_canvas.pixel(FACE_X, *y) == packed(SELECTED)).collect();
+    assert_eq!(lit, (LIST.1 + JOB_HEADING_HEIGHT..LIST.1 + active_h).collect::<Vec<_>>());
+    assert_eq!(touch(&growing, 160, LIST.1 + JOB_HEADING_HEIGHT + 4), Some(Touch::Row(active_id)));
+    let queued_id = base_list.lines[3].job().unwrap().id;
+    assert_eq!(touch(&growing, 160, LIST.1 + active_h + JOB_HEADING_HEIGHT), Some(Touch::Row(queued_id)));
+
+    // Single failed card expansion keeps Active heading anchored at top.
+    let mut failed_expand = sample("home-lost");
+    let failed_settled = bottom(&failed_expand);
+    if let Bottom::Home(tab) = &mut failed_expand.body {
+        let full = tab.jobs.lines[0].height() + tab.jobs.lines[1].height();
+        tab.jobs.motion = JobMotion {
+            upper_lines: 2,
+            upper_shown: full - 20,
+            upper_full: full,
+            done_push: 0,
+            upper_slides_from_top: false,
+            is_exiting: false,
+        };
+    }
+    assert_same(&bottom(&failed_expand), &failed_settled, head_box);
+
+    // Defensive clamp prevents blank void even if top-slide overshoots.
+    let mut clamped = shrinking;
+    if let Bottom::Home(tab) = &mut clamped.body {
+        tab.jobs.motion.upper_slides_from_top = true;
+    }
+    assert_same(&bottom(&clamped), &settled_canvas, head_box);
+}

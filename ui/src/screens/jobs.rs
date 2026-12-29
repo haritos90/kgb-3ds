@@ -128,7 +128,12 @@ impl Bands {
         let upper_count = motion.upper_lines.min(list.lines.len());
         let upper_on_screen = (motion.upper_shown - list.offset).clamp(0, LIST.h);
         let upper_clip = rect(LIST.x, LIST.y, LIST.w, upper_on_screen);
-        let upper_y = LIST.y - list.offset + (motion.upper_shown - motion.upper_full);
+        let upper_shift = if motion.upper_slides_from_top || motion.is_exiting {
+            (motion.upper_shown - motion.upper_full).min(0)
+        } else {
+            0
+        };
+        let upper_y = LIST.y - list.offset + upper_shift;
         let lower_top = LIST.y + upper_on_screen;
         let lower_clip = rect(LIST.x, lower_top, LIST.w, LIST.bottom() - lower_top);
         let lower_y = lower_top - list.shift;
