@@ -334,7 +334,6 @@ impl DirStatsCache {
     }
 }
 
-#[optimize(speed)]
 pub(super) fn fold_key(path: &str) -> String {
     paths::fold(path)
 }
