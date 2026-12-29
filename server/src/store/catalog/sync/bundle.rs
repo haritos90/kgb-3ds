@@ -15,6 +15,22 @@ const RETRO_PIN_META_KEY: &str = "retro_index_sha256";
 
 #[optimize(size)]
 #[inline(never)]
+pub(super) fn write_signed_bundle_if_changed(fs: &dyn Fs, path: &str, pair: &SignedPair) -> Result<bool, SyncError> {
+    if pair.sig.len() != SIGNATURE_BYTES || pair.body.len() > MAX_INDEX_BYTES {
+        return Err(SyncError::Extras(ExtrasError::BadSignature));
+    }
+    if let Ok(Some(existing)) = read_signed_bundle(fs, path)
+        && existing.sig == pair.sig
+        && existing.body == pair.body
+    {
+        return Ok(false);
+    }
+    write_signed_bundle(fs, path, pair)?;
+    Ok(true)
+}
+
+#[optimize(size)]
+#[inline(never)]
 pub(super) fn write_signed_bundle(fs: &dyn Fs, path: &str, pair: &SignedPair) -> Result<(), SyncError> {
     if pair.sig.len() != SIGNATURE_BYTES || pair.body.len() > MAX_INDEX_BYTES {
         return Err(SyncError::Extras(ExtrasError::BadSignature));

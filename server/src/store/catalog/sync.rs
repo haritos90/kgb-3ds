@@ -11,7 +11,8 @@ mod web;
 use std::io;
 
 use self::bundle::{
-    cached_retro_index_pin, check_index_rollback, parse_store_index_opt, read_signed_bundle, write_signed_bundle,
+    cached_retro_index_pin, check_index_rollback, parse_store_index_opt, read_signed_bundle,
+    write_signed_bundle_if_changed,
 };
 pub use self::error::SyncError;
 pub use self::transfer::safe_join_url;
@@ -105,13 +106,23 @@ impl StoreSync {
 
     /// Downloads, verifies and caches `store.index.tsv` with rollback checks.
     #[optimize(size)]
-    #[inline(never)]
     pub fn refresh_index(
         &self,
         fs: &dyn Fs,
         fetcher: &dyn StoreFetcher,
         stop: &dyn Fn() -> bool,
     ) -> Result<StoreIndex, SyncError> {
+        self.refresh_index_changed(fs, fetcher, stop).map(|(index, _)| index)
+    }
+
+    #[optimize(size)]
+    #[inline(never)]
+    pub(super) fn refresh_index_changed(
+        &self,
+        fs: &dyn Fs,
+        fetcher: &dyn StoreFetcher,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(StoreIndex, bool), SyncError> {
         let Some(pubkey) = self.sources.extras_pubkey else {
             return Err(SyncError::NotPublished);
         };
@@ -121,8 +132,8 @@ impl StoreSync {
         let parsed = StoreIndex::parse_signed(&pair.body, &pair.sig, &Key(pubkey))?;
         check_index_rollback(&self.cache, fs, pubkey, parsed.signed_at, &pair.body)?;
         check_stop(stop)?;
-        write_signed_bundle(fs, &self.cache.index_path(), &pair)?;
-        Ok(parsed)
+        let changed = write_signed_bundle_if_changed(fs, &self.cache.index_path(), &pair)?;
+        Ok((parsed, changed))
     }
 
     /// Reads optional `retro_index_sha256` pinned by cached verified `StoreIndex`.

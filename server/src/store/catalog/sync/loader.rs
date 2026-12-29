@@ -90,7 +90,7 @@ pub fn load_platform_catalog(
         return PlatformLoad::Cancelled;
     }
     if !force_network {
-        match load_cached_platform(sync, fs, platform, stop) {
+        match load_cached_platform(sync, fs, fetcher, platform, stop) {
             PlatformLoad::NotDownloaded => {}
             other => return other,
         }
@@ -110,6 +110,7 @@ pub fn load_platform_catalog(
 fn load_cached_platform(
     sync: &StoreSync,
     fs: &dyn Fs,
+    fetcher: Option<&dyn StoreFetcher>,
     platform: StorePlatform,
     stop: &dyn Fn() -> bool,
 ) -> PlatformLoad {
@@ -127,8 +128,20 @@ fn load_cached_platform(
         if retro_index.entry(sys).is_none() {
             continue;
         }
+        let had_cached = sync.cache().retro_table_path(sys).is_some_and(|path| fs.stat(&path).is_ok());
         match sync.load_cached_retro_table(fs, &retro_index, sys) {
             Ok(Some(table)) => tables.push(table),
+            Ok(None) if had_cached => {
+                let Some(web) = fetcher else {
+                    return PlatformLoad::NotDownloaded;
+                };
+                match sync.ensure_retro_table(fs, web, &retro_index, sys, stop) {
+                    Ok(table) => tables.push(table),
+                    Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
+                    Err(err) if is_offline(&err) => return PlatformLoad::Offline,
+                    Err(_) => return PlatformLoad::NotDownloaded,
+                }
+            }
             _ => return PlatformLoad::NotDownloaded,
         }
     }
@@ -142,24 +155,57 @@ fn load_cached_platform(
     if stop() {
         return PlatformLoad::Cancelled;
     }
-    let mut ranks =
-        store_index.as_ref().map_or_else(Vec::new, |idx| load_cached_ranks_for(sync, fs, idx, platform, stop));
+    let mut ranks = match (store_index.as_ref(), fetcher) {
+        (Some(idx), Some(web)) => match ensure_ranks_for(sync, fs, web, idx, platform, stop) {
+            Ok(list) => list,
+            Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
+            Err(_) => Vec::new(),
+        },
+        (Some(idx), None) => load_cached_ranks_for(sync, fs, idx, platform, stop),
+        (None, _) => Vec::new(),
+    };
     if stop() {
         return PlatformLoad::Cancelled;
     }
-    if let Ok(Some(retro_ranks_index)) = sync.load_cached_retro_ranks_index(fs) {
-        if stop() {
-            return PlatformLoad::Cancelled;
+    let retro_ranks_index = match sync.load_cached_retro_ranks_index(fs) {
+        Ok(Some(idx)) => Some(idx),
+        Ok(None) => match fetcher {
+            Some(web) => match sync.refresh_retro_ranks_index(fs, web, stop) {
+                Ok(idx) => Some(idx),
+                Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
+                Err(_) => None,
+            },
+            None => None,
+        },
+        Err(_) => None,
+    };
+    if stop() {
+        return PlatformLoad::Cancelled;
+    }
+    if let Some(idx) = retro_ranks_index.as_ref() {
+        match fetcher {
+            Some(web) => match ensure_retro_ranks_for(sync, fs, web, idx, platform, stop) {
+                Ok(list) => ranks.extend(list),
+                Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
+                Err(_) => {}
+            },
+            None => ranks.extend(load_cached_retro_ranks_for(sync, fs, idx, platform, stop)),
         }
-        ranks.extend(load_cached_retro_ranks_for(sync, fs, &retro_ranks_index, platform, stop));
     }
     if stop() {
         return PlatformLoad::Cancelled;
     }
-    let mut cols = store_index
-        .as_ref()
-        .and_then(|idx| sync.load_cached_collections(fs, idx).ok().flatten())
-        .map_or_else(Vec::new, Collections::into_vec);
+    let mut cols = match (store_index.as_ref(), fetcher) {
+        (Some(idx), Some(web)) => match sync.ensure_collections(fs, web, idx, stop) {
+            Ok(loaded) => loaded.into_vec(),
+            Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
+            Err(_) => Vec::new(),
+        },
+        (Some(idx), None) => {
+            sync.load_cached_collections(fs, idx).ok().flatten().map_or_else(Vec::new, Collections::into_vec)
+        }
+        (None, _) => Vec::new(),
+    };
     if stop() {
         return PlatformLoad::Cancelled;
     }

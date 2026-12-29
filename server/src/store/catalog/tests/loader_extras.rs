@@ -307,3 +307,185 @@ fn platform_loader_joins_retro_ranks_alone_and_with_extras_priority() {
     assert_eq!((row3.pop_rank(), row3.ra_pts(), row3.ra_achievements()), (None, 900, 50));
     assert!(both.view.available_shelves().iter().any(|shelf| shelf.id == ShelfId::Achievements && shelf.count == 2));
 }
+
+#[test]
+fn upgraded_cached_retro_table_fetches_missing_ra_ranks_and_degrades_offline() {
+    let extras_pair = KeyPair::from_seed(Seed::new([0x75; Seed::BYTES]));
+    let retro_pair = KeyPair::from_seed(Seed::new([0x76; Seed::BYTES]));
+    let sync = make_sync(Some(&extras_pair), &retro_pair);
+    let never = || false;
+    let fs = MockFs::new();
+
+    // Seed v0.41-style cache: retro index and GBA table only.
+    let gba_tsv = "key\tname\tregion\tyear\tpublisher\tis_hack\n\
+                   gba-1\tAmber Ridge\tUSA\t2001\tHarbor\t0\n\
+                   gba-2\tCobalt Drift\tUSA\t2004\tHarbor\t0\n\
+                   gba-3\tZorbel Run\tUSA\t2003\tHarbor\t0\n";
+    let gba_gz = pack_gzip(gba_tsv.as_bytes());
+    let retro_idx = format!(
+        "table\trows\tsha256\tbytes\tpacked\ngba\t3\t{}\t{}\t{}\n",
+        sha_hex(gba_tsv.as_bytes()),
+        gba_tsv.len(),
+        gba_gz.len(),
+    );
+    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None).as_ref().to_vec();
+    let mut seed = StubFetcher::new();
+    seed.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes());
+    seed.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig);
+    seed.set(format!("{RETRO_BASE}/tables/gba.tsv.gz"), gba_gz);
+    let idx = sync.refresh_retro_index(&fs, &seed, None, &never).unwrap();
+    sync.ensure_retro_table(&fs, &seed, &idx, "gba", &never).unwrap();
+    assert!(sync.load_cached_retro_ranks_index(&fs).unwrap().is_none());
+
+    // Offline visit degrades gracefully and opens cached GBA.
+    let mut offline = StubFetcher::new();
+    offline.set_err(format!("{RETRO_BASE}/tables/ranks.index.tsv"), FetchError::NoNetwork);
+    let PlatformLoad::Ready(off) = load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Ready cached GBA offline");
+    };
+    assert_eq!(off.view.len(), 3);
+
+    // Online visit fetches only ranks index and GBA ranks.
+    let ranks_tsv = "key\tra_game_id\tplayers\tachievements\tpoints\ttrue_ratio\thardcore_players\n\
+                     gba-2\t501\t\t30\t400\t\t\n\
+                     gba-3\t502\t\t50\t900\t\t\n";
+    let ranks_gz = pack_gzip(ranks_tsv.as_bytes());
+    let ranks_idx = format!(
+        "table\trows\tsha256\tbytes\tpacked\ngba.ranks\t2\t{}\t{}\t{}\n",
+        sha_hex(ranks_tsv.as_bytes()),
+        ranks_tsv.len(),
+        ranks_gz.len(),
+    );
+    let ranks_sig = retro_pair.sk.sign(ranks_idx.as_bytes(), None).as_ref().to_vec();
+    let mut ranks_only = StubFetcher::new();
+    ranks_only.set(format!("{RETRO_BASE}/tables/ranks.index.tsv"), ranks_idx.into_bytes());
+    ranks_only.set(format!("{RETRO_BASE}/tables/ranks.index.tsv.sig"), ranks_sig);
+    ranks_only.set(format!("{RETRO_BASE}/tables/gba.ranks.tsv.gz"), ranks_gz);
+
+    let PlatformLoad::Ready(upgraded) =
+        load_platform_catalog(&sync, &fs, Some(&ranks_only), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Ready GBA with fetched RA ranks");
+    };
+    let pop: Vec<String> = upgraded
+        .view
+        .query_entries(&Query { sort: StoreSort::Popular, ..Query::default() })
+        .into_iter()
+        .map(|entry| entry.key)
+        .collect();
+    assert_eq!(pop, ["gba-3", "gba-2", "gba-1"]);
+    assert!(
+        upgraded.view.available_shelves().iter().any(|shelf| shelf.id == ShelfId::Achievements && shelf.count == 2)
+    );
+    assert!(
+        !ranks_only.calls().iter().any(|url| url.ends_with("/tables/index.tsv") || url.ends_with("/tables/gba.tsv.gz"))
+    );
+
+    // Next visit hits SD cache with zero requests.
+    let zero = StubFetcher::new();
+    let PlatformLoad::Ready(cached) = load_platform_catalog(&sync, &fs, Some(&zero), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Ready cached GBA");
+    };
+    assert_eq!(zero.call_count(), 0);
+    assert!(cached.view.available_shelves().iter().any(|shelf| shelf.id == ShelfId::Achievements && shelf.count == 2));
+}
+
+#[test]
+fn updated_indexes_after_games_check_fetch_new_sidecars_and_keep_offline() {
+    let extras_pair = KeyPair::from_seed(Seed::new([0x77; Seed::BYTES]));
+    let retro_pair = KeyPair::from_seed(Seed::new([0x78; Seed::BYTES]));
+    let sync = make_sync(Some(&extras_pair), &retro_pair);
+    let never = || false;
+    let fs = MockFs::new();
+    let (v1_net, retro_idx, retro_sig) = retro_ranks_online(&extras_pair, &retro_pair);
+
+    // Initial load caches v1 GBA table and ranks.
+    let PlatformLoad::Ready(v1) = load_platform_catalog(&sync, &fs, Some(&v1_net), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Ready v1 GBA");
+    };
+    assert!(v1.collections.is_empty());
+
+    // Publish updated ranks and curated collection via index refresh.
+    let ranks_v2 = "key\tra_game_id\tplayers\tachievements\tpoints\ttrue_ratio\thardcore_players\n\
+                    gba-1\t503\t\t60\t1200\t\t\n";
+    let ranks_v2_gz = pack_gzip(ranks_v2.as_bytes());
+    let ranks_idx_v2 = format!(
+        "table\trows\tsha256\tbytes\tpacked\ngba.ranks\t1\t{}\t{}\t{}\n",
+        sha_hex(ranks_v2.as_bytes()),
+        ranks_v2.len(),
+        ranks_v2_gz.len(),
+    );
+    let ranks_sig_v2 = retro_pair.sk.sign(ranks_idx_v2.as_bytes(), None).as_ref().to_vec();
+    let cols_v2 = "kgb-collections\t1\n\
+                   C\tgba-v2\tgba\ttop\tHarbor Picks\tCoast Club\thttps://example.org/h\t1\n\
+                   M\tgba-v2\t1\tgba-1\tUpdated pick.\n";
+    let cols_v2_gz = pack_gzip(cols_v2.as_bytes());
+    let store_v2 = format!(
+        "kind\tkey\tsha256\traw_bytes\tpacked_bytes\tcount\textra\n\
+         meta\tschema_version\t1\t0\t0\t0\t\n\
+         meta\tsigned_at\t1700009000\t0\t0\t0\t\n\
+         meta\t3dsdb_commit\t{SAMPLE_COMMIT}\t0\t0\t0\t\n\
+         meta\tretro_index_sha256\t{}\t0\t0\t0\t\n\
+         collections\tall\t{}\t{}\t{}\t1\tentries=1;packed_sha256={};path=collections.tsv.gz\n",
+        sha_hex(retro_idx.as_bytes()),
+        sha_hex(cols_v2.as_bytes()),
+        cols_v2.len(),
+        cols_v2_gz.len(),
+        sha_hex(&cols_v2_gz),
+    );
+    let store_sig_v2 = extras_pair.sk.sign(store_v2.as_bytes(), None).as_ref().to_vec();
+
+    let mut idx_net = StubFetcher::new();
+    idx_net.set(format!("{EXTRAS_BASE}/store.index.tsv"), store_v2.into_bytes());
+    idx_net.set(format!("{EXTRAS_BASE}/store.index.tsv.sig"), store_sig_v2);
+    idx_net.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes());
+    idx_net.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig);
+    idx_net.set(format!("{RETRO_BASE}/tables/ranks.index.tsv"), ranks_idx_v2.into_bytes());
+    idx_net.set(format!("{RETRO_BASE}/tables/ranks.index.tsv.sig"), ranks_sig_v2);
+    assert!(sync.refresh_signed_indexes(&fs, &idx_net, &never));
+
+    // Cached base GBA fetches only updated ranks and collections.
+    let mut sidecars = StubFetcher::new();
+    sidecars.set(format!("{RETRO_BASE}/tables/gba.ranks.tsv.gz"), ranks_v2_gz);
+    sidecars.set(format!("{EXTRAS_BASE}/collections.tsv.gz"), cols_v2_gz);
+    let PlatformLoad::Ready(v2) = load_platform_catalog(&sync, &fs, Some(&sidecars), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Ready v2 GBA");
+    };
+    let top = v2.view.query_entries(&Query { sort: StoreSort::Popular, ..Query::default() });
+    assert_eq!(top[0].key, "gba-1");
+    assert_eq!(v2.view.collection_title("gba-v2"), Some("Harbor Picks"));
+    assert_eq!(sidecars.call_count(), 2);
+
+    // Offline reload preserves updated sidecars with zero requests.
+    let mut offline = StubFetcher::new();
+    offline.set_err(format!("{RETRO_BASE}/tables/gba.ranks.tsv.gz"), FetchError::NoNetwork);
+    offline.set_err(format!("{EXTRAS_BASE}/collections.tsv.gz"), FetchError::NoNetwork);
+    let PlatformLoad::Ready(kept) =
+        load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Ready offline GBA");
+    };
+    assert_eq!(offline.call_count(), 0);
+    assert_eq!(kept.view.collection_title("gba-v2"), Some("Harbor Picks"));
+    let kept_top = kept.view.query_entries(&Query { sort: StoreSort::Popular, ..Query::default() });
+    assert_eq!(kept_top[0].key, "gba-1");
+
+    // Unchanged collections stay intact when newer ranks fail offline.
+    let ranks_v3_idx = format!("table\trows\tsha256\tbytes\tpacked\ngba.ranks\t1\t{}\t99\t99\n", sha_hex(b"v3"));
+    let ranks_v3_sig = retro_pair.sk.sign(ranks_v3_idx.as_bytes(), None).as_ref().to_vec();
+    let mut v3_idx_net = StubFetcher::new();
+    v3_idx_net.set(format!("{RETRO_BASE}/tables/ranks.index.tsv"), ranks_v3_idx.into_bytes());
+    v3_idx_net.set(format!("{RETRO_BASE}/tables/ranks.index.tsv.sig"), ranks_v3_sig);
+    sync.refresh_retro_ranks_index(&fs, &v3_idx_net, &never).unwrap();
+    let PlatformLoad::Ready(partial_off) =
+        load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Ready GBA with cached collection offline");
+    };
+    assert_eq!(partial_off.view.len(), 3);
+    assert_eq!(partial_off.view.collection_title("gba-v2"), Some("Harbor Picks"));
+}

@@ -82,6 +82,10 @@ impl MockFs {
         self.reads.load(Ordering::Relaxed)
     }
 
+    pub(super) fn write_count(&self) -> usize {
+        self.writes.load(Ordering::Relaxed)
+    }
+
     pub(super) fn reset_counts(&self) {
         self.reads.store(0, Ordering::Relaxed);
         self.writes.store(0, Ordering::Relaxed);

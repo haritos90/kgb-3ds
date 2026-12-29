@@ -41,6 +41,11 @@ impl StubFetcher {
         self.replies.insert(url.into(), Ok(bytes));
     }
 
+    pub(super) fn set_signed(&mut self, url: &str, body: Vec<u8>, pair: &KeyPair) {
+        self.set(format!("{url}.sig"), pair.sk.sign(&body, None).as_ref().to_vec());
+        self.set(url, body);
+    }
+
     pub(super) fn set_err(&mut self, url: impl Into<String>, err: FetchError) {
         self.replies.insert(url.into(), Err(err));
     }
@@ -159,7 +164,7 @@ fn seed_gba_fetcher(extras_pair: &KeyPair, retro_pair: &KeyPair) -> StubFetcher 
         gba_tsv.len(),
         gba_gz.len()
     );
-    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None);
+    let ranks_idx = format!("table\trows\tsha256\tbytes\tpacked\nsnes.ranks\t1\t{}\t1\t1\n", sha_hex(b"r"));
 
     let ranks_tsv = "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n\
                      gba-1\t1\t91\t400\t24\t300\t150\t0\n";
@@ -186,15 +191,12 @@ fn seed_gba_fetcher(extras_pair: &KeyPair, retro_pair: &KeyPair) -> StubFetcher 
         ranks_gz.len(),
         sha_hex(&ranks_gz),
     );
-    let store_sig = extras_pair.sk.sign(store_idx.as_bytes(), None);
-
     let mut online = StubFetcher::new();
-    online.set(format!("{EXTRAS_BASE}/store.index.tsv"), store_idx.into_bytes());
-    online.set(format!("{EXTRAS_BASE}/store.index.tsv.sig"), store_sig.as_ref().to_vec());
+    online.set_signed(&format!("{EXTRAS_BASE}/store.index.tsv"), store_idx.into_bytes(), extras_pair);
     online.set(format!("{EXTRAS_BASE}/ranks/gba.ranks.tsv.gz"), ranks_gz);
     online.set(format!("{EXTRAS_BASE}/collections.tsv.gz"), cols_gz);
-    online.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes());
-    online.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
+    online.set_signed(&format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes(), retro_pair);
+    online.set_signed(&format!("{RETRO_BASE}/tables/ranks.index.tsv"), ranks_idx.into_bytes(), retro_pair);
     online.set(format!("{RETRO_BASE}/tables/gba.tsv.gz"), gba_gz);
     online
 }
@@ -343,10 +345,10 @@ fn partial_arcade_publication_revisit_reads_cache_with_zero_requests() {
         fbneo_tsv.len(),
         fbneo_gz.len()
     );
-    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None);
+    let ranks_idx = format!("table\trows\tsha256\tbytes\tpacked\ngba.ranks\t1\t{}\t1\t1\n", sha_hex(b"r"));
     let mut online = StubFetcher::new();
-    online.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes());
-    online.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
+    online.set_signed(&format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes(), &retro_pair);
+    online.set_signed(&format!("{RETRO_BASE}/tables/ranks.index.tsv"), ranks_idx.into_bytes(), &retro_pair);
     online.set(format!("{RETRO_BASE}/tables/fbneo.tsv.gz"), fbneo_gz);
 
     let zero_net = StubFetcher::new();

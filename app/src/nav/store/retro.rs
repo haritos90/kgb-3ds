@@ -66,7 +66,7 @@ pub struct Retro {
     refresh: Option<StoreCheck>,
     refresh_turn: u32,
     load_gen: u64,
-    lane: Lane<(u64, StorePlatform, PlatformLoad)>,
+    lane: Lane<(u64, u32, StorePlatform, PlatformLoad)>,
     stop: Arc<AtomicBool>,
     results: Vec<usize>,
     shelves: Vec<ShelfSummary>,
@@ -163,17 +163,18 @@ impl Retro {
         if !can_start || !self.is_retro() || app.state.is_closing() {
             return;
         }
-        let (needs_load, force_network) = match &self.state {
-            LoadState::Idle => (true, false),
+        let needs_load = match &self.state {
+            LoadState::Idle => true,
             LoadState::Loading(plat)
             | LoadState::NotDownloaded(plat)
             | LoadState::Offline(plat)
-            | LoadState::Failed(plat) => (*plat != self.platform, false),
-            LoadState::Ready(bundle) if bundle.view.platform() != self.platform => (true, false),
-            LoadState::Ready(_) => (self.refresh_turn != platforms::catalog_refresh_turn(), true),
+            | LoadState::Failed(plat) => *plat != self.platform,
+            LoadState::Ready(bundle) => {
+                bundle.view.platform() != self.platform || self.refresh_turn != platforms::catalog_refresh_turn()
+            }
         };
         if needs_load && self.lane.is_free() {
-            self.start_load(app, force_network);
+            self.start_load(app, false);
         }
     }
 
@@ -204,10 +205,9 @@ impl Retro {
             let stop_check = stop_on(&stop, Some(state.as_ref()));
             let web = WebFetcher::from_system(plat.as_ref());
             let loaded = load_platform_catalog(&sync, sd.as_ref(), Some(&web), platform, force_network, &stop_check);
-            (token, platform, loaded)
+            (token, turn, platform, loaded)
         };
         if self.lane.start(app, job) {
-            self.refresh_turn = turn;
             bump_turn();
         } else if has_ready {
             self.refresh = prev_refresh;
@@ -222,12 +222,15 @@ impl Retro {
 
     #[optimize(size)]
     fn take_load(&mut self, app: &App) {
-        let Some((token, platform, loaded)) = self.lane.take() else { return };
+        let Some((token, turn, platform, loaded)) = self.lane.take() else { return };
         bump_turn();
         if token != self.load_gen || platform != self.platform {
             return;
         }
         let has_ready = matches!(self.state, LoadState::Ready(ref bundle) if bundle.view.platform() == platform);
+        if !matches!(loaded, PlatformLoad::Cancelled) {
+            self.refresh_turn = turn;
+        }
         match loaded {
             PlatformLoad::Ready(bundle) => {
                 self.shelves = bundle.view.available_shelves();
@@ -238,18 +241,14 @@ impl Retro {
             PlatformLoad::NotDownloaded => {
                 self.refresh = None;
                 if !has_ready {
-                    self.shelves.clear();
-                    self.state = LoadState::NotDownloaded(platform);
-                    self.sync_empty_counts();
+                    self.set_empty(LoadState::NotDownloaded(platform));
                 }
             }
             PlatformLoad::Offline => {
                 if has_ready {
                     self.refresh = Some(StoreCheck::Offline);
                 } else {
-                    self.shelves.clear();
-                    self.state = LoadState::Offline(platform);
-                    self.sync_empty_counts();
+                    self.set_empty(LoadState::Offline(platform));
                 }
             }
             PlatformLoad::Failed(fault) => {
@@ -257,9 +256,7 @@ impl Retro {
                 if has_ready {
                     self.refresh = Some(StoreCheck::Failed);
                 } else {
-                    self.shelves.clear();
-                    self.state = LoadState::Failed(platform);
-                    self.sync_empty_counts();
+                    self.set_empty(LoadState::Failed(platform));
                 }
             }
             PlatformLoad::Cancelled => {
@@ -270,6 +267,12 @@ impl Retro {
                 }
             }
         }
+    }
+
+    fn set_empty(&mut self, state: LoadState) {
+        self.shelves.clear();
+        self.state = state;
+        self.sync_empty_counts();
     }
 
     pub fn follow_bookmarks(&mut self, app: &App, load_bookmarks: bool) {

@@ -1,16 +1,32 @@
 //! Retro table and retro ranks index sync helpers.
 
-use super::bundle::{parse_retro_index_opt, read_signed_bundle, write_signed_bundle};
+use super::bundle::{parse_retro_index_opt, read_signed_bundle, write_signed_bundle_if_changed};
 use super::transfer::{
     GzSpec, check_stop, checked_cap, ensure_gz_artifact, fetch_signed_pair, read_cached_gz_artifact,
 };
 use super::{StoreFetcher, StoreSync, SyncError};
+use crate::homebrew::fetch::FetchError;
 use crate::platform::Fs;
 use crate::signature::Key;
 use crate::store::catalog::{MAX_RETRO_PACKED_BYTES, RetroTable};
 use crate::store::extras::index::RetroIndex;
 use crate::store::extras::ranks::{MAX_RANKS_PACKED_BYTES, RanksTable};
 use crate::store::extras::{ExtrasError, sha256_matches};
+
+const RETRO_RANKS_SUFFIX: &str = ".ranks";
+
+fn is_retro_tables_index(index: &RetroIndex) -> bool {
+    !index.entries().iter().any(|entry| entry.table.ends_with(RETRO_RANKS_SUFFIX))
+}
+
+fn is_retro_ranks_index(index: &RetroIndex) -> bool {
+    !index.is_empty() && index.entries().iter().all(|entry| entry.table.ends_with(RETRO_RANKS_SUFFIX))
+}
+
+fn is_abort(err: &SyncError) -> bool {
+    matches!(err, SyncError::Cancelled)
+        || matches!(err, SyncError::Network(inner) if matches!(inner.as_ref(), FetchError::NoNetwork))
+}
 
 impl StoreSync {
     /// Loads a verified cached `RetroIndex` without network.
@@ -20,7 +36,7 @@ impl StoreSync {
         let Some(pair) = read_signed_bundle(fs, &self.cache.retro_index_path())? else {
             return Ok(None);
         };
-        Ok(parse_retro_index_opt(&pair, self.sources.retro_pubkey))
+        Ok(parse_retro_index_opt(&pair, self.sources.retro_pubkey).filter(is_retro_tables_index))
     }
 
     /// Downloads, verifies and caches `tables/index.tsv` with optional pin.
@@ -36,7 +52,6 @@ impl StoreSync {
     }
 
     #[optimize(size)]
-    #[inline(never)]
     pub(super) fn refresh_retro_index_opt(
         &self,
         fs: &dyn Fs,
@@ -45,26 +60,43 @@ impl StoreSync {
         allow_cached_pin: bool,
         stop: &dyn Fn() -> bool,
     ) -> Result<RetroIndex, SyncError> {
+        self.refresh_retro_index_changed(fs, fetcher, expected_sha256, allow_cached_pin, stop).map(|(index, _)| index)
+    }
+
+    #[optimize(size)]
+    #[inline(never)]
+    fn refresh_retro_index_changed(
+        &self,
+        fs: &dyn Fs,
+        fetcher: &dyn StoreFetcher,
+        expected_sha256: Option<[u8; 32]>,
+        allow_cached_pin: bool,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(RetroIndex, bool), SyncError> {
         check_stop(stop)?;
         if allow_cached_pin
             && let Some(want) = expected_sha256
             && let Some(cached) = read_signed_bundle(fs, &self.cache.retro_index_path())?
             && sha256_matches(&cached.body, &want)
-            && let Some(parsed) = parse_retro_index_opt(&cached, self.sources.retro_pubkey)
+            && let Some(parsed) =
+                parse_retro_index_opt(&cached, self.sources.retro_pubkey).filter(is_retro_tables_index)
         {
-            return Ok(parsed);
+            return Ok((parsed, false));
         }
         let pair =
             fetch_signed_pair(&self.sources.retro_base_url, "tables/index.tsv", "tables/index.tsv.sig", fetcher, stop)?;
         let parsed = RetroIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.retro_pubkey))?;
+        if !is_retro_tables_index(&parsed) {
+            return Err(SyncError::Extras(ExtrasError::MalformedRow));
+        }
         if let Some(want) = expected_sha256
             && !sha256_matches(&pair.body, &want)
         {
             return Err(SyncError::Extras(ExtrasError::HashMismatch));
         }
         check_stop(stop)?;
-        write_signed_bundle(fs, &self.cache.retro_index_path(), &pair)?;
-        Ok(parsed)
+        let changed = write_signed_bundle_if_changed(fs, &self.cache.retro_index_path(), &pair)?;
+        Ok((parsed, changed))
     }
 
     /// Refreshes `tables/index.tsv`, applying any cached `StoreIndex` pin.
@@ -88,18 +120,28 @@ impl StoreSync {
         let Some(pair) = read_signed_bundle(fs, &self.cache.retro_ranks_index_path())? else {
             return Ok(None);
         };
-        Ok(parse_retro_index_opt(&pair, self.sources.retro_pubkey))
+        Ok(parse_retro_index_opt(&pair, self.sources.retro_pubkey).filter(is_retro_ranks_index))
     }
 
     /// Downloads, verifies and caches `tables/ranks.index.tsv`.
     #[optimize(size)]
-    #[inline(never)]
     pub fn refresh_retro_ranks_index(
         &self,
         fs: &dyn Fs,
         fetcher: &dyn StoreFetcher,
         stop: &dyn Fn() -> bool,
     ) -> Result<RetroIndex, SyncError> {
+        self.refresh_retro_ranks_index_changed(fs, fetcher, stop).map(|(index, _)| index)
+    }
+
+    #[optimize(size)]
+    #[inline(never)]
+    fn refresh_retro_ranks_index_changed(
+        &self,
+        fs: &dyn Fs,
+        fetcher: &dyn StoreFetcher,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(RetroIndex, bool), SyncError> {
         check_stop(stop)?;
         let pair = fetch_signed_pair(
             &self.sources.retro_base_url,
@@ -109,9 +151,12 @@ impl StoreSync {
             stop,
         )?;
         let parsed = RetroIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.retro_pubkey))?;
+        if !is_retro_ranks_index(&parsed) {
+            return Err(SyncError::Extras(ExtrasError::MalformedRow));
+        }
         check_stop(stop)?;
-        write_signed_bundle(fs, &self.cache.retro_ranks_index_path(), &pair)?;
-        Ok(parsed)
+        let changed = write_signed_bundle_if_changed(fs, &self.cache.retro_ranks_index_path(), &pair)?;
+        Ok((parsed, changed))
     }
 
     /// Ensures a verified retro table from cache or network.
@@ -205,30 +250,31 @@ impl StoreSync {
         if stop() {
             return false;
         }
-        let mut refreshed = false;
-        let refreshed_extras = match self.refresh_index(fs, fetcher, stop) {
-            Ok(_) => {
-                refreshed = true;
+        let mut changed = false;
+        let refreshed_extras = match self.refresh_index_changed(fs, fetcher, stop) {
+            Ok((_, index_changed)) => {
+                changed |= index_changed;
                 true
             }
-            Err(SyncError::Cancelled) => return false,
+            Err(ref err) if is_abort(err) => return false,
             Err(_) => false,
         };
         if stop() {
-            return refreshed;
+            return changed;
         }
-        let pin = self.pinned_retro_index_sha256(fs).ok().flatten();
-        match self.refresh_retro_index_opt(fs, fetcher, pin, refreshed_extras, stop) {
-            Ok(_) => refreshed = true,
-            Err(SyncError::Cancelled) => return refreshed,
-            Err(_) => {}
+        if let Ok(pin) = self.pinned_retro_index_sha256(fs) {
+            match self.refresh_retro_index_changed(fs, fetcher, pin, refreshed_extras, stop) {
+                Ok((_, retro_changed)) => changed |= retro_changed,
+                Err(ref err) if is_abort(err) => return changed,
+                Err(_) => {}
+            }
         }
         if stop() {
-            return refreshed;
+            return changed;
         }
-        if self.refresh_retro_ranks_index(fs, fetcher, stop).is_ok() {
-            refreshed = true;
+        if let Ok((_, ranks_changed)) = self.refresh_retro_ranks_index_changed(fs, fetcher, stop) {
+            changed |= ranks_changed;
         }
-        refreshed
+        changed
     }
 }

@@ -85,6 +85,8 @@ pub(super) fn seed_gba_online(bench: &Bench) {
         gba_gz.len()
     );
     let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None);
+    let ranks_idx = format!("table\trows\tsha256\tbytes\tpacked\nsnes.ranks\t1\t{}\t1\t1\n", sha_hex(b"r"));
+    let ranks_sig = retro_pair.sk.sign(ranks_idx.as_bytes(), None);
 
     let ranks_tsv = "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n\
                      gba-1\t1\t91\t400\t48\t300\t150\t0\n\
@@ -120,6 +122,8 @@ pub(super) fn seed_gba_online(bench: &Bench) {
     serve_file(bench, &format!("{extras}/collections.tsv.gz"), cols_gz);
     serve_file(bench, &format!("{retro}/tables/index.tsv"), retro_idx.into_bytes());
     serve_file(bench, &format!("{retro}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
+    serve_file(bench, &format!("{retro}/tables/ranks.index.tsv"), ranks_idx.into_bytes());
+    serve_file(bench, &format!("{retro}/tables/ranks.index.tsv.sig"), ranks_sig.as_ref().to_vec());
     serve_file(bench, &format!("{retro}/tables/gba.tsv.gz"), gba_gz);
 
     let cache = StoreCacheFs::default();
