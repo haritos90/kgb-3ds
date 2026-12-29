@@ -4,13 +4,14 @@ use std::io;
 
 use sha2::{Digest, Sha256};
 
-use super::{StopCheck, check_stop, ensure, io_fail};
+use super::{StopCheck, WrapHooks, ensure, io_fail};
 use crate::bytes::{c_str, u32_be};
 use crate::cci::certs::CHAIN_BYTES;
 use crate::cia::sig_size;
 use crate::failure::Failure;
 use crate::platform::{FileRead, Fs};
 use crate::wrap::kct::{EXHEADER_BYTES, HEADER_BYTES, Kct, META_MAX_BYTES, META_MIN_BYTES};
+use crate::wrap::manifest::CoreEntry;
 use crate::wrap::updates::{CACHE_HASH_CHUNK, CoreUpdateBatch};
 
 const SIG_RSA4096_SHA256: u32 = 0x0001_0003;
@@ -85,15 +86,19 @@ pub(super) fn validate_cert_chain(chain: &[u8]) -> Result<(), Failure> {
 /// Verifies file length and `.code` SHA-256 before opening AM.
 #[inline(never)]
 #[optimize(size)]
-pub(super) fn verify_code_stoppable(kct: &Kct, file: &mut dyn FileRead, stop: StopCheck<'_>) -> Result<(), Failure> {
-    check_stop(stop)?;
+pub(super) fn verify_code_stoppable<H: WrapHooks>(
+    kct: &Kct,
+    file: &mut dyn FileRead,
+    hooks: &H,
+) -> Result<(), Failure> {
+    ensure(!hooks.is_stopped(), Failure::Cancelled)?;
     ensure(file.size() == kct.total_bytes(), Failure::InvalidData)?;
     let mut buf = vec![0u8; CACHE_HASH_CHUNK];
     let mut sha = Sha256::new();
     let mut offset = kct.code_offset();
     let mut remaining = u64::from(kct.header.code_blz_size);
     while remaining > 0 {
-        check_stop(stop)?;
+        ensure(!hooks.is_stopped(), Failure::Cancelled)?;
         let want = usize::try_from(remaining).map_or(buf.len(), |left| left.min(buf.len()));
         let count = match io_fail(file.read_at(offset, &mut buf[..want]))? {
             0 => return Err(Failure::InvalidData),
@@ -104,7 +109,7 @@ pub(super) fn verify_code_stoppable(kct: &Kct, file: &mut dyn FileRead, stop: St
         offset += count as u64;
         remaining -= count as u64;
     }
-    check_stop(stop)?;
+    ensure(!hooks.is_stopped(), Failure::Cancelled)?;
     ensure(sha.finalize().as_slice() == kct.header.code_sha256, Failure::HashMismatch)
 }
 
@@ -130,13 +135,13 @@ impl FileRead for PrefixFile {
 /// Hashes the open template once and captures its verified prefix.
 #[inline(never)]
 #[optimize(size)]
-fn hash_and_capture_prefix(
+fn hash_and_capture_prefix<H: WrapHooks>(
     file: &mut dyn FileRead,
     expected_bytes: u64,
     expected_sha256: &[u8; 32],
-    stop: StopCheck<'_>,
+    hooks: &H,
 ) -> Result<Vec<u8>, Failure> {
-    check_stop(stop)?;
+    ensure(!hooks.is_stopped(), Failure::Cancelled)?;
     ensure(expected_bytes >= MIN_KCT_BYTES && file.size() == expected_bytes, Failure::HashMismatch)?;
     let keep = usize::try_from(expected_bytes).map_or(MAX_PREFIX_BYTES, |len| len.min(MAX_PREFIX_BYTES));
     let mut prefix = Vec::with_capacity(keep);
@@ -144,7 +149,7 @@ fn hash_and_capture_prefix(
     let mut sha = Sha256::new();
     let mut offset = 0u64;
     while offset < expected_bytes {
-        check_stop(stop)?;
+        ensure(!hooks.is_stopped(), Failure::Cancelled)?;
         let want = usize::try_from(expected_bytes - offset).map_or(buf.len(), |left| left.min(buf.len()));
         let count = match io_fail(file.read_at(offset, &mut buf[..want]))? {
             0 => return Err(Failure::HashMismatch),
@@ -158,7 +163,7 @@ fn hash_and_capture_prefix(
         }
         offset += count as u64;
     }
-    check_stop(stop)?;
+    ensure(!hooks.is_stopped(), Failure::Cancelled)?;
     let mut extra = [0u8; 1];
     ensure(io_fail(file.read_at(expected_bytes, &mut extra))? == 0, Failure::HashMismatch)?;
     ensure(sha.finalize().as_slice() == expected_sha256, Failure::HashMismatch)?;
@@ -172,6 +177,26 @@ fn parse_prefix_kct(prefix: Vec<u8>, total: u64) -> Result<Box<Kct>, Failure> {
     Kct::read_from(&mut reader).map(Box::new).map_err(|err| Failure::of_io(&err))
 }
 
+/// Opens and verifies one template against its manifest entry.
+#[inline(never)]
+#[optimize(size)]
+pub(crate) fn open_manifest_kct<H: WrapHooks>(
+    fs: &dyn Fs,
+    kct_path: &str,
+    entry: &CoreEntry,
+    is_new_3ds: bool,
+    hooks: &H,
+) -> Result<(Box<Kct>, Box<dyn FileRead>), Failure> {
+    ensure(!hooks.is_stopped(), Failure::Cancelled)?;
+    ensure(!io_fail(fs.stat(kct_path))?.is_folder, Failure::NotAFile)?;
+    let mut file = io_fail(fs.open(kct_path))?;
+    let prefix = hash_and_capture_prefix(file.as_mut(), entry.packed_bytes, &entry.kct_sha256, hooks)?;
+    let kct = parse_prefix_kct(prefix, entry.packed_bytes)?;
+    ensure(kct.meta.core == entry.key && kct.header.core_ver == entry.core_ver, Failure::InvalidData)?;
+    ensure(!kct.is_new_3ds_only() || is_new_3ds, Failure::NeedsNewConsole)?;
+    Ok((kct, file))
+}
+
 /// Opens one template, verifies its SHA-256 first, then parses Kct.
 #[inline(never)]
 #[optimize(size)]
@@ -183,11 +208,12 @@ pub(super) fn open_batch_kct(
     is_new_3ds: bool,
     stop: StopCheck<'_>,
 ) -> Result<(Box<Kct>, Box<dyn FileRead>), Failure> {
-    check_stop(stop)?;
+    let hooks = super::DynHooks { stop, progress: None };
+    ensure(!hooks.is_stopped(), Failure::Cancelled)?;
     validate_cert_chain(cert_chain)?;
     ensure(!io_fail(fs.stat(kct_path))?.is_folder, Failure::NotAFile)?;
     let mut file = io_fail(fs.open(kct_path))?;
-    let prefix = hash_and_capture_prefix(file.as_mut(), batch.packed_bytes, &batch.kct_sha256, stop)?;
+    let prefix = hash_and_capture_prefix(file.as_mut(), batch.packed_bytes, &batch.kct_sha256, &hooks)?;
     let kct = parse_prefix_kct(prefix, batch.packed_bytes)?;
     ensure(kct.meta.core == batch.core && kct.header.core_ver == batch.target_ver, Failure::InvalidData)?;
     ensure(!kct.is_new_3ds_only() || is_new_3ds, Failure::NeedsNewConsole)?;

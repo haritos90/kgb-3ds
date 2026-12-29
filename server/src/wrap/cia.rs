@@ -174,11 +174,41 @@ pub(super) fn prepare<'a>(kct: &Kct, spec: &Spec<'a>) -> io::Result<Prepared<'a>
     })
 }
 
+pub(super) trait ByteSink {
+    fn write_chunk(&mut self, buf: &[u8]) -> io::Result<()>;
+}
+
+struct WriteSink<'a>(&'a mut dyn Write);
+
+impl ByteSink for WriteSink<'_> {
+    fn write_chunk(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.0.write_all(buf)
+    }
+}
+
+enum NcchOut<'a, S: ByteSink> {
+    Hash(&'a mut Sha256),
+    Sink(&'a mut S),
+}
+
+impl<S: ByteSink> NcchOut<'_, S> {
+    #[optimize(size)]
+    fn write(&mut self, buf: &[u8]) -> io::Result<()> {
+        match self {
+            NcchOut::Hash(sha) => {
+                sha.update(buf);
+                Ok(())
+            }
+            NcchOut::Sink(sink) => sink.write_chunk(buf),
+        }
+    }
+}
+
 #[optimize(size)]
-fn feed_zeros(out: &mut dyn FnMut(&[u8]) -> io::Result<()>, mut remaining: usize) -> io::Result<()> {
+fn feed_zeros<S: ByteSink>(out: &mut NcchOut<'_, S>, mut remaining: usize) -> io::Result<()> {
     while remaining > 0 {
         let take = remaining.min(ZEROS.len());
-        out(&ZEROS[..take])?;
+        out.write(&ZEROS[..take])?;
         remaining -= take;
     }
     Ok(())
@@ -186,17 +216,17 @@ fn feed_zeros(out: &mut dyn FnMut(&[u8]) -> io::Result<()>, mut remaining: usize
 
 #[inline(never)]
 #[optimize(size)]
-fn feed_ncch(
+fn feed_ncch<S: ByteSink>(
     kct: &Kct,
     kct_file: &mut dyn FileRead,
     prep: &Prepared<'_>,
     logo: Option<&[u8]>,
     buffer: &mut [u8],
-    out: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    out: &mut NcchOut<'_, S>,
 ) -> io::Result<()> {
-    out(&*prep.ncch_header)?;
-    out(&*prep.patched_exheader)?;
-    out(&*prep.exefs_header)?;
+    out.write(&*prep.ncch_header)?;
+    out.write(&*prep.patched_exheader)?;
+    out.write(&*prep.exefs_header)?;
 
     let mut code_sha = Sha256::new();
     let mut offset = kct.code_offset();
@@ -205,7 +235,7 @@ fn feed_ncch(
         let want = usize::try_from(remaining).map_or(buffer.len(), |left| left.min(buffer.len()));
         read_exact_at(kct_file, offset, &mut buffer[..want])?;
         code_sha.update(&buffer[..want]);
-        out(&buffer[..want])?;
+        out.write(&buffer[..want])?;
         offset += want as u64;
         remaining -= want as u64;
     }
@@ -214,53 +244,52 @@ fn feed_ncch(
     }
 
     feed_zeros(out, pad_len(kct.header.code_blz_size as usize, MEDIA_UNIT))?;
-    out(&prep.banner)?;
+    out.write(&prep.banner)?;
     feed_zeros(out, pad_len(prep.banner.len(), MEDIA_UNIT))?;
-    out(&prep.icon)?;
+    out.write(&prep.icon)?;
     feed_zeros(out, pad_len(prep.icon.len(), MEDIA_UNIT))?;
     if let Some(logo_bytes) = logo
         && !logo_bytes.is_empty()
     {
-        out(logo_bytes)?;
+        out.write(logo_bytes)?;
         feed_zeros(out, pad_len(logo_bytes.len(), MEDIA_UNIT))?;
     }
     feed_zeros(out, prep.exefs_romfs_pad)?;
-    out(&prep.romfs.bytes)
+    out.write(&prep.romfs.bytes)
 }
 
 #[inline(never)]
 #[optimize(size)]
-pub(super) fn stream_prepared(
+pub(super) fn stream_prepared<S: ByteSink>(
     kct: &Kct,
     kct_file: &mut dyn FileRead,
     spec: &Spec<'_>,
     prep: &Prepared<'_>,
-    out: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    out: &mut S,
 ) -> io::Result<Assembly> {
     let mut stream_buf = vec![0u8; STREAM_BUFFER_BYTES];
     let mut ncch_sha = Sha256::new();
-    feed_ncch(kct, kct_file, prep, spec.exefs_logo, &mut stream_buf, &mut |chunk| {
-        ncch_sha.update(chunk);
-        Ok(())
-    })?;
+    let mut hash_out = NcchOut::<S>::Hash(&mut ncch_sha);
+    feed_ncch(kct, kct_file, prep, spec.exefs_logo, &mut stream_buf, &mut hash_out)?;
     let ncch_sha256: [u8; 32] = ncch_sha.finalize().into();
 
     let header = cia_header(prep.ncch_bytes);
     let save_bytes = u32_le(&*prep.patched_exheader, EXHDR_SAVE_AT).unwrap_or(0);
     let core_ver = u32_le(&*prep.patched_exheader, EXHDR_CORE_VER_AT).unwrap_or(2);
 
-    out(&build_cia_header_block(&header))?;
-    out(spec.cert_chain)?;
-    out(&build_ticket_block(spec.title_id, spec.version))?;
-    out(&build_tmd_block(spec.title_id, spec.version, save_bytes, prep.ncch_bytes, &ncch_sha256))?;
-    feed_ncch(kct, kct_file, prep, spec.exefs_logo, &mut stream_buf, out)?;
+    out.write_chunk(&build_cia_header_block(&header))?;
+    out.write_chunk(spec.cert_chain)?;
+    out.write_chunk(&build_ticket_block(spec.title_id, spec.version))?;
+    out.write_chunk(&build_tmd_block(spec.title_id, spec.version, save_bytes, prep.ncch_bytes, &ncch_sha256))?;
+    let mut sink_out = NcchOut::Sink(out);
+    feed_ncch(kct, kct_file, prep, spec.exefs_logo, &mut stream_buf, &mut sink_out)?;
 
     // CIA Meta: ExHeader dependencies, core version, and icon.smdh.
     let mut meta_head = vec![0u8; META_HEADER_BYTES];
     put(&mut meta_head, 0, &prep.patched_exheader[EXHDR_DEPS_AT..EXHDR_DEPS_AT + EXHDR_DEPS_BYTES]);
     put(&mut meta_head, 0x300, &core_ver.to_le_bytes());
-    out(&meta_head)?;
-    out(&prep.icon)?;
+    out.write_chunk(&meta_head)?;
+    out.write_chunk(&prep.icon)?;
 
     Ok(Assembly {
         total_bytes: header.total(),
@@ -275,7 +304,8 @@ pub(super) fn stream_prepared(
 #[optimize(size)]
 pub fn assemble(kct: &Kct, kct_file: &mut dyn FileRead, spec: &Spec<'_>, out: &mut dyn Write) -> io::Result<Assembly> {
     let prep = prepare(kct, spec)?;
-    let res = stream_prepared(kct, kct_file, spec, &prep, &mut |chunk| out.write_all(chunk))?;
+    let mut sink = WriteSink(out);
+    let res = stream_prepared(kct, kct_file, spec, &prep, &mut sink)?;
     out.flush()?;
     Ok(res)
 }

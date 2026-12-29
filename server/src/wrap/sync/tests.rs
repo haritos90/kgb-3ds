@@ -1,5 +1,6 @@
 mod hardening;
 mod jobs;
+mod jobs_safety;
 mod kct;
 mod manifest;
 mod web;

@@ -264,7 +264,8 @@ fn install_wrapper_fails_cleanly_when_template_missing_without_opening_am() {
     };
 
     let err = install_wrapper_job(&fs, &system, &system, &state, &req, None).unwrap_err();
-    assert_eq!(err, Failure::CoreMissing);
+    assert_eq!(err.failure, Failure::CoreMissing);
+    assert!(!err.titles_changed);
     assert!(system.inner.install_modes.locked().is_empty(), "AM must never open without template");
     assert!(fs.stat(EMU_PREFS_PATH).is_err(), "prefs unchanged on missing template");
     let jobs = finished_jobs(&state);
@@ -322,7 +323,8 @@ fn install_wrapper_honors_transfer_cancellation_without_saving_prefs() {
     };
 
     let err = install_wrapper_job(&fs, &system, &system, &state, &req, Some(&source)).unwrap_err();
-    assert_eq!(err, Failure::Cancelled);
+    assert_eq!(err.failure, Failure::Cancelled);
+    assert!(!err.titles_changed);
     assert!(system.inner.install_modes.locked().is_empty());
     assert!(fs.stat(EMU_PREFS_PATH).is_err());
     let jobs = finished_jobs(&state);

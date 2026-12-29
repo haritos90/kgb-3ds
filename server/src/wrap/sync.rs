@@ -322,19 +322,32 @@ impl CoreSync {
         request: &CoreRequest<'_>,
         stop: StopCheck<'_>,
     ) -> Result<String, SyncError> {
+        self.ensure_core_kct_guarded(fs, state, fetcher, request, stop).map(|(path, _)| path)
+    }
+
+    /// Ensures a verified `.kct` template and holds its per-core guard.
+    #[inline(never)]
+    pub(super) fn ensure_core_kct_guarded(
+        &self,
+        fs: &dyn Fs,
+        state: &State,
+        fetcher: &dyn CoreFetcher,
+        request: &CoreRequest<'_>,
+        stop: StopCheck<'_>,
+    ) -> Result<(String, super::cache_fs::CoreGuard), SyncError> {
         check_stop(stop)?;
         let kct_path = self.cache.kct_path(request.core_key)?;
         let entry = request.manifest.core(request.core_key).ok_or(SyncError::CoreMissing)?;
         if !entry.o3ds_ok && !request.is_new_3ds {
             return Err(SyncError::NeedsNewConsole);
         }
-        let _core_guard = self.cache.acquire_core(request.core_key, stop)?;
+        let core_guard = self.cache.acquire_core(request.core_key, stop)?;
         if io_fail(card::metadata(fs, &kct_path))?.is_some_and(|meta| meta.is_folder) {
             return Err(SyncError::Io(Failure::NotAFile));
         }
         let check = || stop();
         match updates::verify_cached_kct(fs, &kct_path, entry, &check) {
-            Ok(true) => return Ok(kct_path),
+            Ok(true) => return Ok((kct_path, core_guard)),
             Ok(false) => {}
             Err(Failure::Cancelled) => return Err(SyncError::Cancelled),
             Err(fail) => return Err(SyncError::Io(fail)),
@@ -360,7 +373,7 @@ impl CoreSync {
             return Err(io_err(&err));
         }
         card::discard(fs, &card::aside_path(&kct_path));
-        Ok(kct_path)
+        Ok((kct_path, core_guard))
     }
 }
 

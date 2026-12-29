@@ -7,6 +7,7 @@ use std::io;
 
 pub use icon::{ICON_RGB8_BYTES, fallback_icon_rgb8};
 use icon::{decode_icon, system_palette};
+pub(crate) use validate::open_manifest_kct;
 use validate::{open_batch_kct, validate_cert_chain, verify_code_stoppable};
 
 use super::kct::Kct;
@@ -106,14 +107,45 @@ impl BatchOutcome {
     }
 }
 
+/// Direct cancellation and progress callbacks without dynamic dispatch.
+pub(crate) trait WrapHooks: Sync {
+    fn is_stopped(&self) -> bool;
+    fn on_total(&self, _total: u64) {}
+    fn on_advance(&self, _delta: u64, _written: u64, _total: u64) {}
+}
+
+#[derive(Clone, Copy)]
+struct DynHooks<'a> {
+    stop: StopCheck<'a>,
+    progress: Option<ProgressCheck<'a>>,
+}
+
+impl WrapHooks for DynHooks<'_> {
+    fn is_stopped(&self) -> bool {
+        (self.stop)()
+    }
+
+    fn on_total(&self, total: u64) {
+        if let Some(on_progress) = self.progress {
+            on_progress(0, total);
+        }
+    }
+
+    fn on_advance(&self, _delta: u64, written: u64, total: u64) {
+        if let Some(on_progress) = self.progress {
+            on_progress(written, total);
+        }
+    }
+}
+
 struct PreparedInstall {
     icon: Box<[u16; smdh::LARGE_PIXELS]>,
     banner: Vec<u8>,
 }
 
-struct StoppableRead<'a>(&'a mut dyn FileRead, StopCheck<'a>);
+struct StoppableRead<'a, H>(&'a mut dyn FileRead, &'a H);
 
-impl FileRead for StoppableRead<'_> {
+impl<H: WrapHooks> FileRead for StoppableRead<'_, H> {
     fn size(&self) -> u64 {
         self.0.size()
     }
@@ -124,21 +156,40 @@ impl FileRead for StoppableRead<'_> {
     }
 }
 
+struct StreamSink<'a, H> {
+    blocks: &'a mut Blocks,
+    hooks: &'a H,
+    written: u64,
+    total: u64,
+}
+
+impl<H: WrapHooks> cia::ByteSink for StreamSink<'_, H> {
+    #[optimize(size)]
+    fn write_chunk(&mut self, buf: &[u8]) -> io::Result<()> {
+        stop_io(self.hooks)?;
+        self.blocks.write(buf)?;
+        let delta = buf.len() as u64;
+        self.written = self.written.saturating_add(delta);
+        self.hooks.on_advance(delta, self.written, self.total);
+        Ok(())
+    }
+}
+
 fn io_fail<T>(res: io::Result<T>) -> Result<T, Failure> {
     res.map_err(|err| Failure::of_io(&err))
 }
 
-fn stop_io(stop: StopCheck<'_>) -> io::Result<()> {
+fn stop_io<H: WrapHooks>(hooks: &H) -> io::Result<()> {
     // Use ErrorKind::Other so streaming never retries Interrupted.
-    if stop() { Err(Failure::Cancelled.io(io::ErrorKind::Other)) } else { Ok(()) }
+    if hooks.is_stopped() { Err(Failure::Cancelled.io(io::ErrorKind::Other)) } else { Ok(()) }
 }
 
 fn ensure(ok: bool, fail: Failure) -> Result<(), Failure> {
     if ok { Ok(()) } else { Err(fail) }
 }
 
-fn check_stop(stop: StopCheck<'_>) -> Result<(), Failure> {
-    ensure(!stop(), Failure::Cancelled)
+fn check_stop<H: WrapHooks>(hooks: &H) -> Result<(), Failure> {
+    ensure(!hooks.is_stopped(), Failure::Cancelled)
 }
 
 #[inline(never)]
@@ -180,27 +231,19 @@ fn make_cia_spec<'a>(kct: &Kct, req: &'a WrapRequest<'a>, assets: &'a PreparedIn
 
 #[inline(never)]
 #[optimize(size)]
-fn stream_into_sink(
+fn stream_into_sink<H: WrapHooks>(
     kct: &Kct,
     kct_file: &mut dyn FileRead,
     spec: &cia::Spec<'_>,
     prepared: &cia::Prepared<'_>,
     total_bytes: u64,
     blocks: &mut Blocks,
-    hooks: InstallHooks<'_>,
+    hooks: &H,
 ) -> io::Result<cia::Assembly> {
-    let mut reader = StoppableRead(kct_file, hooks.stop);
-    let mut written = 0u64;
-    let res = cia::stream_prepared(kct, &mut reader, spec, prepared, &mut |buf| {
-        stop_io(hooks.stop)?;
-        blocks.write(buf)?;
-        written = written.saturating_add(buf.len() as u64);
-        if let Some(on_progress) = hooks.progress {
-            on_progress(written, total_bytes);
-        }
-        Ok(())
-    })?;
-    stop_io(hooks.stop)?;
+    let mut reader = StoppableRead(kct_file, hooks);
+    let mut sink = StreamSink { blocks, hooks, written: 0, total: total_bytes };
+    let res = cia::stream_prepared(kct, &mut reader, spec, prepared, &mut sink)?;
+    stop_io(hooks)?;
     Ok(res)
 }
 
@@ -212,50 +255,42 @@ pub struct BatchUpdate<'a> {
     pub is_new_3ds: bool,
 }
 
-#[derive(Clone, Copy)]
-struct InstallHooks<'a> {
-    stop: StopCheck<'a>,
-    progress: Option<ProgressCheck<'a>>,
-    preverify_code: bool,
-}
-
 #[inline(never)]
 #[optimize(size)]
-fn install_inner(
+pub(crate) fn install_with_hooks<H: WrapHooks>(
     fs: &dyn Fs,
     installs: &dyn Installs,
     kct: &Kct,
     kct_file: &mut dyn FileRead,
     request: &WrapRequest<'_>,
-    hooks: InstallHooks<'_>,
+    hooks: &H,
+    preverify_code: bool,
 ) -> Result<InstalledResult, Failure> {
-    check_stop(hooks.stop)?;
+    check_stop(hooks)?;
     let assets = prepare_assets(fs, kct, request)?;
     let spec = make_cia_spec(kct, request, &assets);
     let prepared = io_fail(cia::prepare(kct, &spec))?;
     let total_bytes = cia::header_total(prepared.ncch_bytes);
-    if let Some(on_progress) = hooks.progress {
-        on_progress(0, total_bytes);
+    hooks.on_total(total_bytes);
+    if preverify_code {
+        verify_code_stoppable(kct, kct_file, hooks)?;
     }
-    if hooks.preverify_code {
-        verify_code_stoppable(kct, kct_file, hooks.stop)?;
-    }
-    check_stop(hooks.stop)?;
+    check_stop(hooks)?;
     io_fail(installs.await_install())?;
-    check_stop(hooks.stop)?;
+    check_stop(hooks)?;
     let mut blocks = Box::new(Blocks::new(io_fail(installs.begin_install(
         Package::Cia,
         request.title_id,
         Media::Sd,
         request.mode,
     ))?));
-    if (hooks.stop)() {
+    if hooks.is_stopped() {
         blocks.cancel();
         return Err(Failure::Cancelled);
     }
     let streamed = io_fail(stream_into_sink(kct, kct_file, &spec, &prepared, total_bytes, &mut blocks, hooks))
         .and_then(|res| {
-            check_stop(hooks.stop)?;
+            check_stop(hooks)?;
             ensure(res.total_bytes == total_bytes, Failure::InvalidData)?;
             Ok(res)
         });
@@ -263,7 +298,7 @@ fn install_inner(
         Ok(assembly) => assembly,
         Err(failure) => {
             blocks.cancel();
-            return Err(if (hooks.stop)() { Failure::Cancelled } else { failure });
+            return Err(if hooks.is_stopped() { Failure::Cancelled } else { failure });
         }
     };
     io_fail(blocks.finish())?;
@@ -279,7 +314,8 @@ pub fn install_wrapped(
     request: &WrapRequest<'_>,
     stop: StopCheck<'_>,
 ) -> Result<InstalledResult, Failure> {
-    install_inner(fs, installs, kct, kct_file, request, InstallHooks { stop, progress: None, preverify_code: true })
+    let hooks = DynHooks { stop, progress: None };
+    install_with_hooks(fs, installs, kct, kct_file, request, &hooks, true)
 }
 
 /// Streams one wrapper CIA while reporting `(written, total)` bytes.
@@ -293,14 +329,8 @@ pub fn install_wrapped_with_progress(
     stop: StopCheck<'_>,
     progress: ProgressCheck<'_>,
 ) -> Result<InstalledResult, Failure> {
-    install_inner(
-        fs,
-        installs,
-        kct,
-        kct_file,
-        request,
-        InstallHooks { stop, progress: Some(progress), preverify_code: true },
-    )
+    let hooks = DynHooks { stop, progress: Some(progress) };
+    install_with_hooks(fs, installs, kct, kct_file, request, &hooks, true)
 }
 
 struct BatchEnv<'a> {
@@ -342,8 +372,8 @@ fn update_one_game(
         is_new_3ds: env.is_new_3ds,
         cert_chain: env.cert_chain,
     };
-    let hooks = InstallHooks { stop: env.stop, progress: None, preverify_code: false };
-    let (cancelled, outcome) = match install_inner(env.fs, env.installs, kct, kct_file, &req, hooks) {
+    let hooks = DynHooks { stop: env.stop, progress: None };
+    let (cancelled, outcome) = match install_with_hooks(env.fs, env.installs, kct, kct_file, &req, &hooks, false) {
         Ok(installed) => (false, GameOutcome::Updated(installed)),
         Err(Failure::Cancelled) => (true, GameOutcome::Failed(Failure::Cancelled)),
         Err(failure) => (false, GameOutcome::Failed(failure)),

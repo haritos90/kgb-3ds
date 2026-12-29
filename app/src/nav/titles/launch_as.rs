@@ -8,12 +8,10 @@ use server::emu::ConsoleModel;
 use server::emu::limits::{self, Incoming};
 use server::emu::prefs::{LaunchTarget, Prefs};
 use server::failure::Failure;
-use server::state::{Job, JobEnd, Kind, Note, Reach, Subject};
 use server::toast::Toast;
 use server::wrap::install::ICON_RGB8_BYTES;
 use server::wrap::sync::jobs::{
-    BuildWrapperRequest, RemoveWrapperRequest, cached_kct_path, install_wrapper_job, set_game_pref,
-    uninstall_wrapper_to_target,
+    BuildWrapperRequest, RemoveWrapperRequest, install_wrapper_with_certs, set_game_pref, uninstall_wrapper_to_target,
 };
 use server::wrap::{self, is_safe_title_id};
 use ui::Label;
@@ -342,21 +340,6 @@ impl State {
         let (sd, plat, state) = (app.sd.clone(), app.plat.clone(), app.state.clone());
         let started = self.launch_as.lane.start(app, move || match job {
             ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds } => {
-                let cert_chain = match cached_kct_path(sd.as_ref(), &core_key)
-                    .and_then(|_| plat.cert_chain().map_err(|err| Failure::of_io(&err)))
-                {
-                    Ok(chain) => chain,
-                    Err(fail) => {
-                        let active = state.begin(
-                            Job::new(Kind::Install, Subject::Title(emulated.name.clone())),
-                            0,
-                            Reach::Anywhere,
-                        );
-                        state.log(Note::install_failed(&emulated.name, 0, fail));
-                        active.end(JobEnd::Failed(fail.into()));
-                        return ConvertOutcome { prefs: Err(fail), relist_titles: false };
-                    }
-                };
                 let publisher = language::string(emulated.system.name());
                 let system_key = emu_system_key(emulated.system, &emulated.rom_path);
                 let existing_title_id = emulated.wrapper.as_ref().map(|icon| icon.title_id);
@@ -370,16 +353,18 @@ impl State {
                     existing_title_id,
                     icon_rgb8: icon_rgb8.as_deref(),
                     is_new_3ds,
-                    cert_chain: &cert_chain,
+                    cert_chain: &[],
                 };
-                match install_wrapper_job(sd.as_ref(), plat.as_ref(), plat.as_ref(), &state, &req, None) {
+                match install_wrapper_with_certs(sd.as_ref(), plat.as_ref(), plat.as_ref(), &state, &req, None, || {
+                    plat.cert_chain()
+                }) {
                     Ok(outcome) => ConvertOutcome { prefs: Ok(outcome.prefs), relist_titles: true },
-                    Err(fail) => ConvertOutcome { prefs: Err(fail), relist_titles: false },
+                    Err(err) => ConvertOutcome { prefs: Err(err.failure), relist_titles: err.titles_changed },
                 }
             }
             ConvertJob::Remove(req) => match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
                 Ok(prefs) => ConvertOutcome { prefs: Ok(prefs), relist_titles: true },
-                Err(fail) => ConvertOutcome { prefs: Err(fail), relist_titles: false },
+                Err(err) => ConvertOutcome { prefs: Err(err.failure), relist_titles: err.titles_changed },
             },
             ConvertJob::SavePref { rom_path, target } => {
                 let prefs = set_game_pref(sd.as_ref(), &rom_path, target).map_err(|err| Failure::of_io(&err));
@@ -396,14 +381,14 @@ impl State {
     #[optimize(size)]
     pub(super) fn prepare_launch_as(&mut self, app: &App) {
         if let Some(done) = self.launch_as.lane.take() {
+            if done.relist_titles {
+                self.reload();
+                app.plat.recheck_games();
+            }
             match done.prefs {
                 Ok(prefs) => {
                     self.cached.emu_prefs = prefs;
                     self.homebrew.note_prefs_saved();
-                    if done.relist_titles {
-                        self.reload();
-                        app.plat.recheck_games();
-                    }
                 }
                 Err(Failure::Cancelled) => {}
                 Err(fail) => app.refusals.because(Toast::NotStarted, fail),
