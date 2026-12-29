@@ -107,26 +107,26 @@ impl Broken {
 impl Cause {
     fn as_str(self) -> &'static str {
         match self {
-            Cause::Alert(_) => "Alert",
-            Cause::Unexpected => "Unexpected",
-            Cause::Malformed => "Malformed",
-            Cause::TooLarge => "TooLarge",
-            Cause::Version => "Version",
-            Cause::Downgrade => "Downgrade",
-            Cause::Suite => "Suite",
-            Cause::Compression => "Compression",
-            Cause::Curve => "Curve",
-            Cause::PointFormat => "PointFormat",
-            Cause::Point => "Point",
-            Cause::Scheme => "Scheme",
-            Cause::Extension => "Extension",
-            Cause::Finished => "Finished",
-            Cause::Unopened => "Unopened",
-            Cause::Idle => "Idle",
-            Cause::Exhausted => "Exhausted",
-            Cause::Closed => "Closed",
-            Cause::Random => "Random",
-            Cause::Internal => "Internal",
+            Cause::Alert(_) => "alert",
+            Cause::Unexpected => "unexpected",
+            Cause::Malformed => "malformed",
+            Cause::TooLarge => "too_large",
+            Cause::Version => "version",
+            Cause::Downgrade => "downgrade",
+            Cause::Suite => "suite",
+            Cause::Compression => "compression",
+            Cause::Curve => "curve",
+            Cause::PointFormat => "point_format",
+            Cause::Point => "point",
+            Cause::Scheme => "scheme",
+            Cause::Extension => "extension",
+            Cause::Finished => "finished",
+            Cause::Unopened => "unopened",
+            Cause::Idle => "idle",
+            Cause::Exhausted => "exhausted",
+            Cause::Closed => "closed",
+            Cause::Random => "random",
+            Cause::Internal => "internal",
         }
     }
 }
@@ -134,16 +134,16 @@ impl Cause {
 impl Step {
     fn as_str(self) -> &'static str {
         match self {
-            Step::ClientHello => "ClientHello",
-            Step::ServerHello => "ServerHello",
-            Step::Certificate => "Certificate",
-            Step::KeyExchange => "KeyExchange",
-            Step::CertificateRequest => "CertificateRequest",
-            Step::HelloDone => "HelloDone",
-            Step::ClientFlight => "ClientFlight",
-            Step::ChangeCipherSpec => "ChangeCipherSpec",
-            Step::Finished => "Finished",
-            Step::Data => "Data",
+            Step::ClientHello => "client_hello",
+            Step::ServerHello => "server_hello",
+            Step::Certificate => "certificate",
+            Step::KeyExchange => "key_exchange",
+            Step::CertificateRequest => "certificate_request",
+            Step::HelloDone => "hello_done",
+            Step::ClientFlight => "client_flight",
+            Step::ChangeCipherSpec => "change_cipher_spec",
+            Step::Finished => "finished",
+            Step::Data => "data",
         }
     }
 }

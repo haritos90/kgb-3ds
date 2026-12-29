@@ -1,6 +1,6 @@
 //! Why a secure connection is refused, as screens tell apart.
 
-use super::key::{Algorithm, Hash, Scheme};
+use super::key::{Algorithm, Scheme};
 
 /// Input that breaks DER or a field's rules.
 pub(super) const MALFORMED: Refusal = Refusal::Unsupported(Unsupported::Malformed);
@@ -83,57 +83,6 @@ pub enum RsaKey {
     EvenExponent,
     /// An exponent over 17 bits.
     LargeExponent,
-}
-
-impl Untrusted {
-    /// Variant name matching `Debug`, without pulling `Debug::fmt`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Untrusted::NoRoot => "NoRoot",
-            Untrusted::NotAuthority => "NotAuthority",
-            Untrusted::KeyUsage => "KeyUsage",
-            Untrusted::PathLength => "PathLength",
-            Untrusted::Purpose => "Purpose",
-            Untrusted::Distrusted => "Distrusted",
-        }
-    }
-}
-
-impl Unsupported {
-    /// Variant name matching `Debug`, without pulling `Debug::fmt`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Unsupported::Algorithm(Algorithm::EcdsaP256) => "Algorithm(EcdsaP256)",
-            Unsupported::Algorithm(Algorithm::EcdsaP384) => "Algorithm(EcdsaP384)",
-            Unsupported::Algorithm(Algorithm::Ed25519) => "Algorithm(Ed25519)",
-            Unsupported::Algorithm(Algorithm::Rsa) => "Algorithm(Rsa)",
-            Unsupported::Algorithm(Algorithm::Other) => "Algorithm(Other)",
-            Unsupported::Scheme(Scheme::Ecdsa(Hash::Sha256)) => "Scheme(Ecdsa(Sha256))",
-            Unsupported::Scheme(Scheme::Ecdsa(Hash::Sha384)) => "Scheme(Ecdsa(Sha384))",
-            Unsupported::Scheme(Scheme::Ecdsa(Hash::Sha512)) => "Scheme(Ecdsa(Sha512))",
-            Unsupported::Scheme(Scheme::Ed25519) => "Scheme(Ed25519)",
-            Unsupported::Scheme(Scheme::RsaPkcs1(Hash::Sha256)) => "Scheme(RsaPkcs1(Sha256))",
-            Unsupported::Scheme(Scheme::RsaPkcs1(Hash::Sha384)) => "Scheme(RsaPkcs1(Sha384))",
-            Unsupported::Scheme(Scheme::RsaPkcs1(Hash::Sha512)) => "Scheme(RsaPkcs1(Sha512))",
-            Unsupported::Scheme(Scheme::RsaPss(Hash::Sha256)) => "Scheme(RsaPss(Sha256))",
-            Unsupported::Scheme(Scheme::RsaPss(Hash::Sha384)) => "Scheme(RsaPss(Sha384))",
-            Unsupported::Scheme(Scheme::RsaPss(Hash::Sha512)) => "Scheme(RsaPss(Sha512))",
-            Unsupported::Scheme(Scheme::RsaPssCertificate) => "Scheme(RsaPssCertificate)",
-            Unsupported::Scheme(Scheme::Sha1) => "Scheme(Sha1)",
-            Unsupported::Scheme(Scheme::Md5) => "Scheme(Md5)",
-            Unsupported::Scheme(Scheme::Other) => "Scheme(Other)",
-            Unsupported::RsaKey(RsaKey::ShortModulus) => "RsaKey(ShortModulus)",
-            Unsupported::RsaKey(RsaKey::LongModulus) => "RsaKey(LongModulus)",
-            Unsupported::RsaKey(RsaKey::EvenModulus) => "RsaKey(EvenModulus)",
-            Unsupported::RsaKey(RsaKey::SmallExponent) => "RsaKey(SmallExponent)",
-            Unsupported::RsaKey(RsaKey::EvenExponent) => "RsaKey(EvenExponent)",
-            Unsupported::RsaKey(RsaKey::LargeExponent) => "RsaKey(LargeExponent)",
-            Unsupported::CriticalExtension => "CriticalExtension",
-            Unsupported::NameConstraints => "NameConstraints",
-            Unsupported::Malformed => "Malformed",
-            Unsupported::TooLarge => "TooLarge",
-        }
-    }
 }
 
 impl From<Unsupported> for Refusal {

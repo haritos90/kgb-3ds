@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::State;
+use crate::bytes::{ShownIp, ip_text};
 use crate::lock::LockExt;
-use crate::net::{ShownIp, ip_text};
 use crate::period::DEVICE_QUIET;
 use crate::state::Note;
 

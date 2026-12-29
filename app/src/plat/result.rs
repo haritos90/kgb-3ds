@@ -46,10 +46,10 @@ fn ctru_text(failure: ctru::Error) -> String {
     match failure {
         ctru::Error::Os(code) => detail(code),
         ctru::Error::Libc(err) | ctru::Error::Other(err) => err,
-        ctru::Error::ServiceAlreadyActive => "service already active".into(),
-        ctru::Error::OutputAlreadyRedirected => "output already redirected".into(),
-        ctru::Error::BufferTooShort { provided, wanted } => format!("buffer too short ({provided} < {wanted})"),
-        _ => "ctru error".into(),
+        ctru::Error::ServiceAlreadyActive => "service_already_active".into(),
+        ctru::Error::OutputAlreadyRedirected => "output_already_redirected".into(),
+        ctru::Error::BufferTooShort { provided, wanted } => format!("buffer_too_short({provided}<{wanted})"),
+        _ => "ctru_error".into(),
     }
 }
 

@@ -4,7 +4,7 @@ use std::fmt;
 use std::net::IpAddr;
 
 use super::Pin;
-use crate::net::ShownIp;
+use crate::bytes::ShownIp;
 
 /// How many are remembered.
 const RETIRED_PINS: usize = 12;

@@ -104,13 +104,13 @@ enum Look {
 
 impl Look {
     fn key(self, dir: &str) -> String {
-        let tag = match self {
-            Look::Kind(RomKind::Ds) => "d",
-            Look::Kind(RomKind::Gba) => "g",
-            Look::Kind(RomKind::Retro(system)) => system.folder(),
-            Look::Retro => "r",
+        let (prefix, tag) = match self {
+            Look::Kind(RomKind::Ds) => ("d:", ""),
+            Look::Kind(RomKind::Gba) => ("g:", ""),
+            Look::Kind(RomKind::Retro(system)) => ("s:", system.key()),
+            Look::Retro => ("r:", ""),
         };
-        format!("{tag}\0{dir}")
+        format!("{prefix}{tag}\0{dir}")
     }
 
     fn shelf(self) -> Shelf {

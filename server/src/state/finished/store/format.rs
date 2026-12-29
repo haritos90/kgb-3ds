@@ -6,9 +6,9 @@ use std::str::Split;
 use std::time::Duration;
 
 use super::super::{FINISHED_KEPT, Finished, FinishedInstall, FinishedJob, JobEnd, SaveNote};
+use crate::bytes::ShownIp;
 use crate::config::Check;
 use crate::failure::{Failure, Fault};
-use crate::net::ShownIp;
 use crate::state::{Job, Kind, Subject, Versions, VersionsOf};
 use crate::version::Version;
 

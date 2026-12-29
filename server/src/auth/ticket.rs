@@ -3,10 +3,10 @@
 use std::net::IpAddr;
 
 use super::{By, LINK_PATH, admit, see_other, start_session};
+use crate::bytes::ip_text;
 use crate::ctx::Runtime;
 use crate::failure::Result;
 use crate::http::Reply;
-use crate::net::ip_text;
 use crate::state::{Era, Note, Realm, Refused};
 
 /// A good ticket in `era` signs in, locks or not.

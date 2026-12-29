@@ -204,7 +204,7 @@ fn a_site_speaking_neither_fails_after_two_dials_naming_the_step() {
     let watch = Watch::new(&never, PATIENCE);
     let (fetched, dials, _) = Site::new(Modern13::Refuses(PROTOCOL_VERSION), Older::Serves(refuses), &watch).fetch();
     let error = fetched.unwrap_err();
-    assert_eq!(error, FetchError::Tls("TLS 1.2 ServerHello: alert 40".into()));
+    assert_eq!(error, FetchError::Tls("TLS 1.2 server_hello: alert 40".into()));
     assert_eq!(error.fault().failure, Failure::SecureFailed);
     assert_eq!(dials, [FIRST, FIRST]);
 }

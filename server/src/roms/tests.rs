@@ -334,3 +334,13 @@ fn a_macs_side_file_beside_an_older_systems_game_is_not_listed() {
     let names: Vec<&str> = found.iter().map(|rom| rom.file_name()).collect();
     assert_eq!(names, ["Star Quest.nes"]);
 }
+
+#[test]
+fn look_keys_are_distinct_for_every_kind_and_system() {
+    let dir = "/roms/gb";
+    let mut looks = vec![Look::Retro, Look::Kind(RomKind::Ds), Look::Kind(RomKind::Gba)];
+    looks.extend(System::ALL.into_iter().map(|system| Look::Kind(RomKind::Retro(system))));
+    let keys: HashSet<String> = looks.iter().map(|look| look.key(dir)).collect();
+    assert_eq!(keys.len(), looks.len());
+    assert_ne!(Look::Kind(RomKind::Retro(System::Gb)).key(dir), Look::Kind(RomKind::Retro(System::Gbc)).key(dir));
+}

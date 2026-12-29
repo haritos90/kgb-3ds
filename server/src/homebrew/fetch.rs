@@ -72,8 +72,8 @@ pub enum FetchError {
 /// A refused certificate as a person reads it; display only.
 pub fn certificate_fault(refusal: Refusal) -> Fault {
     let detail = match refusal {
-        Refusal::UnknownAuthority(untrusted) => Some(untrusted.as_str().to_string()),
-        Refusal::Unsupported(unsupported) => Some(unsupported.as_str().to_string()),
+        Refusal::UnknownAuthority(untrusted) => Some(format!("{untrusted:?}")),
+        Refusal::Unsupported(unsupported) => Some(format!("{unsupported:?}")),
         _ => None,
     };
     Fault { failure: certificate_failure(refusal), detail }
@@ -185,7 +185,7 @@ mod tests {
             (FetchError::Insecure("http://x".into()), Failure::InsecureRedirect),
             (FetchError::Unresolved(dns::Failure::NotFound), Failure::HostNotFound),
             (FetchError::Lost(Failure::ConnectFailed.into()), Failure::ConnectFailed),
-            (FetchError::Tls("DecodeError".into()), Failure::SecureFailed),
+            (FetchError::Tls("decode_error".into()), Failure::SecureFailed),
             (FetchError::Console, Failure::LinkToConsole),
         ];
         for (error, row) in rows {

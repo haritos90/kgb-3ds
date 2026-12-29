@@ -4,12 +4,12 @@ use std::net::IpAddr;
 
 use lang::{Label, Language};
 
+use crate::bytes::ip_text;
 use crate::config::{Pin, Settings};
 use crate::ctx::Runtime;
 use crate::failure::{Failure, Fault, NAND_PIN_FIELD, Result};
 use crate::http::media::{FORM_TYPE, HTML_MEDIA};
 use crate::http::{Connection, Method, Reply, Request, Status};
-use crate::net::ip_text;
 use crate::paths;
 use crate::state::{Era, LINK_TICKET_QUERY, Note, Proven, Realm, Refused, Struck};
 use proof::{Opened, Sender};

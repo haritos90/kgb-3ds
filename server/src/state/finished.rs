@@ -344,7 +344,7 @@ impl UpdateNote {
 
     /// The note as `parse` reads it.
     pub fn text(&self) -> String {
-        let (from, peer) = (self.from.as_deref().unwrap_or_default(), self.peer.map_or_default(crate::net::ip_text));
+        let (from, peer) = (self.from.as_deref().unwrap_or_default(), self.peer.map_or_default(crate::bytes::ip_text));
         let took = u64::try_from(self.took.as_millis()).unwrap_or(u64::MAX);
         format!("{}\n{from}\n{}\n{took}\n{peer}\n", self.tab, self.size)
     }

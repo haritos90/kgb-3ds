@@ -50,19 +50,19 @@ fn fatal_read_errors_latch_and_never_resume() {
         ..base()
     };
     let cases = [
-        ("fatal alert", vec![(Kind::Alert, vec![2, 80]), (Kind::Data, b"after".to_vec())], "TLS 1.2 Data: alert 80"),
-        ("fatal goodbye", vec![(Kind::Alert, vec![2, 0]), (Kind::Data, b"after".to_vec())], "TLS 1.2 Data: alert 0"),
+        ("fatal alert", vec![(Kind::Alert, vec![2, 80]), (Kind::Data, b"after".to_vec())], "TLS 1.2 data: alert 80"),
+        ("fatal goodbye", vec![(Kind::Alert, vec![2, 0]), (Kind::Data, b"after".to_vec())], "TLS 1.2 data: alert 0"),
         (
             "malformed alert",
             vec![(Kind::Alert, vec![1, 112, 0]), (Kind::Data, b"after".to_vec())],
-            "TLS 1.2 Data: Malformed",
+            "TLS 1.2 data: malformed",
         ),
-        ("idle limit", idle_after, "TLS 1.2 Data: Idle"),
+        ("idle limit", idle_after, "TLS 1.2 data: idle"),
     ];
     let scripts = cases.into_iter().map(|(name, after, detail)| (name, Script { after, ..base() }, detail)).chain([(
         "tampered record",
         tampered,
-        "TLS 1.2 Data: Unopened",
+        "TLS 1.2 data: unopened",
     )]);
     for (name, script, detail) in scripts {
         let (client, server) = pair();

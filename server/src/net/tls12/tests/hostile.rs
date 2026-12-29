@@ -388,17 +388,17 @@ fn a_wrong_or_unopened_finished_ends_the_handshake() {
 fn records_out_of_place_after_finished_break_the_reply() {
     let unopened = Script { second: |out| *out.last_mut().unwrap() ^= 1, ..after(Kind::Data, b"x", 1) };
     check(vec![
-        ("fatal alert", after(Kind::Alert, &[2, 80], 1), broke("TLS 1.2 Data: alert 80")),
-        ("fatal goodbye", after(Kind::Alert, &[2, 0], 1), broke("TLS 1.2 Data: alert 0")),
-        ("change again", after(Kind::ChangeCipherSpec, &[1], 1), broke("TLS 1.2 Data: Unexpected")),
-        ("a server hello", after(Kind::Handshake, &[2, 0, 0, 0], 1), broke("TLS 1.2 Data: Unexpected")),
+        ("fatal alert", after(Kind::Alert, &[2, 80], 1), broke("TLS 1.2 data: alert 80")),
+        ("fatal goodbye", after(Kind::Alert, &[2, 0], 1), broke("TLS 1.2 data: alert 0")),
+        ("change again", after(Kind::ChangeCipherSpec, &[1], 1), broke("TLS 1.2 data: unexpected")),
+        ("a server hello", after(Kind::Handshake, &[2, 0, 0, 0], 1), broke("TLS 1.2 data: unexpected")),
         (
             "split hello request",
             Script { after: vec![(Kind::Handshake, vec![0, 0]), (Kind::Handshake, vec![0, 0])], ..base() },
-            broke("TLS 1.2 Data: Unexpected"),
+            broke("TLS 1.2 data: unexpected"),
         ),
-        ("33 empty records", after(Kind::Data, &[], 33), broke("TLS 1.2 Data: Idle")),
-        ("33 warnings", after(Kind::Alert, &[1, 112], 33), broke("TLS 1.2 Data: Idle")),
-        ("record unopened", unopened, broke("TLS 1.2 Data: Unopened")),
+        ("33 empty records", after(Kind::Data, &[], 33), broke("TLS 1.2 data: idle")),
+        ("33 warnings", after(Kind::Alert, &[1, 112], 33), broke("TLS 1.2 data: idle")),
+        ("record unopened", unopened, broke("TLS 1.2 data: unopened")),
     ]);
 }

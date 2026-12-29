@@ -6,6 +6,7 @@ use std::sync::Arc;
 use lang::{Label, Language, Locale, Marks, capitalized};
 
 use crate::battery::{UNDER_PER_HOUR, Use};
+use crate::bytes::ip_text;
 use crate::card::Wrap;
 use crate::config::Settings;
 use crate::config::registry::{ENTRIES, Value};
@@ -18,7 +19,6 @@ use crate::install::link::logged;
 use crate::json::{Frame, Object};
 use crate::lock::LockExt;
 use crate::message::Level;
-use crate::net::ip_text;
 use crate::paths;
 use crate::platform::{CoreLoad, Live, Media, Space};
 use crate::state::{Cancels, Finished, Heard, JobEnd, Kind, Leave, Line, Transfer, Unfinished, Which};
