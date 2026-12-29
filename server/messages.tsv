@@ -210,6 +210,7 @@ folder_made	success	log_folder_made	path	normal
 file_made	success	log_file_made	path	normal
 file_saved	success	log_file_saved	path	normal
 save_failed	error	log_save_failed	path cause	key
+read_failed	error	log_read_failed	path cause	key
 renamed	success	log_renamed	path	normal
 mkdir_failed	error	log_mkdir_failed	path cause	key
 rename_failed	error	log_rename_failed	path cause	key

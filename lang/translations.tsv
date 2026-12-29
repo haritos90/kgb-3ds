@@ -442,6 +442,7 @@ log_folder_made	SMALL	316	53	MKDIR {path}
 log_file_made	SMALL	316	53	CREATE {path}
 log_file_saved	SMALL	316	53	SAVE {path}
 log_save_failed	SMALL	316	53	SAVE {path}: {cause}
+log_read_failed	SMALL	316	53	READ {path}: {cause}
 log_renamed	SMALL	316	53	RENAME {path}
 log_mkdir_failed	SMALL	316	53	MKDIR {path}: {cause}
 log_rename_failed	SMALL	316	53	RENAME {path}: {cause}

@@ -7,6 +7,8 @@ use std::thread;
 use std::time::Instant;
 
 use server::config::{Settings, UndoSpace, WebTheme};
+use server::emu::GlobalDefault;
+use server::emu::prefs::Prefs;
 use server::platform::Fs;
 use server::roms;
 use server::state::{Finished, Job, JobEnd, Kind, Reach, State, Subject, UploadTag};
@@ -45,10 +47,17 @@ fn start_server(bench: &mut Bench) {
     bench.app.start();
 }
 
+fn save_emu_prefs(bench: &mut Bench) {
+    let mut prefs = Prefs::default();
+    prefs.global = GlobalDefault::RomFolder;
+    bench.app.emu_prefs.apply(&bench.app, prefs);
+}
+
 type Start = fn(&mut Bench);
 
-const WORKS: [(&str, Start); 7] = [
+const WORKS: [(&str, Start); 8] = [
     ("settings", |bench| bench.app.update_settings(|settings| settings.web_theme = WebTheme::ALL[1])),
+    ("emu_prefs", save_emu_prefs),
     ("server", start_server),
     ("update", |bench| bench.app.delete_update()),
     ("stores", |bench| bench.app.tick_homebrew(false, Instant::now())),
@@ -56,6 +65,20 @@ const WORKS: [(&str, Start); 7] = [
     ("start", take_start_back),
     ("part", remove_part),
 ];
+
+#[test]
+fn emu_prefs_save_counts_as_work_until_it_ends() {
+    let mut bench = Bench::new("at-work-emu-prefs", Some(&answered()));
+    bench.app.should_serve = false;
+    bench.fake.workers_apart.store(true, Ordering::Relaxed);
+    assert!(!bench.app.is_at_work(), "before");
+    let held = bench.fake.lane_pause.hold();
+    save_emu_prefs(&mut bench);
+    assert!(bench.app.is_at_work(), "while saving");
+    drop(held);
+    wait_until(|| !bench.app.is_settling(), "emu_prefs");
+    assert!(!bench.app.is_at_work(), "after");
+}
 
 #[test]
 fn every_kind_of_short_work_counts_until_it_ends() {

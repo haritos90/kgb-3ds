@@ -1,6 +1,6 @@
 //! Non-blocking persistence for `/3ds/kgb/emu.ini` emulator preferences.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use server::emu::prefs::{self, PREFS_FILE, Prefs};
@@ -17,6 +17,7 @@ struct Inner {
     prefs: Mutex<Prefs>,
     /// Serializes SD writes on workers and shutdown.
     card: Mutex<()>,
+    stamp: AtomicU32,
     has_unsaved: AtomicBool,
     is_refused: AtomicBool,
 }
@@ -49,11 +50,12 @@ impl EmuPrefs {
     /// Loads preferences at startup; falls back to defaults on error.
     #[optimize(size)]
     pub fn load(sd: &dyn Fs, state: &State) -> EmuPrefs {
-        let prefs = state.log_err(prefs::load(sd), LogNote::settings_not_read).unwrap_or_default();
+        let prefs = state.log_err(prefs::load(sd), |cause| LogNote::read_failed(PREFS_FILE, cause)).unwrap_or_default();
         EmuPrefs {
             inner: Arc::new(Inner {
                 prefs: Mutex::new(prefs),
                 card: Mutex::new(()),
+                stamp: AtomicU32::new(0),
                 has_unsaved: AtomicBool::new(false),
                 is_refused: AtomicBool::new(false),
             }),
@@ -66,16 +68,29 @@ impl EmuPrefs {
         self.inner.prefs.locked().clone()
     }
 
-    /// Stores `prefs` in memory and queues an off-thread save.
-    #[optimize(size)]
+    /// Revision incremented whenever stored preferences change in memory.
+    pub fn stamp(&self) -> u32 {
+        self.inner.stamp.load(Ordering::Acquire)
+    }
+
+    /// Replaces stored preferences and queues an off-thread save.
     pub fn apply(&self, app: &App, prefs: Prefs) {
-        {
+        self.update(app, |held| *held = prefs);
+    }
+
+    /// Mutates live preferences under lock and queues an off-thread save.
+    #[optimize(size)]
+    pub fn update(&self, app: &App, edit: impl FnOnce(&mut Prefs)) {
+        let changed = {
             let mut held = self.inner.prefs.locked();
-            if *held == prefs {
-                return;
-            }
-            *held = prefs;
+            let before = held.clone();
+            edit(&mut held);
+            *held != before
+        };
+        if !changed {
+            return;
         }
+        self.inner.stamp.fetch_add(1, Ordering::AcqRel);
         self.inner.has_unsaved.store(true, Ordering::Release);
         self.pump(app);
     }
@@ -84,9 +99,7 @@ impl EmuPrefs {
     #[optimize(size)]
     pub fn pump(&self, app: &App) {
         self.lane.take();
-        let needs_save =
-            self.inner.has_unsaved.load(Ordering::Acquire) || self.inner.is_refused.load(Ordering::Acquire);
-        if !needs_save || !self.lane.is_free() {
+        if !self.inner.has_unsaved.load(Ordering::Acquire) || !self.lane.is_free() {
             return;
         }
         let (inner, sd, state) = (self.inner.clone(), app.sd.clone(), app.state.clone());
@@ -100,6 +113,11 @@ impl EmuPrefs {
         self.lane.take();
     }
 
+    /// Whether no background save worker is currently running.
+    pub fn is_free(&self) -> bool {
+        self.lane.is_free()
+    }
+
     /// Whether a queued edit waits for the next tick.
     pub fn needs_tick(&self) -> bool {
         let has_unsaved = self.inner.has_unsaved.load(Ordering::Acquire);
@@ -111,3 +129,6 @@ impl EmuPrefs {
         self.inner.save_worker(sd, state);
     }
 }
+
+#[cfg(test)]
+mod tests;
