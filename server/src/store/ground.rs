@@ -82,14 +82,14 @@ impl<'a> Ground<'a> {
 
     /// Makes `path` and what leads to it, noting new folders.
     #[optimize(size)]
-    fn make_folders(&self, path: &str, placed: &mut Placed) -> Result<()> {
+    fn make_folders(&self, path: &str, created: &mut Vec<String>) -> Result<()> {
         for folder in folders_to(path) {
             match metadata(self.fs, folder)? {
                 Some(found) if found.is_folder => {}
                 Some(_) => return Err(refused(Failure::NotAFolder, folder)),
                 None => {
                     card::ensure_dir(self.fs, folder)?;
-                    placed.add_folder(folder);
+                    created.push(folder.into());
                 }
             }
         }
@@ -183,15 +183,19 @@ impl<'a> Ground<'a> {
     ) {
         let (mut coming, mut known) = (placed.clone(), HashSet::new());
         let mut needed: Vec<&str> = folders.iter().map(String::as_str).collect();
+        let mut announced_files = Vec::new();
         for (path, place) in files {
             needed.extend(place.old.is_none().then(|| paths::parent(path)));
-            coming.announce_file(path, place.old.is_some(), place.coming);
+            announced_files.push((path.as_str(), place.old.is_some(), place.coming));
         }
+        coming.announce_files(&announced_files);
+        let mut announced_folders = Vec::new();
         for folder in needed.into_iter().flat_map(folders_to) {
             if known.insert(folded(folder)) && metadata(self.fs, folder).is_ok_and(|found| found.is_none()) {
-                coming.add_folder(folder);
+                announced_folders.push(folder);
             }
         }
+        coming.add_folders(&announced_folders);
         (self.coming)(coming);
     }
 
@@ -216,23 +220,27 @@ impl<'a> Ground<'a> {
         }
         let mut old = self.ready(items, placed)?;
         self.announce(files().map(|(_, to)| to).zip(&places), folders, placed);
+        let (mut landed_files, mut landed_folders) = (Vec::new(), Vec::new());
         let land = || {
-            folders.iter().try_for_each(|folder| self.make_folders(folder, placed))?;
+            folders.iter().try_for_each(|folder| self.make_folders(folder, &mut landed_folders))?;
             let mut parents = HashSet::new();
             for ((aside, to), Place { old: at, coming }) in files().zip(places) {
                 let parent = paths::parent(to);
                 if parents.insert(parent) {
-                    self.make_folders(parent, placed)?;
+                    self.make_folders(parent, &mut landed_folders)?;
                 }
                 let _claim = self.claim(to)?;
                 self.cover(aside, to, &mut old, at)?;
                 // The card may give it another time as it lands.
                 let landed = self.fs.stat(to).map_or(coming, |found| Seen::of(&found));
-                placed.add_file(to, at.is_some(), landed);
+                landed_files.push((to.as_str(), at.is_some(), landed));
             }
             Ok(())
         };
         let landed = land();
+        let folder_refs: Vec<&str> = landed_folders.iter().map(String::as_str).collect();
+        placed.add_folders(&folder_refs);
+        placed.add_files(&landed_files);
         self.close(old);
         landed
     }
@@ -290,12 +298,15 @@ impl<'a> Ground<'a> {
         let mut coming = placed.clone();
         coming.announce_move(from, to, covered.is_some(), found.is_folder);
         (self.coming)(coming);
+        let mut created = Vec::new();
         let mut land = || {
-            self.make_folders(paths::parent(to), placed)?;
+            self.make_folders(paths::parent(to), &mut created)?;
             let (_from, _to) = (self.claim(from)?, self.claim(to)?);
             self.cover(from, to, &mut old, covered.as_ref().map(|_| 0))
         };
         let landed = land();
+        let folder_refs: Vec<&str> = created.iter().map(String::as_str).collect();
+        placed.add_folders(&folder_refs);
         let moved = old.slots.get(usize::from(covered.is_some())).copied().flatten();
         if let (Ok(()), Some(at), Some(keeping)) = (&landed, moved, &mut old.keeping) {
             keeping.moved(at);

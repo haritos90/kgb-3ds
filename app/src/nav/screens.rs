@@ -336,12 +336,11 @@ impl Nav {
             Tab::Homebrew | Tab::Store => self.store.top(frame),
             Tab::System => {
                 let updates = self.store.homebrew_updates(&self.titles);
-                let outdated = if self.system.needs_homebrew_outdated(frame.app, updates) {
-                    self.store.homebrew_outdated(&self.titles)
-                } else {
-                    Vec::new()
-                };
-                self.system.top(frame, &self.meter, updates, &outdated)
+                let outdated = self
+                    .system
+                    .needs_homebrew_outdated(frame.app, updates)
+                    .then(|| self.store.homebrew_outdated(&self.titles));
+                self.system.top(frame, &self.meter, outdated.as_deref())
             }
         }
     }

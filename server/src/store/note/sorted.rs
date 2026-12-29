@@ -1,5 +1,7 @@
 //! Sorted string-keyed map backed by a flat vector.
 
+use std::cmp::Ordering;
+
 /// Entries kept sorted by unique key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PathMap<V>(Vec<(String, V)>);
@@ -107,8 +109,96 @@ impl<V> PathMap<V> {
         self.0.iter_mut().map(|(_, value)| value)
     }
 
-    pub fn into_values(self) -> impl DoubleEndedIterator<Item = V> {
-        self.0.into_iter().map(|(_, value)| value)
+    /// Re-keys entries whose value changes, keeping sorted order.
+    pub fn rekey(&mut self, mut next_key: impl FnMut(&mut V) -> Option<String>) {
+        let mut changed = false;
+        for (key, value) in &mut self.0 {
+            if let Some(next) = next_key(value) {
+                *key = next;
+                changed = true;
+            }
+        }
+        if changed {
+            *self = Self::from_entries(std::mem::take(&mut self.0), true);
+        }
+    }
+
+    /// Sorts and deduplicates `entries`; `keep_last` picks duplicates.
+    #[inline(never)]
+    pub fn from_entries(mut entries: Vec<(String, V)>, keep_last: bool) -> Self {
+        if entries.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Self(entries);
+        }
+        entries.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut write = 0;
+        for read in 0..entries.len() {
+            if write > 0 && entries[write - 1].0 == entries[read].0 {
+                if keep_last {
+                    entries.swap(write - 1, read);
+                }
+            } else {
+                if write != read {
+                    entries.swap(write, read);
+                }
+                write += 1;
+            }
+        }
+        entries.truncate(write);
+        Self(entries)
+    }
+
+    /// Merges sorted `other` in linear time; `overwrite` picks `other`.
+    #[inline(never)]
+    pub fn merge(&mut self, other: Self, overwrite: bool) {
+        if other.is_empty() {
+            return;
+        }
+        if self.is_empty() {
+            *self = other;
+            return;
+        }
+        if self.0.last().is_some_and(|(last, _)| last < &other.0[0].0) {
+            self.0.extend(other.0);
+            return;
+        }
+        let mut left = std::mem::take(&mut self.0).into_iter();
+        let mut right = other.0.into_iter();
+        let mut merged = Vec::with_capacity(left.len() + right.len());
+        while let (Some((left_key, _)), Some((right_key, _))) = (left.as_slice().first(), right.as_slice().first()) {
+            let picked = match left_key.cmp(right_key) {
+                Ordering::Less => left.next(),
+                Ordering::Greater => right.next(),
+                Ordering::Equal => {
+                    let (old, new) = (left.next(), right.next());
+                    if overwrite { new } else { old }
+                }
+            };
+            if let Some(entry) = picked {
+                merged.push(entry);
+            }
+        }
+        merged.extend(left);
+        merged.extend(right);
+        self.0 = merged;
+    }
+
+    #[inline(never)]
+    fn extend_from(&mut self, mut added: Vec<(String, V)>) {
+        if added.is_empty() {
+            return;
+        }
+        if self.is_empty() {
+            *self = Self::from_entries(added, true);
+            return;
+        }
+        let is_ordered = self.0.last().is_some_and(|(last, _)| last < &added[0].0)
+            && added.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        if is_ordered {
+            self.0.append(&mut added);
+            return;
+        }
+        let other = Self::from_entries(added, true);
+        self.merge(other, true);
     }
 }
 
@@ -123,17 +213,13 @@ impl<V> IntoIterator for PathMap<V> {
 
 impl<V> Extend<(String, V)> for PathMap<V> {
     fn extend<I: IntoIterator<Item = (String, V)>>(&mut self, iter: I) {
-        for (key, value) in iter {
-            self.insert(key, value);
-        }
+        self.extend_from(iter.into_iter().collect());
     }
 }
 
 impl<V> FromIterator<(String, V)> for PathMap<V> {
     fn from_iter<I: IntoIterator<Item = (String, V)>>(iter: I) -> Self {
-        let mut map = Self::default();
-        map.extend(iter);
-        map
+        Self::from_entries(iter.into_iter().collect(), true)
     }
 }
 

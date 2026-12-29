@@ -349,16 +349,10 @@ impl State {
 
     #[inline(never)]
     #[optimize(size)]
-    pub fn top(
-        &self,
-        frame: &Frame,
-        meter: &Meter,
-        updates: crate::nav::store::HomebrewUpdates,
-        outdated_apps: &[crate::nav::store::OutdatedApp],
-    ) -> Top {
+    pub fn top(&self, frame: &Frame, meter: &Meter, outdated_apps: Option<&[crate::nav::store::OutdatedApp]>) -> Top {
         match self.page {
             Page::Menu | Page::Tickets | Page::Mods => self.menu_top(frame, meter),
-            Page::Updates => self.updates.top(frame, self.defaults, updates, outdated_apps),
+            Page::Updates => self.updates.top(frame, self.defaults, outdated_apps),
             Page::Settings => self.setting_top(frame),
             Page::Games => self.games.top(frame),
             Page::Log => self.log_top(frame),

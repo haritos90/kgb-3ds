@@ -136,9 +136,7 @@ impl Removal {
         for run in own() {
             removal.moved.extend(run.placed.moves().iter().cloned());
             removal.unlisted += run.placed.unlisted();
-            run.placed.files().for_each(|file| placed.join_file(file));
-            run.placed.folders().for_each(|folder| placed.add_folder(folder));
-            run.placed.titles().for_each(|title| placed.add_title(title));
+            placed.join_from(&run.placed);
         }
         let (held, program) = (Held::new(fs, runs, origin, app), system.own_program());
         removal.add_titles(system, &placed.titles().collect::<Vec<u64>>(), &held);

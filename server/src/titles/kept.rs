@@ -316,20 +316,22 @@ fn build_key(build: &Build) -> (u64, u8, u16, u64) {
 }
 
 /// Deduplicates and sorts `rows` by build key, keeping last.
-fn sort_readings(rows: Vec<(Build, Arc<Reading>)>) -> Vec<(Build, Arc<Reading>)> {
-    let mut sorted = Vec::with_capacity(rows.len());
-    for (build, reading) in rows {
-        let key = build_key(&build);
-        if sorted.last().is_none_or(|(last, _)| build_key(last) < key) {
-            sorted.push((build, reading));
-            continue;
-        }
-        match sorted.binary_search_by_key(&key, |(kept, _)| build_key(kept)) {
-            Ok(at) => sorted[at].1 = reading,
-            Err(at) => sorted.insert(at, (build, reading)),
+#[inline(never)]
+fn sort_readings(mut rows: Vec<(Build, Arc<Reading>)>) -> Vec<(Build, Arc<Reading>)> {
+    rows.sort_by_key(|row| build_key(&row.0));
+    let mut write = 0;
+    for read in 0..rows.len() {
+        if write > 0 && rows[write - 1].0 == rows[read].0 {
+            rows.swap(write - 1, read);
+        } else {
+            if write != read {
+                rows.swap(write, read);
+            }
+            write += 1;
         }
     }
-    sorted
+    rows.truncate(write);
+    rows
 }
 
 /// What the store holds, under one lock.

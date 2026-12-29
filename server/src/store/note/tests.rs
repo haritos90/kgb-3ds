@@ -1,5 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "a failure here fails the test")]
 
+use std::fmt::Write;
+
 use super::*;
 use crate::time::DAY_SECONDS;
 use crate::undo::Seen;
@@ -349,4 +351,53 @@ fn how_files_were_goes_before_any_file_is_only_counted() {
     assert_eq!((placed.files().count(), placed.unlisted), (3, 0));
     placed.shorten(1, false);
     assert_eq!((placed.files().count(), placed.unlisted), (2, 1));
+}
+
+#[test]
+fn bulk_reverse_and_interleaved_path_maps_stay_sorted_and_fast() {
+    const COUNT: usize = 4_000;
+    let (fs, ..) = bench("note-bulk");
+    let key = |index: usize| format!("/dir/file_{index:05}");
+    // Reverse FromIterator with duplicates: later entry wins.
+    let mut reversed: Vec<(String, usize)> = (0..COUNT).rev().map(|index| (key(index), index)).collect();
+    reversed.extend((0..COUNT).step_by(2).rev().map(|index| (key(index), index + COUNT)));
+    let mut map: PathMap<usize> = reversed.into_iter().collect();
+    assert_eq!(map.len(), COUNT);
+    assert!(map.keys().enumerate().all(|(index, found)| found.as_str() == key(index)));
+    assert_eq!(map.get(&key(0)), Some(&COUNT));
+    assert_eq!(map.get(&key(1)), Some(&1));
+
+    // Interleaved Extend overwrites existing keys and keeps sorted order.
+    let extra: Vec<(String, usize)> = (0..COUNT).rev().map(|index| (key(index * 2), index + 10_000)).collect();
+    map.extend(extra);
+    assert_eq!(map.len(), COUNT + COUNT / 2);
+    assert_eq!(map.get(&key(0)), Some(&10_000));
+    assert_eq!(map.get(&key(COUNT * 2 - 2)), Some(&(COUNT - 1 + 10_000)));
+    assert!(map.iter().map(|(found, _)| found).collect::<Vec<_>>().windows(2).all(|pair| pair[0] < pair[1]));
+
+    // Reverse note lines keep last file and first folder.
+    let mut text = String::from("run\t\tBulk\ta\tv1\t2026-05-01\t7\n");
+    for index in (0..COUNT).rev() {
+        writeln!(text, "+\t/Dir/File_{index:05}\t1/2").unwrap();
+    }
+    text.push_str("+\t/dir/file_00000\t9/2\n/\t/Dir\n/\t/dir\n");
+    let parsed = parse(&text);
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].placed.files().count(), COUNT);
+    assert_eq!(parsed[0].placed.file("/dir/file_00000").unwrap().seen.size, 9);
+    assert_eq!(parsed[0].placed.folders().collect::<Vec<_>>(), ["/Dir"]);
+
+    // Take over merges large sorted maps without quadratic shifts.
+    fs.mkdir("/old").unwrap();
+    fs.create("/old/kept", Some(1)).unwrap();
+    let older_files = (0..COUNT).rev().map(|index| (key(index), File::new(&key(index), false, SEEN))).collect();
+    let mut older = Placed { files: older_files, ..Placed::default() };
+    older.add_file("/old/kept", false, SEEN);
+    older.add_folder("/old");
+    let newer_files = (0..COUNT).step_by(2).map(|index| (key(index), File::new(&key(index), false, SEEN))).collect();
+    let mut newer = Placed { files: newer_files, ..Placed::default() };
+    newer.take_over(older, &fs);
+    assert!(newer.lists("/old/kept"));
+    assert_eq!(newer.folders().collect::<Vec<_>>(), ["/old"]);
+    assert_eq!(newer.files().count(), COUNT / 2 + 1);
 }

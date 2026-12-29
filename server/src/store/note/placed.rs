@@ -137,9 +137,13 @@ impl Placed {
                 folder = paths::parent(folder);
             }
         }
-        let taken = older.folders.iter().filter(|(key, _)| around.contains(key.as_str()));
-        let taken: Vec<String> = taken.map(|(_, folder)| folder.clone()).collect();
-        taken.iter().for_each(|folder| self.add_folder(folder));
+        let taken: Vec<(String, String)> = older
+            .folders
+            .iter()
+            .filter(|(key, _)| around.contains(key.as_str()))
+            .map(|(key, folder)| (key.clone(), folder.clone()))
+            .collect();
+        self.folders.merge(PathMap::from_entries(taken, false), false);
     }
 
     /// Its line of the file at `path`.
@@ -215,9 +219,38 @@ impl Placed {
         self.moves.retain(|moved| !paths::is_same(&moved.to, path));
     }
 
+    /// Notes landed files in bulk; earlier ones keep `is_replaced`.
+    #[inline(never)]
+    pub(in crate::store) fn add_files(&mut self, entries: &[(&str, bool, Seen)]) {
+        if entries.is_empty() {
+            return;
+        }
+        let added: Vec<(String, File)> = entries
+            .iter()
+            .map(|&(path, is_replacing, seen)| {
+                let key = folded(path);
+                let is_replaced = self.files.get(&key).map_or(is_replacing, |file| file.is_replaced);
+                (key, File::new(path, is_replaced, seen))
+            })
+            .collect();
+        let batch = PathMap::from_entries(added, true);
+        if !self.moves.is_empty() {
+            self.moves.retain(|moved| !batch.contains_key(&folded(&moved.to)));
+        }
+        self.files.merge(batch, true);
+    }
+
     /// Adds a file of the app's other run.
     pub fn join_file(&mut self, file: &File) {
         self.files.insert_if_missing(folded(&file.path), || file.clone());
+    }
+
+    /// Joins another run's files, folders, and titles.
+    #[inline(never)]
+    pub(in crate::store) fn join_from(&mut self, other: &Placed) {
+        self.files.merge(other.files.clone(), false);
+        self.folders.merge(other.folders.clone(), false);
+        other.titles().for_each(|title| self.add_title(title));
     }
 
     /// Tells of a file before it lands.
@@ -226,8 +259,35 @@ impl Placed {
         self.files.upsert(folded(path), |file| file.coming = Some(coming), new);
     }
 
+    /// Tells of files in bulk before they land.
+    #[inline(never)]
+    pub(in crate::store) fn announce_files(&mut self, entries: &[(&str, bool, Seen)]) {
+        let mut added = Vec::new();
+        for &(path, is_replacing, coming) in entries {
+            let key = folded(path);
+            if let Some(file) = self.files.find_mut(&key) {
+                file.coming = Some(coming);
+            } else {
+                added.push((key, File::new(path, is_replacing, coming)));
+            }
+        }
+        if !added.is_empty() {
+            self.files.merge(PathMap::from_entries(added, true), false);
+        }
+    }
+
     pub fn add_folder(&mut self, path: &str) {
         self.folders.insert_if_missing(folded(path), || path.into());
+    }
+
+    /// Adds folders in bulk, keeping existing paths on collision.
+    #[inline(never)]
+    pub(in crate::store) fn add_folders(&mut self, paths: &[&str]) {
+        if paths.is_empty() {
+            return;
+        }
+        let added: Vec<(String, String)> = paths.iter().map(|&path| (folded(path), path.into())).collect();
+        self.folders.merge(PathMap::from_entries(added, false), false);
     }
 
     pub fn add_title(&mut self, title: u64) {
@@ -272,13 +332,19 @@ impl Placed {
         let is_own = self.folders.contains_key(&key);
         // Nothing else stands at `to` now.
         self.forget(to);
-        let remap = |path: String| paths::remap_prefix(&path, from, to).unwrap_or(path);
-        let files = std::mem::take(&mut self.files).into_values().map(|file| File { path: remap(file.path), ..file });
-        self.files = files.map(|file| (folded(&file.path), file)).collect();
-        let folders = std::mem::take(&mut self.folders).into_values().map(remap);
-        self.folders = folders.map(|folder| (folded(&folder), folder)).collect();
+        let remap = |path: &mut String| {
+            let next = paths::remap_prefix(path, from, to)?;
+            *path = next;
+            Some(folded(path))
+        };
+        self.files.rekey(|file| remap(&mut file.path));
+        self.folders.rekey(remap);
         let is_known = self.moves.iter().any(|moved| paths::is_same(&moved.to, from));
-        self.moves.iter_mut().for_each(|moved| moved.to = remap(std::mem::take(&mut moved.to)));
+        for moved in &mut self.moves {
+            if let Some(next) = paths::remap_prefix(&moved.to, from, to) {
+                moved.to = next;
+            }
+        }
         if !is_own && !is_known {
             self.moves.push(Moved { from: from.into(), to: to.into() });
         }
@@ -294,8 +360,8 @@ impl Placed {
         let (files, folders) = (self.files.clone(), self.folders.clone());
         self.moved(from, to, is_replacing, is_folder);
         // What it leaves behind stands until then.
-        self.files.extend(files);
-        folders.into_values().for_each(|folder| self.add_folder(&folder));
+        self.files.merge(files, true);
+        self.folders.merge(folders, false);
     }
 
     /// Tells of another app's title before it is replaced.
@@ -310,42 +376,44 @@ impl Placed {
             if older.lists(&from) || older.folders.contains_key(&folded(&from)) {
                 self.moves.retain(|moved| moved.to != to);
             }
-            for file in older.files() {
-                if let Some(path) = paths::remap_prefix(&file.path, &from, &to) {
-                    self.announce_file(&path, file.is_replaced, file.seen);
-                }
-            }
-            for folder in older.folders().filter_map(|folder| paths::remap_prefix(folder, &from, &to)) {
-                self.add_folder(&folder);
-            }
+            let files: Vec<(String, bool, Seen)> = older
+                .files()
+                .filter_map(|file| Some((paths::remap_prefix(&file.path, &from, &to)?, file.is_replaced, file.seen)))
+                .collect();
+            let file_refs: Vec<(&str, bool, Seen)> =
+                files.iter().map(|(path, replaced, seen)| (path.as_str(), *replaced, *seen)).collect();
+            self.announce_files(&file_refs);
+            let folders: Vec<String> =
+                older.folders().filter_map(|folder| paths::remap_prefix(folder, &from, &to)).collect();
+            let folder_refs: Vec<&str> = folders.iter().map(String::as_str).collect();
+            self.add_folders(&folder_refs);
         }
     }
 
     /// Takes over from `older` what is still on the card.
     #[optimize(size)]
-    pub(super) fn take_over(&mut self, older: Placed, fs: &dyn Fs) {
-        for (key, mut file) in older.files {
-            let own = self.files.find_mut(&key);
+    pub(super) fn take_over(&mut self, mut older: Placed, fs: &dyn Fs) {
+        older.files.retain(|key, file| {
+            let own = self.files.find_mut(key);
             // Two alike need no look at the card.
             if own.as_ref().is_some_and(|own| own.seen == file.seen) {
-                continue;
+                return false;
             }
-            let Some(found) = stat(fs, &file.path) else { continue };
+            let Some(found) = stat(fs, &file.path) else { return false };
             match own {
-                None => self.files.insert(key, file),
+                None => true,
                 // The older one stands until its place is taken.
                 Some(own) if own.coming.is_none() && file.is(&found) && !own.is(&found) => {
                     (file.coming, file.seen) = (Some(own.seen), Seen::of(&found));
-                    *own = file;
+                    std::mem::swap(own, file);
+                    false
                 }
-                Some(_) => {}
+                Some(_) => false,
             }
-        }
-        for (key, folder) in older.folders {
-            if stat(fs, &folder).is_some() {
-                self.folders.insert_if_missing(key, || folder);
-            }
-        }
+        });
+        self.files.merge(older.files, false);
+        older.folders.retain(|key, folder| !self.folders.contains_key(key) && stat(fs, folder).is_some());
+        self.folders.merge(older.folders, false);
         older.titles.into_iter().for_each(|(title, stamp)| self.join_title(title, stamp));
         for moved in older.moves {
             let is_taken = self.holds(&moved.to) || self.moves.iter().any(|own| paths::is_same(&own.to, &moved.to));

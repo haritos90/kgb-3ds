@@ -25,6 +25,7 @@ use gone::take_back;
 pub use offered::Offered;
 pub use owned::{Holder, Owned, every_file};
 pub use placed::{Moved, Placed};
+use sorted::PathMap;
 pub(super) use stamp::is_after;
 pub use stamp::{Came, Mark, Stamp, Whose};
 
@@ -187,6 +188,13 @@ fn parse(text: &str) -> Vec<Installed> {
     let mut runs: Vec<Installed> = Vec::new();
     // Lines after a damaged run belong to none.
     let mut is_whole = false;
+    let (mut files, mut folders) = (Vec::new(), Vec::new());
+    let flush = |runs: &mut [Installed], files: &mut Vec<(String, File)>, folders: &mut Vec<(String, String)>| {
+        if let Some(run) = runs.last_mut() {
+            run.placed.files.merge(PathMap::from_entries(std::mem::take(files), true), true);
+            run.placed.folders.merge(PathMap::from_entries(std::mem::take(folders), false), false);
+        }
+    };
     for line in text.lines() {
         let (kind, rest) = line.split_once('\t').unwrap_or((line, ""));
         let Some(cells) = rest.split('\t').map(unescape).collect::<Option<Vec<String>>>() else {
@@ -194,6 +202,7 @@ fn parse(text: &str) -> Vec<Installed> {
             continue;
         };
         if matches!(kind, RUN | UNFINISHED | GONE) {
+            flush(&mut runs, &mut files, &mut folders);
             let run = Installed::parse(kind, &cells);
             is_whole = run.is_some();
             runs.extend(run);
@@ -205,10 +214,9 @@ fn parse(text: &str) -> Vec<Installed> {
         };
         match kind {
             NEW | REPLACED => {
-                let file = File::parse(kind == REPLACED, &cells);
-                placed.files.extend(file.map(|file| (folded(&file.path), file)));
+                files.extend(File::parse(kind == REPLACED, &cells).map(|file| (folded(&file.path), file)));
             }
-            FOLDER => placed.add_folder(cell),
+            FOLDER => folders.push((folded(cell), cell.clone())),
             TITLE => {
                 let stamp = cells.get(1).map_or_default(|cell| Stamp::parse(cell));
                 u64::from_str_radix(cell, 16).iter().for_each(|title| placed.join_title(*title, stamp));
@@ -221,6 +229,7 @@ fn parse(text: &str) -> Vec<Installed> {
             _ => {}
         }
     }
+    flush(&mut runs, &mut files, &mut folders);
     runs
 }
 

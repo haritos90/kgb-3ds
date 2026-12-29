@@ -298,3 +298,16 @@ fn concurrent_restore_waits_for_first_load_and_does_not_clobber_keep() {
     assert_eq!(seen, Some(game().1));
     assert_eq!((kept.of(&game().0), kept.of(&dlc().0)), (None, Some(dlc().1)));
 }
+
+#[test]
+fn sort_readings_sorts_unsorted_builds_and_keeps_last_duplicate() {
+    let (first_build, first_reading) = game();
+    let (second_build, second_reading) = dlc();
+    let updated = Arc::new(Reading { name: "Updated".into(), ..first_reading.as_ref().clone() });
+    let sorted = sort_readings(vec![
+        (second_build, second_reading.clone()),
+        (first_build, first_reading),
+        (first_build, updated.clone()),
+    ]);
+    assert_eq!(sorted, vec![(first_build, updated), (second_build, second_reading)]);
+}

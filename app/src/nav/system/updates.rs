@@ -330,19 +330,13 @@ impl Updates {
 
     #[inline(never)]
     #[optimize(size)]
-    pub(super) fn top(
-        &self,
-        frame: &Frame,
-        defaults: Formats,
-        updates: HomebrewUpdates,
-        outdated_apps: &[OutdatedApp],
-    ) -> Top {
+    pub(super) fn top(&self, frame: &Frame, defaults: Formats, outdated_apps: Option<&[OutdatedApp]>) -> Top {
         if let Some(page_row) = Self::setting_of(self.current(frame.app)) {
             let defaults = Settings::defaults(defaults);
             return setting_card(frame, page_row, Label::HeadUpdates, &frame.settings, &defaults);
         }
         let cores = frame.app.core_updates.view(frame.app);
-        let rows = if self.shows_homebrew_outdated(frame.app, updates) {
+        let rows = if let Some(outdated_apps) = outdated_apps {
             homebrew_facts(frame, outdated_apps)
         } else if self.current(frame.app) == Row::Cores && cores.shows_breakdown() {
             cores.breakdown_facts(frame)
