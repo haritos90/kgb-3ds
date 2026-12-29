@@ -2,6 +2,13 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.41.0
+
+- Store: uncached retro platform catalogs now download automatically when you visit them, with clear offline and retry feedback, alongside live signed 3DS and DSi descriptions and dual-screen screenshots
+- Emulators and Titles: live signed emulator core templates enable System > Updates > Core templates batch updates, Files > Options > Install for retro ROMs (choosing a HOME Menu icon or RetroArch folder for your console), and safe HOME Menu wrapper offloading from System > HOME Menu
+- Home and Activity: smoother activity drawer and finished-row transitions, muted idle Home tab arrows when nothing is active, and cleaner finished cards without the redundant "Can be undone" note
+- Releases: scannable `kgb.cia` and `kgb.3dsx` QR code PNGs are attached to GitHub Releases
+
 ## 0.40.0
 
 - Store: choose between 3DS, DS & DSi, GBA, GB, GBC, NES, SNES, Mega Drive, Master System, Game Gear, PC Engine, PlayStation, Arcade, and more systems, with lazy per-platform catalogs and zero preloaded game icons
