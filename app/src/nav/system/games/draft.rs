@@ -1,11 +1,17 @@
-//! Delta-based draft for `Settings > Games` so concurrent `[games]` edits survive.
+//! Delta draft for `Settings > Games` preserving `[games]` overrides.
 
 use server::emu::GlobalDefault;
 use server::emu::prefs::{Prefs, SystemOverride};
 
 use crate::app::App;
 
-/// Tracks only user-edited `[general]` and `[systems]` fields during a session.
+/// Edited global and system fields ready to merge.
+pub(super) struct PrefsDelta {
+    pub global: Option<GlobalDefault>,
+    pub systems: Vec<(&'static str, SystemOverride)>,
+}
+
+/// Tracks user-edited global and system fields in a session.
 #[derive(Default)]
 pub(super) struct PrefsDraft {
     live: Prefs,
@@ -79,9 +85,9 @@ impl PrefsDraft {
         self.merged = self.live.clone();
     }
 
-    pub fn take(&mut self) -> Option<(Option<GlobalDefault>, Vec<(&'static str, SystemOverride)>)> {
+    pub fn take(&mut self) -> Option<PrefsDelta> {
         let global = self.global.take();
         let systems = std::mem::take(&mut self.systems);
-        (global.is_some() || !systems.is_empty()).then_some((global, systems))
+        (global.is_some() || !systems.is_empty()).then_some(PrefsDelta { global, systems })
     }
 }

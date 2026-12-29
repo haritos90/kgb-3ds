@@ -361,7 +361,7 @@ fn changing_global_mode_surfaces_pinned_core_mode_and_allows_reselect() {
     go_to_row(&mut bench, Label::EmuSysSnes);
     pick_option(&mut bench, "Snes9x 2005");
 
-    // Switch Default mode to ROM folders while snes is still home_icon:snes9x2005.
+    // Switch Default mode to ROM folders while snes stays pinned.
     go_to_row(&mut bench, Label::SettingGamesDefaultMode);
     pick_option(&mut bench, language::text(Label::EmuModeRomFolders));
     go_to_row(&mut bench, Label::EmuSysSnes);

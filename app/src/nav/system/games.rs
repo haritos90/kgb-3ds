@@ -145,12 +145,12 @@ impl Games {
     /// Merges edited global/system deltas into live preferences off-thread.
     #[optimize(size)]
     pub fn apply_edited(&mut self, app: &App) {
-        if let Some((global, systems)) = self.edited.take() {
+        if let Some(delta) = self.edited.take() {
             app.emu_prefs.update(app, |live| {
-                if let Some(mode) = global {
+                if let Some(mode) = delta.global {
                     live.global = mode;
                 }
-                for (key, setting) in systems {
+                for (key, setting) in delta.systems {
                     if setting == SystemOverride::Auto {
                         live.clear_system(key);
                     } else {
@@ -324,14 +324,14 @@ impl Games {
         let model = ConsoleModel::from_is_new(frame.app.plat.is_new_3ds());
         let supported = is_supported(spec, model);
         let state = row_override(spec, prefs);
-        let preview = if !supported {
-            language::string(Label::EmuValueNew3dsOnly)
-        } else {
+        let preview = if supported {
             match state {
                 RowOverride::Mixed => language::string(Label::EmuValueMixedCard),
                 RowOverride::Unified(SystemOverride::Off) => language::string(Label::EmuValueOffCard),
                 RowOverride::Unified(_) => system_value(spec, prefs, model),
             }
+        } else {
+            language::string(Label::EmuValueNew3dsOnly)
         };
         let default = (supported && state != RowOverride::Unified(SystemOverride::Auto))
             .then(|| default_plan(spec.keys[0], model, prefs.global).map(|plan| plan_runner(&plan).into_owned()))
