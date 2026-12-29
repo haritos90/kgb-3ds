@@ -198,6 +198,9 @@ impl Nav {
         if self.system.take_log_saved() {
             self.files.reload();
         }
+        if self.system.finish_offload(frame.app) {
+            self.titles.reload();
+        }
         self.take_launch(frame.app);
         self.titles.prepare_launch_as(frame.app);
         let patching_ask = self.titles.finish_game_patching(frame.app);

@@ -201,11 +201,17 @@ impl State {
         self.diag.shows_ids()
     }
 
+    /// Harvests finished HOME offload; true if titles changed.
+    pub fn finish_offload(&mut self, app: &App) -> bool {
+        self.limits.finish_offload(app)
+    }
+
     /// Whether the open page reads the console all the time.
-    pub fn is_moving(&self) -> bool {
+    pub fn is_moving(&self, app: &App) -> bool {
         matches!(self.page, Page::Debug | Page::Diag | Page::Clocks)
             || (self.page == Page::Log && !self.log_saving.is_free())
-            || (self.page == Page::Limits && self.limits.is_busy())
+            || (self.page == Page::Limits && (self.limits.is_busy() || self.limits.is_behind(app, true)))
+            || (matches!(self.page, Page::Menu | Page::Tickets | Page::Mods) && self.limits.is_behind(app, false))
             || self.is_choosing_moving()
     }
 

@@ -56,7 +56,7 @@ pub(super) struct ConfirmState {
 /// Result returned when an offload worker finishes.
 pub(super) struct OffloadOutcome {
     pub(super) result: Result<(), Failure>,
-    pub(super) titles_changed: bool,
+    pub(super) removed: Option<(u64, Media)>,
 }
 
 /// Off-thread wrapper offload lane and confirmation sheet state.
@@ -171,39 +171,42 @@ impl Offload {
         });
     }
 
-    /// Clears the confirm notice if its candidate disappeared.
+    /// Clears the confirm notice if its candidate changed.
     pub(super) fn reconcile(&mut self, candidates: &[CandidateRow]) {
         let Some(confirm) = &self.confirm else { return };
         let still_valid = candidates.iter().any(|row| {
             row.can_offload
                 && row.title_id == confirm.title_id
                 && row.media == confirm.media
+                && row.size == confirm.size
+                && row.name == confirm.name
                 && row.rom_path.as_deref() == Some(confirm.rom_path.as_str())
+                && row.core == confirm.core
         });
         if !still_valid {
             self.confirm = None;
         }
     }
 
-    /// Harvests a finished offload; returns whether titles changed.
+    /// Harvests a finished offload; returns removed title if any.
     #[inline(never)]
     #[optimize(size)]
-    pub(super) fn harvest(&mut self, app: &App) -> bool {
+    pub(super) fn harvest(&mut self, app: &App) -> Option<(u64, Media)> {
         if let Some(done) = self.lane.take() {
             self.active_title = None;
-            if done.titles_changed {
+            if done.removed.is_some() {
                 app.plat.recheck_games();
             }
             match done.result {
                 Ok(()) | Err(Failure::Cancelled) => {}
                 Err(fail) => app.refusals.because(Toast::NotStarted, fail),
             }
-            return done.titles_changed;
+            return done.removed;
         }
         if self.lane.is_free() {
             self.active_title = None;
         }
-        false
+        None
     }
 
     /// Spawns a background offload job for `confirm`.
@@ -225,14 +228,16 @@ impl Offload {
         let active = (req.title_id, req.media);
         let (sd, plat, state, emu_sync) =
             (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle());
+        let work_guard = emu_sync.begin_work();
         let started = self.lane.start(app, move || {
+            let _guard = work_guard;
             let turn_before = emu_sync.save_turn();
             match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
                 Ok(prefs) => {
                     emu_sync.merge_game(sd.as_ref(), &state, &req.rom_path, req.target, &prefs, turn_before);
-                    OffloadOutcome { result: Ok(()), titles_changed: true }
+                    OffloadOutcome { result: Ok(()), removed: Some(active) }
                 }
-                Err(err) => OffloadOutcome { result: Err(err.failure), titles_changed: err.titles_changed },
+                Err(err) => OffloadOutcome { result: Err(err.failure), removed: err.titles_changed.then_some(active) },
             }
         });
         if started {

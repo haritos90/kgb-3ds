@@ -1,3 +1,4 @@
+mod hardening;
 mod offload;
 mod plat;
 

@@ -26,9 +26,10 @@ struct Inner {
     /// Serializes SD writes on workers and shutdown.
     card: Mutex<()>,
     stamp: AtomicU32,
-    active_jobs: AtomicU32,
     has_unsaved: AtomicBool,
     is_refused: AtomicBool,
+    /// In-flight off-thread jobs that may write `emu.ini`.
+    active_jobs: AtomicU32,
 }
 
 impl Inner {
@@ -56,7 +57,7 @@ impl Inner {
     }
 }
 
-/// RAII guard keeping closing waiting while an external job runs.
+/// Guard marking an off-thread `emu.ini` job in flight.
 pub struct WorkGuard(Arc<Inner>);
 
 impl Drop for WorkGuard {
@@ -70,7 +71,7 @@ impl Drop for WorkGuard {
 pub struct EmuPrefsSync(Arc<Inner>);
 
 impl EmuPrefsSync {
-    /// Tracks an active conversion worker until the guard drops.
+    /// Claims an in-flight job slot until the guard drops.
     pub fn begin_work(&self) -> WorkGuard {
         self.0.active_jobs.fetch_add(1, Ordering::AcqRel);
         WorkGuard(self.0.clone())
@@ -126,9 +127,9 @@ impl EmuPrefs {
                 live: Mutex::new(Live { prefs, save_turns: 0 }),
                 card: Mutex::new(()),
                 stamp: AtomicU32::new(0),
-                active_jobs: AtomicU32::new(0),
                 has_unsaved: AtomicBool::new(false),
                 is_refused: AtomicBool::new(false),
+                active_jobs: AtomicU32::new(0),
             }),
             lane: Lane::default(),
         }
@@ -190,7 +191,7 @@ impl EmuPrefs {
         self.lane.take();
     }
 
-    /// Whether no background save or conversion worker runs.
+    /// Whether no background save or synced job runs now.
     pub fn is_free(&self) -> bool {
         self.lane.is_free() && self.inner.active_jobs.load(Ordering::Acquire) == 0
     }

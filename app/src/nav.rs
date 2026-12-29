@@ -201,6 +201,9 @@ impl Nav {
         }
         self.take_launch(app);
         let has_launch_as = self.titles.prepare_launch_as(app);
+        if self.system.finish_offload(app) {
+            self.titles.reload();
+        }
         self.sample_meter(app, is_lit);
         self.home.sample(app);
         self.files.pump(app);

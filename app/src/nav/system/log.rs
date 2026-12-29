@@ -216,7 +216,7 @@ mod tests {
         bench.fake.lanes_apart.store(true, Ordering::Relaxed);
         let pause = bench.fake.lane_pause.hold();
         bench.press(log::SAVE.key);
-        assert!(bench.nav.system.is_moving());
+        assert!(bench.nav.system.is_moving(&bench.app));
         assert!(bench.app.sd.stat(dirs::LOGS).is_err(), "write ran on main thread");
         assert_eq!(saved_label(&mut bench), language::UNKNOWN);
         drop(pause);

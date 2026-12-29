@@ -18,17 +18,17 @@ use crate::language;
 use crate::tests::{Bench, wait_until};
 use crate::whole::FsExt;
 
-const SAFE_ID_A: u64 = 0x0004_0000_0F12_3400;
-const SAFE_ID_B: u64 = 0x0004_0000_0F12_3500;
+pub(super) const SAFE_ID_A: u64 = 0x0004_0000_0F12_3400;
+pub(super) const SAFE_ID_B: u64 = 0x0004_0000_0F12_3500;
 const SAFE_ID_FWD_SHARED: u64 = 0x0004_0000_0F20_0100;
 const SAFE_ID_FWD_CARD: u64 = 0x0004_0000_0F20_0200;
 const SAFE_ID_OWN: u64 = 0x0004_0000_0F20_0300;
-const SNES_ROM: &str = "/roms/snes/pixel_quest.sfc";
+pub(super) const SNES_ROM: &str = "/roms/snes/pixel_quest.sfc";
 const SNES_SAVE: &str = "/retroarch/cores/savefiles/Snes9x 2010/pixel_quest.srm";
-const GB_ROM: &str = "/roms/gb/meadow_dash.gb";
+pub(super) const GB_ROM: &str = "/roms/gb/meadow_dash.gb";
 const SIBLING_ROM: &str = "/roms/gb/starlight_harbor.gb";
 
-fn rom_icon(id: u64, name: &str, path: &str, core: &str) -> Title {
+pub(super) fn rom_icon(id: u64, name: &str, path: &str, core: &str) -> Title {
     let mut title = game(id, Media::Sd, name);
     title.size = 4096;
     title.starts = Some(Arc::new(Starts {
@@ -40,7 +40,7 @@ fn rom_icon(id: u64, name: &str, path: &str, core: &str) -> Title {
     title
 }
 
-fn move_to_row(bench: &mut Bench, target: &str) {
+pub(super) fn move_to_row(bench: &mut Bench, target: &str) {
     for _ in 0..20 {
         let (_, bottom) = bench.screens();
         let Bottom::Menu(menu) = bottom.body else { panic!("expected detail menu") };
@@ -258,7 +258,7 @@ fn busy_blocks_duplicate_start_and_leave_or_stale_stamp_closes_confirm() {
     bench.press(Key::Y);
     wait_until(|| bench.fake.lane_pause.is_reached(), "offload worker paused");
 
-    assert!(bench.nav.system.is_moving(), "busy offload marks System moving");
+    assert!(bench.nav.system.is_moving(&bench.app), "busy offload marks System moving");
     let busy_stamp = bench.nav.system.limits.stamp(ui::pace::Stamp::default());
     assert_ne!(idle_stamp, busy_stamp, "busy offload updates stamp");
     let (busy_top, busy_bottom) = bench.screens();
@@ -300,7 +300,7 @@ fn busy_blocks_duplicate_start_and_leave_or_stale_stamp_closes_confirm() {
         "paused offload finished",
     );
     bench.fake.lanes_apart.store(false, Ordering::Relaxed);
-    assert!(!bench.nav.system.is_moving(), "idle Limits stops moving");
+    assert!(!bench.nav.system.is_moving(&bench.app), "idle Limits stops moving");
     assert_eq!(*bench.fake.deleted.locked(), [SAFE_ID_B]);
 
     // Leaving the System tab closes any open confirmation notice.

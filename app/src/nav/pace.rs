@@ -125,7 +125,7 @@ impl Nav {
             || (matches!(self.tab, Tab::Titles | Tab::Files | Tab::Homebrew | Tab::Store) && self.titles.is_behind(app))
             || (self.tab == Tab::Files && self.files.is_moving())
             || (self.tab == Tab::Music && self.music.is_moving())
-            || (self.tab == Tab::System && self.system.is_moving())
+            || (self.tab == Tab::System && self.system.is_moving(app))
     }
 }
 

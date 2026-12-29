@@ -40,6 +40,7 @@ pub(super) struct LivePlat {
     pub(super) fake: Arc<Fake>,
     pub(super) sd: Arc<dyn Fs>,
     pub(super) fail_delete: AtomicBool,
+    pub(super) defer_recheck: AtomicBool,
 }
 
 impl LivePlat {
@@ -81,7 +82,12 @@ pub(super) fn live_bench_with(name: &str, own: Option<(u64, Media)>) -> (Bench, 
     let mut fake = Fake::new();
     fake.host.own = own;
     let fake = Arc::new(fake);
-    let plat = Arc::new(LivePlat { fake: fake.clone(), sd: sd.clone(), fail_delete: AtomicBool::new(false) });
+    let plat = Arc::new(LivePlat {
+        fake: fake.clone(),
+        sd: sd.clone(),
+        fail_delete: AtomicBool::new(false),
+        defer_recheck: AtomicBool::new(false),
+    });
     let mut bench = Bench::with(App::new(plat.clone(), sd), fake);
     bench.tap(Touch::Tab(Tab::System));
     (bench, plat)
@@ -343,7 +349,9 @@ impl Platform for LivePlat {
     }
 
     fn recheck_games(&self) {
-        self.sync_listing();
+        if !self.defer_recheck.load(Ordering::Acquire) {
+            self.sync_listing();
+        }
     }
 
     fn reread_facts(&self) {
