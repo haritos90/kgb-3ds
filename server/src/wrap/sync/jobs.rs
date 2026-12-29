@@ -1,22 +1,22 @@
 //! Activity jobs for wrapper conversions and batch core updates.
 
+mod open;
 mod updates;
 
 use std::io;
 use std::sync::Arc;
 
+pub use open::cached_kct_path;
+use open::{OpenedKct, open_job_kct};
 pub use updates::{CoreUpdateOptions, CoreUpdateReport, collect_installed_wrappers, run_core_updates};
 
-use super::super::cache_fs::{CoreGuard, default_kct_path};
 use super::super::install::{
     BatchHooks, GameOutcome, GameUpdateResult, InstalledResult, StopRef, WrapHooks, WrapRequest, install_with_hooks,
-    open_manifest_kct,
 };
-use super::super::kct::Kct;
 use super::super::manifest::Manifest;
 use super::super::romfs;
 use super::super::{allocate_title_id_with, is_safe_title_id};
-use super::{CoreFetcher, CoreRequest, CoreSync, SyncError};
+use super::{CoreFetcher, CoreSync};
 use crate::card;
 use crate::catalog;
 use crate::emu::StandaloneEmu;
@@ -24,7 +24,7 @@ pub use crate::emu::prefs::PREFS_FILE as EMU_PREFS_PATH;
 use crate::emu::prefs::{self, LaunchTarget, PREFS_FILE, Prefs};
 use crate::failure::{Failure, Fault};
 use crate::paths;
-use crate::platform::{FileRead, Fs, InstallMode, Installs, Media, Title, Titles};
+use crate::platform::{Fs, InstallMode, Installs, Media, Title, Titles};
 use crate::retroarch::System;
 use crate::state::{Active, Job, JobEnd, Kind, Note, Reach, State, Subject, Transfer};
 use crate::title_id;
@@ -34,15 +34,22 @@ const RETROARCH_UNIQUE_START: u32 = 0xBAC00;
 const RETROARCH_UNIQUE_END: u32 = 0xBACFF;
 
 /// Error from a wrapper conversion, tracking AM mutation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConvertError {
     pub failure: Failure,
+    pub fault: Fault,
     pub titles_changed: bool,
 }
 
 impl From<Failure> for ConvertError {
     fn from(failure: Failure) -> ConvertError {
-        ConvertError { failure, titles_changed: false }
+        ConvertError { failure, fault: failure.into(), titles_changed: false }
+    }
+}
+
+impl From<Fault> for ConvertError {
+    fn from(fault: Fault) -> ConvertError {
+        ConvertError { failure: fault.failure, fault, titles_changed: false }
     }
 }
 
@@ -58,11 +65,6 @@ pub enum CoreTemplateSource<'a> {
     LocalCache,
     Manifest(&'a CoreSource<'a>),
     Live { sync: &'a CoreSync, fetcher: &'a dyn CoreFetcher, allow_network: bool },
-}
-
-/// Shared cancellation check backed by an active job transfer.
-pub fn transfer_stopped(transfer: &Transfer) -> impl Fn() -> bool + Sync + '_ {
-    move || transfer.is_cancelled()
 }
 
 /// Request to uninstall one wrapper title and keep files.
@@ -99,16 +101,17 @@ pub struct BuildWrapperOutcome {
 
 pub(super) struct TransferHooks<'a> {
     pub(super) transfer: &'a Transfer,
+    pub(super) state: &'a State,
     pub(super) tracks_bytes: bool,
 }
 
 impl WrapHooks for TransferHooks<'_> {
     fn is_stopped(&self) -> bool {
-        self.transfer.is_cancelled()
+        self.transfer.is_cancelled() || self.state.is_closing()
     }
 
     fn stop_ref(&self) -> StopRef<'_> {
-        StopRef::Atomic(self.transfer.cancel_flag())
+        StopRef::Pair(self.transfer.cancel_flag(), self.state.closing_flag())
     }
 
     #[optimize(size)]
@@ -220,6 +223,10 @@ fn verify_removable_in(
     }
 }
 
+pub(super) fn conflict_failure(state: &State) -> Failure {
+    if state.is_removing_tickets() { Failure::SweepRunning } else { Failure::AlreadyRunning }
+}
+
 /// Uninstalls the wrapper title, keeps files, and saves prefs.
 #[inline(never)]
 #[optimize(size)]
@@ -229,26 +236,30 @@ pub fn uninstall_wrapper_to_target(
     state: &Arc<State>,
     req: &RemoveWrapperRequest,
 ) -> Result<Prefs, ConvertError> {
+    if state.is_closing() {
+        return Err(Failure::Cancelled.into());
+    }
     verify_backing_rom(fs, &req.rom_path)?;
     check_game_pref(fs, &req.rom_path, &req.target)?;
     let listed = titles.titles(false).map_err(|err| Failure::of_io(&err))?;
     verify_removable_in(&listed, titles.own_title(), req.title_id, req.media, &req.rom_path)?;
 
     let job = Job::new(Kind::Uninstall, Subject::Title(req.name.clone()));
-    let Some(active) = state.begin_unless(job, req.size, Reach::Anywhere, Job::removes_tickets) else {
-        state.log(Note::title_uninstall_failed(&req.name, Failure::SweepRunning));
-        return Err(Failure::SweepRunning.into());
+    let Some(active) = state.begin_unless(job, req.size, Reach::Anywhere, Job::is_wrapper_conflict) else {
+        let fail = conflict_failure(state);
+        state.log(Note::title_uninstall_failed(&req.name, fail));
+        return Err(fail.into());
     };
-    if active.transfer.is_cancelled() {
+    if active.transfer.is_cancelled() || state.is_closing() {
         state.log(Note::title_uninstall_cancelled(&req.name, 0, 1));
         active.end(JobEnd::Cancelled);
         return Err(Failure::Cancelled.into());
     }
     if let Err(err) = titles.delete_title(req.title_id, req.media) {
         state.log(Note::title_uninstall_failed(&req.name, &err));
-        let fail = Failure::of_io(&err);
-        active.end(JobEnd::Failed(Fault::of_io(&err)));
-        return Err(fail.into());
+        let fault = Fault::of_io(&err);
+        active.end(JobEnd::Failed(fault.clone()));
+        return Err(fault.into());
     }
     active.transfer.add_done(req.size);
     state.log(Note::title_uninstalled(&format!("{:016X}", req.title_id)));
@@ -260,113 +271,23 @@ pub fn uninstall_wrapper_to_target(
         }
         Err(err) => {
             state.log(Note::save_failed(PREFS_FILE, &err));
-            let fail = Failure::of_io(&err);
-            active.end(JobEnd::Failed(Fault::of_io(&err)));
-            Err(ConvertError { failure: fail, titles_changed: true })
-        }
-    }
-}
-
-/// Checks that `<core_key>.kct` exists as a regular file on SD.
-#[inline(never)]
-#[optimize(size)]
-pub fn cached_kct_path(fs: &dyn Fs, core_key: &str) -> Result<String, Failure> {
-    let path = default_kct_path(core_key).map_err(SyncError::failure)?;
-    match card::metadata(fs, &path) {
-        Ok(Some(meta)) if !meta.is_folder => Ok(path),
-        Ok(Some(_)) => Err(Failure::NotAFile),
-        Ok(None) => Err(Failure::CoreMissing),
-        Err(err) => Err(Failure::of_io(&err)),
-    }
-}
-
-#[inline(never)]
-#[optimize(size)]
-fn open_verified_kct(
-    fs: &dyn Fs,
-    kct_path: &str,
-    core_key: &str,
-    is_new_3ds: bool,
-) -> Result<(Box<Kct>, Box<dyn FileRead>), Failure> {
-    let mut file = fs.open(kct_path).map_err(|err| match err.kind() {
-        io::ErrorKind::NotFound => Failure::CoreMissing,
-        _ => Failure::of_io(&err),
-    })?;
-    let kct = Box::new(Kct::read_from(file.as_mut()).map_err(|err| Failure::of_io(&err))?);
-    if kct.meta.core != core_key {
-        return Err(Failure::InvalidData);
-    }
-    if kct.is_new_3ds_only() && !is_new_3ds {
-        return Err(Failure::NeedsNewConsole);
-    }
-    Ok((kct, file))
-}
-
-/// Opened verified template paired with its optional cache guard.
-struct OpenedKct {
-    kct: Box<Kct>,
-    file: Box<dyn FileRead>,
-    _guard: Option<CoreGuard>,
-}
-
-#[inline(never)]
-#[optimize(size)]
-fn open_from_source(
-    fs: &dyn Fs,
-    state: &State,
-    core_key: &str,
-    is_new_3ds: bool,
-    src: &CoreSource<'_>,
-    hooks: &TransferHooks<'_>,
-) -> Result<OpenedKct, Failure> {
-    let stop = transfer_stopped(hooks.transfer);
-    let req = CoreRequest { manifest: src.manifest, core_key, is_new_3ds };
-    let (path, guard) =
-        src.sync.ensure_core_kct_guarded(fs, state, src.fetcher, &req, &stop).map_err(SyncError::failure)?;
-    let entry = src.manifest.core(core_key).ok_or(Failure::CoreMissing)?;
-    let (kct, file) = open_manifest_kct(fs, &path, entry, is_new_3ds, hooks)?;
-    Ok(OpenedKct { kct, file, _guard: Some(guard) })
-}
-
-#[inline(never)]
-#[optimize(size)]
-fn open_job_kct(
-    fs: &dyn Fs,
-    state: &State,
-    core_key: &str,
-    is_new_3ds: bool,
-    source: &CoreTemplateSource<'_>,
-    hooks: &TransferHooks<'_>,
-) -> Result<OpenedKct, Failure> {
-    match source {
-        CoreTemplateSource::Manifest(src) => open_from_source(fs, state, core_key, is_new_3ds, src, hooks),
-        CoreTemplateSource::Live { sync, fetcher, allow_network } => {
-            let stop = transfer_stopped(hooks.transfer);
-            let manifest = sync
-                .resolve_manifest_for_core(fs, *fetcher, core_key, *allow_network, &stop)
-                .map_err(SyncError::failure)?;
-            let src = CoreSource { sync, manifest: &manifest, fetcher: *fetcher };
-            open_from_source(fs, state, core_key, is_new_3ds, &src, hooks)
-        }
-        CoreTemplateSource::LocalCache => {
-            let path = cached_kct_path(fs, core_key)?;
-            let (kct, file) = open_verified_kct(fs, &path, core_key, is_new_3ds)?;
-            Ok(OpenedKct { kct, file, _guard: None })
+            let fault = Fault::of_io(&err);
+            active.end(JobEnd::Failed(fault.clone()));
+            Err(ConvertError { failure: fault.failure, fault, titles_changed: true })
         }
     }
 }
 
 #[inline(never)]
-#[optimize(size)]
 fn choose_title_id(
-    titles: &dyn Titles,
+    listed: &[Title],
+    own: Option<(u64, Media)>,
     core_key: &str,
     rom_path: &str,
     existing: Option<u64>,
 ) -> Result<(u64, InstallMode, Option<u64>), Failure> {
-    let listed = titles.titles(false).map_err(|err| Failure::of_io(&err))?;
     if let Some(old_id) = existing {
-        verify_removable_in(&listed, titles.own_title(), old_id, Media::Sd, rom_path)?;
+        verify_removable_in(listed, own, old_id, Media::Sd, rom_path)?;
         if is_safe_title_id(old_id) {
             return Ok((old_id, InstallMode::Overwrite, None));
         }
@@ -396,8 +317,8 @@ fn end_install_job(
             Err(err)
         }
         Err(err) => {
-            state.log(Note::install_failed(name, active.transfer.done(), err.failure));
-            active.end(JobEnd::Failed(err.failure.into()));
+            state.log(Note::install_failed(name, active.transfer.done(), err.fault.clone()));
+            active.end(JobEnd::Failed(err.fault.clone()));
             Err(err)
         }
     }
@@ -416,12 +337,16 @@ pub fn install_wrapper_with_source<F: FnOnce() -> io::Result<Vec<u8>>>(
     load_certs: F,
 ) -> Result<BuildWrapperOutcome, ConvertError> {
     let job = Job::new(Kind::Install, Subject::Title(req.short_name.clone()));
-    let Some(active) = state.begin_unless(job, 0, Reach::Anywhere, Job::removes_tickets) else {
-        state.log(Note::install_failed(&req.short_name, 0, Failure::SweepRunning));
-        return Err(Failure::SweepRunning.into());
+    let Some(active) = state.begin_unless(job, 0, Reach::Anywhere, Job::is_wrapper_conflict) else {
+        let fail = conflict_failure(state);
+        state.log(Note::install_failed(&req.short_name, 0, fail));
+        return Err(fail.into());
     };
+    if active.transfer.is_cancelled() || state.is_closing() {
+        return end_install_job(state, active, &req.short_name, Err(Failure::Cancelled.into()));
+    }
     let transfer = active.transfer.clone();
-    let hooks = TransferHooks { transfer: &transfer, tracks_bytes: true };
+    let hooks = TransferHooks { transfer: &transfer, state, tracks_bytes: true };
     let preverify_code = matches!(source, CoreTemplateSource::LocalCache);
     let result = (|| -> Result<BuildWrapperOutcome, ConvertError> {
         let OpenedKct { kct, file: mut kct_file, _guard: _core_guard } =
@@ -432,8 +357,13 @@ pub fn install_wrapper_with_source<F: FnOnce() -> io::Result<Vec<u8>>>(
         verify_backing_rom(fs, &req.rom_path)?;
         let target = LaunchTarget::HomeIcon { core: Some(req.core_key.to_string()) };
         check_game_pref(fs, &req.rom_path, &target)?;
+        let listed = titles.titles(false).map_err(|err| Failure::of_io(&err))?;
+        let own = titles.own_title();
         let (title_id, mode, old_non_safe) =
-            choose_title_id(titles, req.core_key, &req.rom_path, req.existing_title_id)?;
+            choose_title_id(&listed, own, req.core_key, &req.rom_path, req.existing_title_id)?;
+        if hooks.is_stopped() {
+            return Err(Failure::Cancelled.into());
+        }
         let loaded_certs =
             if req.cert_chain.is_empty() { Some(load_certs().map_err(|err| Failure::of_io(&err))?) } else { None };
         let cert_chain = loaded_certs.as_deref().unwrap_or(req.cert_chain);
@@ -456,8 +386,10 @@ pub fn install_wrapper_with_source<F: FnOnce() -> io::Result<Vec<u8>>>(
             state.log(Note::title_uninstall_failed(&req.short_name, &err));
         }
         titles.forget_titles();
-        let prefs = set_game_pref(fs, &req.rom_path, target)
-            .map_err(|err| ConvertError { failure: Failure::of_io(&err), titles_changed: true })?;
+        let prefs = set_game_pref(fs, &req.rom_path, target).map_err(|err| {
+            let fault = Fault::of_io(&err);
+            ConvertError { failure: fault.failure, fault, titles_changed: true }
+        })?;
         Ok(BuildWrapperOutcome { installed, prefs })
     })();
     end_install_job(state, active, &req.short_name, result)

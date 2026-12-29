@@ -164,7 +164,7 @@ fn web_fetcher_follows_safe_https_redirects_and_blocks_downgrades_or_private_hop
         MockReply::Body { status: STATUS_OK, length: Some(4), encoding: None, bytes: b"KCT1".to_vec() },
     ]);
     let data = fetcher_for(&net)
-        .fetch_small("https://github.com/org/repo/releases/download/v1/gambatte.kct", 16, &never_stop)
+        .fetch_small("https://github.com/org/repo/releases/download/v1/gambatte.kct", 16, StopRef::Fn(&never_stop))
         .unwrap();
     assert_eq!(data, b"KCT1");
     assert_eq!(net.seen_urls.lock().unwrap().len(), 2);
@@ -172,7 +172,7 @@ fn web_fetcher_follows_safe_https_redirects_and_blocks_downgrades_or_private_hop
     // HTTP downgrade on redirect is blocked immediately.
     let downgrade = MockInternet::new(vec![MockReply::Moved("http://cdn.example/gambatte.kct".into())]);
     assert_eq!(
-        fetcher_for(&downgrade).fetch_small("https://cdn.example/gambatte.kct", 16, &never_stop),
+        fetcher_for(&downgrade).fetch_small("https://cdn.example/gambatte.kct", 16, StopRef::Fn(&never_stop)),
         Err(SyncError::InvalidUrl)
     );
     assert_eq!(downgrade.seen_urls.lock().unwrap().len(), 1);
@@ -193,7 +193,7 @@ fn web_fetcher_follows_safe_https_redirects_and_blocks_downgrades_or_private_hop
     for hop in unsafe_hops {
         let net = MockInternet::new(vec![MockReply::Moved(hop.into())]);
         assert_eq!(
-            fetcher_for(&net).fetch_small("https://cdn.example/start", 16, &never_stop),
+            fetcher_for(&net).fetch_small("https://cdn.example/start", 16, StopRef::Fn(&never_stop)),
             Err(SyncError::InvalidUrl),
             "{hop}"
         );
@@ -203,7 +203,7 @@ fn web_fetcher_follows_safe_https_redirects_and_blocks_downgrades_or_private_hop
     // More than five redirects fails with TooManyRedirects.
     let loop_net = MockInternet::new((0..7).map(|i| MockReply::Moved(format!("https://cdn.example/hop{i}"))).collect());
     assert_eq!(
-        fetcher_for(&loop_net).fetch_small("https://cdn.example/start", 16, &never_stop),
+        fetcher_for(&loop_net).fetch_small("https://cdn.example/start", 16, StopRef::Fn(&never_stop)),
         Err(SyncError::Network(Failure::TooManyRedirects))
     );
 }
@@ -220,7 +220,7 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
     }]);
     let mut sink = Vec::new();
     let err = fetcher_for(&chunked_net)
-        .stream_to_writer("https://cdn.example/core.kct", 5_000, &mut sink, &never_stop)
+        .stream_to_writer("https://cdn.example/core.kct", 5_000, &mut sink, StopRef::Fn(&never_stop))
         .unwrap_err();
     assert_eq!(err, SyncError::TooLarge);
     assert!(sink.len() <= 5_000);
@@ -234,7 +234,7 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
     }]);
     let mut exact_sink = Vec::new();
     let written = fetcher_for(&exact_net)
-        .stream_to_writer("https://cdn.example/core.kct", 5_000, &mut exact_sink, &never_stop)
+        .stream_to_writer("https://cdn.example/core.kct", 5_000, &mut exact_sink, StopRef::Fn(&never_stop))
         .unwrap();
     assert_eq!(written, 5_000);
     assert_eq!(exact_sink.len(), 5_000);
@@ -248,7 +248,12 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
     }]);
     let mut zero_sink = Vec::new();
     assert_eq!(
-        fetcher_for(&declared_net).stream_to_writer("https://cdn.example/core.kct", 5_000, &mut zero_sink, &never_stop),
+        fetcher_for(&declared_net).stream_to_writer(
+            "https://cdn.example/core.kct",
+            5_000,
+            &mut zero_sink,
+            StopRef::Fn(&never_stop),
+        ),
         Err(SyncError::TooLarge)
     );
     assert!(zero_sink.is_empty());
@@ -256,7 +261,7 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
     // HTTP status, non-identity encoding, and transport errors fail cleanly.
     let missing_net = MockInternet::new(vec![MockReply::HttpStatus(404)]);
     assert_eq!(
-        fetcher_for(&missing_net).fetch_small("https://cdn.example/missing", 64, &never_stop),
+        fetcher_for(&missing_net).fetch_small("https://cdn.example/missing", 64, StopRef::Fn(&never_stop)),
         Err(SyncError::HttpStatus(404))
     );
     let gzip_net = MockInternet::new(vec![MockReply::Body {
@@ -266,12 +271,12 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
         bytes: b"1234".to_vec(),
     }]);
     assert_eq!(
-        fetcher_for(&gzip_net).fetch_small("https://cdn.example/gz", 64, &never_stop),
+        fetcher_for(&gzip_net).fetch_small("https://cdn.example/gz", 64, StopRef::Fn(&never_stop)),
         Err(SyncError::Network(Failure::InvalidReply))
     );
     let broken_net = MockInternet::new(vec![MockReply::Error(io::ErrorKind::ConnectionReset)]);
     assert_eq!(
-        fetcher_for(&broken_net).fetch_small("https://cdn.example/reset", 64, &never_stop),
+        fetcher_for(&broken_net).fetch_small("https://cdn.example/reset", 64, StopRef::Fn(&never_stop)),
         Err(SyncError::Network(Failure::ConnectionClosed))
     );
     // Transport error after body callback must never be swallowed.
@@ -280,7 +285,7 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
         kind: io::ErrorKind::ConnectionReset,
     }]);
     assert_eq!(
-        fetcher_for(&trailing_err).fetch_small("https://cdn.example/trail", 64, &never_stop),
+        fetcher_for(&trailing_err).fetch_small("https://cdn.example/trail", 64, StopRef::Fn(&never_stop)),
         Err(SyncError::Network(Failure::ConnectionClosed))
     );
     let over_small = MockInternet::new(vec![MockReply::Body {
@@ -290,7 +295,7 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
         bytes: vec![b'x'; 65],
     }]);
     assert_eq!(
-        fetcher_for(&over_small).fetch_small("https://cdn.example/big.sig", 64, &never_stop),
+        fetcher_for(&over_small).fetch_small("https://cdn.example/big.sig", 64, StopRef::Fn(&never_stop)),
         Err(SyncError::TooLarge)
     );
 
@@ -303,7 +308,7 @@ fn web_fetcher_enforces_exact_max_bytes_on_chunked_and_sized_bodies_and_stop() {
     let stop_fn = || cancel_net.interrupted_then_stop.as_ref().unwrap().0.load(Ordering::Relaxed);
     let mut cancel_sink = Vec::new();
     let err = fetcher_for(&cancel_net)
-        .stream_to_writer("https://cdn.example/core.kct", 8_192, &mut cancel_sink, &stop_fn)
+        .stream_to_writer("https://cdn.example/core.kct", 8_192, &mut cancel_sink, StopRef::Fn(&stop_fn))
         .unwrap_err();
     assert_eq!(err, SyncError::Cancelled);
     assert_eq!(cancel_net.interrupted_then_stop.as_ref().unwrap().1.load(Ordering::Relaxed), 2);

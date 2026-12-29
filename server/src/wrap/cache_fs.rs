@@ -8,7 +8,7 @@ use std::{fmt, io};
 
 use sha2::{Digest, Sha256};
 
-use super::install::StopCheck;
+use super::install::StopRef;
 use super::kct::is_valid_key;
 use super::manifest::Manifest;
 use crate::card;
@@ -238,7 +238,7 @@ impl CoreCacheFs {
         self.gate.lock_manifest()
     }
 
-    pub(super) fn acquire_core(&self, core_key: &str, stop: StopCheck<'_>) -> Result<CoreGuard, SyncError> {
+    pub(super) fn acquire_core(&self, core_key: &str, stop: StopRef<'_>) -> Result<CoreGuard, SyncError> {
         lock::acquire_core(&self.gate, core_key, stop)
     }
 

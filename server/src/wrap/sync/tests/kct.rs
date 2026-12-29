@@ -197,7 +197,7 @@ struct MidStreamCancelFetcher {
 }
 
 impl CoreFetcher for MidStreamCancelFetcher {
-    fn fetch_small(&self, _url: &str, _max_bytes: usize, _stop: StopCheck<'_>) -> Result<Vec<u8>, SyncError> {
+    fn fetch_small(&self, _url: &str, _max_bytes: usize, _stop: StopRef<'_>) -> Result<Vec<u8>, SyncError> {
         Err(SyncError::HttpStatus(404))
     }
 
@@ -206,7 +206,7 @@ impl CoreFetcher for MidStreamCancelFetcher {
         _url: &str,
         _max_bytes: u64,
         writer: &mut dyn io::Write,
-        _stop: StopCheck<'_>,
+        _stop: StopRef<'_>,
     ) -> Result<u64, SyncError> {
         let mut total = 0u64;
         for chunk in self.bytes.chunks(512) {

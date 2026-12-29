@@ -4,14 +4,16 @@ use std::sync::Arc;
 
 use lang::Language;
 
-use super::super::SyncError;
-use super::{CoreSource, TransferHooks, is_protected_title, transfer_stopped};
-use crate::failure::Failure;
+use super::super::{CoreRequest, SyncError};
+use super::{CoreSource, TransferHooks, conflict_failure, is_protected_title};
+use crate::failure::{Failure, Fault};
 use crate::paths;
 use crate::platform::{CoreMode, Fs, Installs, Media, Runner, Title, Titles};
 use crate::retroarch::System;
 use crate::state::{Job, JobEnd, Kind, Note, Reach, State, Subject};
-use crate::wrap::install::{BatchOutcome, BatchUpdate, GameOutcome, GameUpdateResult, update_core_batch_hooks};
+use crate::wrap::install::{
+    BatchOutcome, BatchUpdate, GameOutcome, GameUpdateResult, StopRef, update_core_batch_hooks,
+};
 use crate::wrap::is_safe_title_id;
 use crate::wrap::updates::{CoreUpdateBatch, CoreUpdatePlan, InstalledWrapper};
 
@@ -22,6 +24,7 @@ pub struct CoreUpdateReport {
     pub updated: usize,
     pub failed: usize,
     pub cancelled: usize,
+    pub first_fault: Option<Fault>,
 }
 
 /// Options for a batch core update job.
@@ -39,45 +42,48 @@ fn skipped_batch(batch: &CoreUpdateBatch, template_error: Option<Failure>, outco
     BatchOutcome { core: batch.core.clone(), target_ver: batch.target_ver, template_error, results }
 }
 
-/// Plans, fetches each `.kct` once, and overwrites outdated wrappers.
-#[inline(never)]
 #[optimize(size)]
-pub fn run_core_updates(
+fn live_wrapper_ver(listed: &[Title], wrapper: &InstalledWrapper) -> Option<u16> {
+    let title = listed.iter().find(|entry| entry.id == wrapper.title_id && entry.media == Some(Media::Sd))?;
+    let starts = title.starts.as_deref()?;
+    if starts.is_there != Some(true) {
+        return None;
+    }
+    let rom_path = starts.card_path()?;
+    let Runner::Core(info) = &starts.runner else { return None };
+    if info.mode != CoreMode::Own || info.key != wrapper.core || !paths::is_same(rom_path, &wrapper.rom_path) {
+        return None;
+    }
+    info.version.filter(|&ver| ver > 0)
+}
+
+struct BatchRun {
+    report: CoreUpdateReport,
+    total_bytes: u64,
+    first_fault: Option<Fault>,
+    stopped: bool,
+}
+
+#[optimize(size)]
+fn run_planned_batches(
     fs: &dyn Fs,
     installs: &dyn Installs,
-    titles: &dyn Titles,
     state: &Arc<State>,
     source: &CoreSource<'_>,
-    installed: &[InstalledWrapper],
+    plan: &CoreUpdatePlan,
     options: &CoreUpdateOptions<'_>,
-) -> Result<CoreUpdateReport, Failure> {
-    let plan = CoreUpdatePlan::build(installed, source.manifest, options.is_new_3ds);
-    if plan.is_empty() {
-        return Ok(CoreUpdateReport::default());
-    }
-    let total_games = plan.game_count() as u64;
-    let job = Job::new(Kind::Install, Subject::Title(options.job_name.into()));
-    let Some(active) = state.begin_unless(job, total_games, Reach::Anywhere, Job::removes_tickets) else {
-        state.log(Note::install_failed(options.job_name, 0, Failure::SweepRunning));
-        return Err(Failure::SweepRunning);
-    };
-    active.transfer.set_counts_items(true);
-    let transfer = active.transfer.clone();
-    let stop = transfer_stopped(&transfer);
-    let batch_hooks = TransferHooks { transfer: &transfer, tracks_bytes: false };
-
-    let mut report = CoreUpdateReport::default();
-    let mut total_bytes = 0u64;
-    let mut first_failure: Option<Failure> = None;
-    let mut stopped = false;
+    transfer: &crate::state::Transfer,
+) -> BatchRun {
+    let stop = StopRef::Pair(transfer.cancel_flag(), state.closing_flag());
+    let batch_hooks = TransferHooks { transfer, state, tracks_bytes: false };
+    let mut run = BatchRun { report: CoreUpdateReport::default(), total_bytes: 0, first_fault: None, stopped: false };
 
     for batch in &plan.batches {
-        let fetched = if stopped || transfer.is_cancelled() {
+        let fetched = if run.stopped || transfer.is_cancelled() || state.is_closing() {
             Err(SyncError::Cancelled)
         } else {
-            let req =
-                super::CoreRequest { manifest: source.manifest, core_key: &batch.core, is_new_3ds: options.is_new_3ds };
-            source.sync.ensure_core_kct_guarded(fs, state, source.fetcher, &req, &stop)
+            let req = CoreRequest { manifest: source.manifest, core_key: &batch.core, is_new_3ds: options.is_new_3ds };
+            source.sync.ensure_core_kct_guarded(fs, state, source.fetcher, &req, stop)
         };
         let outcome = match fetched {
             Ok((kct_path, _core_guard)) => {
@@ -93,56 +99,130 @@ pub fn run_core_updates(
                 }
                 for item in &outcome.results {
                     match &item.outcome {
-                        GameOutcome::Updated(done) => total_bytes = total_bytes.saturating_add(done.total_bytes),
-                        GameOutcome::Failed(Failure::Cancelled) | GameOutcome::SkippedCancelled => stopped = true,
+                        GameOutcome::Updated(done) => {
+                            run.total_bytes = run.total_bytes.saturating_add(done.total_bytes);
+                        }
+                        GameOutcome::Failed(Failure::Cancelled) | GameOutcome::SkippedCancelled => run.stopped = true,
                         GameOutcome::Failed(fail) => {
-                            first_failure.get_or_insert(*fail);
+                            run.first_fault.get_or_insert_with(|| Fault::from(*fail));
                         }
                     }
                 }
                 outcome
             }
             Err(err) if err.failure() == Failure::Cancelled => {
-                stopped = true;
+                run.stopped = true;
                 skipped_batch(batch, None, &GameOutcome::SkippedCancelled)
             }
             Err(err) => {
-                let fail = err.failure();
-                first_failure.get_or_insert(fail);
+                let fault = err.fault(Some(source.sync.base_url()));
+                let fail = fault.failure;
+                run.first_fault.get_or_insert(fault);
                 let outcome = skipped_batch(batch, Some(fail), &GameOutcome::Failed(fail));
                 transfer.add_done(outcome.failed_count() as u64);
                 outcome
             }
         };
-        report.updated += outcome.updated_count();
-        report.failed += outcome.failed_count();
-        report.cancelled += outcome.cancelled_count();
-        report.batches.push(outcome);
+        run.report.updated += outcome.updated_count();
+        run.report.failed += outcome.failed_count();
+        run.report.cancelled += outcome.cancelled_count();
+        run.report.batches.push(outcome);
     }
+    run.report.first_fault.clone_from(&run.first_fault);
+    run
+}
 
-    if report.updated > 0 {
+/// Plans, fetches each `.kct` once, and overwrites outdated wrappers.
+#[inline(never)]
+#[optimize(size)]
+pub fn run_core_updates(
+    fs: &dyn Fs,
+    installs: &dyn Installs,
+    titles: &dyn Titles,
+    state: &Arc<State>,
+    source: &CoreSource<'_>,
+    installed: &[InstalledWrapper],
+    options: &CoreUpdateOptions<'_>,
+) -> Result<CoreUpdateReport, Failure> {
+    if state.is_closing() {
+        return Err(Failure::Cancelled);
+    }
+    let own_id = titles.own_title().map(|(id, _)| id);
+    let eligible: Vec<InstalledWrapper> = installed
+        .iter()
+        .filter(|wrapper| !is_protected_title(wrapper.title_id) && own_id != Some(wrapper.title_id))
+        .cloned()
+        .collect();
+    let initial = CoreUpdatePlan::build(&eligible, source.manifest, options.is_new_3ds);
+    if initial.is_empty() {
+        return Ok(CoreUpdateReport::default());
+    }
+    let job = Job::new(Kind::Install, Subject::Title(options.job_name.into()));
+    let Some(active) = state.begin_unless(job, initial.game_count() as u64, Reach::Anywhere, Job::is_wrapper_conflict)
+    else {
+        let fail = conflict_failure(state);
+        state.log(Note::install_failed(options.job_name, 0, fail));
+        return Err(fail);
+    };
+    if active.transfer.is_cancelled() || state.is_closing() {
+        state.log(Note::install_cancelled(options.job_name, 0));
+        active.end(JobEnd::Cancelled);
+        return Err(Failure::Cancelled);
+    }
+    let listed = match titles.titles(false) {
+        Ok(listed) => listed,
+        Err(err) => {
+            let fault = Fault::of_io(&err);
+            let fail = fault.failure;
+            state.log(Note::install_failed(options.job_name, 0, fault.clone()));
+            active.end(JobEnd::Failed(fault));
+            return Err(fail);
+        }
+    };
+    let verified: Vec<InstalledWrapper> = eligible
+        .into_iter()
+        .filter_map(|mut wrapper| {
+            wrapper.core_ver = live_wrapper_ver(&listed, &wrapper)?;
+            Some(wrapper)
+        })
+        .collect();
+    let plan = CoreUpdatePlan::build(&verified, source.manifest, options.is_new_3ds);
+    if plan.is_empty() {
+        state.log(Note::install_done(options.job_name, 0));
+        active.end(JobEnd::Done);
+        return Ok(CoreUpdateReport::default());
+    }
+    active.transfer.set_total(plan.game_count() as u64);
+    active.transfer.set_counts_items(true);
+    let transfer = active.transfer.clone();
+    let run = run_planned_batches(fs, installs, state, source, &plan, options, &transfer);
+    if run.report.updated > 0 {
         titles.forget_titles();
     }
-    if stopped || transfer.is_cancelled() {
-        state.log(Note::install_cancelled(options.job_name, total_bytes));
+    if run.stopped || transfer.is_cancelled() || state.is_closing() {
+        state.log(Note::install_cancelled(options.job_name, run.total_bytes));
         active.end(JobEnd::Cancelled);
-    } else if let Some(fail) = first_failure {
-        state.log(Note::install_failed(options.job_name, total_bytes, fail));
-        active.end(JobEnd::Failed(fail.into()));
+    } else if let Some(fault) = run.first_fault {
+        state.log(Note::install_failed(options.job_name, run.total_bytes, fault.clone()));
+        active.end(JobEnd::Failed(fault));
     } else {
-        state.log(Note::install_done(options.job_name, total_bytes));
+        state.log(Note::install_done(options.job_name, run.total_bytes));
         active.end(JobEnd::Done);
     }
-    Ok(report)
+    Ok(run.report)
 }
 
 /// Collects eligible SD core wrappers from in-memory console titles.
 #[inline(never)]
 #[optimize(size)]
-pub fn collect_installed_wrappers(titles: &[Title], language: Language) -> Vec<InstalledWrapper> {
+pub fn collect_installed_wrappers(titles: &[Title], own: Option<u64>, language: Language) -> Vec<InstalledWrapper> {
     let mut out = Vec::new();
     for title in titles {
-        if title.media != Some(Media::Sd) || !is_safe_title_id(title.id) || is_protected_title(title.id) {
+        if title.media != Some(Media::Sd)
+            || !is_safe_title_id(title.id)
+            || is_protected_title(title.id)
+            || own == Some(title.id)
+        {
             continue;
         }
         let Some(starts) = title.starts.as_deref() else { continue };
@@ -277,7 +357,17 @@ mod tests {
             title(title_id::OWN, Some(Media::Sd), own("/roms/gb/Own.gb", "gambatte", Some(1), Some(true)), None, "Own"),
         ];
 
-        let collected = collect_installed_wrappers(&titles, Language::DEFAULT);
+        let custom_own = 0x0004_0000_0F10_9900;
+        let mut with_custom_own = titles;
+        with_custom_own.push(title(
+            custom_own,
+            Some(Media::Sd),
+            own("/roms/gb/CustomOwn.gb", "gambatte", Some(1), Some(true)),
+            None,
+            "CustomOwn",
+        ));
+
+        let collected = collect_installed_wrappers(&with_custom_own, Some(custom_own), Language::DEFAULT);
         assert_eq!(collected.len(), 2);
         assert_eq!(collected[0].title_id, 0x0004_0000_0F10_0100);
         assert_eq!((collected[0].core.as_str(), collected[0].core_ver), ("gambatte", 1));

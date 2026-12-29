@@ -1,5 +1,6 @@
 mod hardening;
 mod jobs;
+mod jobs_hardening;
 mod jobs_safety;
 mod kct;
 mod manifest;
@@ -16,12 +17,14 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::bytes::hex;
 use crate::config::Settings;
-use crate::host::HostFs;
+use crate::host::{HostFs, HostSystem};
+use crate::platform::{CoreInfo, CoreMode, Media, Runner, Starts, Title};
 use crate::signature::tests::{stand_in_key, stand_in_signature};
 use crate::state::State;
 use crate::wrap::kct::tests::{build_kct_bytes, sample_exheader, valid_meta};
 use crate::wrap::kct::{FLAG_BLZ_COMPRESSED, FLAG_HAS_EXHEADER_ACDESC, FLAG_NEW_3DS_ONLY};
 use crate::wrap::manifest::{HEADER, Manifest};
+use crate::wrap::updates::InstalledWrapper;
 
 const BASE_URL: &str = "https://cdn.example/cores";
 
@@ -57,6 +60,29 @@ fn test_sync() -> CoreSync {
 
 fn core_req<'a>(manifest: &'a Manifest, core_key: &'a str, is_new_3ds: bool) -> CoreRequest<'a> {
     CoreRequest { manifest, core_key, is_new_3ds }
+}
+
+fn live_wrapper_title(wrapper: &InstalledWrapper) -> Title {
+    let info = CoreInfo { key: wrapper.core.clone(), version: Some(wrapper.core_ver), mode: CoreMode::Own };
+    let starts = Starts {
+        path: wrapper.rom_path.clone(),
+        is_there: Some(true),
+        code: String::new(),
+        runner: Runner::Core(info),
+    };
+    Title {
+        id: wrapper.title_id,
+        media: Some(Media::Sd),
+        name: wrapper.short_name.clone(),
+        starts: Some(Arc::new(starts)),
+        ..Title::default()
+    }
+}
+
+fn seed_live_wrappers(host: &HostSystem, wrappers: &[InstalledWrapper]) {
+    for wrapper in wrappers {
+        host.add_title(live_wrapper_title(wrapper));
+    }
 }
 
 struct KctFixture {
@@ -144,9 +170,9 @@ impl MockFetcher {
 }
 
 impl CoreFetcher for MockFetcher {
-    fn fetch_small(&self, url: &str, max_bytes: usize, stop: StopCheck<'_>) -> Result<Vec<u8>, SyncError> {
+    fn fetch_small(&self, url: &str, max_bytes: usize, stop: StopRef<'_>) -> Result<Vec<u8>, SyncError> {
         self.calls.lock().unwrap().push(url.to_string());
-        if stop() {
+        if stop.is_stopped() {
             return Err(SyncError::Cancelled);
         }
         if let Some(err) = self.fail_with {
@@ -164,10 +190,10 @@ impl CoreFetcher for MockFetcher {
         url: &str,
         _max_bytes: u64,
         writer: &mut dyn io::Write,
-        stop: StopCheck<'_>,
+        stop: StopRef<'_>,
     ) -> Result<u64, SyncError> {
         self.calls.lock().unwrap().push(url.to_string());
-        if stop() {
+        if stop.is_stopped() {
             return Err(SyncError::Cancelled);
         }
         if let Some(err) = self.fail_with {
@@ -176,7 +202,7 @@ impl CoreFetcher for MockFetcher {
         let data = self.files.get(url).ok_or(SyncError::HttpStatus(404))?;
         let mut written = 0u64;
         for chunk in data.chunks(self.chunk_size.max(1)) {
-            if stop() {
+            if stop.is_stopped() {
                 return Err(SyncError::Cancelled);
             }
             writer.write_all(chunk).map_err(|err| match Failure::of_io(&err) {

@@ -129,7 +129,7 @@ NON_THREAD_CLOSURES = (
     "<<app::nav::music::views::scan::ScanJob>::run::",
     "<app::nav::music::resume::queue::build_resume_queue::",
     "<app::nav::lane::mark_finished as core::ops::function::FnOnce<()>>::",
-    "<server::wrap::sync::jobs::transfer_stopped::",
+    "<server::wrap::sync::web::stop_check::",
 )
 
 # Maps thread closure symbol patterns to (label, budget_key).

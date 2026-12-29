@@ -360,6 +360,10 @@ impl State {
         self.closing.load(Ordering::Acquire)
     }
 
+    pub(crate) fn closing_flag(&self) -> &AtomicBool {
+        &self.closing
+    }
+
     /// Starts closing; false when it already was.
     pub fn begin_closing(&self) -> bool {
         !self.closing.swap(true, Ordering::AcqRel)

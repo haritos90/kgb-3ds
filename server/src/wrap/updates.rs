@@ -4,8 +4,11 @@ use std::io;
 
 use sha2::{Digest, Sha256};
 
+#[cfg(test)]
+use super::install::StopCheck;
 use super::install::StopRef;
 use super::manifest::{CoreEntry, Manifest};
+use crate::card;
 use crate::failure::Failure;
 use crate::platform::{FileRead, Fs};
 
@@ -129,7 +132,6 @@ pub(crate) type HashedSlice = ([u8; 32], Vec<u8>);
 
 /// Streams `len` bytes from `offset` through SHA-256 and optional prefix.
 #[inline(never)]
-#[optimize(size)]
 pub(crate) fn hash_file_slice(
     file: &mut dyn FileRead,
     offset: u64,
@@ -172,7 +174,6 @@ pub(crate) fn hash_file_slice(
 
 /// Verifies exact file length, EOF, and SHA-256.
 #[inline(never)]
-#[optimize(size)]
 pub(crate) fn hash_file_exact_prefix(
     file: &mut dyn FileRead,
     expected_bytes: u64,
@@ -187,9 +188,32 @@ pub(crate) fn hash_file_exact_prefix(
     if expected_bytes == 0 || file.size() != expected_bytes {
         return Ok(None);
     }
-    let Some((digest, prefix)) = hash_file_slice(file, 0, expected_bytes, keep_prefix, not_found_ok, stop)? else {
-        return Ok(None);
-    };
+    let mut prefix = Vec::with_capacity(keep_prefix);
+    let mut buf = vec![0u8; CACHE_HASH_CHUNK];
+    let mut sha = Sha256::new();
+    let mut done = 0u64;
+    while done < expected_bytes {
+        if stop.is_stopped() {
+            return Err(Failure::Cancelled);
+        }
+        let want = usize::try_from(expected_bytes - done).map_or(buf.len(), |rem| rem.min(buf.len()));
+        let count = match file.read_at(done, &mut buf[..want]) {
+            Ok(0) => return Ok(None),
+            Ok(count) if count > want => return Err(Failure::InvalidData),
+            Ok(count) => count,
+            Err(err) if not_found_ok && err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(Failure::of_io(&err)),
+        };
+        sha.update(&buf[..count]);
+        if prefix.len() < keep_prefix {
+            let take = (keep_prefix - prefix.len()).min(count);
+            prefix.extend_from_slice(&buf[..take]);
+        }
+        done += count as u64;
+    }
+    if stop.is_stopped() {
+        return Err(Failure::Cancelled);
+    }
     let mut extra = [0u8; 1];
     match file.read_at(expected_bytes, &mut extra) {
         Ok(0) => {}
@@ -197,21 +221,23 @@ pub(crate) fn hash_file_exact_prefix(
         Err(err) if not_found_ok && err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(Failure::of_io(&err)),
     }
+    let digest: [u8; 32] = sha.finalize().into();
     Ok((digest == *expected_sha256).then_some(prefix))
 }
 
 /// Verifies a cached template file matches exact length and SHA-256.
 #[inline(never)]
-#[optimize(size)]
-pub fn verify_cached_kct(fs: &dyn Fs, path: &str, entry: &CoreEntry, stop: &dyn Fn() -> bool) -> Result<bool, Failure> {
-    let stop_ref = StopRef::Fn(stop);
-    if stop_ref.is_stopped() {
+pub(crate) fn verify_cached_kct_stop(
+    fs: &dyn Fs,
+    path: &str,
+    entry: &CoreEntry,
+    stop: StopRef<'_>,
+) -> Result<bool, Failure> {
+    if stop.is_stopped() {
         return Err(Failure::Cancelled);
     }
-    let meta = match fs.stat(path) {
-        Ok(meta) => meta,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(err) => return Err(Failure::of_io(&err)),
+    let Some(meta) = card::metadata(fs, path).map_err(|err| Failure::of_io(&err))? else {
+        return Ok(false);
     };
     if meta.is_folder || meta.size != entry.packed_bytes || entry.packed_bytes == 0 {
         return Ok(false);
@@ -221,8 +247,14 @@ pub fn verify_cached_kct(fs: &dyn Fs, path: &str, entry: &CoreEntry, stop: &dyn 
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(Failure::of_io(&err)),
     };
-    hash_file_exact_prefix(file.as_mut(), entry.packed_bytes, &entry.kct_sha256, 0, true, stop_ref)
+    hash_file_exact_prefix(file.as_mut(), entry.packed_bytes, &entry.kct_sha256, 0, true, stop)
         .map(|matched| matched.is_some())
+}
+
+/// Verifies a cached template file matches exact length and SHA-256.
+#[cfg(test)]
+pub fn verify_cached_kct(fs: &dyn Fs, path: &str, entry: &CoreEntry, stop: StopCheck<'_>) -> Result<bool, Failure> {
+    verify_cached_kct_stop(fs, path, entry, StopRef::Fn(stop))
 }
 
 #[cfg(test)]

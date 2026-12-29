@@ -39,7 +39,7 @@ impl GatedFetcher {
 }
 
 impl CoreFetcher for GatedFetcher {
-    fn fetch_small(&self, _url: &str, _max_bytes: usize, _stop: StopCheck<'_>) -> Result<Vec<u8>, SyncError> {
+    fn fetch_small(&self, _url: &str, _max_bytes: usize, _stop: StopRef<'_>) -> Result<Vec<u8>, SyncError> {
         Err(SyncError::HttpStatus(404))
     }
 
@@ -48,7 +48,7 @@ impl CoreFetcher for GatedFetcher {
         _url: &str,
         _max_bytes: u64,
         writer: &mut dyn io::Write,
-        stop: StopCheck<'_>,
+        stop: StopRef<'_>,
     ) -> Result<u64, SyncError> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let half = self.bytes.len() / 2;
@@ -56,11 +56,11 @@ impl CoreFetcher for GatedFetcher {
         *self.entered.0.lock().unwrap() = true;
         self.entered.1.notify_all();
         let mut go = self.release.0.lock().unwrap();
-        while !*go && !stop() {
+        while !*go && !stop.is_stopped() {
             go = self.release.1.wait(go).unwrap();
         }
         drop(go);
-        if stop() {
+        if stop.is_stopped() {
             return Err(SyncError::Cancelled);
         }
         writer.write_all(&self.bytes[half..]).map_err(|err| SyncError::Io(Failure::of_io(&err)))?;

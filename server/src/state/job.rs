@@ -355,6 +355,11 @@ impl Job {
         self.subject == Subject::UnusedTickets
     }
 
+    /// Whether it clashes with wrapper installs or batch updates.
+    pub fn is_wrapper_conflict(&self) -> bool {
+        matches!(self.kind, Kind::Install | Kind::Uninstall) || self.removes_tickets()
+    }
+
     /// The whole path it reads or writes, if any.
     pub fn path(&self) -> Option<&str> {
         if let Subject::Path(path) = &self.subject { Some(path) } else { None }

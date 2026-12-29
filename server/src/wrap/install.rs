@@ -6,9 +6,12 @@ mod validate;
 
 use std::io;
 
-pub(crate) use hooks::{BatchHooks, StopRef, WrapHooks, is_stopped};
+pub(crate) use hooks::{BatchHooks, WrapHooks};
+#[cfg(test)]
 use hooks::{DynBatchHooks, DynHooks};
-pub use hooks::{GameProgressCheck, ProgressCheck, StopCheck};
+#[cfg(test)]
+pub use hooks::{GameProgressCheck, ProgressCheck};
+pub use hooks::{StopCheck, StopRef};
 pub use icon::{ICON_RGB8_BYTES, fallback_icon_rgb8, rgb565_to_rgb888};
 use icon::{decode_icon, system_palette};
 pub(crate) use validate::open_manifest_kct;
@@ -17,6 +20,7 @@ use validate::{open_batch_kct, validate_cert_chain, verify_code_stoppable};
 use super::kct::Kct;
 use super::updates::{CoreUpdateBatch, InstalledWrapper};
 use super::{banner, cia, is_safe_title_id, process_name, product_code, romfs, smdh};
+use crate::card;
 use crate::failure::Failure;
 use crate::platform::{Blocks, FileRead, Fs, InstallMode, InstallSink, Installs, Media, Package};
 
@@ -128,7 +132,6 @@ struct StreamSink<'a, H> {
 }
 
 impl<H: WrapHooks> cia::ByteSink for StreamSink<'_, H> {
-    #[optimize(size)]
     fn write_chunk(&mut self, buf: &[u8]) -> io::Result<()> {
         stop_io(self.hooks)?;
         self.blocks.write(buf)?;
@@ -157,13 +160,16 @@ fn check_stop<H: WrapHooks>(hooks: &H) -> Result<(), Failure> {
 }
 
 #[inline(never)]
-#[optimize(size)]
 fn prepare_assets(fs: &dyn Fs, kct: &Kct, req: &WrapRequest<'_>) -> Result<PreparedInstall, Failure> {
     ensure(is_safe_title_id(req.title_id), Failure::InvalidTitleId)?;
     ensure(!kct.is_new_3ds_only() || req.is_new_3ds, Failure::NeedsNewConsole)?;
     validate_cert_chain(req.cert_chain)?;
     io_fail(romfs::format_path_txt(&req.rom_path))?;
-    ensure(!io_fail(fs.stat(&req.rom_path))?.is_folder, Failure::NotAFile)?;
+    match io_fail(card::metadata(fs, &req.rom_path))? {
+        Some(meta) if !meta.is_folder => {}
+        Some(_) => return Err(Failure::NotAFile),
+        None => return Err(Failure::NotFound),
+    }
     let icon = decode_icon(req.icon_rgb8, req.system_hint, &req.short_name)?;
     let (backdrop, _, _) = system_palette(req.system_hint);
     let cia_banner = banner::from_icon(&icon, backdrop);
@@ -220,7 +226,6 @@ pub struct BatchUpdate<'a> {
 }
 
 #[inline(never)]
-#[optimize(size)]
 pub(crate) fn install_with_hooks<H: WrapHooks>(
     fs: &dyn Fs,
     installs: &dyn Installs,
@@ -270,6 +275,7 @@ pub(crate) fn install_with_hooks<H: WrapHooks>(
 }
 
 /// Validates inputs and streams one wrapper CIA into title manager.
+#[cfg(test)]
 pub fn install_wrapped(
     fs: &dyn Fs,
     installs: &dyn Installs,
@@ -283,6 +289,7 @@ pub fn install_wrapped(
 }
 
 /// Streams one wrapper CIA while reporting `(written, total)` bytes.
+#[cfg(test)]
 #[optimize(size)]
 pub fn install_wrapped_with_progress(
     fs: &dyn Fs,
@@ -387,6 +394,7 @@ pub(crate) fn update_core_batch_hooks<H: BatchHooks>(
 }
 
 /// Updates all wrappers sharing one core template using overwrite mode.
+#[cfg(test)]
 pub fn update_core_batch(
     fs: &dyn Fs,
     installs: &dyn Installs,
@@ -402,6 +410,7 @@ pub fn update_core_batch(
 }
 
 /// Updates all wrappers sharing one core, reporting each finished game.
+#[cfg(test)]
 #[optimize(size)]
 pub fn update_core_batch_with_progress(
     fs: &dyn Fs,

@@ -7,7 +7,10 @@ use super::super::jobs::{
     BuildWrapperRequest, CoreSource, CoreUpdateOptions, EMU_PREFS_PATH, RemoveWrapperRequest, install_wrapper_job,
     load_prefs, run_core_updates, uninstall_wrapper_to_target,
 };
-use super::{BASE_URL, MockFetcher, build_fixture, manifest_row, signed_manifest, temp_fs, test_state, test_sync};
+use super::{
+    BASE_URL, MockFetcher, build_fixture, manifest_row, seed_live_wrappers, signed_manifest, temp_fs, test_state,
+    test_sync,
+};
 use crate::emu::prefs::LaunchTarget;
 use crate::failure::Failure;
 use crate::host::HostSystem;
@@ -280,7 +283,7 @@ struct CancellingFetcher {
 }
 
 impl super::CoreFetcher for CancellingFetcher {
-    fn fetch_small(&self, _: &str, _: usize, _: super::StopCheck<'_>) -> Result<Vec<u8>, super::SyncError> {
+    fn fetch_small(&self, _: &str, _: usize, _: super::StopRef<'_>) -> Result<Vec<u8>, super::SyncError> {
         Err(super::SyncError::HttpStatus(404))
     }
 
@@ -289,7 +292,7 @@ impl super::CoreFetcher for CancellingFetcher {
         _: &str,
         _: u64,
         _: &mut dyn io::Write,
-        _: super::StopCheck<'_>,
+        _: super::StopRef<'_>,
     ) -> Result<u64, super::SyncError> {
         self.state.with_transfers(|list| list.iter().for_each(|transfer| transfer.cancel()));
         Err(super::SyncError::Cancelled)
@@ -334,6 +337,19 @@ fn install_wrapper_honors_transfer_cancellation_without_saving_prefs() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+fn make_wrapper(id: u64, core: &str, ver: u16, rom: &str, name: &str, publisher: &str) -> InstalledWrapper {
+    InstalledWrapper {
+        title_id: id,
+        core: core.into(),
+        core_ver: ver,
+        rom_path: rom.into(),
+        short_name: name.into(),
+        long_name: name.into(),
+        publisher: publisher.into(),
+        icon_rgb8: None,
+    }
+}
+
 #[test]
 fn run_core_updates_downloads_each_template_once_and_overwrites_in_place() {
     let (root, fs) = temp_fs("jobs-core-updates");
@@ -360,38 +376,12 @@ fn run_core_updates_downloads_each_template_once_and_overwrites_in_place() {
     ]);
 
     let installed = vec![
-        InstalledWrapper {
-            title_id: 0x0004_0000_0F10_0100,
-            core: "gambatte".into(),
-            core_ver: 1,
-            rom_path: ROM_GB.into(),
-            short_name: "Starlight Harbor".into(),
-            long_name: "Starlight Harbor".into(),
-            publisher: "Game Boy".into(),
-            icon_rgb8: None,
-        },
-        InstalledWrapper {
-            title_id: 0x0004_0000_0F10_0200,
-            core: "gambatte".into(),
-            core_ver: 2,
-            rom_path: ROM_GB_TWO.into(),
-            short_name: "Harbor Nights".into(),
-            long_name: "Harbor Nights".into(),
-            publisher: "Game Boy".into(),
-            icon_rgb8: None,
-        },
-        InstalledWrapper {
-            title_id: 0x0004_0000_0F10_0300,
-            core: "snes9x2010".into(),
-            core_ver: 1,
-            rom_path: ROM_SNES.into(),
-            short_name: "Lantern Quest".into(),
-            long_name: "Lantern Quest".into(),
-            publisher: "Super NES".into(),
-            icon_rgb8: None,
-        },
+        make_wrapper(0x0004_0000_0F10_0100, "gambatte", 1, ROM_GB, "Starlight Harbor", "Game Boy"),
+        make_wrapper(0x0004_0000_0F10_0200, "gambatte", 2, ROM_GB_TWO, "Harbor Nights", "Game Boy"),
+        make_wrapper(0x0004_0000_0F10_0300, "snes9x2010", 1, ROM_SNES, "Lantern Quest", "Super NES"),
     ];
 
+    seed_live_wrappers(&system.inner, &installed);
     let options = CoreUpdateOptions { cert_chain: &chain, is_new_3ds: true, job_name: "Core updates" };
     let report = run_core_updates(
         &fs,
@@ -442,39 +432,13 @@ fn run_core_updates_honors_cancellation_between_games_and_skips_n3ds_on_o3ds() {
     ]);
 
     let installed = vec![
-        InstalledWrapper {
-            title_id: 0x0004_0000_0F20_0100,
-            core: "gambatte".into(),
-            core_ver: 1,
-            rom_path: ROM_GB.into(),
-            short_name: "Starlight Harbor".into(),
-            long_name: "Starlight Harbor".into(),
-            publisher: "Game Boy".into(),
-            icon_rgb8: None,
-        },
-        InstalledWrapper {
-            title_id: 0x0004_0000_0F20_0200,
-            core: "gambatte".into(),
-            core_ver: 1,
-            rom_path: ROM_GB_TWO.into(),
-            short_name: "Harbor Nights".into(),
-            long_name: "Harbor Nights".into(),
-            publisher: "Game Boy".into(),
-            icon_rgb8: None,
-        },
-        InstalledWrapper {
-            title_id: 0x0004_0000_0F20_0300,
-            core: "snes9x2010".into(),
-            core_ver: 1,
-            rom_path: ROM_SNES.into(),
-            short_name: "Lantern Quest".into(),
-            long_name: "Lantern Quest".into(),
-            publisher: "Super NES".into(),
-            icon_rgb8: None,
-        },
+        make_wrapper(0x0004_0000_0F20_0100, "gambatte", 1, ROM_GB, "Starlight Harbor", "Game Boy"),
+        make_wrapper(0x0004_0000_0F20_0200, "gambatte", 1, ROM_GB_TWO, "Harbor Nights", "Game Boy"),
+        make_wrapper(0x0004_0000_0F20_0300, "snes9x2010", 1, ROM_SNES, "Lantern Quest", "Super NES"),
     ];
 
     // On Old 3DS, snes9x2010 skips and second GB cancels cleanly.
+    seed_live_wrappers(&system.inner, &installed);
     let options = CoreUpdateOptions { cert_chain: &chain, is_new_3ds: false, job_name: "Core updates" };
     let report = run_core_updates(
         &fs,

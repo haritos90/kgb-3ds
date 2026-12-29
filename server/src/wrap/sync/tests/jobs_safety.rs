@@ -6,7 +6,10 @@ use super::super::jobs::{
     BuildWrapperRequest, CoreSource, CoreUpdateOptions, EMU_PREFS_PATH, RemoveWrapperRequest, install_wrapper_job,
     install_wrapper_with_certs, run_core_updates, save_prefs, uninstall_wrapper_to_target,
 };
-use super::{BASE_URL, MockFetcher, build_fixture, manifest_row, signed_manifest, temp_fs, test_state, test_sync};
+use super::{
+    BASE_URL, MockFetcher, build_fixture, manifest_row, seed_live_wrappers, signed_manifest, temp_fs, test_state,
+    test_sync,
+};
 use crate::emu::prefs::{LaunchTarget, MAX_GAME_OVERRIDES, Prefs};
 use crate::failure::Failure;
 use crate::host::HostSystem;
@@ -367,6 +370,7 @@ fn run_core_updates_advances_item_progress_on_batch_fetch_failure() {
             icon_rgb8: None,
         },
     ];
+    seed_live_wrappers(&host, &installed);
     let opts = CoreUpdateOptions { cert_chain: &chain, is_new_3ds: false, job_name: "Core updates" };
     let report = run_core_updates(&fs, &host, &host, &state, &source, &installed, &opts).unwrap();
     assert_eq!(report.failed, 2);
