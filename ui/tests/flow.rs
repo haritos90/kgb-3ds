@@ -72,7 +72,7 @@ fn a_step_repaints_the_box_alone() {
 fn every_flow_step_repaints_like_a_full_draw() {
     let steps = 2 * ARROW_STEPS;
     for theme in Theme::ALL {
-        for base in [sample("home-installing"), sample("titles-panel")] {
+        for base in [sample("home"), sample("home-installing"), sample("titles-panel")] {
             let mut canvas = Canvas::new(BOTTOM.0, BOTTOM.1);
             canvas.set_palette(theme.palette());
             draw_bottom(&mut canvas, &base);
@@ -113,13 +113,17 @@ fn inked(name: &str, theme: Theme, color: u32) -> usize {
 }
 
 #[test]
-fn the_arrows_take_the_servers_colour_unless_held() {
+fn the_arrows_take_the_activity_colour_unless_held() {
     for theme in Theme::ALL {
         let colors = theme.palette();
-        for name in ["home", "home-flow-half", "titles-flow-half", "store-flow-half"] {
+        for name in ["home", "home-off", "titles-panel"] {
+            assert_eq!(inked(name, theme, colors.success), 0, "{theme:?} {name}: idle arrows keep tab ink");
+        }
+        assert!(inked("home", theme, colors.open_tab_text) > 0, "{theme:?}: open idle Home uses tab ink");
+        assert!(inked("titles-panel", theme, colors.muted_text) > 0, "{theme:?}: closed idle Home uses muted ink");
+        for name in ["home-installing", "home-flow-half", "titles-flow-half", "store-flow-half"] {
             assert!(inked(name, theme, colors.success) > 0, "{theme:?} {name}");
         }
-        assert_eq!(inked("home-off", theme, colors.success), 0, "{theme:?}: a stopped server keeps the tab's ink");
         let held = |color| inked("titles-flow-held-l", theme, color);
         assert!(held(colors.on_warning) > 0 && held(colors.success) == 0, "{theme:?}: held arrows take the held ink");
     }
@@ -127,9 +131,23 @@ fn the_arrows_take_the_servers_colour_unless_held() {
 
 #[test]
 fn arrows_travel_through_their_box_and_come_back() {
-    let shown = |flow| pixels(&bottom(&BottomScreen { flow: Some(flow), ..sample("titles-panel") }), FLOW_BOX);
-    let drawn = |step| shown(Flowing::jobs(step));
-    assert!(drawn(0) == shown(Flowing::serving()), "they start from where they rest");
+    let base = sample("titles-panel");
+    let shown = |flow| pixels(&bottom(&BottomScreen { flow, ..base.clone() }), FLOW_BOX);
+    let drawn = |step| shown(Some(Flowing::jobs(step)));
+    // Step zero keeps the resting shape, painted in green.
+    let held =
+        |flow| pixels(&bottom(&BottomScreen { flow, held: Some(Held::Tab(Tab::Home)), ..base.clone() }), FLOW_BOX);
+    assert!(held(Some(Flowing::jobs(0))) == held(None), "they start from where they rest");
+    for theme in Theme::ALL {
+        let colors = theme.palette();
+        let rest = drawn_screen(&BottomScreen { flow: None, ..base.clone() }, theme);
+        let start = drawn_screen(&BottomScreen { flow: Some(Flowing::jobs(0)), ..base.clone() }, theme);
+        let greens = |canvas: &Canvas| {
+            pixels(canvas, FLOW_BOX).into_iter().filter(|pixel| *pixel == packed(colors.success)).count()
+        };
+        assert_eq!(greens(&rest), 0, "{theme:?}: resting arrows have no green");
+        assert!(greens(&start) > 0, "{theme:?}: step zero starts in green");
+    }
     for step in 0..ARROW_STEPS {
         assert!(drawn(step) == drawn(step + ARROW_STEPS), "step {step}");
         assert!((0..step).all(|earlier| drawn(earlier) != drawn(step)), "step {step} stands still");

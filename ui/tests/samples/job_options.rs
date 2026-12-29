@@ -2,8 +2,7 @@
 
 use ui::lang::Label;
 use ui::model::{
-    Bottom, BottomScreen, Cell, Command, Flowing, Grid, Hint, Key, Line, Notice, Picker, Prompt, Tab, Tone, Top,
-    TopScreen,
+    Bottom, BottomScreen, Cell, Command, Grid, Hint, Key, Line, Notice, Picker, Prompt, Tab, Tone, Top, TopScreen,
 };
 
 use super::lists::lone;
@@ -35,7 +34,7 @@ fn options_over(name: &str, enabled: [bool; CELLS], planned: Label) -> BottomScr
     let cells = LABELS.iter().zip(enabled).map(cell).collect();
     let cursor = enabled.iter().position(|on| *on).unwrap_or(0);
     let grid = Grid { title: text(Label::HeadOptions), note: own(name), columns: 2, cells, cursor };
-    BottomScreen { tab: Tab::Home, body: Bottom::Grid(grid), prompt: None, flow: Some(Flowing::serving()), held: None }
+    BottomScreen { tab: Tab::Home, body: Bottom::Grid(grid), prompt: None, flow: None, held: None }
 }
 
 /// Six cells as given; When done follows Cancel all.

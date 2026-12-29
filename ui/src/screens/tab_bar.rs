@@ -151,11 +151,10 @@ fn is_lit(canvas: &mut Canvas, slot: Rect, i: usize, on: Tab) -> bool {
     canvas.lights_by(answers, slot.x, slot.y, slot.w, slot.h)
 }
 
-/// What the signs show: server on, arrows' step, a pose.
-pub(super) fn signs(flow: Option<Flowing>) -> (bool, u32, Option<u32>) {
-    let Some(flow) = flow else { return (false, 0, None) };
-    let step = if flow.has_jobs { flow.steps % FLOW_STEPS } else { 0 };
-    (flow.is_serving, step, flow.has_song.then_some(flow.steps))
+/// What the signs show: arrows' step and note's pose.
+pub(super) fn signs(flow: Option<Flowing>) -> (Option<u32>, Option<u32>) {
+    let Some(flow) = flow else { return (None, None) };
+    (flow.has_jobs.then_some(flow.steps % FLOW_STEPS), flow.has_song.then_some(flow.steps))
 }
 
 /// Tab `i`'s fill, ink, and the ink of its sign.
@@ -175,11 +174,11 @@ fn colours(canvas: &mut Canvas, slot: Rect, i: usize, on: Tab) -> (u32, u32, u32
 
 /// Tab `i`'s icon in `ink`, its sign in `sign`.
 fn icon(canvas: &mut Canvas, slot: Rect, i: usize, flow: Option<Flowing>, (ink, sign): (u32, u32)) {
-    let (tab, (is_serving, step, pose)) = (Tab::ALL[i], signs(flow));
+    let (tab, (arrows_step, pose)) = (Tab::ALL[i], signs(flow));
     let x = slot.x + (slot.w - TAB_ICON) / 2;
-    match (tab, pose) {
-        (Tab::Home, _) => arrows(canvas, slot, step, if is_serving { sign } else { ink }),
-        (Tab::Music, Some(steps)) => dance(canvas, slot, steps, sign),
+    match (tab, arrows_step, pose) {
+        (Tab::Home, Some(step), _) => arrows(canvas, slot, step, sign),
+        (Tab::Music, _, Some(steps)) => dance(canvas, slot, steps, sign),
         _ => ink::icon(canvas, face(tab).0, x, TAB_ICON_TOP, TAB_ICON, ink),
     }
 }

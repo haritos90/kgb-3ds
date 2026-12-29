@@ -74,12 +74,10 @@ pub struct PlayerPanel {
 
 /// The tabs' moving signs and mini-player marquee.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[expect(clippy::struct_excessive_bools, reason = "independent switches")]
 pub struct Flowing {
     /// Frames since the signs began to move.
     pub steps: u32,
-    /// The server runs, which colours the first tab's arrows.
-    pub is_serving: bool,
+    /// Active jobs animate and colour the Home arrows.
     pub has_jobs: bool,
     /// A song plays.
     pub has_song: bool,
@@ -90,19 +88,14 @@ pub struct Flowing {
 }
 
 impl Flowing {
-    /// Nothing moves `steps` in; the server is off.
+    /// Nothing moves `steps` in.
     const fn still(steps: u32) -> Flowing {
-        Flowing { steps, is_serving: false, has_jobs: false, has_song: false, has_marquee: false, marquee_steps: 0 }
+        Flowing { steps, has_jobs: false, has_song: false, has_marquee: false, marquee_steps: 0 }
     }
 
-    /// The server runs; nothing moves.
-    pub fn serving() -> Flowing {
-        Flowing { is_serving: true, ..Flowing::still(0) }
-    }
-
-    /// Jobs run `steps` in on a running server; nothing plays.
+    /// Jobs run `steps` in; nothing plays.
     pub fn jobs(steps: u32) -> Flowing {
-        Flowing { is_serving: true, has_jobs: true, ..Flowing::still(steps) }
+        Flowing { has_jobs: true, ..Flowing::still(steps) }
     }
 
     /// A song plays `steps` in; no jobs run.

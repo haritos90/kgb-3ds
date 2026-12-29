@@ -219,3 +219,17 @@ fn a_page_or_bonjour_turned_off_shows_in_the_values() {
     assert_eq!(plaque(&mut off, "Port"), Some((port.to_string(), false)));
     assert_eq!(plaque(&mut off, "Web page"), Some(("Off".into(), false)));
 }
+
+#[test]
+fn home_tab_arrows_flow_only_while_active_work_runs() {
+    let mut bench = on("home-idle-arrows", Tab::Home);
+    bench.view.status.is_serving = true;
+    assert_eq!(bench.screens().1.flow, None, "idle serving keeps Home arrows muted");
+    let queued = bench.app.state.begin_queued("wait.cia", 10);
+    assert_eq!(bench.screens().1.flow, None, "queued-only work keeps Home arrows muted");
+    let job = bench.app.state.begin(Job::new(JobKind::Upload, Subject::Name("run.cia".into())), 10, Reach::Anywhere);
+    assert!(bench.screens().1.flow.is_some_and(|flow| flow.has_jobs));
+    job.end(state::JobEnd::Done);
+    drop(queued);
+    assert_eq!(bench.screens().1.flow, None, "ended work returns Home arrows to muted");
+}

@@ -203,8 +203,8 @@ pub(super) fn scrolled(jobs: &Jobs, selected: Option<usize>, offset: i32) -> Bot
         summary: if is_busy { fill(Label::JobsLeft, &[&left]) } else { text(Label::JobsNone) },
         picker: None,
     };
-    let flow = if jobs.active.is_empty() { Flowing::serving() } else { Flowing::jobs(0) };
-    BottomScreen { tab: Tab::Home, body: Bottom::Home(body), prompt: None, flow: Some(flow), held: None }
+    let flow = (!jobs.active.is_empty()).then_some(Flowing::jobs(0));
+    BottomScreen { tab: Tab::Home, body: Bottom::Home(body), prompt: None, flow, held: None }
 }
 
 pub(super) fn tab(jobs: &Jobs, selected: Option<usize>) -> BottomScreen {

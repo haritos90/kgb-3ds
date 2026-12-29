@@ -434,28 +434,21 @@ impl Nav {
         self.active_marquee_key(app).is_some()
     }
 
-    /// The first tab's arrows, then what moves: note, marquee.
+    /// What moves on the touch screen: arrows, note, marquee.
     fn flow(&self, frame: &Frame) -> Option<Flowing> {
         if frame.app.state.screens() != Some(true) {
             return None;
         }
-        let is_serving = frame.status.is_serving;
         let has_jobs = frame.app.state.with_transfers(|jobs| jobs.iter().any(|job| job.job().kind != JobKind::Queued));
         let has_song = frame.app.music.view().keeps_awake();
         let marquee = self.music.marquee_steps(frame.now);
         let has_marquee = marquee.is_some();
+        if !(has_jobs || has_song || has_marquee) {
+            return None;
+        }
         let steps = frame.now.saturating_duration_since(self.started).as_millis() / FRAME.as_millis();
-        let is_moving = has_jobs || has_song || has_marquee;
-        // At rest it stays equal, so nothing draws again.
-        let steps = u32::try_from(steps).unwrap_or_default() * u32::from(is_moving);
+        let steps = u32::try_from(steps).unwrap_or_default();
         let marquee_steps = marquee.unwrap_or(0);
-        (is_serving || is_moving).then_some(Flowing {
-            steps,
-            is_serving,
-            has_jobs,
-            has_song,
-            has_marquee,
-            marquee_steps,
-        })
+        Some(Flowing { steps, has_jobs, has_song, has_marquee, marquee_steps })
     }
 }

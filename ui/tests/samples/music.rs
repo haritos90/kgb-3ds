@@ -422,14 +422,7 @@ fn during_transfer() -> (TopScreen, BottomScreen) {
     (
         above,
         BottomScreen {
-            flow: Some(Flowing {
-                steps: STEPS,
-                is_serving: true,
-                has_jobs: true,
-                has_song: true,
-                has_marquee: false,
-                marquee_steps: 0,
-            }),
+            flow: Some(Flowing { steps: STEPS, has_jobs: true, has_song: true, has_marquee: false, marquee_steps: 0 }),
             ..under
         },
     )
