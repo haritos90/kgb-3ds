@@ -301,3 +301,58 @@ fn multiword_regions_search_fields_case_joins_and_code_crc_size_work() {
         vec![(&ShelfId::All, 1), (&ShelfId::MostPopular, 1)]
     );
 }
+
+#[test]
+fn popular_sort_falls_back_to_retro_achievements_and_merges_multi_ranks() {
+    let table = RetroTable::from_rows(
+        "gba",
+        &[
+            row("gba-a", "Amber Ridge", "USA", Some(2001), false),
+            row("gba-b", "Boreal Echo", "USA", Some(2002), false),
+            row("gba-c", "Cobalt Drift", "USA", Some(2003), false),
+            row("gba-d", "Lantern Echo", "USA", Some(2004), false),
+            row("gba-e", "Zorbel Run", "USA", Some(2005), false),
+        ],
+    );
+    let retro_ranks = RanksTable::parse_tsv(concat!(
+        "key\tra_game_id\tplayers\tachievements\tpoints\ttrue_ratio\thardcore_players\n",
+        "gba-b\t101\t\t20\t400\t\t\n",
+        "gba-c\t102\t\t30\t400\t\t\n",
+        "gba-d\t103\t500\t10\t100\t\t\n",
+        "gba-e\t104\t\t45\t870\t\t\n",
+    ))
+    .unwrap();
+
+    // RetroGamesInfo ranks order RA rows ahead of unranked Amber Ridge.
+    let retro_view = CatalogView::build(StorePlatform::Gba, &table, Some(&retro_ranks), &[]);
+    let keys: Vec<String> = retro_view
+        .query_entries(&Query { sort: StoreSort::Popular, ..Query::default() })
+        .into_iter()
+        .map(|entry| entry.key)
+        .collect();
+    assert_eq!(keys, ["gba-d", "gba-e", "gba-c", "gba-b", "gba-a"]);
+    assert_eq!(
+        retro_view.available_shelves().iter().map(|shelf| (&shelf.id, shelf.count)).collect::<Vec<_>>(),
+        vec![(&ShelfId::All, 5), (&ShelfId::Achievements, 4)]
+    );
+
+    // Extras wins pop_rank; retro fills missing RA stats.
+    let extras_ranks = RanksTable::parse_tsv(concat!(
+        "game_key\tpop_rank\tcritic_score\tra_players\tra_achievements\tra_points\tra_ratio_x100\tbadges_mask\n",
+        "gba-a\t1\t94\t\t0\t0\t\t2\n",
+        "gba-b\t2\t88\t\t0\t0\t\t1\n",
+    ))
+    .unwrap();
+    let merged = CatalogView::build_multi(StorePlatform::Gba, &table, &[extras_ranks, retro_ranks], &[]);
+    let merged_keys: Vec<String> = merged
+        .query_entries(&Query { sort: StoreSort::Popular, ..Query::default() })
+        .into_iter()
+        .map(|entry| entry.key)
+        .collect();
+    assert_eq!(merged_keys, ["gba-a", "gba-b", "gba-d", "gba-e", "gba-c"]);
+    let boreal = merged.iter().find(|entry| entry.key() == "gba-b").unwrap();
+    assert_eq!(
+        (boreal.pop_rank(), boreal.rating_tenths(), boreal.ra_pts(), boreal.ra_achievements()),
+        (Some(2), Some(88), 400, 20)
+    );
+}

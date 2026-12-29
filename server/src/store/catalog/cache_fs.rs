@@ -73,12 +73,20 @@ impl StoreCacheFs {
         format!("{}/retro/index.signed", self.root)
     }
 
+    pub fn retro_ranks_index_path(&self) -> String {
+        format!("{}/retro/ranks.index.signed", self.root)
+    }
+
     pub fn retro_table_path(&self, sys: &str) -> Option<String> {
         is_valid_platform_key(sys).then(|| format!("{}/retro/{sys}.tsv.gz", self.root))
     }
 
     pub fn ranks_path(&self, sys: &str) -> Option<String> {
         is_valid_platform_key(sys).then(|| format!("{}/ranks/{sys}.ranks.tsv.gz", self.root))
+    }
+
+    pub fn retro_ranks_path(&self, sys: &str) -> Option<String> {
+        is_valid_platform_key(sys).then(|| format!("{}/ranks/retro/{sys}.ranks.tsv.gz", self.root))
     }
 
     pub fn collections_path(&self) -> String {

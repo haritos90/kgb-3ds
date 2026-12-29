@@ -403,12 +403,20 @@ fn build_ranks(table: &RetroTable, ranks: &[RanksTable]) -> Box<[PackedJoinRank]
     }
     let mut out = Vec::with_capacity(table.len());
     for row in table.iter() {
-        let packed = ranks
-            .iter()
-            .filter(|rank_table| !rank_table.is_empty())
-            .find_map(|rank_table| lookup_rank_for_row(rank_table, row))
-            .map_or(PackedJoinRank::default(), |entry| PackedJoinRank::from_entry(&entry));
-        out.push(packed);
+        let mut merged: Option<PackedJoinRank> = None;
+        for rank_table in ranks.iter().filter(|rank_table| !rank_table.is_empty()) {
+            if let Some(cur) = merged
+                && ((cur.pop_rank().is_some() && cur.rating_tenths().is_some() && cur.has_achievements())
+                    || (rank_table.format() == RanksFormat::RetroGamesInfo && cur.has_achievements()))
+            {
+                continue;
+            }
+            if let Some(entry) = lookup_rank_for_row(rank_table, row) {
+                let packed = PackedJoinRank::from_entry(&entry);
+                merged = Some(merged.map_or(packed, |cur| cur.or_fallback(packed)));
+            }
+        }
+        out.push(merged.unwrap_or_default());
     }
     out.into_boxed_slice()
 }

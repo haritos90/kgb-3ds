@@ -63,6 +63,27 @@ impl PackedJoinRank {
     pub(super) const fn has_achievements(self) -> bool {
         self.ra_pts > 0 || self.ra_achievements > 0 || ((self.present & JOIN_HAS_RA_USERS) != 0 && self.ra_users > 0)
     }
+
+    pub(super) fn or_fallback(mut self, other: PackedJoinRank) -> PackedJoinRank {
+        if self.pop_rank().is_none() && other.pop_rank().is_some() {
+            self.pop_rank = other.pop_rank;
+            self.present |= JOIN_HAS_POP;
+        }
+        if self.rating_tenths().is_none() && other.rating_tenths().is_some() {
+            self.rating_tenths = other.rating_tenths;
+            self.present |= JOIN_HAS_RATING;
+        }
+        if !self.has_achievements() && other.has_achievements() {
+            self.ra_pts = other.ra_pts;
+            self.ra_achievements = other.ra_achievements;
+            self.ra_users = other.ra_users;
+            self.present = (self.present & !JOIN_HAS_RA_USERS) | (other.present & JOIN_HAS_RA_USERS);
+        }
+        if self.badges_mask == 0 {
+            self.badges_mask = other.badges_mask;
+        }
+        self
+    }
 }
 
 #[optimize(size)]
@@ -223,20 +244,25 @@ fn cmp_rows(table: &RetroTable, ranks: &[PackedJoinRank], lhs: usize, rhs: usize
     let lrk = ranks.get(lhs).copied().unwrap_or_default();
     let rrk = ranks.get(rhs).copied().unwrap_or_default();
     match sort {
-        StoreSort::Popular => cmp_opt_asc(lrk.pop_rank(), rrk.pop_rank()).then_with(|| cmp_name(lr, rr)),
+        StoreSort::Popular => cmp_opt_asc(lrk.pop_rank(), rrk.pop_rank())
+            .then_with(|| cmp_achievements(lrk, rrk))
+            .then_with(|| cmp_name(lr, rr)),
         StoreSort::Rating => cmp_opt_desc(lrk.rating_tenths(), rrk.rating_tenths())
             .then_with(|| cmp_opt_asc(lrk.pop_rank(), rrk.pop_rank()))
             .then_with(|| cmp_name(lr, rr)),
-        StoreSort::Achievements => (!lrk.has_achievements())
-            .cmp(&(!rrk.has_achievements()))
-            .then_with(|| rrk.ra_users().unwrap_or(0).cmp(&lrk.ra_users().unwrap_or(0)))
-            .then_with(|| rrk.ra_pts.cmp(&lrk.ra_pts))
-            .then_with(|| rrk.ra_achievements.cmp(&lrk.ra_achievements))
-            .then_with(|| cmp_name(lr, rr)),
+        StoreSort::Achievements => cmp_achievements(lrk, rrk).then_with(|| cmp_name(lr, rr)),
         StoreSort::Name => cmp_name(lr, rr),
         StoreSort::YearNewest => cmp_opt_desc(lr.year(), rr.year()).then_with(|| cmp_name(lr, rr)),
         StoreSort::YearOldest => cmp_opt_asc(lr.year(), rr.year()).then_with(|| cmp_name(lr, rr)),
     }
+}
+
+fn cmp_achievements(lhs: PackedJoinRank, rhs: PackedJoinRank) -> Ordering {
+    (!lhs.has_achievements())
+        .cmp(&(!rhs.has_achievements()))
+        .then_with(|| rhs.ra_users().unwrap_or(0).cmp(&lhs.ra_users().unwrap_or(0)))
+        .then_with(|| rhs.ra_pts.cmp(&lhs.ra_pts))
+        .then_with(|| rhs.ra_achievements.cmp(&lhs.ra_achievements))
 }
 
 fn cmp_opt_asc<T: Copy + Ord>(lhs: Option<T>, rhs: Option<T>) -> Ordering {

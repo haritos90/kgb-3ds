@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::super::extras::collections::{Collection, Collections, MAX_CUSTOM_COLLECTIONS};
-use super::super::super::extras::index::StoreIndex;
+use super::super::super::extras::index::{RetroIndex, StoreIndex};
 use super::super::super::extras::ranks::RanksTable;
 use super::super::{CatalogView, RetroTable, StorePlatform};
 pub use super::media::{DescOutcome, ShotsOutcome, load_description, load_game_shots};
@@ -142,7 +142,17 @@ fn load_cached_platform(
     if stop() {
         return PlatformLoad::Cancelled;
     }
-    let ranks = store_index.as_ref().map_or_else(Vec::new, |idx| load_cached_ranks_for(sync, fs, idx, platform, stop));
+    let mut ranks =
+        store_index.as_ref().map_or_else(Vec::new, |idx| load_cached_ranks_for(sync, fs, idx, platform, stop));
+    if stop() {
+        return PlatformLoad::Cancelled;
+    }
+    if let Ok(Some(retro_ranks_index)) = sync.load_cached_retro_ranks_index(fs) {
+        if stop() {
+            return PlatformLoad::Cancelled;
+        }
+        ranks.extend(load_cached_retro_ranks_for(sync, fs, &retro_ranks_index, platform, stop));
+    }
     if stop() {
         return PlatformLoad::Cancelled;
     }
@@ -211,7 +221,7 @@ fn sync_platform(
     if tables.is_empty() {
         return last_err.as_ref().map_or(PlatformLoad::NotDownloaded, classify_load_err);
     }
-    let ranks = match store_index.as_ref() {
+    let mut ranks = match store_index.as_ref() {
         Some(idx) if refreshed_extras => match ensure_ranks_for(sync, fs, fetcher, idx, platform, stop) {
             Ok(list) => list,
             Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
@@ -220,6 +230,28 @@ fn sync_platform(
         Some(idx) => load_cached_ranks_for(sync, fs, idx, platform, stop),
         None => Vec::new(),
     };
+    if stop() {
+        return PlatformLoad::Cancelled;
+    }
+    let (retro_ranks_index, refreshed_retro_ranks) = match sync.refresh_retro_ranks_index(fs, fetcher, stop) {
+        Ok(idx) => (Some(idx), true),
+        Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
+        Err(_) => (sync.load_cached_retro_ranks_index(fs).ok().flatten(), false),
+    };
+    if stop() {
+        return PlatformLoad::Cancelled;
+    }
+    if let Some(idx) = retro_ranks_index.as_ref() {
+        if refreshed_retro_ranks {
+            match ensure_retro_ranks_for(sync, fs, fetcher, idx, platform, stop) {
+                Ok(list) => ranks.extend(list),
+                Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
+                Err(_) => {}
+            }
+        } else {
+            ranks.extend(load_cached_retro_ranks_for(sync, fs, idx, platform, stop));
+        }
+    }
     if stop() {
         return PlatformLoad::Cancelled;
     }
@@ -297,6 +329,49 @@ fn ensure_ranks_for(
             return Err(SyncError::Cancelled);
         }
         match sync.ensure_ranks(fs, fetcher, index, sys, stop) {
+            Ok(table) => out.push(table),
+            Err(SyncError::Cancelled) => return Err(SyncError::Cancelled),
+            Err(_) => {}
+        }
+    }
+    Ok(out)
+}
+
+#[optimize(size)]
+fn load_cached_retro_ranks_for(
+    sync: &StoreSync,
+    fs: &dyn Fs,
+    index: &RetroIndex,
+    platform: StorePlatform,
+    stop: &dyn Fn() -> bool,
+) -> Vec<RanksTable> {
+    let mut out = Vec::new();
+    for sys in rank_keys(platform) {
+        if stop() {
+            break;
+        }
+        if let Ok(Some(table)) = sync.load_cached_retro_ranks(fs, index, sys) {
+            out.push(table);
+        }
+    }
+    out
+}
+
+#[optimize(size)]
+fn ensure_retro_ranks_for(
+    sync: &StoreSync,
+    fs: &dyn Fs,
+    fetcher: &dyn StoreFetcher,
+    index: &RetroIndex,
+    platform: StorePlatform,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<RanksTable>, SyncError> {
+    let mut out = Vec::new();
+    for sys in rank_keys(platform) {
+        if stop() {
+            return Err(SyncError::Cancelled);
+        }
+        match sync.ensure_retro_ranks(fs, fetcher, index, sys, stop) {
             Ok(table) => out.push(table),
             Err(SyncError::Cancelled) => return Err(SyncError::Cancelled),
             Err(_) => {}

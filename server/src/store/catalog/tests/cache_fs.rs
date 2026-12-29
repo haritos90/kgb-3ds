@@ -51,9 +51,11 @@ fn cache_root_and_path_builders_validate_strictly_and_block_traversal() {
     let cache = StoreCacheFs::new("/3ds/kgb/store").unwrap();
     assert_eq!(cache.index_path(), "/3ds/kgb/store/store.index.signed");
     assert_eq!(cache.retro_index_path(), "/3ds/kgb/store/retro/index.signed");
+    assert_eq!(cache.retro_ranks_index_path(), "/3ds/kgb/store/retro/ranks.index.signed");
     assert_eq!(cache.retro_table_path("gba").as_deref(), Some("/3ds/kgb/store/retro/gba.tsv.gz"));
     assert_eq!(cache.retro_table_path("gba-hacks").as_deref(), Some("/3ds/kgb/store/retro/gba-hacks.tsv.gz"));
     assert_eq!(cache.ranks_path("snes").as_deref(), Some("/3ds/kgb/store/ranks/snes.ranks.tsv.gz"));
+    assert_eq!(cache.retro_ranks_path("snes").as_deref(), Some("/3ds/kgb/store/ranks/retro/snes.ranks.tsv.gz"));
     assert_eq!(cache.collections_path(), "/3ds/kgb/store/collections.tsv.gz");
     assert_eq!(cache.shots_path("3ds").as_deref(), Some("/3ds/kgb/store/shots/3ds.shots.tsv.gz"));
     assert_eq!(cache.shard_manifest_path("nds").as_deref(), Some("/3ds/kgb/store/desc/nds/manifest.tsv"));
@@ -75,6 +77,7 @@ fn cache_root_and_path_builders_validate_strictly_and_block_traversal() {
         assert!(!is_valid_platform_key(bad_sys), "{bad_sys:?}");
         assert_eq!(cache.retro_table_path(bad_sys), None);
         assert_eq!(cache.ranks_path(bad_sys), None);
+        assert_eq!(cache.retro_ranks_path(bad_sys), None);
         assert_eq!(cache.shots_path(bad_sys), None);
         assert_eq!(cache.shard_manifest_path(bad_sys), None);
         assert_eq!(cache.shard_path(bad_sys, "00"), None);

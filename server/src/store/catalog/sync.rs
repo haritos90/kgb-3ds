@@ -4,14 +4,14 @@ mod bundle;
 mod error;
 pub mod loader;
 mod media;
+mod retro;
 mod transfer;
 mod web;
 
 use std::io;
 
 use self::bundle::{
-    cached_retro_index_pin, check_index_rollback, parse_retro_index_opt, parse_store_index_opt, read_signed_bundle,
-    write_signed_bundle,
+    cached_retro_index_pin, check_index_rollback, parse_store_index_opt, read_signed_bundle, write_signed_bundle,
 };
 pub use self::error::SyncError;
 pub use self::transfer::safe_join_url;
@@ -20,14 +20,14 @@ use self::transfer::{
     fetch_signed_pair, read_cached_gz_artifact,
 };
 pub use self::web::WebFetcher;
+use super::super::extras::ExtrasError;
 use super::super::extras::collections::{Collections, MAX_COLLECTIONS_PACKED_BYTES, MAX_CUSTOM_RAW_BYTES};
-use super::super::extras::index::{MAX_SHOTS_PACKED_BYTES, RetroIndex, ShotsTable, StoreIndex};
+use super::super::extras::index::{MAX_SHOTS_PACKED_BYTES, ShotsTable, StoreIndex};
 use super::super::extras::ranks::{MAX_RANKS_PACKED_BYTES, RanksTable};
 use super::super::extras::shard::{ShardCache, ShardEntry, ShardManifest, shard_bucket, shard_key, shard_lookup_key};
-use super::super::extras::{ExtrasError, sha256_matches};
 use super::cache_fs::{StoreCacheFs, is_valid_platform_key, read_bounded, remove_if_exists, write_atomic};
 use super::url::is_safe_https_url;
-use super::{DescShardTarget, MAX_RETRO_PACKED_BYTES, RetroTable, sanitize_safe_key};
+use super::{DescShardTarget, sanitize_safe_key};
 use crate::platform::Fs;
 use crate::signature::{EXTRAS_KEY, Key, RETRO_KEY};
 
@@ -133,100 +133,6 @@ impl StoreSync {
             return Ok(None);
         };
         cached_retro_index_pin(&self.cache, fs, pubkey)
-    }
-
-    /// Loads a verified cached `RetroIndex` without network.
-    #[optimize(size)]
-    #[inline(never)]
-    pub fn load_cached_retro_index(&self, fs: &dyn Fs) -> Result<Option<RetroIndex>, SyncError> {
-        let Some(pair) = read_signed_bundle(fs, &self.cache.retro_index_path())? else {
-            return Ok(None);
-        };
-        Ok(parse_retro_index_opt(&pair, self.sources.retro_pubkey))
-    }
-
-    /// Downloads, verifies and caches `tables/index.tsv` with optional SHA-256 pin.
-    #[optimize(size)]
-    pub fn refresh_retro_index(
-        &self,
-        fs: &dyn Fs,
-        fetcher: &dyn StoreFetcher,
-        expected_sha256: Option<[u8; 32]>,
-        stop: &dyn Fn() -> bool,
-    ) -> Result<RetroIndex, SyncError> {
-        self.refresh_retro_index_opt(fs, fetcher, expected_sha256, true, stop)
-    }
-
-    #[optimize(size)]
-    #[inline(never)]
-    fn refresh_retro_index_opt(
-        &self,
-        fs: &dyn Fs,
-        fetcher: &dyn StoreFetcher,
-        expected_sha256: Option<[u8; 32]>,
-        allow_cached_pin: bool,
-        stop: &dyn Fn() -> bool,
-    ) -> Result<RetroIndex, SyncError> {
-        check_stop(stop)?;
-        if allow_cached_pin
-            && let Some(want) = expected_sha256
-            && let Some(cached) = read_signed_bundle(fs, &self.cache.retro_index_path())?
-            && sha256_matches(&cached.body, &want)
-            && let Some(parsed) = parse_retro_index_opt(&cached, self.sources.retro_pubkey)
-        {
-            return Ok(parsed);
-        }
-        let pair =
-            fetch_signed_pair(&self.sources.retro_base_url, "tables/index.tsv", "tables/index.tsv.sig", fetcher, stop)?;
-        let parsed = RetroIndex::parse_signed(&pair.body, &pair.sig, &Key(self.sources.retro_pubkey))?;
-        if let Some(want) = expected_sha256
-            && !sha256_matches(&pair.body, &want)
-        {
-            return Err(SyncError::Extras(ExtrasError::HashMismatch));
-        }
-        check_stop(stop)?;
-        write_signed_bundle(fs, &self.cache.retro_index_path(), &pair)?;
-        Ok(parsed)
-    }
-
-    /// Refreshes `tables/index.tsv`, applying any pin from cached `StoreIndex`.
-    #[optimize(size)]
-    #[inline(never)]
-    pub fn refresh_retro_index_pinned(
-        &self,
-        fs: &dyn Fs,
-        fetcher: &dyn StoreFetcher,
-        stop: &dyn Fn() -> bool,
-    ) -> Result<RetroIndex, SyncError> {
-        check_stop(stop)?;
-        let expected = self.pinned_retro_index_sha256(fs)?;
-        self.refresh_retro_index_opt(fs, fetcher, expected, true, stop)
-    }
-
-    /// Ensures a verified retro platform table from cache or network.
-    #[optimize(size)]
-    #[inline(never)]
-    pub fn ensure_retro_table(
-        &self,
-        fs: &dyn Fs,
-        fetcher: &dyn StoreFetcher,
-        index: &RetroIndex,
-        sys: &str,
-        stop: &dyn Fn() -> bool,
-    ) -> Result<RetroTable, SyncError> {
-        let cache_path = self.cache.retro_table_path(sys).ok_or(SyncError::InvalidInput)?;
-        let entry = index.entry(sys).ok_or(SyncError::NotPublished)?;
-        let packed_cap = checked_cap(entry.packed, MAX_RETRO_PACKED_BYTES)?;
-        let rel_path = format!("tables/{sys}.tsv.gz");
-        let spec = GzSpec {
-            base_url: &self.sources.retro_base_url,
-            rel_path: &rel_path,
-            cache_path: &cache_path,
-            packed_cap,
-            packed_sha256: None,
-            raw_sha256: &entry.sha256,
-        };
-        ensure_gz_artifact(fs, fetcher, &spec, stop, |packed, sha| RetroTable::parse_gz(sys, packed, sha))
     }
 
     /// Ensures a verified platform ranks table from cache or network.
@@ -441,22 +347,6 @@ impl StoreSync {
             remove_if_exists(fs, &cache_path)?;
             Ok(None)
         }
-    }
-
-    /// Loads a verified cached retro table without network.
-    #[optimize(size)]
-    #[inline(never)]
-    pub fn load_cached_retro_table(
-        &self,
-        fs: &dyn Fs,
-        index: &RetroIndex,
-        sys: &str,
-    ) -> Result<Option<RetroTable>, SyncError> {
-        let cache_path = self.cache.retro_table_path(sys).ok_or(SyncError::InvalidInput)?;
-        let Some(entry) = index.entry(sys) else { return Ok(None) };
-        let packed_cap = checked_cap(entry.packed, MAX_RETRO_PACKED_BYTES)?;
-        let spec = GzSpec::cached(&cache_path, packed_cap, None, &entry.sha256);
-        read_cached_gz_artifact(fs, &spec, |packed, sha| RetroTable::parse_gz(sys, packed, sha))
     }
 
     /// Loads a verified cached ranks table without network.
