@@ -385,3 +385,21 @@ fn a_greyed_card_keeps_its_note() {
         assert!((help.needs.is_some() || name == "settings-new-app-password-off") && help.note.is_some(), "{name}");
     }
 }
+
+#[test]
+fn games_samples_match_open_hint_and_console_picker_options() {
+    let section = sample_top("settings-games-section");
+    assert_eq!(section.hints[0].label, "Open");
+
+    let Bottom::Menu(old_menu) = sample("settings-games-picker").body else { panic!("no menu") };
+    let old_picker = old_menu.picker.expect("Old 3DS picker");
+    assert!(!old_picker.options.iter().any(|opt| opt == "Snes9x 2010" || opt == "Snes9x 2005+"));
+    assert_eq!(old_picker.options.len(), 6);
+    assert_eq!(old_picker.samples[2].as_deref(), Some("Slow on Old 3DS"));
+
+    let Bottom::Menu(new_menu) = sample("settings-games-picker-new").body else { panic!("no menu") };
+    let new_picker = new_menu.picker.expect("New 3DS picker");
+    assert_eq!(new_picker.options.len(), 8);
+    assert!(new_picker.options.iter().any(|opt| opt == "Snes9x 2010"));
+    assert!(matches!(touch(&sample("settings-games-picker-new"), 296, 100), Some(Touch::Scroll(_))));
+}

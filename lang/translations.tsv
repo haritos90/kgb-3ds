@@ -2584,7 +2584,7 @@ emu_value_off	BODY	120	17	Off
 emu_value_off_card	BIG	356	26	Off
 emu_value_mixed	BOLD	170	23	Mixed
 emu_value_mixed_card	BIG	356	26	Mixed
-emu_value_home_icon_core	BOLD	170	23	{} · HOME icon
+emu_value_home_icon_core	BOLD	170	23	{} · HOME
 emu_value_shared_core	BOLD	170	23	{} · Shared
 emu_value_rom_folder_core	BOLD	170	23	{} · ROM folder
 emu_value_new_3ds_only	BIG	356	26	New 3DS only

@@ -11,7 +11,7 @@ use ui::screens::{BOTTOM, PICKER_WINDOW};
 /// Number format lists that write a sample beside an option.
 const SAMPLED: [&str; 2] = ["settings-number-format-list", "settings-number-format-space-list"];
 /// Other pickers that intentionally show right-aligned status notes.
-const NOTED_PICKERS: [&str; 1] = ["settings-games-picker"];
+const NOTED_PICKERS: [&str; 2] = ["settings-games-picker", "settings-games-picker-new"];
 
 fn picker_of(bottom_screen: &BottomScreen) -> Option<&Picker> {
     let Bottom::Menu(menu) = &bottom_screen.body else { return None };

@@ -365,7 +365,7 @@ fn changing_global_mode_surfaces_pinned_core_mode_and_allows_reselect() {
     go_to_row(&mut bench, Label::SettingGamesDefaultMode);
     pick_option(&mut bench, language::text(Label::EmuModeRomFolders));
     go_to_row(&mut bench, Label::EmuSysSnes);
-    assert_eq!(current_row(&mut bench).value, "Snes9x 2005 · HOME icon");
+    assert_eq!(current_row(&mut bench).value, "Snes9x 2005 · HOME");
 
     bench.press(Key::A);
     let picker = current_menu(&mut bench).picker.expect("SNES picker open");
