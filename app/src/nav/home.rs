@@ -255,7 +255,7 @@ fn facts(frame: &Frame) -> Vec<Pair> {
 fn device(device: &state::Device) -> Device {
     let name = device.name();
     Device {
-        name: if name.is_empty() { device.address().to_string() } else { name.to_string() },
+        name: if name.is_empty() { server::net::ip_text(device.address()) } else { name.to_string() },
         is_named: !name.is_empty(),
         received: language::size(device.received()),
         sent: language::size(device.sent()),
@@ -309,7 +309,7 @@ fn values(frame: &Frame) -> Vec<Plaque> {
         values.push(plaque(Label::HomeWebPage, language::string(Label::ValueOff)));
     }
     if let Some((count, address)) = frame.app.state.refused_sign_ins() {
-        let from = [language::count(u64::from(count)), address.to_string()];
+        let from = [language::count(u64::from(count)), server::net::ip_text(address)];
         values.push(warning(
             Label::HomeRefused,
             language::fill(Label::HomeRefusedFrom, &from.each_ref().map(String::as_str)),

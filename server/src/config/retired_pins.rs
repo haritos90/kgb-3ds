@@ -4,6 +4,7 @@ use std::fmt;
 use std::net::IpAddr;
 
 use super::Pin;
+use crate::net::ShownIp;
 
 /// How many are remembered.
 const RETIRED_PINS: usize = 12;
@@ -29,7 +30,7 @@ impl From<Pin> for Retired {
 impl fmt::Display for Retired {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         write!(formatter, "{}", self.pin)?;
-        self.ip.map_or(Ok(()), |ip| write!(formatter, "{AT}{ip}"))
+        self.ip.map_or(Ok(()), |ip| write!(formatter, "{AT}{}", ShownIp(ip)))
     }
 }
 

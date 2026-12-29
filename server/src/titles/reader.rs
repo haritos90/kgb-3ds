@@ -70,6 +70,10 @@ struct Means<'a> {
     nand: Nand,
 }
 
+fn millis_u64(spent: Duration) -> u64 {
+    u64::try_from(spent.as_millis()).unwrap_or(u64::MAX)
+}
+
 impl Run {
     /// What a forwarder's or icon's files name; none for others.
     fn starts(
@@ -131,13 +135,13 @@ impl Run {
             format!(
                 "named={} named_ms={} detailed={} detailed_ms={} probed={} probed_ms={} dropped={} ms={}",
                 named.count,
-                named.spent.as_millis(),
+                millis_u64(named.spent),
                 detailed.count,
-                detailed.spent.as_millis(),
+                millis_u64(detailed.spent),
                 self.probed.count,
-                self.probed.spent.as_millis(),
+                millis_u64(self.probed.spent),
                 self.dropped,
-                spent.as_millis()
+                millis_u64(spent)
             )
         })
     }
@@ -146,26 +150,26 @@ impl Run {
 impl Listed {
     /// The debug line's figures.
     pub fn stats(&self, spent: Duration) -> String {
-        format!("listed={} kept={} ms={}", self.titles, self.kept, spent.as_millis())
+        format!("listed={} kept={} ms={}", self.titles, self.kept, millis_u64(spent))
     }
 }
 
 /// Reads every waiting title until none waits or `job` stops.
 pub fn read_all(listing: &Listing, source: &dyn TitleSource, fs: Option<&dyn Fs>, job: Option<&Transfer>) -> Run {
-    read_then(listing, source, fs, job, &mut || {})
+    read_then(listing, source, fs, job, false).0
 }
 
-/// As `read_all`; `last` runs before the place goes back.
+/// As `read_all`; reads HOME icons when `reads_home`.
 #[optimize(size)]
 fn read_then(
     listing: &Listing,
     source: &dyn TitleSource,
     fs: Option<&dyn Fs>,
     job: Option<&Transfer>,
-    last: &mut dyn FnMut(),
-) -> Run {
+    reads_home: bool,
+) -> (Run, Option<String>) {
     let means = Means { dates: fs.map(Dates::new), nand: Nand::default() };
-    let mut run = Run::default();
+    let (mut run, mut home) = (Run::default(), None);
     let is_stopped = || job.is_some_and(Transfer::is_cancelled);
     // This run's reads and count; the card adds its own.
     let (mut read, mut counted) = (0, 0);
@@ -193,11 +197,13 @@ fn read_then(
         run.unkept = fs.and_then(|fs| listing.keep(fs).err());
         if is_stopped() {
             listing.pause();
-            return run;
+            return (run, home);
         }
-        last();
+        if reads_home {
+            home = read_home(listing, source);
+        }
         if listing.finish() {
-            return run;
+            return (run, home);
         }
     }
 }
@@ -268,12 +274,7 @@ pub fn scan(listing: &Listing, source: &dyn TitleSource, state: &Arc<State>, fs:
             Some(fault)
         }
     };
-    let mut home = None;
-    let run = read_then(listing, source, fs, transfer, &mut || {
-        if is_debug {
-            home = read_home(listing, source);
-        }
-    });
+    let (run, home) = read_then(listing, source, fs, transfer, is_debug);
     if let Some(told) = home {
         state.log(Note::title_scan_stats(&told));
     }

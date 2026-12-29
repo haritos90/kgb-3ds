@@ -40,7 +40,8 @@ fn who_answers(host: &str) -> &str {
 }
 
 /// Why a download failed, whatever carried it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "horizon"), derive(Debug))]
 pub enum FetchError {
     /// The console has no network.
     NoNetwork,
@@ -71,8 +72,8 @@ pub enum FetchError {
 /// A refused certificate as a person reads it; display only.
 pub fn certificate_fault(refusal: Refusal) -> Fault {
     let detail = match refusal {
-        Refusal::UnknownAuthority(untrusted) => Some(format!("{untrusted:?}")),
-        Refusal::Unsupported(unsupported) => Some(format!("{unsupported:?}")),
+        Refusal::UnknownAuthority(untrusted) => Some(untrusted.as_str().to_string()),
+        Refusal::Unsupported(unsupported) => Some(unsupported.as_str().to_string()),
         _ => None,
     };
     Fault { failure: certificate_failure(refusal), detail }
@@ -136,6 +137,13 @@ impl FetchError {
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.fault().failure.key())
+    }
+}
+
+#[cfg(target_os = "horizon")]
+impl fmt::Debug for FetchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 

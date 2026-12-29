@@ -51,8 +51,13 @@ use crate::view::View;
 
 /// `outcome`'s value; only the panic screen can report this early.
 #[expect(clippy::panic, reason = "only the panic screen can report early service failure")]
-fn opened<T, E: fmt::Debug>(outcome: Result<T, E>, service: Label) -> T {
-    outcome.unwrap_or_else(|error| panic!("{}: {error:?}", language::text(service)))
+fn opened<T, E: fmt::Display>(outcome: Result<T, E>, service: Label) -> T {
+    outcome.unwrap_or_else(|error| panic!("{}: {error}", language::text(service)))
+}
+
+/// Opens a libctru service, reporting failure without `ctru::Error::Debug`.
+fn opened_ctru<T>(outcome: ctru::Result<T>, service: Label) -> T {
+    opened(outcome.map_err(plat::result::from_ctru), service)
 }
 
 /// What acting on a frame's input led to.
@@ -137,7 +142,7 @@ impl Loop {
         let theme = stored.theme;
         language::set(&stored);
         plat::screen::prime(screen::background(theme));
-        let graphics = opened(
+        let graphics = opened_ctru(
             Gfx::with_formats_shared(FramebufferFormat::Rgb565, FramebufferFormat::Rgb565),
             Label::ServiceGraphics,
         );
@@ -152,10 +157,11 @@ impl Loop {
         let mut screens = new_screens();
         screens.set_theme(theme);
         screens.boot(&graphics, resume.is_some());
-        let hid = opened(Hid::new(), Label::ServiceInput);
-        let apt = opened(Apt::new(), Label::ServiceApplet);
+        let hid = opened_ctru(Hid::new(), Label::ServiceInput);
+        let apt = opened_ctru(Apt::new(), Label::ServiceApplet);
         plat::speed_up_at_start();
-        let sockets = opened(plat::SocketService::open(stored.socket_service_bytes as usize), Label::ServiceNetwork);
+        let sockets =
+            opened_ctru(plat::SocketService::open(stored.socket_service_bytes as usize), Label::ServiceNetwork);
         let plat = Arc::new(Plat::new());
         plat::hook_apt();
         plat::repeat_keys(KEY_REPEAT_DELAY, KEY_REPEAT_INTERVAL);

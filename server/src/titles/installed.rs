@@ -15,16 +15,17 @@ const CATEGORY_UNFLAGGED: u32 = 0x7FFF;
 
 /// The newest `.tmd` time in a title's content folder.
 pub(super) fn tmd_time(fs: &dyn Fs, content: &str) -> Option<u64> {
-    let mut names = Vec::new();
-    fs.list(content, &mut |entry| {
-        if !entry.is_folder && paths::has_extension(&entry.name, &["tmd"]) {
-            names.push(entry.name);
+    let entries = crate::card::listed(fs, content);
+    let mut newest: Option<u64> = None;
+    for entry in entries {
+        if !entry.is_folder
+            && paths::has_extension(&entry.name, &["tmd"])
+            && let Some(mtime) = entry.mtime.or_else(|| fs.mtime(&paths::join(content, &entry.name)))
+        {
+            newest = Some(newest.map_or(mtime, |best| best.max(mtime)));
         }
-        true
-    })
-    .ok()?;
-    let time = |name: &String| fs.stat(&paths::join(content, name)).ok().and_then(|found| found.mtime);
-    names.iter().filter_map(time).max()
+    }
+    newest
 }
 
 /// The content folder of `title` below `root`.

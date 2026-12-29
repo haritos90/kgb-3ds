@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::State;
 use crate::lock::LockExt;
+use crate::net::{ShownIp, ip_text};
 use crate::period::DEVICE_QUIET;
 use crate::state::Note;
 
@@ -71,7 +72,7 @@ impl Device {
 
     /// Its name and address as a log line shows them.
     fn to_label(&self) -> String {
-        if self.name.is_empty() { self.address.to_string() } else { format!("{} {}", self.name, self.address) }
+        if self.name.is_empty() { ip_text(self.address) } else { format!("{} {}", self.name, ShownIp(self.address)) }
     }
 
     /// Hears it again after it was gone.
@@ -120,7 +121,7 @@ impl Roster {
             is_dns_asked: false,
             is_gone: false,
         });
-        Some(address.to_string())
+        Some(ip_text(address))
     }
 
     /// Adds to the counts of `address`; data is activity.

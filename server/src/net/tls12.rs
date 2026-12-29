@@ -104,14 +104,58 @@ impl Broken {
     }
 }
 
+impl Cause {
+    fn as_str(self) -> &'static str {
+        match self {
+            Cause::Alert(_) => "Alert",
+            Cause::Unexpected => "Unexpected",
+            Cause::Malformed => "Malformed",
+            Cause::TooLarge => "TooLarge",
+            Cause::Version => "Version",
+            Cause::Downgrade => "Downgrade",
+            Cause::Suite => "Suite",
+            Cause::Compression => "Compression",
+            Cause::Curve => "Curve",
+            Cause::PointFormat => "PointFormat",
+            Cause::Point => "Point",
+            Cause::Scheme => "Scheme",
+            Cause::Extension => "Extension",
+            Cause::Finished => "Finished",
+            Cause::Unopened => "Unopened",
+            Cause::Idle => "Idle",
+            Cause::Exhausted => "Exhausted",
+            Cause::Closed => "Closed",
+            Cause::Random => "Random",
+            Cause::Internal => "Internal",
+        }
+    }
+}
+
+impl Step {
+    fn as_str(self) -> &'static str {
+        match self {
+            Step::ClientHello => "ClientHello",
+            Step::ServerHello => "ServerHello",
+            Step::Certificate => "Certificate",
+            Step::KeyExchange => "KeyExchange",
+            Step::CertificateRequest => "CertificateRequest",
+            Step::HelloDone => "HelloDone",
+            Step::ClientFlight => "ClientFlight",
+            Step::ChangeCipherSpec => "ChangeCipherSpec",
+            Step::Finished => "Finished",
+            Step::Data => "Data",
+        }
+    }
+}
+
 impl Error {
     /// The step and its cause, as codes rather than prose.
     fn detail(&self) -> String {
-        let step = self.step;
+        let step = self.step.as_str();
         match &self.broken {
-            Broken::Protocol(Cause::Alert(description)) => format!("TLS 1.2 {step:?}: alert {description}"),
-            Broken::Protocol(cause) => format!("TLS 1.2 {step:?}: {cause:?}"),
-            Broken::Stream(stream) => format!("TLS 1.2 {step:?}: {}", FetchError::of_io(stream).fault().failure.key()),
+            Broken::Protocol(Cause::Alert(description)) => format!("TLS 1.2 {step}: alert {description}"),
+            Broken::Protocol(cause) => format!("TLS 1.2 {step}: {}", cause.as_str()),
+            Broken::Stream(stream) => format!("TLS 1.2 {step}: {}", FetchError::of_io(stream).fault().failure.key()),
         }
     }
 }

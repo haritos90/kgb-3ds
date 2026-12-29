@@ -8,8 +8,13 @@ use std::time::Duration;
 use super::super::{FINISHED_KEPT, Finished, FinishedInstall, FinishedJob, JobEnd, SaveNote};
 use crate::config::Check;
 use crate::failure::{Failure, Fault};
+use crate::net::ShownIp;
 use crate::state::{Job, Kind, Subject, Versions, VersionsOf};
 use crate::version::Version;
+
+fn millis_u64(took: Duration) -> u64 {
+    u64::try_from(took.as_millis()).unwrap_or(u64::MAX)
+}
 
 /// The first line: this word, then the format's number.
 pub(super) const MAGIC: &str = "done";
@@ -117,8 +122,8 @@ pub(super) fn install_line(install: &FinishedInstall) -> String {
         .maybe(from)
         .maybe(to)
         .plain(install.size)
-        .plain(install.took.as_millis())
-        .maybe(install.peer)
+        .plain(millis_u64(install.took))
+        .maybe(install.peer.map(ShownIp))
         .fault(install.failure.as_ref())
         .fault(install.warning.as_ref())
         .maybe(install.dsiware)
@@ -150,9 +155,9 @@ fn job_line(ended: &FinishedJob) -> String {
         .plain(ended.total)
         .plain(ended.found)
         .plain(ended.skipped)
-        .plain(ended.took.as_millis())
+        .plain(millis_u64(ended.took))
         .maybe(ended.undo)
-        .maybe(ended.peer)
+        .maybe(ended.peer.map(ShownIp))
         .plain(end)
         .words(&argument, TEXT_BYTES_MAX)
         .words(detail, DETAIL_BYTES_MAX)

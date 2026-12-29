@@ -198,13 +198,53 @@ where
     }
 }
 
+/// Concise variant name for a TLS error, avoiding `Debug`.
+fn tls_error_name(error: TlsError) -> String {
+    let fixed = match error {
+        TlsError::ConnectionClosed => "ConnectionClosed",
+        TlsError::Unimplemented => "Unimplemented",
+        TlsError::MissingHandshake => "MissingHandshake",
+        TlsError::HandshakeAborted(_, desc) => return format!("HandshakeAborted({})", desc as u8),
+        TlsError::AbortHandshake(_, desc) => return format!("AbortHandshake({})", desc as u8),
+        TlsError::IoError => "IoError",
+        TlsError::InternalError => "InternalError",
+        TlsError::InvalidRecord => "InvalidRecord",
+        TlsError::UnknownContentType => "UnknownContentType",
+        TlsError::InvalidNonceLength => "InvalidNonceLength",
+        TlsError::InvalidTicketLength => "InvalidTicketLength",
+        TlsError::UnknownExtensionType => "UnknownExtensionType",
+        TlsError::InsufficientSpace => "InsufficientSpace",
+        TlsError::InvalidHandshake => "InvalidHandshake",
+        TlsError::InvalidCipherSuite => "InvalidCipherSuite",
+        TlsError::InvalidSignatureScheme => "InvalidSignatureScheme",
+        TlsError::InvalidSignature => "InvalidSignature",
+        TlsError::InvalidExtensionsLength => "InvalidExtensionsLength",
+        TlsError::InvalidSessionIdLength => "InvalidSessionIdLength",
+        TlsError::InvalidSupportedVersions => "InvalidSupportedVersions",
+        TlsError::InvalidApplicationData => "InvalidApplicationData",
+        TlsError::InvalidKeyShare => "InvalidKeyShare",
+        TlsError::InvalidCertificate => "InvalidCertificate",
+        TlsError::InvalidCertificateEntry => "InvalidCertificateEntry",
+        TlsError::InvalidCertificateRequest => "InvalidCertificateRequest",
+        TlsError::InvalidPrivateKey => "InvalidPrivateKey",
+        TlsError::UnableToInitializeCryptoEngine => "UnableToInitializeCryptoEngine",
+        TlsError::ParseError(_) => "ParseError",
+        TlsError::OutOfMemory => "OutOfMemory",
+        TlsError::CryptoError => "CryptoError",
+        TlsError::EncodeError => "EncodeError",
+        TlsError::DecodeError => "DecodeError",
+        TlsError::Io(_) => "Io",
+    };
+    fixed.to_string()
+}
+
 /// What a failed record read or write means.
 fn failed(error: TlsError) -> FetchError {
     match error {
         TlsError::Io(ErrorKind::TimedOut) => FetchError::TimedOut,
         TlsError::Io(ErrorKind::Interrupted) => FetchError::Lost(Fault::cancelled()),
         TlsError::Io(_) => FetchError::Lost(Failure::ConnectionClosed.into()),
-        other => FetchError::Tls(format!("{other:?}")),
+        other => FetchError::Tls(tls_error_name(other)),
     }
 }
 

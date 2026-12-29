@@ -17,7 +17,7 @@ use crate::language;
 use crate::period::COUNTDOWN;
 use crate::update;
 
-const MILLIS_PER_SECOND: u128 = 1000;
+const MILLIS_PER_SECOND: u64 = 1000;
 
 /// A value of the When done list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -288,10 +288,11 @@ impl Plan {
     }
 
     /// The leave counting down, and the milliseconds left.
-    pub fn counting(&self) -> Option<(Leave, u128)> {
+    pub fn counting(&self) -> Option<(Leave, u64)> {
         let (leave, since) = (self.leave?, self.since?);
         leave.countdown()?;
-        Some((leave, COUNTDOWN.saturating_sub(since.elapsed()).as_millis()))
+        let left = u64::try_from(COUNTDOWN.saturating_sub(since.elapsed()).as_millis()).unwrap_or(u64::MAX);
+        Some((leave, left))
     }
 
     /// B drops the plan; Y leaves at once.
@@ -308,9 +309,9 @@ impl Plan {
 }
 
 /// The countdown on both screens, `left` milliseconds before `leave`.
-pub fn countdown((leave, left): (Leave, u128), status: Status, tab: Tab) -> Option<(TopScreen, BottomScreen)> {
+pub fn countdown((leave, left): (Leave, u64), status: Status, tab: Tab) -> Option<(TopScreen, BottomScreen)> {
     let (title, at_once) = leave.countdown()?;
-    let whole = COUNTDOWN.as_millis();
+    let whole = u64::try_from(COUNTDOWN.as_millis()).unwrap_or(u64::MAX);
     let seconds = left.div_ceil(MILLIS_PER_SECOND).to_string();
     let actions = vec![
         Command::new(Key::B, language::string(Label::ControlCancel)),
@@ -319,7 +320,7 @@ pub fn countdown((leave, left): (Leave, u128), status: Status, tab: Tab) -> Opti
     let notice = Notice {
         title: language::fill(title, &[&seconds]),
         lines: vec![Line::new(language::string(Label::WhenDoneEnded), Tone::Muted)],
-        progress: Some(Progress { done: (whole - left.min(whole)) as u64, total: whole as u64 }),
+        progress: Some(Progress { done: whole - left.min(whole), total: whole }),
         actions,
         pressed: None,
     };

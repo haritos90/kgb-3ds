@@ -9,6 +9,7 @@ use crate::ctx::Runtime;
 use crate::failure::{Failure, Fault, NAND_PIN_FIELD, Result};
 use crate::http::media::{FORM_TYPE, HTML_MEDIA};
 use crate::http::{Connection, Method, Reply, Request, Status};
+use crate::net::ip_text;
 use crate::paths;
 use crate::state::{Era, LINK_TICKET_QUERY, Note, Proven, Realm, Refused, Struck};
 use proof::{Opened, Sender};
@@ -311,7 +312,7 @@ pub(crate) fn authorize(
         (typed, _) => (typed.map(|typed| proof::by_app_password(&settings, typed)), None),
     };
     if is_new_program {
-        runtime.state.log(Note::auth_nand_app(&peer.to_string()));
+        runtime.state.log(Note::auth_nand_app(&ip_text(peer)));
     }
     // Only a right PIN proves; the app password never does.
     match opened.zip(pin) {
@@ -362,7 +363,7 @@ pub(crate) fn retry_after(runtime: &Runtime, ip: IpAddr) -> Option<String> {
     // Which realm was refused is unknown here: the longer wait.
     let (throttle, now) = (runtime.state.throttle(), runtime.state.now());
     let wait = Realm::ALL.into_iter().filter_map(|realm| throttle.wait(ip, realm, now)).max();
-    wait.map(|left| left.as_millis().div_ceil(1000).to_string())
+    wait.map(|left| u64::try_from(left.as_millis().div_ceil(1000)).unwrap_or(u64::MAX).to_string())
 }
 
 /// Notes the proof; a person's widest forgets the address's failures.
@@ -377,7 +378,7 @@ fn admit(runtime: &Runtime, ip: IpAddr, realm: Realm, settings: &Settings, era: 
 /// Answers a PIN of the minutes before: logged once.
 fn expired(runtime: &Runtime, ip: IpAddr, asked: Realm, typed: &str) -> Fault {
     if runtime.state.throttle().is_new_expired(ip, typed, runtime.state.now()) {
-        runtime.state.log_refusal(Refused::Expired, ip, || Note::auth_expired(&ip.to_string()));
+        runtime.state.log_refusal(Refused::Expired, ip, || Note::auth_expired(&ip_text(ip)));
     }
     // The detail names the field to send again.
     Fault { failure: Failure::PinExpired, detail: (asked == Realm::Nand).then(|| NAND_PIN_FIELD.to_string()) }
@@ -385,14 +386,14 @@ fn expired(runtime: &Runtime, ip: IpAddr, asked: Realm, typed: &str) -> Fault {
 
 /// Answers a password no PIN: logged once a window.
 fn wrong_password(runtime: &Runtime, ip: IpAddr, realm: Realm) -> Fault {
-    runtime.state.log_refusal(Refused::Password, ip, || Note::auth_wrong_password(&ip.to_string()));
+    runtime.state.log_refusal(Refused::Password, ip, || Note::auth_wrong_password(&ip_text(ip)));
     realm.refusal()
 }
 
 /// Logs a wrong PIN counted, and refuses it.
 fn reject(runtime: &Runtime, ip: IpAddr, realm: Realm, struck: Option<Struck>) -> Fault {
     if let Some(struck) = struck {
-        let address = ip.to_string();
+        let address = ip_text(ip);
         runtime.state.log(Note::auth_failed(&address, u64::from(struck.failures)));
         if struck.is_first_lock {
             runtime.state.log(Note::auth_locked(&address));

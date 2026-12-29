@@ -28,7 +28,7 @@ mod plays;
 mod poll;
 mod power;
 mod pxi;
-mod result;
+pub(crate) mod result;
 mod save;
 pub mod screen;
 mod sockets;

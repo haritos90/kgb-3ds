@@ -18,6 +18,7 @@ use crate::install::link::logged;
 use crate::json::{Frame, Object};
 use crate::lock::LockExt;
 use crate::message::Level;
+use crate::net::ip_text;
 use crate::paths;
 use crate::platform::{CoreLoad, Live, Media, Space};
 use crate::state::{Cancels, Finished, Heard, JobEnd, Kind, Leave, Line, Transfer, Unfinished, Which};
@@ -116,7 +117,7 @@ fn held(runtime: &Runtime, request: &Request, peer: IpAddr, settings: &Settings,
 fn peers(runtime: &Runtime, asker: IpAddr, obj: Object) -> Object {
     let peer = |heard: &Heard| {
         let named = Some(heard.name.as_str()).filter(|name| !name.is_empty());
-        let obj = Object::new().string("address", &heard.address.to_string()).optional_string("name", named);
+        let obj = Object::new().string("address", &ip_text(heard.address)).optional_string("name", named);
         obj.number("received", heard.received).number("sent", heard.sent).bool("you", heard.address == asker)
     };
     obj.objects("peers", runtime.state.devices_heard().iter().map(peer))
@@ -245,7 +246,7 @@ pub(crate) fn transfers(
 ) -> Result<Reply<'static>> {
     let (locale, asker, state) = (runtime.state.settings().locale(), connection.peer, runtime.state.clone());
     // Another device's job names it, else its address.
-    let device = move |peer: IpAddr| state.device_name(peer).unwrap_or_else(|| peer.to_string());
+    let device = move |peer: IpAddr| state.device_name(peer).unwrap_or_else(|| ip_text(peer));
     let row = move |transfer: Arc<Transfer>, obj: Object| {
         let done = transfer.done();
         let total = transfer.total();
@@ -359,7 +360,7 @@ pub(crate) fn recent(runtime: &Runtime, _: &Request, connection: &mut Connection
     // The asker's own rows are marked; another's name its device.
     let sent = move |obj: Object, peer: Option<IpAddr>| match peer {
         Some(peer) if peer == asker => obj.bool("own", true),
-        Some(peer) => obj.string("device", &state.device_name(peer).unwrap_or_else(|| peer.to_string())),
+        Some(peer) => obj.string("device", &state.device_name(peer).unwrap_or_else(|| ip_text(peer))),
         None => obj,
     };
     let row = move |item: Finished, obj: Object| match item {

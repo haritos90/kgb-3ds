@@ -6,6 +6,7 @@ use super::{By, LINK_PATH, admit, see_other, start_session};
 use crate::ctx::Runtime;
 use crate::failure::Result;
 use crate::http::Reply;
+use crate::net::ip_text;
 use crate::state::{Era, Note, Realm, Refused};
 
 /// A good ticket in `era` signs in, locks or not.
@@ -17,7 +18,7 @@ pub(super) fn sign_in(runtime: &Runtime, ip: IpAddr, code: &str, era: Era) -> Re
     }
     // Locks guard guessable PINs, not 128-bit tickets.
     if !runtime.state.spend_link_ticket(era, code) {
-        runtime.state.log_refusal(Refused::Link, ip, || Note::auth_link_refused(&ip.to_string()));
+        runtime.state.log_refusal(Refused::Link, ip, || Note::auth_link_refused(&ip_text(ip)));
         return Err(Realm::Normal.refusal());
     }
     // Drawn on the console and spent once, it proves.

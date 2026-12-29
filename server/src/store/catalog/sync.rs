@@ -76,8 +76,6 @@ pub struct StoreSync {
     cache: StoreCacheFs,
 }
 
-type ShotsParser = fn(&[u8], Option<&[u8; 32]>) -> Result<ShotsTable, ExtrasError>;
-
 impl StoreSync {
     /// Creates a coordinator using `sources` and `cache`.
     pub fn new(sources: StoreSources, cache: StoreCacheFs) -> StoreSync {
@@ -293,9 +291,9 @@ impl StoreSync {
     ) -> Result<ShotsTable, SyncError> {
         let cache_path = self.cache.shots_path(sys).ok_or(SyncError::InvalidInput)?;
         let entry = index.shots(sys).ok_or(SyncError::NotPublished)?;
-        let parser: ShotsParser = match sys {
-            "3ds" => ShotsTable::parse_3ds_gz,
-            "dsi" => ShotsTable::parse_dsi_gz,
+        let is_3ds = match sys {
+            "3ds" => true,
+            "dsi" => false,
             _ => return Err(SyncError::Extras(ExtrasError::PlatformMismatch)),
         };
         let packed_cap = checked_cap(entry.packed_bytes, MAX_SHOTS_PACKED_BYTES)?;
@@ -307,7 +305,9 @@ impl StoreSync {
             packed_sha256: entry.packed_sha256.as_ref(),
             raw_sha256: &entry.raw_sha256,
         };
-        ensure_gz_artifact(fs, fetcher, &spec, stop, parser)
+        ensure_gz_artifact(fs, fetcher, &spec, stop, |packed, sha| {
+            if is_3ds { ShotsTable::parse_3ds_gz(packed, sha) } else { ShotsTable::parse_dsi_gz(packed, sha) }
+        })
     }
 
     /// Ensures a verified platform shard manifest from cache or network.

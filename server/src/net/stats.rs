@@ -24,6 +24,10 @@ fn average(calls: u32, waits: u32, bytes: u64) -> u64 {
     bytes.checked_div(u64::from(calls.saturating_sub(waits))).unwrap_or(0)
 }
 
+fn millis_u64(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
+}
+
 /// The figures as `key=value` words, for scripts.
 fn words(context: &Runtime, connection: &Connection, tally: &Tally, worker: u32) -> String {
     let Tally { reads, read_waits, read_bytes, largest_read, .. } = *tally;
@@ -33,7 +37,7 @@ fn words(context: &Runtime, connection: &Connection, tally: &Tally, worker: u32)
     let place = context.system.placement().map(|at| (at.core.to_string(), format!("0x{:X}", at.priority)));
     let (core, priority) = place.unwrap_or_else(|| (UNKNOWN.into(), UNKNOWN.into()));
     let speed = speed(moved, time);
-    let mut text = format!("bytes={moved} ms={} mb_s={}.{:02}", time.as_millis(), speed / 100, speed % 100);
+    let mut text = format!("bytes={moved} ms={} mb_s={}.{:02}", millis_u64(time), speed / 100, speed % 100);
     let read_average = average(reads, read_waits, read_bytes);
     let write_average = average(writes, write_waits, written_bytes);
     write!(text, " reads={reads} read_avg={read_average} read_max={largest_read} read_waits={read_waits}")
@@ -50,7 +54,7 @@ fn words(context: &Runtime, connection: &Connection, tally: &Tally, worker: u32)
         context.system.wifi_bars()
     )
     .unwrap_or_default();
-    let (longest, lost) = (tally.longest_lull.as_millis(), tally.lull_time.as_millis());
+    let (longest, lost) = (millis_u64(tally.longest_lull), millis_u64(tally.lull_time));
     write!(text, " lulls={} lull_max={longest} lull_ms={lost} {}", tally.lulls, context.system.radio())
         .unwrap_or_default();
     text

@@ -75,12 +75,30 @@ fn is_strange(release: &Release, name: &str) -> bool {
     is_told && !may_be(name, &release.name, &release.called)
 }
 
-/// The only one of `apps` that `is_it` finds in `name`.
-fn told(releases: &[Release], apps: &[usize], name: &str, is_it: fn(&str, &str) -> bool) -> Option<usize> {
+/// How `told` matches a release name against a title.
+#[derive(Clone, Copy)]
+enum Match {
+    Exact,
+    Same,
+    Akin,
+}
+
+impl Match {
+    fn matches(self, own: &str, name: &str) -> bool {
+        match self {
+            Match::Exact => own == name,
+            Match::Same => is_same(own, name),
+            Match::Akin => is_akin(own, name),
+        }
+    }
+}
+
+/// The only one of `apps` that `rule` finds in `name`.
+fn told(releases: &[Release], apps: &[usize], name: &str, rule: Match) -> Option<usize> {
     let mut found = None;
     for &at in apps {
         let release = &releases[at];
-        if is_it(&release.name, name) || release.called.iter().any(|own| is_it(own, name)) {
+        if rule.matches(&release.name, name) || release.called.iter().any(|own| rule.matches(own, name)) {
             if found.is_some() {
                 return None;
             }
@@ -103,14 +121,14 @@ pub fn release_of(releases: &[Release], id: u64, name: &str, number: u16) -> Opt
     if listing.len() < 2 {
         return listing.first().copied();
     }
-    let by_name = |is_it| told(releases, &listing, name, is_it);
-    by_name(|own, name| own == name).or_else(|| by_name(is_same)).or_else(|| {
+    let by_name = |rule| told(releases, &listing, name, rule);
+    by_name(Match::Exact).or_else(|| by_name(Match::Same)).or_else(|| {
         // No console has a version that its app never had.
         let installed = Version::of_title(number);
         let (older, left): (Vec<usize>, Vec<usize>) =
             listing.iter().partition(|at| is_older(&releases[**at], installed));
         let left = if left.is_empty() { older } else { left };
-        told(releases, &left, name, is_akin).or_else(|| left.first().copied())
+        told(releases, &left, name, Match::Akin).or_else(|| left.first().copied())
     })
 }
 

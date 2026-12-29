@@ -41,11 +41,23 @@ pub fn detail(code: ctru_sys::Result) -> String {
     format!("{:08X} ({})", code as u32, describe(code))
 }
 
+/// Concise text for a non-OS `ctru::Error`.
+fn ctru_text(failure: ctru::Error) -> String {
+    match failure {
+        ctru::Error::Os(code) => detail(code),
+        ctru::Error::Libc(err) | ctru::Error::Other(err) => err,
+        ctru::Error::ServiceAlreadyActive => "service already active".into(),
+        ctru::Error::OutputAlreadyRedirected => "output already redirected".into(),
+        ctru::Error::BufferTooShort { provided, wanted } => format!("buffer too short ({provided} < {wanted})"),
+        _ => "ctru error".into(),
+    }
+}
+
 /// A ctru-rs failure, as the raw calls report theirs.
 pub fn from_ctru(failure: ctru::Error) -> io::Error {
     match failure {
         ctru::Error::Os(code) => error(code),
-        other => Failure::Failed.io_with(ErrorKind::Other, format!("{other:?}")),
+        other => Failure::Failed.io_with(ErrorKind::Other, ctru_text(other)),
     }
 }
 
