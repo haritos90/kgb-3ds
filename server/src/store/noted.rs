@@ -316,6 +316,7 @@ fn correct(
 
 impl NotedApps {
     /// Reads the note, and looks for what it names.
+    #[optimize(size)]
     pub fn read(fs: &dyn Fs, releases: &[Release]) -> NotedApps {
         NotedApps::of(fs, Noted::seen(fs), releases)
     }

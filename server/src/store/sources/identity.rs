@@ -75,6 +75,7 @@ fn plain(path: &str) -> String {
 }
 
 /// `text` as a store's address: encrypted, without credentials, one spelling.
+#[optimize(size)]
 pub fn address(text: &str) -> Result<String> {
     let text = text.trim();
     let link = if text.contains("://") { text.into() } else { format!("{SCHEME}{text}") };

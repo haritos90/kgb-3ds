@@ -22,7 +22,6 @@ const SCRATCH_BYTES: usize = 2048;
 pub const MAX_GZIP_MEMBERS: usize = 16;
 
 /// Inflates a gzip stream within strict packed and raw limits.
-#[optimize(size)]
 pub fn decompress_gzip_bounded(packed: &[u8], max_packed: usize, max_raw: usize) -> Result<Vec<u8>, ExtrasError> {
     if packed.len() > max_packed {
         return Err(ExtrasError::TooLarge);
@@ -89,7 +88,6 @@ pub(crate) fn grow_bounded(out: &mut Vec<u8>, needed: usize, max_raw: usize) -> 
 }
 
 /// Inflates one RFC 1950 zlib stream, rejecting trailing bytes.
-#[optimize(size)]
 pub(crate) fn decompress_zlib_bounded(
     packed: &[u8],
     max_packed: usize,
@@ -152,7 +150,6 @@ fn skip_cstr(bytes: &[u8], start: usize) -> Result<usize, ExtrasError> {
     Ok(start + offset + 1)
 }
 
-#[optimize(size)]
 #[inline(never)]
 fn inflate_member(
     state: &mut InflateState,

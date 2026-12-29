@@ -13,7 +13,7 @@ use self::join::{JoinedCollection, join_collections};
 use self::order::{PackedJoinRank, lookup_rank_for_row, matches_common, matches_shelf, sort_indices};
 use super::super::extras::collections::Collection;
 use super::super::extras::ranks::{RanksFormat, RanksTable};
-use super::{RetroTable, StorePlatform};
+use super::{BookmarkKey, Bookmarks, RetroTable, StorePlatform};
 
 /// Sort order for catalog discovery queries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,7 +185,6 @@ impl CatalogView {
     }
 
     /// Filters and ranks entry indices according to `query`.
-    #[optimize(size)]
     pub fn query(&self, query: &Query<'_>) -> Vec<usize> {
         let terms = Terms::of(query.search);
         if let ShelfKind::Collection(id) = query.shelf {
@@ -276,13 +275,16 @@ impl CatalogView {
     }
 
     /// Counts matching entries across `shelves` and Play later.
+    #[inline(never)]
     pub fn count_shelves(
         &self,
         shelves: &[ShelfSummary],
         search: &str,
         include_hacks: bool,
-        is_later: impl Fn(&str) -> bool,
+        bookmarks: &Bookmarks,
     ) -> Vec<usize> {
+        let is_later =
+            |key: &str| BookmarkKey::for_platform(self.platform, key).is_some_and(|bm| bookmarks.contains(&bm));
         if shelves.is_empty() {
             let terms = Terms::of(search);
             let query = Query { search, include_hacks, ..Query::default() };

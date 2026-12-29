@@ -51,7 +51,7 @@ impl StoreSync {
         let mut out = Vec::new();
         for slug in names {
             if let Ok(Some(feed)) = self.load_cached_custom_collection(fs, &slug) {
-                out.extend(feed.all().iter().cloned());
+                out.extend(feed.into_vec());
             }
         }
         out
@@ -136,7 +136,7 @@ fn load_cached_platform(
     let mut cols = store_index
         .as_ref()
         .and_then(|idx| sync.load_cached_collections(fs, idx).ok().flatten())
-        .map_or_else(Vec::new, |loaded| loaded.all().to_vec());
+        .map_or_else(Vec::new, |loaded| loaded.into_vec());
     if stop() {
         return PlatformLoad::Cancelled;
     }
@@ -209,7 +209,7 @@ fn sync_platform(
     }
     let mut cols = match store_index.as_ref() {
         Some(idx) => match sync.ensure_collections(fs, fetcher, idx, stop) {
-            Ok(loaded) => loaded.all().to_vec(),
+            Ok(loaded) => loaded.into_vec(),
             Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
             Err(_) => Vec::new(),
         },

@@ -332,7 +332,7 @@ impl Retro {
         self.shelf_counts = if search.is_empty() && !self.shelves.is_empty() {
             self.shelves.iter().map(|shelf| shelf.count).chain([self.later_count]).collect()
         } else {
-            bundle.view.count_shelves(&self.shelves, search, false, is_later)
+            bundle.view.count_shelves(&self.shelves, search, false, bookmarks)
         };
         let shelf = match &self.shelf {
             RetroShelf::Catalog(id) => id.as_kind(),

@@ -57,6 +57,7 @@ fn asset<R: Read>(reader: &mut Reader<R>) -> io::Result<(Option<String>, Option<
 }
 
 /// The address of the first file `wanted` matches.
+#[optimize(size)]
 fn read(answer: impl Read, wanted: &Pattern, looks: &Looks) -> io::Result<Option<String>> {
     let mut reader = Reader::new(answer, LIMITS);
     let malformed = || Failure::InvalidReply.invalid();
@@ -92,6 +93,7 @@ fn read(answer: impl Read, wanted: &Pattern, looks: &Looks) -> io::Result<Option
 }
 
 /// The link of the newest release's first matching file.
+#[optimize(size)]
 pub fn find(web: &Web<'_>, project: &str, wanted: &Pattern, takes_prereleases: bool, looks: &Looks) -> Result<String> {
     let mut found = None;
     let asked = web.get(&address(project, takes_prereleases), &mut |length, body| {

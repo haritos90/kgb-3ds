@@ -42,7 +42,6 @@ fn standing(canvas: &mut Canvas, game: &GameDetail) {
 }
 
 /// Languages or collection, and platform, in two columns.
-#[optimize(size)]
 fn about(canvas: &mut Canvas, game: &GameDetail) {
     let first = if !game.languages.is_empty() || game.collection.is_empty() {
         (canvas.label(Label::FactLanguages), game.languages.as_str())
@@ -60,7 +59,6 @@ fn about(canvas: &mut Canvas, game: &GameDetail) {
 }
 
 /// Game kind, or critic rating beside quiet popularity note.
-#[optimize(size)]
 fn kind_or_rating(canvas: &mut Canvas, game: &GameDetail) {
     let y = ROW_TOPS[1];
     let mut left = INSET_LEFT;
@@ -79,7 +77,6 @@ fn kind_or_rating(canvas: &mut Canvas, game: &GameDetail) {
     put(canvas, Text::Value, left, base, LEFT_END - left, &game.kind);
 }
 
-#[optimize(size)]
 pub(super) fn draw(canvas: &mut Canvas, game: &GameDetail) {
     panel(canvas, CARD);
     maker(canvas, INSET_LEFT, &game.publisher);

@@ -37,6 +37,7 @@ fn join<T: AsRef<str>>(found: &mut Vec<T>, names: impl IntoIterator<Item = T>) {
 
 impl Plan {
     /// Names of `path` before each step; none if too many.
+    #[optimize(size)]
     fn names_to(&self, at: usize, path: &str, is_whole: bool) -> Option<Vec<Vec<String>>> {
         let mut names: Vec<Vec<String>> = vec![Vec::new(); at + 1];
         names[at].push(path.into());

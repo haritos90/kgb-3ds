@@ -64,6 +64,7 @@ fn allowed(url: &str, hop: usize, own: &Own) -> io::Result<Address> {
 
 impl Web<'_> {
     /// GETs `link`, following redirects; `take` gets the one body.
+    #[optimize(size)]
     pub fn get(&self, link: &str, take: Take<'_>) -> io::Result<u64> {
         let stop = || self.transfer.is_cancelled();
         let own = Own { ip: self.system.cached_ip(), name: None };

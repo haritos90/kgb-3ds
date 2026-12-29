@@ -104,7 +104,6 @@ fn fetch_one_hop(
     moved.map(HopOutcome::Moved).ok_or_else(|| SyncError::Network(Box::new(FetchError::NoLocation)))
 }
 
-#[optimize(size)]
 #[inline(never)]
 fn read_body_capped(
     body: &mut dyn Read,
@@ -142,7 +141,6 @@ fn read_body_capped(
     Ok(out)
 }
 
-#[optimize(size)]
 fn reserve_capped(out: &mut Vec<u8>, needed: usize, max_bytes: usize) -> Result<(), SyncError> {
     if needed > max_bytes {
         return Err(SyncError::TooLarge);

@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 
 use lang::search::{Terms, plain};
 
-use super::super::super::extras::heapsort_by;
 use super::super::super::extras::ranks::{RankEntry, RanksTable};
 use super::super::retro::cmp_ascii_lower;
 use super::super::{RetroRowRef, RetroTable};
@@ -149,7 +148,6 @@ pub(super) fn matches_shelf(rank: PackedJoinRank, shelf: ShelfKind<'_>) -> bool 
     }
 }
 
-#[optimize(size)]
 pub(super) fn matches_common(row: RetroRowRef<'_>, query: &Query<'_>, terms: &Terms) -> bool {
     if !query.include_hacks && row.is_hack() {
         return false;
@@ -212,13 +210,12 @@ fn format_u64_buf(mut val: u64, buf: &mut [u8; 20]) -> &str {
     std::str::from_utf8(&buf[pos..]).unwrap_or("")
 }
 
-#[optimize(size)]
 #[inline(never)]
 pub(super) fn sort_indices(table: &RetroTable, ranks: &[PackedJoinRank], indices: &mut [usize], sort: StoreSort) {
-    heapsort_by(indices, |&lhs, &rhs| cmp_rows(table, ranks, lhs, rhs, sort));
+    indices.sort_unstable_by(|&lhs, &rhs| cmp_rows(table, ranks, lhs, rhs, sort));
 }
 
-#[optimize(size)]
+#[inline(never)]
 fn cmp_rows(table: &RetroTable, ranks: &[PackedJoinRank], lhs: usize, rhs: usize, sort: StoreSort) -> Ordering {
     let (Some(lr), Some(rr)) = (table.row(lhs), table.row(rhs)) else {
         return lhs.cmp(&rhs);

@@ -119,6 +119,7 @@ impl<'a> Fields<'a> {
         shape.read(self.need(name)?, most).filter(|text| !text.is_empty()).ok_or_else(|| self.refused(name))
     }
 
+    #[optimize(size)]
     fn pattern(&self, name: &str) -> Result<Pattern, Fault> {
         let text = self.need(name)?;
         Pattern::parse(text).ok_or_else(|| Fault { failure: Failure::ScriptPattern, detail: Some(named(text)) })

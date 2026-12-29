@@ -151,6 +151,11 @@ impl Collections {
         &self.items
     }
 
+    /// Consumes this bundle and returns its owned collections.
+    pub fn into_vec(self) -> Vec<Collection> {
+        self.items
+    }
+
     /// Binary-searches for one collection by `id`.
     pub fn by_id(&self, id: &str) -> Option<&Collection> {
         let pos = self.items.binary_search_by(|col| col.id.as_str().cmp(id)).ok()?;
