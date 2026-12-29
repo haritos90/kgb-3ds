@@ -34,6 +34,7 @@ mod whole;
 
 use run::Loop;
 
+#[optimize(size)]
 fn main() {
     let _leaving = plat::Leaving;
     plat::hook_panics();

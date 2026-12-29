@@ -112,6 +112,8 @@ pub(super) fn with_word(text: &str, key: &str, word: Option<&str>) -> String {
 
 impl Info {
     /// None when a key every version has is missing.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn parse(text: &str) -> Option<Info> {
         let lines: Vec<Line> = text.lines().filter_map(Line::parse).collect();
         let word = |key: &str| lines.iter().rev().find(|line| line.key == key).map(|line| line.word);
@@ -132,6 +134,8 @@ impl Info {
     }
 
     /// The file's text, keys in the order readers expect.
+    #[inline(never)]
+    #[optimize(size)]
     pub fn text(&self) -> String {
         let keep = self.is_kept.then(|| FOREVER.to_string());
         let rows = [

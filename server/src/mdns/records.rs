@@ -124,6 +124,8 @@ pub struct Records {
 }
 
 impl Records {
+    #[inline(never)]
+    #[optimize(size)]
     pub fn new(name: &str, advertised: Service) -> Records {
         let Service { ip, port, has_web_page: web } = advertised;
         let host = format!("{name}.local").to_ascii_lowercase();
@@ -159,6 +161,7 @@ impl Records {
     }
 
     /// Asks who else holds the host name, offering ours.
+    #[optimize(size)]
     pub(super) fn probe(&self) -> Vec<u8> {
         let mut buffer = Vec::with_capacity(REPLY_BYTES);
         Header { questions: 1, authorities: 1, ..Header::default() }.put(&mut buffer);
@@ -173,6 +176,8 @@ impl Records {
     }
 
     /// The reply to the query `message`, if a record answers.
+    #[inline(never)]
+    #[optimize(size)]
     pub(super) fn answer(&self, message: &[u8], header: &Header, is_legacy: bool) -> Option<Reply> {
         if header.flags & QUERY_KIND_MASK != 0 {
             return None;
@@ -213,6 +218,7 @@ impl Records {
     }
 
     /// What a resolver needs besides `answers`: SRV, TXT, the address.
+    #[optimize(size)]
     fn extra_for(&self, answers: Picks) -> Picks {
         let needs = |answer: &Record| match &answer.data {
             Data::Name(instance)
@@ -230,6 +236,8 @@ impl Records {
         self.picked(answers).fold(Picks::default(), |extra, answer| extra.with(needs(answer)))
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     fn put(buffer: &mut Vec<u8>, record: &Record, ttl_secs: u32, has_cache_flush: bool) {
         let class = if has_cache_flush && record.is_unique { CLASS_IN | CLASS_TOP_BIT } else { CLASS_IN };
         let head = RecordHead { name: &record.name, kind: record.kind, class, ttl_secs };
@@ -253,6 +261,8 @@ impl Records {
     }
 
     /// A response; `echo` repeats a legacy query's questions.
+    #[inline(never)]
+    #[optimize(size)]
     fn message(&self, id: u16, echo: Option<Echo>, answers: Picks, extra: Picks, ttl_secs: Option<u32>) -> Vec<u8> {
         let legacy = echo.is_some();
         let mut buffer = Vec::with_capacity(REPLY_BYTES);

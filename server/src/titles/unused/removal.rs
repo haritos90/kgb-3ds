@@ -70,6 +70,8 @@ impl Sweep<'_> {
     }
 
     /// Copies every ticket `present` lists into the space.
+    #[inline(never)]
+    #[optimize(size)]
     fn copy_all(&mut self, turn: &Turn, present: &[(u64, usize)]) -> Result<(), Left> {
         let info = self.system.tickets(&[turn.title]);
         for (id, at) in present {
@@ -91,6 +93,8 @@ impl Sweep<'_> {
     }
 
     /// Deletes ticket `id`, then checks what the console still lists.
+    #[inline(never)]
+    #[optimize(size)]
     fn delete(&mut self, turn: &Turn, id: u64, present: &[(u64, usize)], gone: &mut Vec<u64>) -> Result<(), Stop> {
         let deleted = self.system.delete_ticket(turn.title, id);
         let after = match self.system.ticket_ids(turn.title) {
@@ -138,6 +142,8 @@ impl Sweep<'_> {
     }
 
     /// One title: checked again, every ticket kept, the chosen deleted.
+    #[inline(never)]
+    #[optimize(size)]
     fn turn(&mut self, turn: &Turn) -> Result<(), Stop> {
         if self.transfer.is_cancelled() {
             return Err(Stop::Cancelled);
@@ -201,6 +207,8 @@ impl Sweep<'_> {
 }
 
 /// Each chosen title's tickets as listed now, within `room` copies.
+#[inline(never)]
+#[optimize(size)]
 fn plan(system: &dyn Titles, tickets: &[Unused], room: usize) -> (Vec<Turn>, Vec<Item>, Vec<(u64, io::Error)>) {
     let mut by_title: BTreeMap<u64, Vec<Unused>> = BTreeMap::new();
     tickets.iter().for_each(|ticket| by_title.entry(ticket.title).or_default().push(*ticket));
@@ -261,6 +269,8 @@ pub fn share(system: &dyn Titles, card: &dyn Fs, state: &State, tickets: &[Unuse
 }
 
 /// Removes `tickets` in one job, if the space keeps them.
+#[inline(never)]
+#[optimize(size)]
 pub fn remove(system: &dyn Titles, card: &dyn Fs, state: &Arc<State>, tickets: &[Unused]) -> io::Result<Removed> {
     // Waits before the Undo lock, which the page's list needs.
     let _shut = state.keep_keyboard_shut();

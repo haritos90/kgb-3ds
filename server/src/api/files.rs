@@ -74,6 +74,8 @@ impl io::Write for Digest {
     }
 }
 
+#[inline(never)]
+#[optimize(size)]
 pub(crate) fn hash(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let path = &query_path(request)?;
     let entry = vfs::entry_at(runtime, path)?;
@@ -115,6 +117,8 @@ pub(crate) fn hash(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
 }
 
 /// Starts Files' extraction job with its default choices.
+#[inline(never)]
+#[optimize(size)]
 pub(crate) fn extract(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let raw = request.query("path").ok_or(Failure::MissingPath)?;
     let path = paths::normalize(&raw).ok_or(Failure::InvalidPath)?;

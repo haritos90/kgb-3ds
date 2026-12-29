@@ -17,6 +17,8 @@ pub struct Left {
 }
 
 /// Moves the newest former folder in, before anything reads.
+#[inline(never)]
+#[optimize(size)]
 pub fn take_over(sd: &dyn Fs) -> Vec<Left> {
     let is_folder = |path: &str| sd.stat(path).is_ok_and(|entry| entry.is_folder);
     let Some(id) = former::IDS.into_iter().find(|id| is_folder(&former::folder(id))) else { return Vec::new() };
@@ -48,6 +50,7 @@ fn moved(sd: &dyn Fs, from: &str, to: &str) -> Vec<Left> {
 }
 
 /// Moves each entry of `old` the app's folder lacks.
+#[optimize(size)]
 fn merged(sd: &dyn Fs, old: &str) -> Vec<Left> {
     let mut names = Vec::new();
     if let Err(cause) = sd.list(old, &mut |entry| {
@@ -75,6 +78,7 @@ fn merged(sd: &dyn Fs, old: &str) -> Vec<Left> {
 }
 
 /// Files once named by the former id, under today's names.
+#[optimize(size)]
 fn respelled(sd: &dyn Fs, id: &str) -> Vec<Left> {
     let named = [
         (paths::join(dirs::APP, &format!("{id}.checked")), CHECKED_FILE),

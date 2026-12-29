@@ -26,6 +26,7 @@ use crate::undo;
 use crate::{auth, time, title_id};
 
 /// The settings the web page may read; never a secret.
+#[optimize(size)]
 fn reported(settings: &Settings) -> Object {
     let reported = ENTRIES.iter().filter(|entry| entry.is_reported);
     reported.fold(Object::new(), |obj, entry| match entry.value(settings) {
@@ -68,6 +69,7 @@ fn use_rate(obj: Object, rate: Use) -> Object {
 }
 
 /// The System screen's live reading.
+#[optimize(size)]
 fn live(live: &Live) -> Object {
     let core = |load: &CoreLoad| {
         Object::new()
@@ -83,6 +85,7 @@ fn live(live: &Live) -> Object {
 }
 
 /// Clock, NAND, titles, card and log, all held already.
+#[optimize(size)]
 fn held(runtime: &Runtime, request: &Request, peer: IpAddr, settings: &Settings, obj: Object) -> Object {
     let now = time::now();
     let (mut titles, mut card) = (None, None);
@@ -109,6 +112,7 @@ fn held(runtime: &Runtime, request: &Request, peer: IpAddr, settings: &Settings,
 }
 
 /// Each device heard lately and its bytes; `asker` is marked.
+#[optimize(size)]
 fn peers(runtime: &Runtime, asker: IpAddr, obj: Object) -> Object {
     let peer = |heard: &Heard| {
         let named = Some(heard.name.as_str()).filter(|name| !name.is_empty());
@@ -202,6 +206,7 @@ pub(crate) fn info(
 
 /// The types an install takes, and those the page opens.
 #[expect(clippy::unnecessary_wraps, reason = "every route handler shares one signature")]
+#[optimize(size)]
 pub(crate) fn types(runtime: &Runtime, _: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let install: Vec<&str> = file_type::extensions(FileType::is_accepted).collect();
     let packages: Vec<&str> = file_type::extensions(FileType::is_package).collect();
@@ -401,6 +406,7 @@ pub(crate) fn recent(runtime: &Runtime, _: &Request, connection: &mut Connection
     Ok(Reply::rows(Frame::array(), runtime.state.finished(), row))
 }
 
+#[optimize(size)]
 pub(crate) fn log(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let since = request.number("since", Failure::InvalidSequence)?.unwrap_or(0);
     let settings = runtime.state.settings();

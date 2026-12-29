@@ -216,6 +216,8 @@ impl<'a> Publisher<'a> {
     }
 
     /// Sends the probe or the announcement that is due.
+    #[inline(never)]
+    #[optimize(size)]
     fn advance(&mut self, now: Instant) {
         let due = |since: Instant, announced: usize| ANNOUNCE_AT.get(announced).is_some_and(|at| now >= since + *at);
         self.phase = match self.phase {
@@ -239,6 +241,8 @@ impl<'a> Publisher<'a> {
     }
 
     /// Asks the group, then DNS once, for missing names.
+    #[inline(never)]
+    #[optimize(size)]
     fn ask_names(&self, now: Instant) {
         for ip in self.state.names_due(now, NAME_QUESTION_GAP, NAME_TRIES) {
             self.send(&reverse_question(0, 0, ip), self.group);
@@ -258,6 +262,8 @@ impl<'a> Publisher<'a> {
     }
 
     /// Reads what arrived: a conflict renames, a query is answered.
+    #[inline(never)]
+    #[optimize(size)]
     fn hear(&mut self, buffer: &mut [u8]) {
         for _ in 0..PACKETS_PER_WAKE {
             let Ok((length, from)) = self.socket.recv_from(buffer) else { break };
@@ -298,6 +304,8 @@ impl<'a> Publisher<'a> {
     }
 
     /// Starts over under the next name.
+    #[inline(never)]
+    #[optimize(size)]
     fn rename(&mut self) {
         self.number += 1;
         let renamed = Records::new(&name(self.number), self.service);
@@ -315,6 +323,8 @@ impl<'a> Publisher<'a> {
     }
 }
 
+#[inline(never)]
+#[optimize(size)]
 fn serve(system: &dyn Sockets, stop: &Arc<AtomicBool>, publisher: &mut Publisher) {
     let mut buffer = [0u8; PACKET_BYTES];
     let mut is_failing = false;

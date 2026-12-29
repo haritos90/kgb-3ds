@@ -20,6 +20,7 @@ fn game(runtime: &Runtime, request: &Request) -> Result<Game> {
 }
 
 /// The game's backups, newest first; `when` follows the console's settings.
+#[optimize(size)]
 pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     let game = game(runtime, request)?;
     let settings = runtime.state.settings();
@@ -39,6 +40,8 @@ pub(crate) fn list(runtime: &Runtime, request: &Request, _: &mut Connection, _: 
 }
 
 /// One backup as a ZIP; a damaged one is refused.
+#[inline(never)]
+#[optimize(size)]
 pub(crate) fn zip<'a>(
     runtime: &'a Runtime,
     request: &'a Request,

@@ -43,11 +43,15 @@ pub enum Outcome {
 pub struct Launching(Lane<Outcome>);
 
 /// What a DS game launch writes, or why it cannot.
+#[inline(never)]
+#[optimize(size)]
 fn handover(sd: &dyn Fs, plat: &dyn Platform, path: &str) -> Result<Handover, Failure> {
     with_titles(plat, |titles| twilight::prepare(sd, titles, path))
 }
 
 /// Prepares a `.3dsx` launch prompt off-thread.
+#[inline(never)]
+#[optimize(size)]
 fn prepare_homebrew(
     sd: &dyn Fs,
     plat: &dyn Platform,
@@ -91,6 +95,8 @@ fn ds_ask(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path: &str, nam
 }
 
 /// Writes TWiLight Menu++'s keys and requests power off-thread.
+#[inline(never)]
+#[optimize(size)]
 fn prepare_ds_start(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path: &str) -> Outcome {
     // The file may have changed while the question was open.
     match handover(sd, plat, path) {
@@ -117,6 +123,8 @@ fn prepare_ds_start(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, path:
 }
 
 /// Asks for the jump to an installed title off-thread.
+#[inline(never)]
+#[optimize(size)]
 fn start_title(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, id: u64, media: Media) -> Result<(), Fault> {
     // It may have been removed while the question was open.
     plat.listing().check(id, media)?;
@@ -128,6 +136,8 @@ fn start_title(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, id: u64, m
 }
 
 /// Checks `.3dsx`, notifies `hb:ldr`, and requests power off-thread.
+#[inline(never)]
+#[optimize(size)]
 fn prepare_homebrew_start(
     sd: &dyn Fs,
     plat: &dyn Platform,
@@ -160,6 +170,8 @@ fn prepare_homebrew_start(
 }
 
 /// Renames a DS game and its side files off-thread.
+#[inline(never)]
+#[optimize(size)]
 fn apply_rename(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, launch: Launch) -> Outcome {
     let Start::Rename { rename } = launch.start else { return Outcome::Nothing };
     // The card may have changed while the question was open.
@@ -180,6 +192,8 @@ fn apply_rename(sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, launch: L
 }
 
 impl Prep {
+    #[inline(never)]
+    #[optimize(size)]
     fn run(self, sd: &dyn Fs, plat: &dyn Platform, state: &SharedState, prefs: &Prefs) -> Outcome {
         let ask = match self {
             Prep::Homebrew { path, name, icon } => prepare_homebrew(sd, plat, state, &path, name, icon),

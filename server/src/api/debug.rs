@@ -107,6 +107,8 @@ pub(crate) fn page(_: &Runtime, request: &Request, _: &mut Connection, _: &str) 
 }
 
 /// `from` with the query's values; a bad one is refused.
+#[inline(never)]
+#[optimize(size)]
 fn asked(request: &Request, from: Io) -> Result<Io> {
     let number = |key: &str, is_valid: fn(u32) -> bool| checked(request, key, is_valid);
     let word = |key: &str, words: &[&str]| -> Result<Option<usize>> {
@@ -131,6 +133,7 @@ fn asked(request: &Request, from: Io) -> Result<Io> {
 }
 
 /// As `asked`; sizes named by hand end a fallback.
+#[optimize(size)]
 fn chosen(request: &Request, from: Io, kept: &Io) -> Result<Io> {
     let io = asked(request, from)?;
     let names_all = ["socket", "receive", "send"].iter().all(|key| request.query(key).is_some());
@@ -138,6 +141,7 @@ fn chosen(request: &Request, from: Io, kept: &Io) -> Result<Io> {
 }
 
 /// Adds every value, named as the query names it.
+#[optimize(size)]
 fn pacing(obj: Object, io: &Io) -> Object {
     obj.number("read", io.read_max.min(u32::MAX as usize) as u64)
         .number("write", io.write_max.min(u32::MAX as usize) as u64)
@@ -154,6 +158,8 @@ fn pacing(obj: Object, io: &Io) -> Object {
 }
 
 /// The socket pacing; a POST changes, keeps or resets it.
+#[inline(never)]
+#[optimize(size)]
 pub(crate) fn tune(runtime: &Runtime, request: &Request, _: &mut Connection, _: &str) -> Result<Reply<'static>> {
     if request.method == Method::Post {
         let is_reset = request.query("defaults").is_some();

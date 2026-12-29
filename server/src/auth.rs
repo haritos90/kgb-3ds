@@ -366,6 +366,8 @@ pub(crate) fn retry_after(runtime: &Runtime, ip: IpAddr) -> Option<String> {
 }
 
 /// Notes the proof; a person's widest forgets the address's failures.
+#[inline(never)]
+#[optimize(size)]
 fn admit(runtime: &Runtime, ip: IpAddr, realm: Realm, settings: &Settings, era: Era, by: By) {
     let is_widest = realm == Realm::Nand || !settings.has_nand_access();
     let shown = Proven { realm, is_widest, forgives: by == By::Person && is_widest };

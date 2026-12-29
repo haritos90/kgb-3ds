@@ -160,6 +160,8 @@ fn prop_contents(body: &str) -> Result<String> {
 }
 
 /// Accepts every property and stores none.
+#[inline(never)]
+#[optimize(size)]
 pub(crate) fn proppatch(
     runtime: &Runtime,
     _: &Request,
@@ -184,6 +186,8 @@ pub(crate) fn proppatch(
 }
 
 /// Grants every lock and holds none.
+#[inline(never)]
+#[optimize(size)]
 pub(crate) fn lock(
     runtime: &Runtime,
     request: &Request,

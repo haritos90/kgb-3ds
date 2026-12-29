@@ -64,6 +64,8 @@ fn counted(tickets: &[Unused]) -> String {
 }
 
 /// The tickets, and what one sweep of them takes now.
+#[inline(never)]
+#[optimize(size)]
 fn read(plat: &dyn Titles, fs: &dyn Fs, state: &State) -> io::Result<Listed> {
     let survey = unused::survey(plat)?;
     let all = [survey.plain.as_slice(), &survey.purchases].concat();
@@ -123,6 +125,8 @@ impl Tickets {
         }
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     fn rows(&self) -> Vec<MenuRow> {
         let Some(Listed { survey, .. }) = &self.listed else {
             return vec![quiet(self.failed.clone().unwrap_or_else(|| language::string(Label::EmptyLoading)))];
@@ -217,6 +221,8 @@ fn toast_kept(app: &App, removed: &Removed) {
 }
 
 /// The first question: all that fit; purchases are asked next.
+#[inline(never)]
+#[optimize(size)]
 pub fn first_prompt(plain: &[Unused], purchases: &[Unused], share: Share) -> Prompt {
     let elsewhere = Line::new(language::string(Label::PromptTicketsElsewhere), Tone::Warn);
     let undo = Line::new(language::string(Label::PromptTicketsUndo), Tone::Muted);
@@ -235,6 +241,8 @@ pub fn first_prompt(plain: &[Unused], purchases: &[Unused], share: Share) -> Pro
 }
 
 /// The purchases' own question; X keeps them, others still go.
+#[inline(never)]
+#[optimize(size)]
 pub fn purchases_prompt(plain: &[Unused], purchases: &[Unused]) -> Prompt {
     let lines = vec![
         Line::new(language::string(Label::PromptPurchasesNeeded), Tone::Bad),
