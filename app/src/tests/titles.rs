@@ -1,16 +1,44 @@
 //! The fake console's titles, tickets and installs.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::ThreadId;
 
+use server::failure::Failure;
 use server::lock::LockExt;
 use server::platform::{
     ExefsPart, FileRead, Fs, InstallMode, InstallSink, Installs, Media, Package, PlayEvent, SaveArchive, SaveFormat,
     Ticket, TicketCopy, Title, Titles,
 };
+use ui::model::Icon;
 
 use super::Fake;
 use super::loader::Held;
+
+/// Mock certificate chain, icons, and recheck tracking for wrapper tests.
+#[derive(Default)]
+pub struct WrapMocks {
+    pub cert_chain: Mutex<Option<Vec<u8>>>,
+    pub large_icons: Mutex<Vec<(u64, Icon)>>,
+    pub icon_reads: Mutex<Vec<(u64, ThreadId)>>,
+    pub rechecks: AtomicUsize,
+}
+
+impl WrapMocks {
+    pub(super) fn large_icon(&self, id: u64) -> Option<Icon> {
+        self.icon_reads.locked().push((id, std::thread::current().id()));
+        self.large_icons.locked().iter().find(|(title, _)| *title == id).map(|(_, icon)| icon.clone())
+    }
+
+    pub(super) fn cert_chain(&self) -> io::Result<Vec<u8>> {
+        self.cert_chain.locked().clone().ok_or_else(|| Failure::CertificatesMissing.io(io::ErrorKind::NotFound))
+    }
+
+    pub(super) fn recheck(&self) {
+        self.rechecks.fetch_add(1, Ordering::AcqRel);
+    }
+}
 
 impl Titles for Fake {
     fn own_title(&self) -> Option<(u64, Media)> {
@@ -122,4 +150,11 @@ impl Installs for Fake {
     ) -> io::Result<Box<dyn InstallSink>> {
         self.host.begin_install(package, title, media, mode)
     }
+}
+
+#[test]
+fn core_app_types_stay_within_size_budgets() {
+    const { assert!(size_of::<crate::app::App>() <= 2048) };
+    const { assert!(size_of::<crate::nav::Nav>() <= 2560) };
+    const { assert!(size_of::<crate::screen::Screens>() <= 2048) };
 }

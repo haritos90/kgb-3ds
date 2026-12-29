@@ -1,0 +1,212 @@
+//! Live CoreSync and WebCoreFetcher tests for Launch as.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use server::emu::prefs::LaunchTarget;
+use server::failure::Failure;
+use server::homebrew::fetch::FetchError;
+use server::host::Site;
+use server::lock::LockExt;
+use server::platform::{InstallMode, Titles};
+use server::state::{Finished, JobEnd, Kind, Which};
+use server::titles::rows::{News, Row as Listed};
+use server::wrap::cia::unsigned_cert_chain;
+use server::wrap::sync::jobs::load_prefs;
+use server::wrap::sync::{CoreCacheFs, MANIFEST_FILE, MANIFEST_SIG_FILE};
+use ui::model::{Bottom, Key, Tab, Touch};
+
+use super::{GB_ROM, put, wrapper_family};
+use crate::app::App;
+use crate::nav::titles::Built;
+use crate::nav::titles::launch::tests::{Shelf, pick};
+use crate::platform::Platform;
+use crate::tests::cores::{CORES_TEST_URL, build_kct, cores_pubkey, manifest_row, serve_core_files, signed_manifest};
+use crate::tests::{Bench, Fake, answered, card, trusted, wait_until};
+
+fn bench_on_gb_rom(fake: Fake, sd: Arc<dyn server::platform::Fs>, has_wifi: bool) -> Bench {
+    let fake = Arc::new(fake);
+    let app = App::trusting(fake.clone(), sd, trusted()).with_core_source(CORES_TEST_URL, Some(cores_pubkey()));
+    app.update_settings(|current| *current = answered());
+    let mut bench = Bench::with(app, fake);
+    bench.view.status.has_wifi = has_wifi;
+    bench.fake.listing().list(&Shelf(Vec::new()), None).unwrap();
+    bench.tap(Touch::Tab(Tab::Titles));
+    bench.screens_at_rest();
+    pick(&mut bench, "Starlight Harbor");
+    bench.press(Key::A);
+    bench
+}
+
+fn pick_option(bench: &mut Bench, label: &str) {
+    bench.tap(Touch::Row(1));
+    let Bottom::Menu(menu) = bench.screens().1.body else { panic!("expected picker menu") };
+    let idx = menu.picker.expect("picker open").options.iter().position(|opt| opt == label).expect("option present");
+    bench.tap(Touch::Row(idx));
+}
+
+fn wait_idle(bench: &mut Bench) {
+    wait_until(
+        || {
+            bench.screens();
+            bench.nav.titles.is_launch_as_idle()
+        },
+        "launch_as job finished",
+    );
+}
+
+#[test]
+fn live_sync_downloads_manifest_and_kct_builds_wrapper_and_switches_core() {
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let gearboy = build_kct("gearboy", 3, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(
+        1_800_000_100,
+        &[
+            manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc"),
+            manifest_row("gearboy", &gearboy, "gearboy.kct", true, "gb,gbc"),
+        ],
+    );
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-live-sync");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM-BYTES");
+    let mut bench = bench_on_gb_rom(fake, sd, true);
+    serve_core_files(
+        &bench.fake,
+        tsv,
+        sig,
+        &[("gambatte.kct", gb.bytes.clone()), ("gearboy.kct", gearboy.bytes.clone())],
+    );
+
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    wait_idle(&mut bench);
+
+    assert_eq!(*bench.fake.host.install_modes.locked(), [InstallMode::Replace]);
+    let installed_titles = bench.fake.host.titles(false).unwrap();
+    assert_eq!(installed_titles.len(), 1);
+    let wrapper_id = installed_titles[0].id;
+    assert_eq!(
+        load_prefs(bench.app.sd.as_ref()).game(GB_ROM),
+        Some(&LaunchTarget::HomeIcon { core: Some("gambatte".into()) })
+    );
+    assert!(bench.app.sd.stat(&CoreCacheFs::default_root().manifest_bundle_path()).is_ok());
+    assert!(bench.app.sd.stat(&CoreCacheFs::default_root().kct_path("gambatte").unwrap()).is_ok());
+    assert!(bench.toast().is_none());
+
+    // Switching core fetches gearboy.kct and overwrites the same Title ID.
+    let mut wrapped_title = installed_titles[0].clone();
+    wrapped_title.starts = wrapper_family(wrapper_id, GB_ROM, "gambatte", true).base.unwrap().starts;
+    let wrapped =
+        Listed::Title { family: Arc::new(wrapper_family(wrapper_id, GB_ROM, "gambatte", true)), news: News::default() };
+    bench.fake.host.add_title(wrapped_title);
+    bench.screens_at_rest();
+    let (stamp, turn) = (bench.app.plat.titles_stamp(), bench.app.plat.titles_turn());
+    let homebrew = bench.nav.titles.homebrew.readings();
+    bench.nav.titles.selected = wrapped.id();
+    bench.nav.titles.shown = vec![wrapped];
+    bench.nav.titles.title = crate::nav::RowCursor::default();
+    bench.nav.titles.built =
+        Some(Built { stamp, turn, view: server::config::View::default(), homebrew, search: 0, has_added: false });
+    bench.nav.titles.open_menu();
+    pick_option(&mut bench, "HOME icon (Gearboy)");
+    wait_idle(&mut bench);
+
+    assert_eq!(*bench.fake.host.install_modes.locked(), [InstallMode::Replace, InstallMode::Overwrite]);
+    assert_eq!(
+        load_prefs(bench.app.sd.as_ref()).game(GB_ROM),
+        Some(&LaunchTarget::HomeIcon { core: Some("gearboy".into()) })
+    );
+    assert!(bench.app.sd.stat(&CoreCacheFs::default_root().kct_path("gearboy").unwrap()).is_ok());
+}
+
+#[test]
+fn offline_fallback_uses_verified_cached_manifest_and_kct() {
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(1_800_000_200, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    fake.host.web_error = Some(FetchError::NoNetwork);
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-live-offline");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM-OFFLINE");
+    let cache = CoreCacheFs::default_root();
+    cache.save_manifest(sd.as_ref(), &tsv, &sig).unwrap();
+    put(sd.as_ref(), &cache.kct_path("gambatte").unwrap(), &gb.bytes);
+    let mut bench = bench_on_gb_rom(fake, sd, false);
+
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    wait_idle(&mut bench);
+
+    assert!(bench.fake.host.sites.asked().is_empty(), "verified cache skips network");
+    assert_eq!(*bench.fake.host.install_modes.locked(), [InstallMode::Replace]);
+    assert_eq!(
+        load_prefs(bench.app.sd.as_ref()).game(GB_ROM),
+        Some(&LaunchTarget::HomeIcon { core: Some("gambatte".into()) })
+    );
+}
+
+#[test]
+fn cancelling_during_manifest_refresh_honors_cancel_without_opening_am() {
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(1_800_000_300, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-live-cancel");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM");
+    let mut bench = bench_on_gb_rom(fake, sd, true);
+    let go = Arc::new(AtomicBool::new(false));
+    bench
+        .fake
+        .host
+        .sites
+        .serve(&format!("{CORES_TEST_URL}/{MANIFEST_FILE}"), Site::Paused { bytes: tsv, at: 0, go: go.clone() });
+    bench.fake.host.sites.serve(
+        &format!("{CORES_TEST_URL}/{MANIFEST_SIG_FILE}"),
+        Site::Body { length: Some(sig.len() as u64), bytes: sig },
+    );
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    wait_until(|| bench.app.state.transfer_count() > 0, "install job active");
+    bench.app.state.cancel_from_console(Which::Every);
+    go.store(true, Ordering::Release);
+    wait_idle(&mut bench);
+
+    assert!(bench.fake.host.install_modes.locked().is_empty());
+    assert!(bench.toast().is_none(), "cancelled job never toasts an error");
+    assert!(bench.app.state.finished().into_iter().any(|item| matches!(
+        item,
+        Finished::Job(done) if done.job.kind == Kind::Install && done.end == JobEnd::Cancelled
+    )));
+}
+
+#[test]
+fn bad_manifest_signature_fails_closed_without_opening_am() {
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, mut sig) =
+        signed_manifest(1_800_000_400, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+    sig[0] ^= 0xFF;
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-live-badsig");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM");
+    let mut bench = bench_on_gb_rom(fake, sd, true);
+    serve_core_files(&bench.fake, tsv, sig, &[("gambatte.kct", gb.bytes)]);
+
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    wait_idle(&mut bench);
+
+    assert!(bench.fake.host.install_modes.locked().is_empty());
+    assert!(bench.app.state.finished().into_iter().any(|item| matches!(
+        item,
+        Finished::Job(done) if done.end == JobEnd::Failed(Failure::PublishedSignatureWrong.into())
+    )));
+    assert!(bench.toast().is_some());
+}

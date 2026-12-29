@@ -9,6 +9,7 @@ use ui::model::{Bottom, Command, Fact, Key, Menu, MenuRow, Opens, Picker, Place,
 use ui::screens::{FACT_ROWS, MENU_WINDOW};
 
 use self::checks::{Act, Known, is_gone};
+use self::cores::{CoreAct, CoreView};
 use super::pick::{self, Picked};
 use super::settings::{menu_row, setting_card};
 use crate::app::App;
@@ -19,24 +20,30 @@ use crate::nav::store::{HomebrewUpdates, OutdatedApp};
 use crate::nav::{Ask, Control, Effect, Frame, Keys};
 
 mod checks;
+mod cores;
 
 #[cfg(test)]
 mod tests;
+
+pub use self::cores::{CoreSourceConfig, CoreUpdates};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Row {
     Install,
     /// One check, asked for by itself.
     Check(Check),
+    /// Signed core template updates.
+    Cores,
     /// The setting of `UPDATES` at this place.
     Setting(usize),
 }
 
-const ROWS: [Row; 7] = [
+const ROWS: [Row; 8] = [
     Row::Install,
     Row::Check(Check::App),
     Row::Check(Check::List),
     Row::Check(Check::Games),
+    Row::Cores,
     Row::Setting(0),
     Row::Setting(1),
     Row::Setting(2),
@@ -89,7 +96,9 @@ fn listed(games: u64, at: &str) -> String {
 }
 
 /// The top screen's facts: installed, latest, downloaded, checks.
-fn facts(frame: &Frame) -> Vec<Fact> {
+#[inline(never)]
+#[optimize(size)]
+fn facts(frame: &Frame, cores: &CoreView) -> Vec<Fact> {
     let shown = (frame.app, &frame.settings);
     let (app, settings) = shown;
     let installed = fact(
@@ -118,11 +127,14 @@ fn facts(frame: &Frame) -> Vec<Fact> {
         checked_fact(shown, (Check::App, Label::FactChecked), |at| at),
         checked_fact(shown, (Check::List, Label::FactHomebrew), |at| language::fill(Label::ValueCheckedAt, &[&at])),
         checked_fact(shown, (Check::Games, Label::FactGames), |at| listed(app.homebrew.library().games(), &at)),
+        cores.fact(settings),
     ]);
     out
 }
 
 /// Checked time and outdated apps for the Homebrew row.
+#[inline(never)]
+#[optimize(size)]
 fn homebrew_facts(frame: &Frame, apps: &[OutdatedApp]) -> Vec<Fact> {
     let checked = checked_fact((frame.app, &frame.settings), (Check::List, Label::FactHomebrew), |at| {
         language::fill(Label::ValueCheckedAt, &[&at])
@@ -182,12 +194,13 @@ impl Updates {
     fn setting_of(row: Row) -> Option<PageRow> {
         match row {
             Row::Setting(i) => UPDATES.get(i).copied(),
-            Row::Install | Row::Check(_) => None,
+            Row::Install | Row::Check(_) | Row::Cores => None,
         }
     }
 
     /// Keeps the cursor steady as Install comes or goes.
     pub(super) fn prepare(&mut self, app: &App) {
+        app.core_updates.settle();
         let (has_update, total) = (app.homebrew.has_ready(), rows(app).len());
         if std::mem::replace(&mut self.had_update, has_update) == has_update {
             self.place.fit(total, MENU_WINDOW);
@@ -196,6 +209,7 @@ impl Updates {
         }
     }
 
+    #[optimize(size)]
     pub(super) fn input(&mut self, frame: &Frame, keys: &Keys, defaults: Formats, updates: HomebrewUpdates) -> Outcome {
         if let Some(place) = self.pick {
             self.pick_input(frame, keys, place, defaults);
@@ -217,7 +231,10 @@ impl Updates {
             act = true;
         } else if let Some(i) = keys.row {
             let is_again = self.place.tap(i, rows.len(), MENU_WINDOW);
-            if is_again || matches!(self.current(frame.app), Row::Install | Row::Check(_)) {
+            let current = self.current(frame.app);
+            let single_tap_cores =
+                current == Row::Cores && frame.app.core_updates.view(frame.app).action() == Some(CoreAct::Check);
+            if is_again || matches!(current, Row::Install | Row::Check(_)) || single_tap_cores {
                 act = true;
             }
         }
@@ -244,6 +261,14 @@ impl Updates {
                 }
                 Outcome::Stay
             }
+            Row::Cores => {
+                match frame.app.core_updates.view(frame.app).action() {
+                    Some(CoreAct::Check) => frame.app.check_cores(true),
+                    Some(CoreAct::Update) => frame.app.update_cores(),
+                    None => {}
+                }
+                Outcome::Stay
+            }
             Row::Setting(_) => {
                 self.change(frame, defaults);
                 Outcome::Stay
@@ -252,6 +277,8 @@ impl Updates {
     }
 
     /// Flips the current switch, or opens its values.
+    #[inline(never)]
+    #[optimize(size)]
     fn change(&mut self, frame: &Frame, defaults: Formats) {
         let Some(PageRow { entry, .. }) = Self::setting_of(self.current(frame.app)) else { return };
         if let Value::Switch(is_on) = entry.value(&frame.settings) {
@@ -262,6 +289,8 @@ impl Updates {
         self.pick = Some(pick::open(offer.opening(), offer.values.len()));
     }
 
+    #[inline(never)]
+    #[optimize(size)]
     fn pick_input(&mut self, frame: &Frame, keys: &Keys, mut place: Place, defaults: Formats) {
         let entry = APP_CHECK.entry;
         let offer = entry.offer(&frame.settings, &Settings::defaults(defaults));
@@ -277,6 +306,7 @@ impl Updates {
         };
     }
 
+    #[optimize(size)]
     pub(super) fn controls(&self, frame: &Frame, updates: HomebrewUpdates) -> Vec<Control> {
         if self.pick.is_some() {
             return pick::CONTROLS.to_vec();
@@ -285,12 +315,14 @@ impl Updates {
         let action = match self.current(frame.app) {
             Row::Install => frame.app.update_to_install().map(|_| Label::ControlInstall),
             Row::Check(check) => Act::on(frame.app, check, updates).map(Act::label),
+            Row::Cores => frame.app.core_updates.view(frame.app).action().map(CoreAct::label),
             Row::Setting(0) => Some(Label::ControlChoose),
             Row::Setting(_) => Some(Label::ControlChange),
         };
         action.map(|label| Control::named(&[Key::A], label)).into_iter().chain(always).collect()
     }
 
+    #[optimize(size)]
     pub(super) fn top(
         &self,
         frame: &Frame,
@@ -302,21 +334,26 @@ impl Updates {
             let defaults = Settings::defaults(defaults);
             return setting_card(frame, page_row, Label::HeadUpdates, &frame.settings, &defaults);
         }
+        let cores = frame.app.core_updates.view(frame.app);
         let rows = if self.current(frame.app) == Row::Check(Check::List)
             && matches!(Known::of(frame.app, Check::List, updates.count), Known::Outdated(..))
         {
             homebrew_facts(frame, &outdated_apps())
+        } else if self.current(frame.app) == Row::Cores && cores.shows_breakdown() {
+            cores.breakdown_facts(frame)
         } else {
-            facts(frame)
+            facts(frame, &cores)
         };
         Top::Readings(Readings { title: language::string(Label::HeadUpdates), rows })
     }
 
     /// `updates` gives the homebrew count and openability.
+    #[optimize(size)]
     pub(super) fn bottom(&self, frame: &Frame, defaults: Formats, updates: HomebrewUpdates) -> Bottom {
         let (rows, settings, defaults) = (rows(frame.app), &frame.settings, Settings::defaults(defaults));
         let is_new_3ds = frame.app.plat.is_new_3ds();
         let update = frame.app.homebrew.ready().map(|ready| (ready.version, frame.app.update_to_install().is_some()));
+        let cores = frame.app.core_updates.view(frame.app);
         let plain = |name: String, (value, tone): (String, Tone), opens: Opens, is_enabled: bool| MenuRow {
             name,
             value,
@@ -335,6 +372,7 @@ impl Updates {
                     if Act::on(frame.app, check, updates) == Some(Act::Open) { Opens::Page } else { Opens::Nothing };
                 plain(homebrew::name(check), Known::of(frame.app, check, updates.count).value(settings), opens, true)
             }
+            Row::Cores => cores.row(settings),
             Row::Setting(i) => menu_row(UPDATES[i], (settings, is_new_3ds, 0), (settings, settings), &defaults),
         });
         let picker = self.pick.map(|place| {

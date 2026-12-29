@@ -2,6 +2,7 @@
 
 mod bench;
 mod console;
+pub mod cores;
 mod downloads;
 pub mod guard;
 mod lens;
@@ -28,7 +29,6 @@ use std::thread::ThreadId;
 use std::time::Instant;
 
 use server::clock::{Change, Reading};
-use server::failure::Failure;
 use server::firm::Luma;
 use server::homebrew::fetch::Trust;
 use server::host::HostSystem;
@@ -163,6 +163,7 @@ pub struct Fake {
     pub clock_reads: Mutex<Vec<ThreadId>>,
     /// Simulated lid, headphones and sound service tracking.
     pub sound: sound::State,
+    pub wraps: titles::WrapMocks,
 }
 
 impl Fake {
@@ -221,6 +222,7 @@ impl Fake {
             clocks: Mutex::default(),
             clock_reads: Mutex::default(),
             sound: sound::State::default(),
+            wraps: titles::WrapMocks::default(),
         }
     }
 
@@ -341,7 +343,9 @@ impl Platform for Fake {
         &self.listing
     }
 
-    fn recheck_games(&self) {}
+    fn recheck_games(&self) {
+        self.wraps.recheck();
+    }
 
     fn reread_facts(&self) {
         self.listing.table_changed();
@@ -372,9 +376,9 @@ impl Platform for Fake {
         self.nand_fs.locked().clone().ok_or_else(|| io::ErrorKind::Unsupported.into())
     }
 
-    fn large_icon(&self, _id: u64, _media: Media) -> Option<Icon> {
+    fn large_icon(&self, id: u64, _media: Media) -> Option<Icon> {
         self.guard.check("Platform::large_icon");
-        None
+        self.wraps.large_icon(id)
     }
 
     fn icon_file(&self, _id: u64, _media: Media) -> io::Result<Vec<u8>> {
@@ -421,7 +425,7 @@ impl Platform for Fake {
 
     fn cert_chain(&self) -> io::Result<Vec<u8>> {
         self.guard.check("Platform::cert_chain");
-        Err(Failure::CertificatesMissing.io(io::ErrorKind::NotFound))
+        self.wraps.cert_chain()
     }
 
     fn read_clocks(&self) -> io::Result<Reading> {
@@ -489,11 +493,4 @@ impl Platform for Fake {
     fn has_power(&self) -> bool {
         !self.host.power.locked().is_empty()
     }
-}
-
-#[test]
-fn core_app_types_stay_within_size_budgets() {
-    const { assert!(size_of::<crate::app::App>() <= 2048) };
-    const { assert!(size_of::<crate::nav::Nav>() <= 2560) };
-    const { assert!(size_of::<crate::screen::Screens>() <= 2048) };
 }

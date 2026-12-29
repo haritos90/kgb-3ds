@@ -88,8 +88,9 @@ fn known_sd_detects_standalones_and_unread_titles_fail_closed() {
     assert!(!bench.nav.titles.has_launch_as(&bench.app));
     let emulated =
         EmulatedRow { rom_path: SNES_ROM.into(), name: "Lantern Quest".into(), system: System::Snes, wrapper: None };
+    let frame = crate::nav::Frame::new(&bench.app, &bench.view);
     bench.nav.titles.apply_launch_as(
-        &bench.app,
+        &frame,
         emulated,
         LaunchTarget::HomeIcon { core: Some("snes9x2010".into()) },
         None,

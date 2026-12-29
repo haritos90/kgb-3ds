@@ -9,9 +9,11 @@ use server::emu::limits::{self, Incoming};
 use server::emu::prefs::LaunchTarget;
 use server::failure::Failure;
 use server::toast::Toast;
-use server::wrap::install::ICON_RGB8_BYTES;
+use server::wrap::install::rgb565_to_rgb888;
+use server::wrap::sync::WebCoreFetcher;
 use server::wrap::sync::jobs::{
-    BuildWrapperRequest, RemoveWrapperRequest, install_wrapper_with_certs, set_game_pref, uninstall_wrapper_to_target,
+    BuildWrapperRequest, CoreTemplateSource, RemoveWrapperRequest, install_wrapper_with_source, set_game_pref,
+    uninstall_wrapper_to_target,
 };
 use server::wrap::{self, is_safe_title_id};
 use ui::Label;
@@ -44,7 +46,7 @@ struct LimitState {
 
 /// Background conversion job dispatched on one shared lane.
 enum ConvertJob {
-    Build { emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>, is_new_3ds: bool },
+    Build { emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>, is_new_3ds: bool, has_wifi: bool },
     Remove(RemoveWrapperRequest),
     SavePref { rom_path: String, target: LaunchTarget },
 }
@@ -72,24 +74,6 @@ impl LaunchAs {
         self.pick = None;
         self.limit = None;
     }
-}
-
-/// Converts a 48x48 RGB565 card icon into RGB888 bytes.
-#[optimize(size)]
-fn rgb565_to_rgb888(pixels: &[u16]) -> Option<Vec<u8>> {
-    if pixels.len() * 3 != ICON_RGB8_BYTES {
-        return None;
-    }
-    let mut rgb = Vec::with_capacity(ICON_RGB8_BYTES);
-    for &px in pixels {
-        let red = ((px >> 11) & 0x1F) as u8;
-        let green = ((px >> 5) & 0x3F) as u8;
-        let blue = (px & 0x1F) as u8;
-        rgb.push((red << 3) | (red >> 2));
-        rgb.push((green << 2) | (green >> 4));
-        rgb.push((blue << 3) | (blue >> 2));
-    }
-    Some(rgb)
 }
 
 impl State {
@@ -220,13 +204,20 @@ impl State {
             return Effect::None;
         }
         let target = pick.offer.targets[idx].clone();
-        self.apply_launch_as(frame.app, pick.emulated, target, pick.icon_rgb8);
+        self.apply_launch_as(frame, pick.emulated, target, pick.icon_rgb8);
         Effect::None
     }
 
     #[inline(never)]
     #[optimize(size)]
-    fn apply_launch_as(&mut self, app: &App, emulated: EmulatedRow, target: LaunchTarget, icon_rgb8: Option<Vec<u8>>) {
+    fn apply_launch_as(
+        &mut self,
+        frame: &Frame,
+        emulated: EmulatedRow,
+        target: LaunchTarget,
+        icon_rgb8: Option<Vec<u8>>,
+    ) {
+        let app = frame.app;
         match target {
             LaunchTarget::HomeIcon { core } | LaunchTarget::SharedCoreIcon { core } => {
                 let Some(core_key) = core else {
@@ -261,7 +252,7 @@ impl State {
                     self.page = Page::LaunchAsLimit;
                     return;
                 }
-                self.spawn_build_wrapper(app, emulated, core_key, icon_rgb8);
+                self.spawn_build_wrapper(frame, emulated, core_key, icon_rgb8);
                 self.page = Page::Panel;
             }
             target @ (LaunchTarget::RomFolder { .. } | LaunchTarget::Standalone(_)) => {
@@ -311,7 +302,7 @@ impl State {
             self.page = Page::Menu;
         } else if keys.is_pressed(Key::Y) {
             if let Some(limit) = self.launch_as.limit.take() {
-                self.spawn_build_wrapper(frame.app, limit.emulated, limit.core_key, limit.icon_rgb8);
+                self.spawn_build_wrapper(frame, limit.emulated, limit.core_key, limit.icon_rgb8);
             }
             self.page = Page::Panel;
         }
@@ -319,9 +310,10 @@ impl State {
     }
 
     #[optimize(size)]
-    fn spawn_build_wrapper(&self, app: &App, emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>) {
-        let is_new_3ds = app.plat.is_new_3ds();
-        self.spawn_convert(app, ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds });
+    fn spawn_build_wrapper(&self, frame: &Frame, emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>) {
+        let is_new_3ds = frame.app.plat.is_new_3ds();
+        let has_wifi = frame.status.has_wifi;
+        self.spawn_convert(frame.app, ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds, has_wifi });
     }
 
     #[optimize(size)]
@@ -351,12 +343,21 @@ impl State {
             app.refusals.because(Toast::NotStarted, Failure::AlreadyRunning);
             return;
         }
-        let (sd, plat, state, emu_sync) =
-            (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle());
+        let (sd, plat, state, emu_sync, core_source) =
+            (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle(), app.core_source.clone());
         let started = self.launch_as.lane.start(app, move || {
             let turn_before = emu_sync.save_turn();
             match job {
-                ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds } => {
+                ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds, has_wifi } => {
+                    let sync = match core_source.sync() {
+                        Ok(sync) => sync,
+                        Err(fail) => return ConvertOutcome { result: Err(fail), relist_titles: false },
+                    };
+                    let fetcher = WebCoreFetcher::new(plat.as_ref());
+                    let template_source = match sync.as_ref() {
+                        Some(sync) => CoreTemplateSource::Live { sync, fetcher: &fetcher, allow_network: has_wifi },
+                        None => CoreTemplateSource::LocalCache,
+                    };
                     let publisher = language::string(emulated.system.name());
                     let system_key = emu_system_key(emulated.system, &emulated.rom_path);
                     let existing_title_id = emulated.wrapper.as_ref().map(|icon| icon.title_id);
@@ -374,13 +375,13 @@ impl State {
                         is_new_3ds,
                         cert_chain: &[],
                     };
-                    match install_wrapper_with_certs(
+                    match install_wrapper_with_source(
                         sd.as_ref(),
                         plat.as_ref(),
                         plat.as_ref(),
                         &state,
                         &req,
-                        None,
+                        &template_source,
                         || plat.cert_chain(),
                     ) {
                         Ok(outcome) => {

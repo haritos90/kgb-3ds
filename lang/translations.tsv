@@ -2693,3 +2693,9 @@ empty_store_offline	BODY	384	55	Offline
 empty_no_description	SMALL	316	53	No description available
 empty_desc_offline	SMALL	316	53	Offline — description not cached
 empty_game_no_shots	BODY	384	55	No screenshots available
+fact_cores	SMALL	150	25	Core templates
+menu_check_cores	BODY	240	34	{fact_cores}
+value_cores_updating	SMALL	120	20	Updating
+value_cores_unavailable	SMALL	120	20	Unavailable
+value_core_update_batch	SMALL	200	33	{change} · {count} game|{change} · {count} games
+control_update	FINE	56	10	Update

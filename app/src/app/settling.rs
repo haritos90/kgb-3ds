@@ -10,12 +10,14 @@ impl App {
     pub fn is_at_work(&self) -> bool {
         self.saver.take();
         self.emu_prefs.settle();
+        self.core_updates.settle();
         self.reaping.take();
         self.state.is_writing()
             || !self.serving.is_free()
             || self.leaving.is_some()
             || !self.saver.is_free()
             || !self.emu_prefs.is_free()
+            || !self.core_updates.is_free()
             || self.homebrew.is_writing()
             || self.stores_work.is_running()
             || !self.nand_open.is_free()

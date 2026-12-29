@@ -308,6 +308,11 @@ impl Homebrew {
         &self.library
     }
 
+    /// Whether Wi-Fi was up at the last tick.
+    pub fn has_wifi(&self) -> bool {
+        self.has_wifi.load(Ordering::Relaxed)
+    }
+
     /// Whether any check or download runs.
     pub fn is_running(&self) -> bool {
         Check::ALL.into_iter().any(|check| self.is_busy(check))
@@ -365,6 +370,7 @@ impl App {
             drop(self.stores.refresh(source.id, Reach::Anywhere));
         }
         self.work_stores();
+        self.check_cores(false);
     }
 
     /// Runs those of `checks` by hand that are free.
@@ -447,7 +453,10 @@ impl App {
     /// Whether a check runs, or would start with Wi-Fi.
     pub fn wants_network(&self, now: Instant) -> bool {
         let is_fetching = || self.stores.list().iter().any(|source| self.stores.is_fetching(source.id));
-        self.homebrew.is_running() || is_fetching() || self.due_checks(true, now).is_some()
+        self.homebrew.is_running()
+            || !self.core_updates.is_free()
+            || is_fetching()
+            || self.due_checks(true, now).is_some()
     }
 
     /// The checks that are due: each launch, once settled.

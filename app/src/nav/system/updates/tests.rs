@@ -1,3 +1,4 @@
+mod cores;
 mod notices;
 mod rows;
 mod support;
@@ -100,12 +101,17 @@ fn opening_updates_shows_facts_and_never_starts_work_or_reads_sd() {
     for table in ["Homebrew", "Game library"] {
         assert_eq!((fact(&rows, table).value.as_str(), fact(&rows, table).tone), ("Never", Tone::Muted));
     }
+    assert_eq!(
+        (fact(&rows, "Core templates").value.as_str(), fact(&rows, "Core templates").tone),
+        ("Unavailable", Tone::Muted)
+    );
     let names: Vec<_> = shown.rows.rows.iter().map(|row| row.name.as_str()).collect();
-    let settings_rows = ["KGB updates", "Check homebrew at start", "Check game library at start"];
-    assert_eq!(names, [&["KGB", "Homebrew", "Game library"][..], &settings_rows].concat());
+    assert_eq!(names, ["KGB", "Homebrew", "Game library", "Core templates", "KGB updates", "Check homebrew at start"]);
+    assert_eq!(shown.rows.total, 7);
     for name in ["KGB", "Homebrew", "Game library"] {
         assert_eq!(shown_on(&mut bench, name), ("Never checked".into(), Tone::Muted));
     }
+    assert_eq!(shown_on(&mut bench, "Core templates"), ("Unavailable".into(), Tone::Muted));
     assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"));
     // Installed date follows the date format setting.
     bench.app.update_settings(|current| current.date = DateFormat::DayMonthYear);
@@ -294,7 +300,7 @@ fn updates_settings_save_immediately_and_are_absent_from_settings() {
     // Updates draws both settings under Updates and saves.
     bench.press(Button::Up);
     bench.press(Button::A);
-    (0..3).for_each(|_| drop(bench.press(Button::Down)));
+    (0..4).for_each(|_| drop(bench.press(Button::Down)));
     let (top, _) = bench.screens();
     let Top::Setting(help) = top.body else { panic!("not KGB updates card") };
     assert_eq!((help.group.as_str(), help.name.as_str()), ("Updates", "KGB updates"));

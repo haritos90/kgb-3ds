@@ -2,6 +2,7 @@
 
 mod cross_tab;
 mod hardening;
+mod sync;
 
 use std::sync::Arc;
 

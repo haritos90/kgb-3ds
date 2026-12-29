@@ -25,7 +25,7 @@ use server::toast::Toast;
 use crate::homebrew::Homebrew;
 use crate::lights::Presence;
 use crate::music::Music;
-use crate::nav::{EmuPrefs, Lane, NotedJumps, Refusals, SIGNALS, Signals};
+use crate::nav::{CoreSourceConfig, CoreUpdates, EmuPrefs, Lane, NotedJumps, Refusals, SIGNALS, Signals};
 use crate::note::Note;
 use crate::period::{SERVER_RESTART_PAUSE, SERVER_START_AGAIN};
 use crate::platform::{Behind, Platform};
@@ -70,6 +70,8 @@ struct Launch {
 
 impl Launch {
     /// Tries the preferred port, then the others while taken.
+    #[inline(never)]
+    #[optimize(size)]
     fn start(self) -> io::Result<Started> {
         let installer = self.installer.open(self.plat.clone(), self.sd.clone(), self.state.clone(), self.key)?;
         let preferred = self.settings.port;
@@ -156,6 +158,10 @@ pub struct App {
     pub noted_jumps: NotedJumps,
     /// Emulator preferences kept in `/3ds/kgb/emu.ini`.
     pub emu_prefs: EmuPrefs,
+    /// Signed core template source configuration.
+    pub core_source: Box<CoreSourceConfig>,
+    /// Off-thread core template checks and batch updates.
+    pub core_updates: CoreUpdates,
     /// How jobs wake the screen loop.
     pub signals: &'static Signals,
 }
@@ -211,6 +217,8 @@ impl App {
             dirs: Arc::default(),
             noted_jumps: NotedJumps::default(),
             emu_prefs,
+            core_source: Box::new(CoreSourceConfig::production()),
+            core_updates: CoreUpdates::default(),
             signals: &SIGNALS,
         };
         for problem in app.plat.problems() {
@@ -252,6 +260,7 @@ impl App {
     fn settle(&mut self) {
         self.saver.take();
         self.emu_prefs.settle();
+        self.core_updates.settle();
         self.reaping.take();
         self.pump_nand_open();
         match self.serving.take() {
@@ -312,6 +321,7 @@ impl App {
         self.serving.has_result()
             || self.saver.needs_tick()
             || self.emu_prefs.needs_tick()
+            || self.core_updates.has_result()
             || self.nand_open.has_result()
     }
 

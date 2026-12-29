@@ -34,6 +34,7 @@ use crate::platform::{PadReading, UpdateStage};
 
 pub use self::emu_prefs::EmuPrefs;
 pub(super) use self::sweep::Sweep;
+pub use self::updates::{CoreSourceConfig, CoreUpdates};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -218,7 +219,11 @@ impl State {
             Page::Settings | Page::Games => {
                 shown.with(u64::from(app.plat.titles_stamp())).with(u64::from(app.emu_prefs.stamp()))
             }
-            Page::Updates => shown.with(u64::from(app.homebrew.stamp())).with_hashed(&updates),
+            Page::Updates => shown
+                .with(u64::from(app.homebrew.stamp()))
+                .with(u64::from(app.core_updates.stamp()))
+                .with(u64::from(app.plat.titles_stamp()))
+                .with_hashed(&updates),
             Page::Log | Page::Debug | Page::Diag | Page::Clocks | Page::Tickets | Page::Mods => shown,
         }
     }
