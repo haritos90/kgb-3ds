@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::super::super::extras::collections::{Collection, MAX_CUSTOM_COLLECTIONS};
+use super::super::super::extras::collections::{Collection, Collections, MAX_CUSTOM_COLLECTIONS};
 use super::super::super::extras::index::StoreIndex;
 use super::super::super::extras::ranks::RanksTable;
 use super::super::{CatalogView, RetroTable, StorePlatform};
@@ -149,7 +149,7 @@ fn load_cached_platform(
     let mut cols = store_index
         .as_ref()
         .and_then(|idx| sync.load_cached_collections(fs, idx).ok().flatten())
-        .map_or_else(Vec::new, super::super::super::extras::collections::Collections::into_vec);
+        .map_or_else(Vec::new, Collections::into_vec);
     if stop() {
         return PlatformLoad::Cancelled;
     }
@@ -212,22 +212,24 @@ fn sync_platform(
         return last_err.as_ref().map_or(PlatformLoad::NotDownloaded, classify_load_err);
     }
     let ranks = match store_index.as_ref() {
-        Some(idx) => match ensure_ranks_for(sync, fs, fetcher, idx, platform, stop) {
+        Some(idx) if refreshed_extras => match ensure_ranks_for(sync, fs, fetcher, idx, platform, stop) {
             Ok(list) => list,
             Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
             Err(_) => Vec::new(),
         },
+        Some(idx) => load_cached_ranks_for(sync, fs, idx, platform, stop),
         None => Vec::new(),
     };
     if stop() {
         return PlatformLoad::Cancelled;
     }
     let mut cols = match store_index.as_ref() {
-        Some(idx) => match sync.ensure_collections(fs, fetcher, idx, stop) {
+        Some(idx) if refreshed_extras => match sync.ensure_collections(fs, fetcher, idx, stop) {
             Ok(loaded) => loaded.into_vec(),
             Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
             Err(_) => Vec::new(),
         },
+        Some(idx) => sync.load_cached_collections(fs, idx).ok().flatten().map_or_else(Vec::new, Collections::into_vec),
         None => Vec::new(),
     };
     if stop() {

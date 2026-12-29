@@ -23,30 +23,34 @@ use crate::failure::Failure;
 use crate::homebrew::fetch::FetchError;
 use crate::storage::PLAY_LATER_FILE;
 
-const SAMPLE_COMMIT: &str = "657f94d9c57ffab3fd653d11ac0364120f9ddb35";
-const EXTRAS_BASE: &str = "https://example.org/extras";
-const RETRO_BASE: &str = "https://example.org/retro";
+pub(super) const SAMPLE_COMMIT: &str = "657f94d9c57ffab3fd653d11ac0364120f9ddb35";
+pub(super) const EXTRAS_BASE: &str = "https://example.org/extras";
+pub(super) const RETRO_BASE: &str = "https://example.org/retro";
 
-struct StubFetcher {
+pub(super) struct StubFetcher {
     replies: HashMap<String, Result<Vec<u8>, FetchError>>,
     calls: Mutex<Vec<String>>,
 }
 
 impl StubFetcher {
-    fn new() -> StubFetcher {
+    pub(super) fn new() -> StubFetcher {
         StubFetcher { replies: HashMap::new(), calls: Mutex::new(Vec::new()) }
     }
 
-    fn set(&mut self, url: impl Into<String>, bytes: Vec<u8>) {
+    pub(super) fn set(&mut self, url: impl Into<String>, bytes: Vec<u8>) {
         self.replies.insert(url.into(), Ok(bytes));
     }
 
-    fn set_err(&mut self, url: impl Into<String>, err: FetchError) {
+    pub(super) fn set_err(&mut self, url: impl Into<String>, err: FetchError) {
         self.replies.insert(url.into(), Err(err));
     }
 
-    fn call_count(&self) -> usize {
+    pub(super) fn call_count(&self) -> usize {
         self.calls.lock().unwrap().len()
+    }
+
+    pub(super) fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
     }
 }
 
@@ -65,7 +69,7 @@ impl StoreFetcher for StubFetcher {
     }
 }
 
-fn pack_gzip(raw: &[u8]) -> Vec<u8> {
+pub(super) fn pack_gzip(raw: &[u8]) -> Vec<u8> {
     let mut out = vec![0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 2, 0xFF];
     out.extend(compress_to_vec(raw, 6));
     out.extend(crc32fast::hash(raw).to_le_bytes());
@@ -73,7 +77,7 @@ fn pack_gzip(raw: &[u8]) -> Vec<u8> {
     out
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
+pub(super) fn sha_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes)).to_ascii_lowercase()
 }
 
@@ -132,7 +136,7 @@ fn cache_fs_migrates_legacy_play_later_txt_and_bumps_bookmark_turn() {
     assert!(!removed.contains(&gba) && removed.contains(&tsv_ctr));
 }
 
-fn make_sync(extras: Option<&KeyPair>, retro: &KeyPair) -> StoreSync {
+pub(super) fn make_sync(extras: Option<&KeyPair>, retro: &KeyPair) -> StoreSync {
     StoreSync::new(
         StoreSources {
             extras_base_url: EXTRAS_BASE.into(),

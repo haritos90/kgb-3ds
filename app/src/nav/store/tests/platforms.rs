@@ -2,12 +2,13 @@
 
 use server::homebrew::fetch::FetchError;
 use server::host::{Served, Site};
+use server::lock::LockExt;
 use server::store::catalog::cache_fs::{LEGACY_PLAY_LATER_TXT, StoreCacheFs};
 use server::store::catalog::sync::StoreSources;
 use server::store::catalog::{BookmarkKey, StorePlatform};
 use sha2::{Digest, Sha256};
 use ui::model::controls::store::{DOWNLOAD, RETRY};
-use ui::model::{Key, StoreCheck, StoreItem, Tab, Touch};
+use ui::model::{Held, Key, StoreCheck, StoreItem, Tab, Touch};
 
 use super::games::{gamed, place};
 use super::kept::close;
@@ -219,6 +220,7 @@ fn primary_and_secondary_platform_picker_keep_exact_order_and_old_3ds_hints() {
 
 #[test]
 fn retro_autofetches_on_visit_caches_and_handles_offline_and_unpublished() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-retro-autofetch");
     seed_gba_online(&bench);
     assert!(bench.fake.host.sites.asked().is_empty());
@@ -246,14 +248,14 @@ fn retro_autofetches_on_visit_caches_and_handles_offline_and_unpublished() {
     assert_eq!((cached.check, cached.rows.total), (StoreCheck::Current, 3));
     assert_eq!(bench.fake.host.sites.asked().len(), asked_before);
 
-    // Unpublished platform lands on NotDownloaded with X Download hint.
+    // Unpublished platform lands on NotDownloaded with bottom Download button.
     choose_platform(&mut bench, "DS & DSi");
     let ds = list(&mut bench);
     assert_eq!((ds.title.as_str(), ds.check), ("DS & DSi", StoreCheck::NotDownloaded));
     assert_eq!(ds.shelves, ["All", "Play later"]);
     assert_eq!(panel(&mut bench).actions[1].binding, DOWNLOAD);
     let top_hints = bench.screens().0.hints;
-    assert!(top_hints.iter().any(|hint| hint.keys.as_ref() == [Key::X] && hint.label == "Download"), "{top_hints:?}");
+    assert!(top_hints.iter().any(|hint| hint.keys.as_ref() == [Key::A] && hint.label == "Options"), "{top_hints:?}");
     let after_unpub = bench.fake.host.sites.asked().len();
     bench.screens_at_rest();
     assert_eq!(bench.fake.host.sites.asked().len(), after_unpub);
@@ -269,7 +271,7 @@ fn retro_autofetches_on_visit_caches_and_handles_offline_and_unpublished() {
     assert_eq!(list(&mut off).check, StoreCheck::Offline);
     assert_eq!(panel(&mut off).actions[1].binding, RETRY);
     let off_hints = off.screens().0.hints;
-    assert!(off_hints.iter().any(|hint| hint.keys.as_ref() == [Key::X] && hint.label == "Retry"), "{off_hints:?}");
+    assert!(off_hints.iter().any(|hint| hint.keys.as_ref() == [Key::A] && hint.label == "Options"), "{off_hints:?}");
     let after_off = off.fake.host.sites.asked().len();
     off.screens_at_rest();
     assert_eq!(off.fake.host.sites.asked().len(), after_off);
@@ -277,6 +279,7 @@ fn retro_autofetches_on_visit_caches_and_handles_offline_and_unpublished() {
 
 #[test]
 fn discovery_shelves_sorts_live_search_and_collection_attribution() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-retro-discovery");
     seed_gba_online(&bench);
     choose_platform(&mut bench, "GBA");
@@ -330,6 +333,7 @@ fn discovery_shelves_sorts_live_search_and_collection_attribution() {
 
 #[test]
 fn cross_platform_play_later_bookmarks_persist_and_migrate_legacy() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-retro-bookmarks");
     bench.app.sd.write_all(LEGACY_PLAY_LATER_TXT, b"0004000000055D00\n").unwrap();
     seed_gba_online(&bench);
@@ -372,6 +376,7 @@ fn retro_panel_top_hints_render_without_dropping_with_and_without_search() {
     use ui::palette::{Theme, ThemePalette};
     use ui::screens::{TOP, draw_top};
 
+    let _serial = RETRO_TURN_TEST.locked();
     let assert_hints_drawn = |screen: &TopScreen, want: &[&str]| {
         for theme in [Theme::Dark, Theme::Light] {
             let mut canvas = Canvas::new(TOP.0, TOP.1);
@@ -389,23 +394,24 @@ fn retro_panel_top_hints_render_without_dropping_with_and_without_search() {
         }
     };
 
-    // Unpublished retro shows X Download beside Platform or Clear search.
+    // Unpublished retro keeps A Options and lights Key::A.
     let mut bench = gamed("store-retro-hints-unpub");
     seed_gba_online(&bench);
     choose_platform(&mut bench, "DS & DSi");
     assert_eq!(list(&mut bench).check, StoreCheck::NotDownloaded);
-    let top = bench.screens().0;
-    let labels: Vec<&str> = top.hints.iter().map(|hint| hint.label.as_ref()).collect();
-    assert_eq!(labels, ["Download", "Platform"]);
-    assert_hints_drawn(&top, &["Download", "Platform", "Tabs"]);
+    let screens = bench.screens();
+    let labels: Vec<&str> = screens.0.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(labels, ["Options", "Platform"]);
+    assert_hints_drawn(&screens.0, &["Options", "Platform", "Tabs"]);
+    assert_eq!(crate::nav::light(Some(Held::Key(Key::A)), screens).1.held, Some(Held::Key(Key::A)));
 
     search(&mut bench, "cobalt");
     let searched_top = bench.screens().0;
     let searched_labels: Vec<&str> = searched_top.hints.iter().map(|hint| hint.label.as_ref()).collect();
-    assert_eq!(searched_labels, ["Download", "Clear search"]);
-    assert_hints_drawn(&searched_top, &["Download", "Clear search", "Tabs"]);
+    assert_eq!(searched_labels, ["Options", "Clear search"]);
+    assert_hints_drawn(&searched_top, &["Options", "Clear search", "Tabs"]);
 
-    // Offline retro shows X Retry beside Platform or Clear search.
+    // Offline retro keeps A Options and lights Key::A.
     let mut offline_fake = Fake::new();
     offline_fake.host.web_error = Some(FetchError::NoNetwork);
     let mut off = Bench::on_console("store-retro-hints-offline", &unchecked(), offline_fake);
@@ -414,14 +420,27 @@ fn retro_panel_top_hints_render_without_dropping_with_and_without_search() {
     list(&mut off);
     choose_platform(&mut off, "SNES");
     assert_eq!(list(&mut off).check, StoreCheck::Offline);
-    let off_top = off.screens().0;
-    let off_labels: Vec<&str> = off_top.hints.iter().map(|hint| hint.label.as_ref()).collect();
-    assert_eq!(off_labels, ["Retry", "Platform"]);
-    assert_hints_drawn(&off_top, &["Retry", "Platform", "Tabs"]);
+    let off_screens = off.screens();
+    let off_labels: Vec<&str> = off_screens.0.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(off_labels, ["Options", "Platform"]);
+    assert_hints_drawn(&off_screens.0, &["Options", "Platform", "Tabs"]);
+    assert_eq!(crate::nav::light(Some(Held::Key(Key::A)), off_screens).1.held, Some(Held::Key(Key::A)));
 
     search(&mut off, "ridge");
     let off_search = off.screens().0;
     let off_search_labels: Vec<&str> = off_search.hints.iter().map(|hint| hint.label.as_ref()).collect();
-    assert_eq!(off_search_labels, ["Retry", "Clear search"]);
-    assert_hints_drawn(&off_search, &["Retry", "Clear search", "Tabs"]);
+    assert_eq!(off_search_labels, ["Options", "Clear search"]);
+    assert_hints_drawn(&off_search, &["Options", "Clear search", "Tabs"]);
+
+    // Failed retro keeps A Options and lights Key::A.
+    let mut failed = gamed("store-retro-hints-failed");
+    let retro_url = format!("{}/tables/index.tsv", StoreSources::production().retro_base_url);
+    failed.fake.host.sites.serve(&retro_url, Site::File(Served { busy: usize::MAX, ..Served::default() }));
+    choose_platform(&mut failed, "SNES");
+    assert_eq!(list(&mut failed).check, StoreCheck::Failed);
+    let fail_screens = failed.screens();
+    let fail_labels: Vec<&str> = fail_screens.0.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(fail_labels, ["Options", "Platform"]);
+    assert_hints_drawn(&fail_screens.0, &["Options", "Platform", "Tabs"]);
+    assert_eq!(crate::nav::light(Some(Held::Key(Key::A)), fail_screens).1.held, Some(Held::Key(Key::A)));
 }

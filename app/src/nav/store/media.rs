@@ -222,6 +222,11 @@ impl GameMedia {
     pub(super) fn is_desc_stopped(&self) -> bool {
         self.desc_stop.load(Ordering::Acquire)
     }
+
+    #[cfg(test)]
+    pub(super) fn is_shots_stopped(&self) -> bool {
+        self.shots_stop.load(Ordering::Acquire)
+    }
 }
 
 impl State {

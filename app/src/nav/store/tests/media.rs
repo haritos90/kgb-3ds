@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
+use server::lock::LockExt;
 use server::store::catalog::StorePlatform;
 use server::store::catalog::resolve_desc_shard;
 use server::store::catalog::sync::StoreSources;
@@ -217,6 +218,7 @@ pub(super) fn detail_lines(bench: &mut Bench) -> Vec<String> {
 
 #[test]
 fn browsing_preloads_no_descriptions_and_details_uses_on_demand_sd_cache() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-media-desc");
     seed_extras_online(&bench);
 
@@ -258,6 +260,7 @@ fn browsing_preloads_no_descriptions_and_details_uses_on_demand_sd_cache() {
 
 #[test]
 fn x_opens_dual_screen_3ds_and_dsi_screenshots_on_both_screens() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-media-shots");
     let (ctr_url, dsi_url) = seed_extras_online(&bench);
     bench.fake.serve(vec![(ctr_url, bmp_bytes(&noisy_ctr())), (dsi_url, bmp_bytes(&solid(256, 384, SKY)))]);
@@ -288,4 +291,23 @@ fn x_opens_dual_screen_3ds_and_dsi_screenshots_on_both_screens() {
     bench.press(Key::X);
     let (top, bottom) = bench.screens_at_rest();
     assert!(matches!((&top.body, &bottom.body), (Top::Picture(_), Bottom::Shot(_))));
+}
+
+#[test]
+fn closing_blocks_on_demand_desc_and_shots_workers() {
+    let mut bench = gamed("store-media-closing");
+    seed_extras_online(&bench);
+    list(&mut bench);
+    assert!(bench.app.state.begin_closing());
+    let spawns = bench.fake.lane_spawns.load(Ordering::Acquire);
+    option(&mut bench, "Details");
+    bench.screens();
+    assert!(bench.nav.store.media.is_desc_stopped());
+    assert_eq!(bench.fake.lane_spawns.load(Ordering::Acquire), spawns);
+    leave(&mut bench);
+    bench.press(Key::X);
+    bench.screens();
+    assert!(bench.nav.store.media.is_shots_stopped());
+    assert_eq!(bench.fake.lane_spawns.load(Ordering::Acquire), spawns);
+    assert!(bench.fake.host.sites.asked().is_empty());
 }

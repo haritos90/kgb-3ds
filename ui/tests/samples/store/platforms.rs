@@ -137,16 +137,7 @@ fn retro_list(
     let cursor = has_table.then_some(0);
     let shift = store_shelf_pills_rest(language().locale(), &title, &shelves, shelf_at, &counts, "", 0);
     let hint = |key: Key, label: Label| Hint::new(vec![key], text(label));
-    let first = if has_table {
-        hint(OPTIONS.key, OPTIONS.label)
-    } else {
-        match check {
-            StoreCheck::NotDownloaded => hint(DOWNLOAD.key, DOWNLOAD.label),
-            StoreCheck::Offline | StoreCheck::Failed => hint(RETRY.key, RETRY.label),
-            _ => hint(OPTIONS.key, OPTIONS.label),
-        }
-    };
-    let hints = vec![first, hint(PLATFORM.key, PLATFORM.label)];
+    let hints = vec![hint(OPTIONS.key, OPTIONS.label), hint(PLATFORM.key, PLATFORM.label)];
     let body = StoreList {
         section: StoreSection::Games,
         title,

@@ -186,6 +186,7 @@ impl Retro {
         let token = self.load_gen;
         let (stop, sd, plat, state, sync) =
             (self.stop.clone(), app.sd.clone(), app.plat.clone(), app.state.clone(), platforms::store_sync());
+        let was_idle = matches!(self.state, LoadState::Idle);
         let has_ready = matches!(self.state, LoadState::Ready(ref bundle) if bundle.view.platform() == platform);
         let prev_refresh = self.refresh;
         if has_ready {
@@ -208,7 +209,9 @@ impl Retro {
         } else {
             self.state = LoadState::Idle;
             self.sync_empty_counts();
-            bump_turn();
+            if !was_idle {
+                bump_turn();
+            }
         }
     }
 

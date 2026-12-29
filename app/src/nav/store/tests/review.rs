@@ -1,20 +1,26 @@
 //! Regression tests for retro races, counts, and bookmarks.
 
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use server::host::{Served, Site};
+use server::lock::LockExt;
 use server::message::Message;
+use server::store::catalog::bookmarks;
 use server::store::catalog::cache_fs::{BOOKMARKS_FILE, StoreCacheFs};
 use server::store::catalog::sync::StoreSources;
 use server::store::catalog::{BookmarkKey, StorePlatform};
 use ui::model::controls::store::RETRY;
-use ui::model::{Key, Standing, StoreCheck, StoreFilter, Tab, Touch};
+use ui::model::{Held, Key, Standing, StoreCheck, StoreFilter, Tab, Touch};
+use ui::pace::Frames;
 
 use super::games::gamed;
 use super::kept::close;
 use super::media::{detail_lines, seed_extras_online};
 use super::platforms::{all_menu_rows, choose_platform, pack_gzip, seed_gba_online, serve_file, sha_hex};
 use super::*;
+use crate::nav::store::retro;
+use crate::period::{FRAME, RETRY_PAUSE};
 use crate::tests::updates::{extras_signer, retro_signer};
 
 const SAMPLE_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -89,6 +95,7 @@ fn seed_extra_platforms(bench: &Bench) {
 
 #[test]
 fn stale_cancelled_load_never_wedges_cached_platform_and_drains_on_3ds() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-review-stale");
     seed_gba_online(&bench);
     choose_platform(&mut bench, "GBA");
@@ -123,6 +130,7 @@ fn stale_cancelled_load_never_wedges_cached_platform_and_drains_on_3ds() {
 
 #[test]
 fn retro_play_later_empty_state_picker_counts_and_cross_platform_jump() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-review-later");
     seed_gba_online(&bench);
 
@@ -177,6 +185,7 @@ fn retro_play_later_empty_state_picker_counts_and_cross_platform_jump() {
 
 #[test]
 fn ps1_dotted_serial_bookmarks_empty_shelves_and_collection_keys_work() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-review-keys");
     seed_extra_platforms(&bench);
 
@@ -214,6 +223,7 @@ fn ps1_dotted_serial_bookmarks_empty_shelves_and_collection_keys_work() {
 
 #[test]
 fn cached_search_counts_homebrew_skip_and_unreadable_bookmarks() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-review-perf");
     seed_gba_online(&bench);
     choose_platform(&mut bench, "GBA");
@@ -288,6 +298,7 @@ fn leaving_store_cancels_media_and_no_thread_keeps_shard_cache() {
 
 #[test]
 fn retro_stamp_moves_when_tick_drains_load_and_logs_failures() {
+    let _serial = RETRO_TURN_TEST.locked();
     let mut bench = gamed("store-review-stamp");
     seed_gba_online(&bench);
 
@@ -339,8 +350,10 @@ fn retro_stamp_moves_when_tick_drains_load_and_logs_failures() {
     fail_bench.fake.lanes_apart.store(false, Ordering::Relaxed);
     assert_eq!(list(&mut fail_bench).check, StoreCheck::Failed);
     assert_eq!(panel(&mut fail_bench).actions[1].binding, RETRY);
-    let hints = fail_bench.screens().0.hints;
-    assert!(hints.iter().any(|hint| hint.keys.as_ref() == [Key::X] && hint.label == "Retry"), "{hints:?}");
+    let screens = fail_bench.screens();
+    let labels: Vec<&str> = screens.0.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(labels, ["Options", "Platform"]);
+    assert_eq!(crate::nav::light(Some(Held::Key(Key::A)), screens).1.held, Some(Held::Key(Key::A)));
     let locale = crate::language::locale();
     let logged: Vec<String> = fail_bench.app.state.with_log_since(0, |fresh| {
         fresh
@@ -358,7 +371,7 @@ fn retro_stamp_moves_when_tick_drains_load_and_logs_failures() {
 
 #[test]
 fn closing_blocks_and_cancels_retro_autofetch_and_turns_bump_on_transitions() {
-    use crate::nav::store::retro;
+    let _serial = RETRO_TURN_TEST.locked();
 
     // Closing blocks both auto-fetch on visit and manual start_load.
     let mut blocked = gamed("store-review-closing-block");
@@ -419,4 +432,56 @@ fn closing_blocks_and_cancels_retro_autofetch_and_turns_bump_on_transitions() {
     assert_ne!(retro::turn(), turn_before_rollback);
     assert_eq!(turns.nav.store.retro.check(), StoreCheck::Reading);
     turns.fake.is_full.store(false, Ordering::Relaxed);
+}
+
+#[test]
+fn idle_retro_spawn_refusal_does_not_spin_turn_pace_or_frames() {
+    let _serial = RETRO_TURN_TEST.locked();
+    let mut bench = gamed("store-review-no-spin");
+    seed_gba_online(&bench);
+    // Load bookmarks via picker before filling all worker slots.
+    bench.press(Key::Select);
+    bench.screens_at_rest();
+    while at_cursor(&mut bench) != "GBA" {
+        bench.press(Key::Down);
+    }
+    bench.fake.is_full.store(true, Ordering::Relaxed);
+    bench.press(Key::A);
+
+    let mut checked = false;
+    for _ in 0..4 {
+        let external = (play_later::turn(), bookmarks::turn(), time::now() / 60);
+        let frame_start = Instant::now().checked_sub(Duration::from_millis(80)).unwrap();
+        let mut frames = Frames::new(FRAME, frame_start);
+        let pace_before = bench.nav.pace(&bench.app, &bench.view);
+        assert!(frames.is_due(pace_before, true, frame_start));
+        let turn_before = retro::turn();
+        let _ = bench.screens();
+        assert_eq!(retro::turn(), turn_before);
+        crate::nav::retry_refused(bench.app.signals, &mut frames);
+
+        let mut pace_after = bench.nav.pace(&bench.app, &bench.view);
+        for _ in 0..3 {
+            let _ = bench.screens();
+            assert_eq!(retro::turn(), turn_before);
+            assert!(bench.app.signals.take_refused());
+            pace_after = bench.nav.pace(&bench.app, &bench.view);
+        }
+        let early = frame_start + RETRY_PAUSE + Duration::from_millis(5);
+        let due_early = frames.is_due(pace_after, false, early);
+        if external != (play_later::turn(), bookmarks::turn(), time::now() / 60) {
+            continue;
+        }
+        assert_eq!(pace_after, pace_before);
+        assert!(!due_early, "refused idle retry spun before RETRY_PAUSE expired");
+        let after_pause = Instant::now() + RETRY_PAUSE + Duration::from_millis(5);
+        assert!(frames.is_due(pace_after, false, after_pause));
+        checked = true;
+        break;
+    }
+    assert!(checked);
+
+    bench.fake.is_full.store(false, Ordering::Relaxed);
+    let ready = list(&mut bench);
+    assert_eq!((ready.check, ready.rows.total), (StoreCheck::Current, 3));
 }

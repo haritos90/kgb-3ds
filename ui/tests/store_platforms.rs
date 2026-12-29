@@ -148,19 +148,17 @@ fn retro_and_search_top_hints_never_drop_in_default_or_pseudo() {
 
     for lang in [Language::DEFAULT, Language::PSEUDO] {
         samples::texts::set_language(lang);
-        for (name, action) in
-            [("store-retro-not-downloaded", Label::ControlDownload), ("store-retro-offline", Label::ControlRetry)]
-        {
+        for name in ["store-retro-not-downloaded", "store-retro-offline"] {
             let base = sample_top(name);
-            check_screen(&base, lang, &[action, Label::HintPlatform, Label::HintTabs]);
+            check_screen(&base, lang, &[Label::ControlOptions, Label::HintPlatform, Label::HintTabs]);
             let searched = TopScreen {
                 hints: vec![
-                    Hint::new(vec![Key::X], lang.text(action)),
+                    Hint::new(vec![Key::A], lang.text(Label::ControlOptions)),
                     Hint::new(vec![Key::B], lang.text(Label::ControlClearSearch)),
                 ],
                 ..base
             };
-            check_screen(&searched, lang, &[action, Label::ControlClearSearch, Label::HintTabs]);
+            check_screen(&searched, lang, &[Label::ControlOptions, Label::ControlClearSearch, Label::HintTabs]);
         }
         let games_search = sample_top("store-games-search");
         check_screen(&games_search, lang, &[Label::ControlOptions, Label::ControlClearSearch, Label::HintTabs]);

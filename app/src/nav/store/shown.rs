@@ -118,18 +118,7 @@ impl State {
         let choose = Control::hint(&[Key::A], language::text(Label::HintChoose));
         match self.page {
             Page::Panel => {
-                let first = if self.is_retro() && !self.retro.has_table() && !self.retro.is_busy() {
-                    if self.retro.can_download() {
-                        Control::listed(&[DOWNLOAD.key], DOWNLOAD.label)
-                    } else if self.retro.can_retry() {
-                        Control::listed(&[RETRY.key], RETRY.label)
-                    } else {
-                        Control::bound(&OPTIONS)
-                    }
-                } else {
-                    Control::bound(&OPTIONS)
-                };
-                let mut out = vec![first];
+                let mut out = vec![Control::bound(&OPTIONS)];
                 if self.chosen().search.is_active() {
                     out.push(Control::named(&[Key::B], Label::ControlClearSearch));
                 } else {
