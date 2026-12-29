@@ -1,7 +1,7 @@
 //! Live CoreSync and WebCoreFetcher tests for Launch as.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 
 use server::emu::prefs::LaunchTarget;
 use server::failure::Failure;
@@ -9,20 +9,23 @@ use server::homebrew::fetch::FetchError;
 use server::host::{Served, Site};
 use server::lock::LockExt;
 use server::platform::{InstallMode, Titles};
-use server::state::{Finished, JobEnd, Kind, Which};
+use server::state::{Finished, Job, JobEnd, Kind, Reach, Subject, Which};
 use server::titles::rows::{News, Row as Listed};
+use server::toast::Toast;
 use server::wrap::cia::unsigned_cert_chain;
 use server::wrap::sync::jobs::load_prefs;
 use server::wrap::sync::{CoreCacheFs, MANIFEST_FILE, MANIFEST_SIG_FILE};
 use ui::model::{Bottom, Key, Tab, Touch};
 
-use super::{GB_ROM, put, wrapper_family};
+use super::{GB_ROM, WRAPPER_ID, bench_on_row, put, wrapper_family};
 use crate::app::App;
+use crate::language;
 use crate::nav::titles::Built;
 use crate::nav::titles::launch::tests::{Shelf, pick};
 use crate::platform::Platform;
 use crate::tests::cores::{CORES_TEST_URL, build_kct, cores_pubkey, manifest_row, serve_core_files, signed_manifest};
-use crate::tests::{Bench, Fake, answered, card, trusted, wait_until};
+use crate::tests::{Bench, Fake, answered, card, is_silent, package, trusted, wait_until};
+use crate::whole::FsExt;
 
 fn bench_on_gb_rom(fake: Fake, sd: Arc<dyn server::platform::Fs>, has_wifi: bool) -> Bench {
     let fake = Arc::new(fake);
@@ -320,4 +323,126 @@ fn launch_as_harvests_failure_and_completion_across_home_and_system_tabs() {
     );
     assert!(bench.nav.news > news_before, "tick records Launch as outcome");
     assert!(bench.toast().is_none());
+}
+
+#[test]
+fn launch_as_build_holds_installer_slot_until_finished() {
+    const QUEUED_CIA_ID: u64 = 0x0004_0000_0077_7700;
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(1_800_000_700, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-holds-installer");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM");
+    let mut bench = bench_on_gb_rom(fake, sd, true);
+    let go = Arc::new(AtomicBool::new(false));
+    serve_core_files(&bench.fake, tsv, sig, &[]);
+    bench
+        .fake
+        .host
+        .sites
+        .serve(&format!("{CORES_TEST_URL}/gambatte.kct"), Site::Paused { bytes: gb.bytes, at: 0, go: go.clone() });
+
+    let mut game = package();
+    game[0x21CC..0x21D4].copy_from_slice(&QUEUED_CIA_ID.to_be_bytes());
+    bench.app.sd.write_all("/game.cia", &game).unwrap();
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    wait_until(
+        || bench.app.state.with_transfers(|list| list.iter().any(|it| it.job().kind == Kind::Install)),
+        "Launch as build started",
+    );
+    let installer = bench.app.installer().unwrap();
+    assert!(installer.hold().is_none(), "Launch as build holds install queue");
+
+    installer.install_file("/game.cia", "game.cia", false).unwrap();
+    let (_tx, quiet) = mpsc::channel::<()>();
+    assert!(is_silent(&quiet));
+    assert!(bench.app.state.finished_installs().is_empty());
+    assert!(bench.fake.host.install_modes.locked().is_empty());
+    assert!(bench.fake.host.installed.locked().is_empty());
+    assert!(installer.has_card("/game.cia"));
+
+    go.store(true, Ordering::Release);
+    wait_idle(&mut bench);
+    wait_until(|| bench.app.state.finished_installs().len() == 1, "queued CIA finished");
+
+    let ended = bench.app.state.finished();
+    let is_wrap = |done: &Finished| matches!(done, Finished::Job(job) if job.job.kind == Kind::Install && job.end == JobEnd::Done);
+    let (wrap, install) =
+        (ended.iter().position(is_wrap), ended.iter().position(|done| matches!(done, Finished::Install(_))));
+    assert!(wrap.is_some() && wrap < install, "{ended:?}");
+    assert_eq!(*bench.fake.host.install_modes.locked(), [InstallMode::Replace, InstallMode::Replace]);
+    assert!(bench.fake.host.titles(false).unwrap().iter().any(|title| title.id == QUEUED_CIA_ID));
+}
+
+#[test]
+fn held_installer_refuses_launch_as_build_and_remove_but_allows_save_pref() {
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(1_800_000_800, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+
+    let mut fake = Fake::new();
+    fake.is_new_3ds = true;
+    *fake.wraps.cert_chain.locked() = Some(unsigned_cert_chain());
+    let sd = card("la-held-build-pref");
+    put(sd.as_ref(), GB_ROM, b"GB-ROM");
+    let mut bench = bench_on_gb_rom(fake, sd, true);
+    serve_core_files(&bench.fake, tsv, sig, &[("gambatte.kct", gb.bytes)]);
+
+    let installer = bench.app.installer().unwrap();
+    let held = installer.hold().expect("installer slot free");
+    let already = language::cause(&Failure::AlreadyRunning.into());
+
+    // Build fails cleanly without calling begin_install.
+    pick_option(&mut bench, "HOME icon (Gambatte)");
+    wait_idle(&mut bench);
+    assert!(bench.fake.host.install_modes.locked().is_empty(), "begin_install skipped while held");
+    let raised = bench.app.refusals.take_toast().expect("Build AlreadyRunning toast");
+    assert_eq!(raised.toast, Toast::NotStarted);
+    assert!(raised.values[0].eq_ignore_ascii_case(&already), "{:?}", raised.values);
+
+    // SavePref only writes emu.ini and still succeeds while held.
+    bench.press(Key::A);
+    pick_option(&mut bench, "ROM folder (Gearboy)");
+    wait_idle(&mut bench);
+    assert!(bench.toast().is_none());
+    assert_eq!(
+        load_prefs(bench.app.sd.as_ref()).game(GB_ROM),
+        Some(&LaunchTarget::RomFolder { core: Some("gearboy".into()) })
+    );
+    drop(held);
+
+    // Remove fails cleanly without calling delete_title while held.
+    let family = wrapper_family(WRAPPER_ID, GB_ROM, "gambatte", true);
+    let title = family.base.clone().unwrap();
+    let row = Listed::Title { family: Arc::new(family), news: News::default() };
+    let mut remove = bench_on_row("la-held-remove", row.clone(), std::slice::from_ref(&title), true);
+    put(remove.app.sd.as_ref(), GB_ROM, b"GB-ROM");
+    let rm_installer = remove.app.installer().unwrap();
+    let held = rm_installer.hold().expect("remove installer slot free");
+    pick_option(&mut remove, "ROM folder (Gambatte)");
+    wait_idle(&mut remove);
+    assert!(remove.fake.deleted.locked().is_empty(), "delete_title skipped while held");
+    let raised = remove.app.refusals.take_toast().expect("Remove AlreadyRunning toast");
+    assert_eq!(raised.toast, Toast::NotStarted);
+    assert!(raised.values[0].eq_ignore_ascii_case(&already), "{:?}", raised.values);
+    drop(held);
+
+    // Active ticket sweep reports SweepRunning on Remove.
+    let mut sweep_bench = bench_on_row("la-held-remove-sweep", row, &[title], true);
+    put(sweep_bench.app.sd.as_ref(), GB_ROM, b"GB-ROM");
+    let sw_installer = sweep_bench.app.installer().unwrap();
+    let _sweep = sweep_bench.app.state.begin(Job::new(Kind::Delete, Subject::UnusedTickets), 1, Reach::Anywhere);
+    let held = sw_installer.hold().expect("sweep installer slot free");
+    pick_option(&mut sweep_bench, "ROM folder (Gambatte)");
+    wait_idle(&mut sweep_bench);
+    assert!(sweep_bench.fake.deleted.locked().is_empty(), "delete_title skipped during sweep");
+    let sweep = language::cause(&Failure::SweepRunning.into());
+    let raised = sweep_bench.app.refusals.take_toast().expect("Remove SweepRunning toast");
+    assert_eq!(raised.toast, Toast::NotStarted);
+    assert!(raised.values[0].eq_ignore_ascii_case(&sweep), "{:?}", raised.values);
+    drop(held);
 }

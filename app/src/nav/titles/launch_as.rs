@@ -4,16 +4,19 @@ pub mod options;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
+
 use server::emu::ConsoleModel;
 use server::emu::limits::{self, Incoming};
 use server::emu::prefs::LaunchTarget;
 use server::failure::{Failure, Fault};
+use server::platform::Fs;
 use server::toast::Toast;
 use server::wrap::install::rgb565_to_rgb888;
 use server::wrap::sync::WebCoreFetcher;
 use server::wrap::sync::jobs::{
-    BuildWrapperRequest, CoreTemplateSource, RemoveWrapperRequest, install_wrapper_with_source, set_game_pref,
-    uninstall_wrapper_to_target,
+    BuildWrapperOutcome, BuildWrapperRequest, ConvertError, CoreTemplateSource, RemoveWrapperRequest,
+    install_wrapper_with_source, set_game_pref, uninstall_wrapper_to_target,
 };
 use server::wrap::{self, is_safe_title_id};
 use ui::Label;
@@ -25,7 +28,8 @@ use super::{Page, State};
 use crate::app::App;
 use crate::language;
 use crate::nav::lane::Lane;
-use crate::nav::{Effect, Frame, Keys};
+use crate::nav::{CoreSourceConfig, Effect, Frame, Keys};
+use crate::platform::Platform;
 
 /// Open Launch as vertical picker state.
 struct PickState {
@@ -44,10 +48,24 @@ struct LimitState {
     limit: usize,
 }
 
+/// Arguments for building a HOME Menu wrapper off-thread.
+struct BuildJob {
+    emulated: EmulatedRow,
+    core_key: String,
+    icon_rgb8: Option<Vec<u8>>,
+    is_new_3ds: bool,
+    has_wifi: bool,
+}
+
+/// Wrapper job that holds the install queue.
+enum WrapperJob {
+    Build(BuildJob),
+    Remove(RemoveWrapperRequest),
+}
+
 /// Background conversion job dispatched on one shared lane.
 enum ConvertJob {
-    Build { emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>, is_new_3ds: bool, has_wifi: bool },
-    Remove(RemoveWrapperRequest),
+    Wrapper(WrapperJob),
     SavePref { rom_path: String, target: LaunchTarget },
 }
 
@@ -55,6 +73,12 @@ enum ConvertJob {
 struct ConvertOutcome {
     result: Result<(), Fault>,
     relist_titles: bool,
+}
+
+impl ConvertOutcome {
+    fn fail(fault: Fault) -> ConvertOutcome {
+        ConvertOutcome { result: Err(fault), relist_titles: false }
+    }
 }
 
 /// Background lane and sheet state for Launch as conversions.
@@ -311,9 +335,9 @@ impl State {
 
     #[optimize(size)]
     fn spawn_build_wrapper(&self, frame: &Frame, emulated: EmulatedRow, core_key: String, icon_rgb8: Option<Vec<u8>>) {
-        let is_new_3ds = frame.app.plat.is_new_3ds();
-        let has_wifi = frame.status.has_wifi;
-        self.spawn_convert(frame.app, ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds, has_wifi });
+        let (is_new_3ds, has_wifi) = (frame.app.plat.is_new_3ds(), frame.status.has_wifi);
+        let build = BuildJob { emulated, core_key, icon_rgb8, is_new_3ds, has_wifi };
+        self.spawn_convert(frame.app, ConvertJob::Wrapper(WrapperJob::Build(build)));
     }
 
     #[optimize(size)]
@@ -321,14 +345,14 @@ impl State {
         let Some(wrapper) = emulated.wrapper else { return };
         self.spawn_convert(
             app,
-            ConvertJob::Remove(RemoveWrapperRequest {
+            ConvertJob::Wrapper(WrapperJob::Remove(RemoveWrapperRequest {
                 title_id: wrapper.title_id,
                 media: wrapper.media,
                 size: wrapper.size,
                 name: emulated.name,
                 rom_path: emulated.rom_path,
                 target,
-            }),
+            })),
         );
     }
 
@@ -348,50 +372,47 @@ impl State {
         }
         let (sd, plat, state, emu_sync, core_source) =
             (app.sd.clone(), app.plat.clone(), app.state.clone(), app.emu_prefs.sync_handle(), app.core_source.clone());
+        let open = app.installer_opener();
         let work = emu_sync.begin_work();
         let started = self.launch_as.lane.start(app, move || {
             let _work = work;
             if state.is_closing() {
-                return ConvertOutcome { result: Err(Failure::Cancelled.into()), relist_titles: false };
+                return ConvertOutcome::fail(Failure::Cancelled.into());
             }
             let turn_before = emu_sync.save_turn();
-            match job {
-                ConvertJob::Build { emulated, core_key, icon_rgb8, is_new_3ds, has_wifi } => {
-                    let sync = match core_source.sync() {
-                        Ok(sync) => sync,
-                        Err(fail) => return ConvertOutcome { result: Err(fail.into()), relist_titles: false },
+            let wrapper = match job {
+                ConvertJob::Wrapper(wrapper) => wrapper,
+                ConvertJob::SavePref { rom_path, target } => {
+                    return match set_game_pref(sd.as_ref(), &rom_path, target.clone()) {
+                        Ok(prefs) => {
+                            emu_sync.merge_game(sd.as_ref(), &state, &rom_path, target, &prefs, turn_before);
+                            ConvertOutcome { result: Ok(()), relist_titles: false }
+                        }
+                        Err(err) => ConvertOutcome::fail(Fault::of_io(&err)),
                     };
-                    let fetcher = WebCoreFetcher::new(plat.as_ref());
-                    let template_source = match sync.as_ref() {
-                        Some(sync) => CoreTemplateSource::Live { sync, fetcher: &fetcher, allow_network: has_wifi },
-                        None => CoreTemplateSource::LocalCache,
-                    };
-                    let publisher = language::string(emulated.system.name());
-                    let system_key = emu_system_key(emulated.system, &emulated.rom_path);
-                    let existing_title_id = emulated.wrapper.as_ref().map(|icon| icon.title_id);
-                    let rom_path = emulated.rom_path.clone();
-                    let target = LaunchTarget::HomeIcon { core: Some(core_key.clone()) };
-                    let req = BuildWrapperRequest {
-                        rom_path: emulated.rom_path,
-                        short_name: emulated.name.clone(),
-                        long_name: emulated.name,
-                        publisher,
-                        system_key,
-                        core_key: &core_key,
-                        existing_title_id,
-                        icon_rgb8: icon_rgb8.as_deref(),
-                        is_new_3ds,
-                        cert_chain: &[],
-                    };
-                    match install_wrapper_with_source(
-                        sd.as_ref(),
-                        plat.as_ref(),
-                        plat.as_ref(),
-                        &state,
-                        &req,
-                        &template_source,
-                        || plat.cert_chain(),
-                    ) {
+                }
+            };
+            let installer = match open() {
+                Ok(_) | Err(_) if state.is_closing() => return ConvertOutcome::fail(Failure::Cancelled.into()),
+                Ok(installer) => installer,
+                Err(err) => return ConvertOutcome::fail(Fault::of_io(&err)),
+            };
+            // Installs wait until wrapper conversion ends.
+            let Some(_held) = installer.hold() else {
+                let fail = if state.is_closing() {
+                    Failure::Cancelled
+                } else if state.is_removing_tickets() {
+                    Failure::SweepRunning
+                } else {
+                    Failure::AlreadyRunning
+                };
+                return ConvertOutcome::fail(fail.into());
+            };
+            match wrapper {
+                WrapperJob::Build(build) => {
+                    let rom_path = build.emulated.rom_path.clone();
+                    let target = LaunchTarget::HomeIcon { core: Some(build.core_key.clone()) };
+                    match run_build_wrapper(sd.as_ref(), plat.as_ref(), &state, &core_source, build) {
                         Ok(outcome) => {
                             emu_sync.merge_game(sd.as_ref(), &state, &rom_path, target, &outcome.prefs, turn_before);
                             ConvertOutcome { result: Ok(()), relist_titles: true }
@@ -399,22 +420,13 @@ impl State {
                         Err(err) => ConvertOutcome { result: Err(err.fault), relist_titles: err.titles_changed },
                     }
                 }
-                ConvertJob::Remove(req) => {
+                WrapperJob::Remove(req) => {
                     match uninstall_wrapper_to_target(sd.as_ref(), plat.as_ref(), &state, &req) {
                         Ok(prefs) => {
                             emu_sync.merge_game(sd.as_ref(), &state, &req.rom_path, req.target, &prefs, turn_before);
                             ConvertOutcome { result: Ok(()), relist_titles: true }
                         }
                         Err(err) => ConvertOutcome { result: Err(err.fault), relist_titles: err.titles_changed },
-                    }
-                }
-                ConvertJob::SavePref { rom_path, target } => {
-                    match set_game_pref(sd.as_ref(), &rom_path, target.clone()) {
-                        Ok(prefs) => {
-                            emu_sync.merge_game(sd.as_ref(), &state, &rom_path, target, &prefs, turn_before);
-                            ConvertOutcome { result: Ok(()), relist_titles: false }
-                        }
-                        Err(err) => ConvertOutcome { result: Err(Fault::of_io(&err)), relist_titles: false },
                     }
                 }
             }
@@ -440,4 +452,37 @@ impl State {
         }
         true
     }
+}
+
+#[inline(never)]
+#[optimize(size)]
+fn run_build_wrapper(
+    sd: &dyn Fs,
+    plat: &dyn Platform,
+    state: &Arc<server::state::State>,
+    core_source: &CoreSourceConfig,
+    job: BuildJob,
+) -> Result<BuildWrapperOutcome, ConvertError> {
+    let sync = core_source.sync()?;
+    let fetcher = WebCoreFetcher::new(plat);
+    let template_source = match sync.as_ref() {
+        Some(sync) => CoreTemplateSource::Live { sync, fetcher: &fetcher, allow_network: job.has_wifi },
+        None => CoreTemplateSource::LocalCache,
+    };
+    let publisher = language::string(job.emulated.system.name());
+    let system_key = emu_system_key(job.emulated.system, &job.emulated.rom_path);
+    let existing_title_id = job.emulated.wrapper.as_ref().map(|icon| icon.title_id);
+    let req = BuildWrapperRequest {
+        rom_path: job.emulated.rom_path,
+        short_name: job.emulated.name.clone(),
+        long_name: job.emulated.name,
+        publisher,
+        system_key,
+        core_key: &job.core_key,
+        existing_title_id,
+        icon_rgb8: job.icon_rgb8.as_deref(),
+        is_new_3ds: job.is_new_3ds,
+        cert_chain: &[],
+    };
+    install_wrapper_with_source(sd, plat, plat, state, &req, &template_source, || plat.cert_chain())
 }

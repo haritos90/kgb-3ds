@@ -317,12 +317,13 @@ impl App {
             std::mem::replace(&mut live.state, CoreState::Updating)
         };
         self.core_updates.inner.bump();
-        let (sd, plat, state, refusals, inner) = (
+        let (sd, plat, state, refusals, inner, open) = (
             self.sd.clone(),
             self.plat.clone(),
             self.state.clone(),
             self.refusals.clone(),
             self.core_updates.inner.clone(),
+            self.installer_opener(),
         );
         let job_name = language::string(Label::JobCoreUpdates);
         let started = self.core_updates.lane.start(self, move || {
@@ -332,6 +333,7 @@ impl App {
                 &state,
                 &refusals,
                 &inner,
+                open,
                 &sync,
                 &manifest,
                 &mut outdated,

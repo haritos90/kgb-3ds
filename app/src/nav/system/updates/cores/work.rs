@@ -1,8 +1,10 @@
 //! Off-thread check and batch update workers for core templates.
 
+use std::io;
 use std::sync::Arc;
 
 use server::failure::{Failure, Fault};
+use server::install::Installer;
 use server::lock::LockExt;
 use server::platform::Media;
 use server::state::{Job, JobEnd, Kind, Reach, Subject};
@@ -89,6 +91,13 @@ pub(super) fn run_check_worker(
     }
 }
 
+#[optimize(size)]
+fn fail_batch_not_started(refusals: &Refusals, inner: &Inner, fault: Fault) {
+    inner.live.locked().state = CoreState::Failed(fault.clone());
+    inner.bump();
+    refusals.because(Toast::NotStarted, fault);
+}
+
 #[expect(clippy::too_many_arguments, reason = "worker task borrows console handles and batch state")]
 #[inline(never)]
 #[optimize(size)]
@@ -98,6 +107,7 @@ pub(super) fn run_batch_worker(
     state: &Arc<server::state::State>,
     refusals: &Refusals,
     inner: &Inner,
+    open: impl FnOnce() -> io::Result<Arc<Installer>>,
     sync: &CoreSync,
     manifest: &Manifest,
     outdated: &mut [InstalledWrapper],
@@ -109,17 +119,39 @@ pub(super) fn run_batch_worker(
         restore_idle_state(inner);
         return;
     }
+    let installer = match open() {
+        Ok(installer) => installer,
+        Err(err) => {
+            if state.is_closing() {
+                restore_idle_state(inner);
+            } else {
+                fail_batch_not_started(refusals, inner, Fault::of_io(&err));
+            }
+            return;
+        }
+    };
+    if state.is_closing() {
+        restore_idle_state(inner);
+        return;
+    }
+    // Installs wait until the core batch ends.
+    let Some(_held) = installer.hold() else {
+        if state.is_closing() {
+            restore_idle_state(inner);
+        } else {
+            let failure = if state.is_removing_tickets() { Failure::SweepRunning } else { Failure::AlreadyRunning };
+            fail_batch_not_started(refusals, inner, Fault::from(failure));
+        }
+        return;
+    };
     let cert_chain = match plat.cert_chain() {
         Ok(chain) => chain,
         Err(err) => {
             if state.is_closing() {
                 restore_idle_state(inner);
-                return;
+            } else {
+                fail_batch_not_started(refusals, inner, Fault::of_io(&err));
             }
-            let fail = Failure::of_io(&err);
-            inner.live.locked().state = CoreState::Failed(fail.into());
-            inner.bump();
-            refusals.because(Toast::NotStarted, fail);
             return;
         }
     };
@@ -145,11 +177,7 @@ pub(super) fn run_batch_worker(
     match result {
         Ok(report) => finish_batch_report(plat, refusals, inner, titles_stamp, &report),
         Err(Failure::Cancelled) => restore_idle_state(inner),
-        Err(fail) => {
-            inner.live.locked().state = CoreState::Failed(fail.into());
-            inner.bump();
-            refusals.because(Toast::NotStarted, fail);
-        }
+        Err(fail) => fail_batch_not_started(refusals, inner, Fault::from(fail)),
     }
 }
 
