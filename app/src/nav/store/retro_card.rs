@@ -1,8 +1,6 @@
 //! Retro catalog rows, bottom cards, and Details fact groups.
 
-use server::store::catalog::{
-    BookmarkKey, Bookmarks, CatalogEntryRef, CatalogView, Query, ShelfKind, ShelfSummary, StorePlatform, StoreSort,
-};
+use server::store::catalog::{CatalogEntryRef, CatalogView, ShelfSummary, StorePlatform, StoreSort};
 use server::store::extras::collections::{Collection, SlotRank};
 use ui::Label;
 use ui::model::{FactGroup, GameDetail, Pair, Standing, StoreRow};
@@ -117,7 +115,7 @@ pub fn detail(
         tags,
         region: entry.region().to_string(),
         product,
-        day: entry.year().map_or_default(|year| year.to_string()),
+        day: entry.year().filter(|&year| year > 0).map_or_default(|year| year.to_string()),
         languages: String::new(),
         standing: if is_bookmarked { Standing::Listed } else { Standing::Absent },
         title_id: String::new(),
@@ -155,7 +153,7 @@ pub fn groups(
         String::new()
     };
     let players = entry.ra_users().map_or_default(|users| language::count(u64::from(users)));
-    let year = entry.year().map_or_default(|year| year.to_string());
+    let year = entry.year().filter(|&year| year > 0).map_or_default(|year| year.to_string());
     let game_facts: Vec<Pair> = [
         fact(Label::FactPublisher, entry.publisher().to_string()),
         fact(Label::FactPlatform, platform_text),
@@ -176,7 +174,7 @@ pub fn groups(
         all.push(FactGroup { lines, ..group(Label::GroupAbout, Vec::new()) });
     }
 
-    let col_facts = collection_facts(entry.key(), platform, collections);
+    let col_facts = collection_facts(entry, platform, collections);
     if !col_facts.is_empty() {
         all.push(group(Label::GroupCollections, col_facts));
     }
@@ -188,13 +186,13 @@ pub fn groups(
 }
 
 #[optimize(size)]
-fn collection_facts(game_key: &str, platform: StorePlatform, collections: &[Collection]) -> Vec<Pair> {
+fn collection_facts(entry: CatalogEntryRef<'_>, platform: StorePlatform, collections: &[Collection]) -> Vec<Pair> {
     let mut facts = Vec::new();
     for col in collections {
-        if col.platform != platform.key() && !platform.retro_table_keys().iter().any(|key| *key == col.platform) {
+        if !platform.matches_platform_key(&col.platform) {
             continue;
         }
-        let Some(member) = col.entries.iter().find(|entry| entry.key.eq_ignore_ascii_case(game_key)) else {
+        let Some(member) = col.entries.iter().find(|item| entry.matches_member_key(&item.key)) else {
             continue;
         };
         let value = match (member.rank, member.note.is_empty()) {
@@ -228,42 +226,4 @@ pub fn shelf_names(shelves: &[ShelfSummary]) -> Vec<String> {
     }
     out.push(language::string(Label::ChipPlayLater));
     out
-}
-
-/// Per-shelf counts matching `shelf_names`, respecting active search.
-#[optimize(size)]
-pub fn shelf_counts(
-    view: &CatalogView,
-    shelves: &[ShelfSummary],
-    search: &str,
-    sort: StoreSort,
-    bookmarks: &Bookmarks,
-    later_count: usize,
-) -> Vec<usize> {
-    if search.is_empty() {
-        let mut out = Vec::with_capacity(shelves.len() + 1);
-        for shelf in shelves {
-            out.push(shelf.count);
-        }
-        out.push(later_count);
-        return out;
-    }
-    let platform = view.platform();
-    let mut counts = Vec::with_capacity(shelves.len() + 1);
-    for shelf in shelves {
-        let query = Query { search, sort, shelf: shelf.id.as_kind(), include_hacks: false, region: None };
-        counts.push(view.query(&query).len());
-    }
-    let all_q = Query { search, sort, shelf: ShelfKind::All, include_hacks: false, region: None };
-    let later = view
-        .query(&all_q)
-        .into_iter()
-        .filter(|&idx| {
-            view.entry_ref(idx)
-                .and_then(|entry| BookmarkKey::for_platform(platform, entry.key()))
-                .is_some_and(|key| bookmarks.contains(&key))
-        })
-        .count();
-    counts.push(later);
-    counts
 }

@@ -151,8 +151,8 @@ fn store_title(name: &str) -> Cow<'_, str> {
 fn note<'a>(canvas: &Canvas, list: &'a StoreList) -> Note<'a> {
     let slot = note_slot(&list.search);
     let state = |label, tone| Note { text: canvas.label(label), tone, slot, search: "" };
-    // Play later keeps its games without a table.
-    let is_kept = list.has_table || list.filter == StoreFilter::PlayLater;
+    // Native Play later keeps its games without a table.
+    let is_kept = list.has_table || (list.filter == StoreFilter::PlayLater && list.shelves.is_empty());
     match list.check {
         StoreCheck::Checking if is_kept => state(Label::StoreChecking, Tone::Muted),
         StoreCheck::Failed if is_kept => state(Label::StoreCheckFailed, Tone::Warn),
@@ -171,12 +171,13 @@ fn empty_label(list: &StoreList) -> Label {
         StoreSection::Homebrew => Label::EmptyNoApps,
         StoreSection::Games => Label::EmptyNoMatch,
     };
+    let has_later_source = list.has_table || list.shelves.is_empty();
     match list.check {
         StoreCheck::Reading => Label::EmptyLoading,
         StoreCheck::Unread => Label::EmptyStoreUnread,
         StoreCheck::Unlisted => Label::StoreStandingUnknown,
-        _ if is_later && list.search.is_empty() && !list.is_narrowed => Label::EmptyPlayLater,
-        _ if is_later || list.has_table => no_match,
+        _ if is_later && has_later_source && list.search.is_empty() && !list.is_narrowed => Label::EmptyPlayLater,
+        _ if (is_later && has_later_source) || list.has_table => no_match,
         StoreCheck::Current => no_match,
         StoreCheck::Never => Label::EmptyStoreNever,
         StoreCheck::NotDownloaded => Label::EmptyStoreNotDownloaded,
@@ -375,5 +376,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn retro_play_later_shows_empty_when_loaded_and_load_state_when_uncached() {
+        let base = |has_table, check, shelves: Vec<String>, search: &str| StoreList {
+            section: StoreSection::Games,
+            title: "GBA".into(),
+            summary: String::new(),
+            search: search.into(),
+            check,
+            is_narrowed: false,
+            has_table,
+            filter: StoreFilter::PlayLater,
+            shelves,
+            shelf_at: 1,
+            shift: 0,
+            focus: Focus::None,
+            counts: Vec::new(),
+            rows: List { rows: Vec::new(), cursor: None, first: 0, total: 0 },
+        };
+        let retro_shelves = vec!["All".into(), "Play later".into()];
+        assert_eq!(empty_label(&base(true, StoreCheck::Current, retro_shelves.clone(), "")), Label::EmptyPlayLater);
+        assert_eq!(empty_label(&base(true, StoreCheck::Current, retro_shelves.clone(), "abc")), Label::EmptyNoMatch);
+        assert_eq!(
+            empty_label(&base(false, StoreCheck::NotDownloaded, retro_shelves.clone(), "")),
+            Label::EmptyStoreNotDownloaded
+        );
+        assert_eq!(empty_label(&base(false, StoreCheck::Offline, retro_shelves.clone(), "")), Label::EmptyStoreOffline);
+        assert_eq!(empty_label(&base(false, StoreCheck::Failed, retro_shelves, "")), Label::EmptyStoreFailed);
+        assert_eq!(empty_label(&base(false, StoreCheck::Never, Vec::new(), "")), Label::EmptyPlayLater);
     }
 }

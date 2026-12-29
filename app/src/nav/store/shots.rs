@@ -98,7 +98,7 @@ impl Shots {
         (self.at, self.is_whole) = (0, false);
     }
 
-    fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         self.is_closed.store(true, Ordering::Release);
         self.kept.clear();
     }

@@ -7,9 +7,10 @@ use server::failure::Result;
 use server::games::play_later;
 use server::games::{Found, Overtaken, SearchFs, TitleIds};
 use server::platform::Fs;
+use server::state::Note;
 use server::storage::{GAMES_FILE, PLAY_LATER_FILE};
 use server::store::Filter;
-use server::store::catalog::cache_fs::StoreCacheFs;
+use server::store::catalog::cache_fs::{BOOKMARKS_FILE, StoreCacheFs};
 use server::store::catalog::{BookmarkKey, Bookmarks, StorePlatform};
 use server::store::games::{self, Row, Rows, View};
 use server::store::later;
@@ -172,16 +173,30 @@ impl Source {
     }
 }
 
+/// Result of loading or updating cross-platform Play later bookmarks.
+pub enum BookmarkOutcome {
+    Updated(Bookmarks),
+    Full,
+    Failed(io::Error),
+}
+
 /// Loads cross-platform Play later bookmarks, migrating legacy files.
 #[optimize(size)]
-pub fn load_bookmarks(fs: &dyn Fs) -> Option<Bookmarks> {
-    StoreCacheFs::default().load_bookmarks_migrating(fs).ok()
+pub fn load_bookmarks(fs: &dyn Fs) -> BookmarkOutcome {
+    match StoreCacheFs::default().load_bookmarks_migrating(fs) {
+        Ok(bookmarks) => BookmarkOutcome::Updated(bookmarks),
+        Err(err) => BookmarkOutcome::Failed(err),
+    }
 }
 
 /// Toggles one cross-platform Play later bookmark on SD.
 #[optimize(size)]
-pub fn toggle_bookmark(fs: &dyn Fs, key: BookmarkKey, is_wanted: bool) -> Option<Bookmarks> {
-    StoreCacheFs::default().toggle_bookmark(fs, key, is_wanted).ok().and_then(std::result::Result::ok)
+pub fn toggle_bookmark(fs: &dyn Fs, key: BookmarkKey, is_wanted: bool) -> BookmarkOutcome {
+    match StoreCacheFs::default().toggle_bookmark(fs, key, is_wanted) {
+        Ok(Ok(bookmarks)) => BookmarkOutcome::Updated(bookmarks),
+        Ok(Err(_)) => BookmarkOutcome::Full,
+        Err(err) => BookmarkOutcome::Failed(err),
+    }
 }
 
 /// Flushes pending retro bookmark toggles when closing KGB.
@@ -189,7 +204,9 @@ pub fn toggle_bookmark(fs: &dyn Fs, key: BookmarkKey, is_wanted: bool) -> Option
 pub fn flush_bookmarks(app: &App, pending: impl IntoIterator<Item = (BookmarkKey, bool)>) {
     let fs = app.sd.as_ref();
     for (key, wanted) in pending {
-        drop(toggle_bookmark(fs, key, wanted));
+        if let BookmarkOutcome::Failed(err) = toggle_bookmark(fs, key, wanted) {
+            app.state.log(Note::save_failed(BOOKMARKS_FILE, err));
+        }
     }
 }
 

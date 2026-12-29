@@ -15,6 +15,8 @@ use crate::storage::PLAY_LATER_FILE;
 
 /// Default SD cache folder under the app's data directory.
 pub const DEFAULT_CACHE_ROOT: &str = dirs::STORE;
+/// Cross-platform Play later bookmarks file path.
+pub const BOOKMARKS_FILE: &str = app_path!("/store/bookmarks.txt");
 /// Legacy plain-text 3DS Play later file path.
 pub const LEGACY_PLAY_LATER_TXT: &str = app_path!("/play-later.txt");
 /// Maximum disk bytes retained across cached `.z` description shards.

@@ -133,7 +133,7 @@ pub(super) fn seed_gba_online(bench: &Bench) {
 }
 
 /// Collects every menu row name and value.
-fn all_menu_rows(bench: &mut Bench) -> Vec<(String, String)> {
+pub(super) fn all_menu_rows(bench: &mut Bench) -> Vec<(String, String)> {
     let total = menu(bench).rows.total;
     let mut seen = Vec::with_capacity(total);
     for _ in 0..total {

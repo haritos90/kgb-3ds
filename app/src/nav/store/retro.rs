@@ -1,22 +1,21 @@
 //! Retro Store catalog state, background loader, shelves, and cross-platform bookmarks.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
-use server::store::catalog::bookmarks;
 use server::store::catalog::sync::WebFetcher;
 use server::store::catalog::sync::loader::{PlatformBundle, PlatformLoad, load_platform_catalog, stop_on};
 use server::store::catalog::{
-    BookmarkKey, Bookmarks, CatalogEntryRef, MAX_BOOKMARKS, Query, ShelfId, ShelfKind, ShelfSummary, StorePlatform,
-    StoreSort,
+    BookmarkKey, Bookmarks, CatalogEntryRef, Query, ShelfId, ShelfKind, ShelfSummary, StorePlatform, StoreSort,
 };
 use server::store::extras::collections::Collection;
 use ui::model::{FactGroup, GameDetail, StoreCheck, StoreRow};
 use ui::screens::STORE_LIST_ROWS;
 
+use super::retro_marks::BookmarkSync;
 use super::search::Before;
-use super::{Chosen, platforms, reading, retro_card};
+use super::{Chosen, platforms, retro_card};
 use crate::app::App;
 use crate::language;
 use crate::nav::RowCursor;
@@ -53,17 +52,15 @@ pub struct Retro {
     state: LoadState,
     /// Status badge while refreshing an already-cached table.
     refresh: Option<StoreCheck>,
-    lane: Lane<(StorePlatform, PlatformLoad)>,
+    load_gen: u64,
+    lane: Lane<(u64, StorePlatform, PlatformLoad)>,
     stop: Arc<AtomicBool>,
     results: Vec<usize>,
     shelves: Vec<ShelfSummary>,
+    shelf_counts: Vec<usize>,
     later_count: usize,
     selected_key: Option<String>,
-    bookmarks: Bookmarks,
-    bookmarks_loaded: bool,
-    bookmarks_turn: u32,
-    bm_lane: Lane<Option<Bookmarks>>,
-    bm_queue: VecDeque<(BookmarkKey, bool)>,
+    bm: BookmarkSync,
 }
 
 impl Default for Retro {
@@ -75,17 +72,15 @@ impl Default for Retro {
             shelf: RetroShelf::default(),
             state: LoadState::Idle,
             refresh: None,
+            load_gen: 0,
             lane: Lane::default(),
             stop: Arc::default(),
             results: Vec::new(),
             shelves: Vec::new(),
+            shelf_counts: Vec::new(),
             later_count: 0,
             selected_key: None,
-            bookmarks: Bookmarks::default(),
-            bookmarks_loaded: false,
-            bookmarks_turn: 0,
-            bm_lane: Lane::default(),
-            bm_queue: VecDeque::new(),
+            bm: BookmarkSync::default(),
         }
     }
 }
@@ -99,31 +94,56 @@ impl Retro {
         !self.platform.uses_native_kgg5()
     }
 
+    pub fn bookmarks(&self) -> &Bookmarks {
+        self.bm.set()
+    }
+
+    pub fn until(&self) -> Option<Instant> {
+        self.bm.until(self.is_retro())
+    }
+
     #[optimize(size)]
     pub fn set_platform(&mut self, platform: StorePlatform) {
         if self.platform == platform {
             return;
         }
         self.stop.store(true, Ordering::Release);
+        self.load_gen = self.load_gen.wrapping_add(1);
         self.platform = platform;
         self.shelf = RetroShelf::default();
         self.chosen.search.clear();
         self.chosen.cursor = RowCursor::default();
         self.selected_key = None;
         self.refresh = None;
-        self.results.clear();
         self.shelves.clear();
-        self.later_count = 0;
         self.state = LoadState::Idle;
+        self.sync_empty_counts();
+    }
+
+    /// Cancels any active catalog load when leaving Store.
+    #[optimize(size)]
+    pub fn cancel_load(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.refresh = None;
+        if matches!(self.state, LoadState::Loading(_)) {
+            self.state = LoadState::Idle;
+            self.sync_empty_counts();
+        }
+    }
+
+    /// Drains any finished catalog load without starting a new one.
+    pub fn drain_load(&mut self) {
+        self.take_load();
     }
 
     #[optimize(size)]
-    pub fn follow(&mut self, app: &App) {
-        self.follow_bookmarks(app);
-        if !self.is_retro() {
+    pub fn follow(&mut self, app: &App, can_start: bool, load_bookmarks: bool) {
+        self.follow_bookmarks(app, load_bookmarks);
+        self.take_load();
+        if !can_start || !self.is_retro() {
             return;
         }
-        self.take_load();
         let needs_load = match &self.state {
             LoadState::Idle => true,
             LoadState::Loading(plat)
@@ -145,6 +165,8 @@ impl Retro {
         let platform = self.platform;
         self.stop.store(true, Ordering::Release);
         self.stop = Arc::new(AtomicBool::new(false));
+        self.load_gen = self.load_gen.wrapping_add(1);
+        let token = self.load_gen;
         let (stop, sd, plat, sync) = (self.stop.clone(), app.sd.clone(), app.plat.clone(), platforms::store_sync());
         let has_ready = matches!(self.state, LoadState::Ready(ref bundle) if bundle.view.platform() == platform);
         let prev_refresh = self.refresh;
@@ -153,6 +175,7 @@ impl Retro {
         } else {
             self.state = LoadState::Loading(platform);
             self.refresh = None;
+            self.sync_empty_counts();
         }
         let job = move || {
             let stop_check = stop_on(&stop);
@@ -162,21 +185,22 @@ impl Retro {
             } else {
                 load_platform_catalog(&sync, sd.as_ref(), None, platform, false, &stop_check)
             };
-            (platform, loaded)
+            (token, platform, loaded)
         };
         if !self.lane.start(app, job) {
             if has_ready {
                 self.refresh = prev_refresh;
             } else {
                 self.state = LoadState::Idle;
+                self.sync_empty_counts();
             }
         }
     }
 
     #[optimize(size)]
     fn take_load(&mut self) {
-        let Some((platform, loaded)) = self.lane.take() else { return };
-        if platform != self.platform {
+        let Some((token, platform, loaded)) = self.lane.take() else { return };
+        if token != self.load_gen || platform != self.platform {
             return;
         }
         let has_ready = matches!(self.state, LoadState::Ready(ref bundle) if bundle.view.platform() == platform);
@@ -190,98 +214,62 @@ impl Retro {
             PlatformLoad::NotDownloaded => {
                 self.refresh = None;
                 if !has_ready {
+                    self.shelves.clear();
                     self.state = LoadState::NotDownloaded(platform);
+                    self.sync_empty_counts();
                 }
             }
             PlatformLoad::Offline => {
                 if has_ready {
                     self.refresh = Some(StoreCheck::Offline);
                 } else {
+                    self.shelves.clear();
                     self.state = LoadState::Offline(platform);
+                    self.sync_empty_counts();
                 }
             }
             PlatformLoad::Failed => {
                 if has_ready {
                     self.refresh = Some(StoreCheck::Failed);
                 } else {
+                    self.shelves.clear();
                     self.state = LoadState::Failed(platform);
+                    self.sync_empty_counts();
                 }
             }
             PlatformLoad::Cancelled => {
                 self.refresh = None;
                 if !has_ready {
                     self.state = LoadState::Idle;
+                    self.sync_empty_counts();
                 }
             }
         }
     }
 
-    #[optimize(size)]
-    pub fn follow_bookmarks(&mut self, app: &App) {
-        if let Some(result) = self.bm_lane.take() {
-            if let Some(updated) = result {
-                self.bookmarks = updated;
-                for (key, wanted) in &self.bm_queue {
-                    if *wanted {
-                        if self.bookmarks.add(key.clone()).is_err() {
-                            break;
-                        }
-                    } else {
-                        self.bookmarks.remove(key);
-                    }
-                }
-            }
-            self.bookmarks_loaded = true;
-            self.bookmarks_turn = bookmarks::turn();
+    pub fn follow_bookmarks(&mut self, app: &App, load_bookmarks: bool) {
+        if self.bm.follow(app, load_bookmarks) {
             self.rebuild();
         }
-        if !self.bm_lane.is_free() {
-            return;
-        }
-        if let Some((key, wanted)) = self.bm_queue.pop_front() {
-            let (sd, retry) = (app.sd.clone(), key.clone());
-            if !self.bm_lane.start(app, move || reading::toggle_bookmark(sd.as_ref(), key, wanted)) {
-                self.bm_queue.push_front((retry, wanted));
-            }
-            return;
-        }
-        if self.is_retro() && (!self.bookmarks_loaded || self.bookmarks_turn != bookmarks::turn()) {
-            let sd = app.sd.clone();
-            if self.bm_lane.start(app, move || reading::load_bookmarks(sd.as_ref())) {
-                self.bookmarks_turn = bookmarks::turn();
-            }
-        }
     }
 
-    #[optimize(size)]
     pub fn keep_bookmarks(&mut self, app: &App) {
-        if let Some(Some(updated)) = self.bm_lane.take() {
-            self.bookmarks = updated;
-        }
-        reading::flush_bookmarks(app, std::mem::take(&mut self.bm_queue));
+        self.bm.keep(app);
     }
 
-    #[optimize(size)]
     pub fn mark_bookmark(&mut self, app: &App, game_key: &str) {
-        let Some(key) = BookmarkKey::for_platform(self.platform, game_key) else { return };
-        let wanted = !self.bookmarks.contains(&key);
-        if wanted && self.bookmarks.add(key.clone()).is_err() {
-            return;
+        if self.bm.mark(app, self.platform, game_key) {
+            self.rebuild();
+            self.follow_bookmarks(app, true);
         }
-        if !wanted {
-            self.bookmarks.remove(&key);
-        }
-        self.bm_queue.push_back((key, wanted));
-        self.rebuild();
-        self.follow_bookmarks(app);
     }
 
     pub fn is_bookmarked(&self, game_key: &str) -> bool {
-        BookmarkKey::for_platform(self.platform, game_key).is_some_and(|key| self.bookmarks.contains(&key))
+        self.bm.is_bookmarked(self.platform, game_key)
     }
 
     pub fn is_later_full(&self) -> bool {
-        self.bookmarks.len() >= MAX_BOOKMARKS
+        self.bm.is_full()
     }
 
     pub fn has_table(&self) -> bool {
@@ -315,42 +303,45 @@ impl Retro {
         matches!(self.state, LoadState::Offline(_) | LoadState::Failed(_))
     }
 
+    fn sync_empty_counts(&mut self) {
+        self.results.clear();
+        self.later_count = self.bm.set().count_for_store_platform(self.platform);
+        self.shelf_counts = if matches!(self.state, LoadState::Idle | LoadState::Loading(_)) {
+            Vec::new()
+        } else {
+            vec![0, self.later_count]
+        };
+    }
+
     #[optimize(size)]
     pub fn rebuild(&mut self) {
         let LoadState::Ready(bundle) = &self.state else {
-            self.results.clear();
-            self.later_count = 0;
+            self.sync_empty_counts();
             return;
         };
         let platform = self.platform;
-        self.later_count = bundle
-            .view
-            .table()
-            .iter()
-            .filter(|entry| {
-                BookmarkKey::for_platform(platform, entry.key()).is_some_and(|key| self.bookmarks.contains(&key))
-            })
-            .count();
+        let bookmarks = self.bm.set();
+        let is_later = |key: &str| BookmarkKey::for_platform(platform, key).is_some_and(|bm| bookmarks.contains(&bm));
+        self.later_count = bundle.view.table().iter().filter(|entry| is_later(entry.key())).count();
         if let RetroShelf::Catalog(id) = &self.shelf
             && !self.shelves.iter().any(|shelf| &shelf.id == id)
         {
             self.shelf = RetroShelf::default();
         }
+        let search = self.chosen.search.text();
+        self.shelf_counts = if search.is_empty() && !self.shelves.is_empty() {
+            self.shelves.iter().map(|shelf| shelf.count).chain([self.later_count]).collect()
+        } else {
+            bundle.view.count_shelves(&self.shelves, search, false, is_later)
+        };
         let shelf = match &self.shelf {
             RetroShelf::Catalog(id) => id.as_kind(),
             RetroShelf::PlayLater => ShelfKind::All,
         };
-        let query =
-            Query { search: self.chosen.search.text(), sort: self.sort, shelf, include_hacks: false, region: None };
+        let query = Query { search, sort: self.sort, shelf, include_hacks: false, region: None };
         let mut indices = bundle.view.query(&query);
         if self.shelf == RetroShelf::PlayLater {
-            indices.retain(|&idx| {
-                bundle
-                    .view
-                    .entry_ref(idx)
-                    .and_then(|entry| BookmarkKey::for_platform(platform, entry.key()))
-                    .is_some_and(|key| self.bookmarks.contains(&key))
-            });
+            indices.retain(|&idx| bundle.view.entry_ref(idx).is_some_and(|entry| is_later(entry.key())));
         }
         self.results = indices;
         if let Some(ref key) = self.selected_key
@@ -409,15 +400,7 @@ impl Retro {
     }
 
     pub fn shelf_counts(&self) -> Vec<usize> {
-        let LoadState::Ready(bundle) = &self.state else {
-            return if matches!(self.state, LoadState::Idle | LoadState::Loading(_)) {
-                Vec::new()
-            } else {
-                vec![0, self.later_count]
-            };
-        };
-        let search = self.chosen.search.text();
-        retro_card::shelf_counts(&bundle.view, &self.shelves, search, self.sort, &self.bookmarks, self.later_count)
+        self.shelf_counts.clone()
     }
 
     pub fn shelf_at(&self) -> usize {
@@ -455,7 +438,7 @@ impl Retro {
     }
 
     pub fn is_narrowed(&self) -> bool {
-        !matches!(self.shelf, RetroShelf::Catalog(ShelfId::All))
+        !matches!(self.shelf, RetroShelf::Catalog(ShelfId::All) | RetroShelf::PlayLater)
     }
 
     pub fn row(&self, at: usize) -> Option<StoreRow> {

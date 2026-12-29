@@ -23,6 +23,7 @@ mod platforms;
 mod reading;
 mod retro;
 mod retro_card;
+mod retro_marks;
 mod search;
 mod sheet;
 mod shelf;
@@ -43,7 +44,7 @@ use server::store::shelf::Share;
 use server::store::sources::identity::StoreId;
 use server::store::{Filter, Section, Sort};
 use ui::model::controls::store::{OPTIONS, PLATFORM, SHOTS, STORE, VIEW};
-use ui::model::{Key, Line, LineField, Place, Search, StoreDetail, StoreFilter, StoreItem, StoreSection, Tab};
+use ui::model::{Key, Line, LineField, Place, Search, StoreDetail, StoreItem, StoreSection};
 use ui::pace::{Glide, Stamp};
 use ui::screens::STORE_LIST_ROWS;
 
@@ -172,18 +173,6 @@ pub fn stamp(app: &App, shown: Stamp) -> Stamp {
     shown.with_hashed(&added::listed(app))
 }
 
-fn filter(filter: Filter) -> StoreFilter {
-    match filter {
-        Filter::All => StoreFilter::All,
-        Filter::Installed => StoreFilter::Installed,
-        Filter::Updates => StoreFilter::Updates,
-        Filter::New => StoreFilter::New,
-        Filter::Essentials => StoreFilter::Essentials,
-        Filter::NotInstalled => StoreFilter::NotInstalled,
-        Filter::PlayLater => StoreFilter::PlayLater,
-    }
-}
-
 impl State {
     pub fn new() -> Box<State> {
         Box::new(State {
@@ -210,22 +199,16 @@ impl State {
         })
     }
 
-    /// Switches to `tab`'s section, if a store tab.
-    pub fn enter_tab(&mut self, tab: Tab) {
-        match tab {
-            Tab::Homebrew => self.enter(StoreSection::Homebrew),
-            Tab::Store => self.enter(StoreSection::Games),
-            _ => {}
-        }
-    }
-
     /// Switches between Homebrew and Store, keeping each tab's own page.
     pub fn enter(&mut self, section: StoreSection) {
         if self.section == section {
             return;
         }
+        self.shots.close();
         if section != StoreSection::Games {
             self.games.close_search();
+            self.media.cancel();
+            self.retro.cancel_load();
         }
         std::mem::swap(&mut self.page, &mut self.other.page);
         std::mem::swap(&mut self.place, &mut self.other.place);
@@ -246,7 +229,7 @@ impl State {
     pub fn until(&self) -> Option<Instant> {
         let reading = match self.section {
             StoreSection::Homebrew => self.added.until(),
-            StoreSection::Games => self.games.until(),
+            StoreSection::Games => [self.games.until(), self.retro.until()].into_iter().flatten().min(),
         };
         [self.pills.until(), self.chips.until(), reading].into_iter().flatten().min()
     }
@@ -267,7 +250,8 @@ impl State {
         self.work.follow(app);
         self.follow_stores(app);
         self.games.follow_marks(app);
-        self.retro.follow_bookmarks(app);
+        self.retro.drain_load();
+        self.retro.follow_bookmarks(app, false);
         let region = app.plat.region().and_then(|at| CODES.get(usize::from(at)).copied());
         app.state.shelf().publish(Share {
             apps: titles.apps().filter(|apps| !apps.is_unmarked()).map(|apps| self.work.correct(apps)),
@@ -286,8 +270,9 @@ impl State {
 
     fn follow(&mut self, app: &App, titles: &titles::State) {
         self.sync_homebrew(titles);
-        self.retro.follow(app);
-        if self.has_published && !self.retro.is_retro() {
+        let in_games = self.section == StoreSection::Games;
+        self.retro.follow(app, in_games, self.should_load_bookmarks());
+        if in_games && self.has_published && !self.retro.is_retro() {
             self.games.follow(app, app.state.settings().store_region);
         }
     }

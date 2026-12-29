@@ -97,7 +97,7 @@ fn build_manifest(bucket: u8, raw_len: usize, packed: &[u8]) -> (String, Vec<u8>
 }
 
 /// Seeds signed index with descriptions, NDS+DSi tables, and dual-screen shots.
-fn seed_extras_online(bench: &Bench) -> (String, String) {
+pub(super) fn seed_extras_online(bench: &Bench) -> (String, String) {
     let extras_pair = extras_signer();
     let retro_pair = retro_signer();
     let sources = StoreSources::with_keys(Some(*extras_pair.pk), *retro_pair.pk);
@@ -201,7 +201,7 @@ fn seed_extras_online(bench: &Bench) -> (String, String) {
 }
 
 /// Collects Details lines after on-demand loads finish.
-fn detail_lines(bench: &mut Bench) -> Vec<String> {
+pub(super) fn detail_lines(bench: &mut Bench) -> Vec<String> {
     option(bench, "Details");
     bench.screens_at_rest();
     let found = rows(bench);

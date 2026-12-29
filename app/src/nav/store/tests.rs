@@ -12,6 +12,7 @@ mod media;
 mod options;
 mod placing;
 mod platforms;
+mod review;
 mod sections;
 mod shared;
 mod types;

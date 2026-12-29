@@ -396,17 +396,31 @@ impl State {
 
     #[optimize(size)]
     fn platform_row(&self, list: &[StorePlatform], at: usize, is_old_3ds: bool) -> MenuRow {
+        let bookmarks = self.retro.bookmarks();
         let Some(&platform) = list.get(at) else {
-            return menu_row(language::string(Label::StoreMoreSystems), String::new(), Tone::Muted, Opens::Page, true);
+            let saved: usize =
+                StorePlatform::SECONDARY.iter().map(|plat| bookmarks.count_for_store_platform(*plat)).sum();
+            let note = if saved > 0 {
+                language::fill(Label::PillPlayLater, &[&language::count(saved as u64)])
+            } else {
+                String::new()
+            };
+            return menu_row(language::string(Label::StoreMoreSystems), note, Tone::Muted, Opens::Page, true);
         };
-        let hint = if is_old_3ds && platform.needs_new_3ds() {
-            language::string(Label::StoreNew3dsHint)
-        } else {
-            String::new()
+        let saved = bookmarks.count_for_store_platform(platform);
+        let new_only = is_old_3ds && platform.needs_new_3ds();
+        let value = match (saved > 0, new_only) {
+            (true, true) => {
+                let count = language::fill(Label::PillPlayLater, &[&language::count(saved as u64)]);
+                language::fill(Label::DetailPair, &[&count, language::text(Label::StoreNew3dsHint)])
+            }
+            (true, false) => language::fill(Label::PillPlayLater, &[&language::count(saved as u64)]),
+            (false, true) => language::string(Label::StoreNew3dsHint),
+            (false, false) => String::new(),
         };
         menu_row(
             platforms::short_name(platform),
-            hint,
+            value,
             Tone::Muted,
             Opens::Value(platform == self.retro.platform()),
             true,

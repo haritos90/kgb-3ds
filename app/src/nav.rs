@@ -246,6 +246,9 @@ impl Nav {
         if self.tab == Tab::Titles && tab != Tab::Titles {
             self.titles.cancel_sheet();
         }
+        if matches!(self.tab, Tab::Store | Tab::Homebrew) && tab != self.tab {
+            self.store.leave_tab(self.tab);
+        }
         // The System tab chosen again goes back to its menu.
         if tab == Tab::System && self.tab == Tab::System {
             self.system.go_to_menu();

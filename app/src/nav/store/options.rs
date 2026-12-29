@@ -4,7 +4,7 @@ use server::config::Check;
 use server::failure::Failure;
 use server::state::Checks;
 use server::store::Standing;
-use server::store::catalog::StorePlatform;
+use server::store::catalog::{BookmarkKey, StorePlatform};
 use server::store::homebrew::App as Listed;
 use server::store::words::named;
 use server::toast::Toast;
@@ -121,7 +121,8 @@ impl State {
     }
 
     fn later(&self) -> Option<Later> {
-        if let Some(Target::Retro(_, key)) = &self.opened {
+        if let Some(Target::Retro(platform, key)) = &self.opened {
+            BookmarkKey::for_platform(*platform, key)?;
             return Some(if self.retro.is_bookmarked(key) {
                 Later::Remove
             } else if self.retro.is_later_full() {
@@ -414,15 +415,16 @@ impl State {
     }
 
     fn later_row(&self) -> MenuRow {
-        let (name, why) = match self.later() {
-            Some(Later::Remove) => (Label::StoreRemoveLater, None),
-            Some(Later::Installed) => (Label::StoreAddLater, Some(Label::StoreStandingInstalled)),
-            Some(Later::Unknown) => (Label::StoreAddLater, Some(Label::StoreStandingUnknown)),
-            Some(Later::Full) => (Label::StoreAddLater, Some(Label::ValueFull)),
-            Some(Later::Add) | None => (Label::StoreAddLater, None),
+        let (name, why, enabled) = match self.later() {
+            Some(Later::Remove) => (Label::StoreRemoveLater, None, true),
+            Some(Later::Installed) => (Label::StoreAddLater, Some(Label::StoreStandingInstalled), false),
+            Some(Later::Unknown) => (Label::StoreAddLater, Some(Label::StoreStandingUnknown), false),
+            Some(Later::Full) => (Label::StoreAddLater, Some(Label::ValueFull), false),
+            Some(Later::Add) => (Label::StoreAddLater, None, true),
+            None => (Label::StoreAddLater, Some(Label::ValueNotOffered), false),
         };
-        let (tone, opens) = if why.is_some() { (Tone::Muted, Opens::Nothing) } else { (Tone::Plain, Opens::Page) };
-        menu_row(language::string(name), why.map_or_default(language::string), tone, opens, why.is_none())
+        let (tone, opens) = if enabled { (Tone::Plain, Opens::Page) } else { (Tone::Muted, Opens::Nothing) };
+        menu_row(language::string(name), why.map_or_default(language::string), tone, opens, enabled)
     }
 
     pub(super) fn options_bottom(&self, app: &App) -> Bottom {

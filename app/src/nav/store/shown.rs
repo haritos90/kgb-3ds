@@ -2,32 +2,85 @@
 
 use std::time::Instant;
 
+use server::store::Filter;
 use server::store::catalog::StorePlatform;
 use server::store::words::named;
 use ui::Label;
 use ui::model::controls::store::{DOWNLOAD, OPTIONS, PLATFORM, RETRY, SHOTS, STORE, VIEW};
 use ui::model::{
     Action, AddedList, AddedPanel, Binding, Bottom, Focus, Key, Line, StoreFilter, StoreList, StorePanel, StoreRow,
-    StoreSection, Top,
+    StoreSection, Tab, Top,
 };
 use ui::pace::Glide;
 use ui::screens::{self, STORE_LIST_ROWS};
 
+use super::pages::Choice;
 use super::retro::RetroShelf;
-use super::{Page, State, card, filter, game_card, pages, platforms};
+use super::{Page, State, card, game_card, pages, platforms};
 use crate::language;
 use crate::nav::{Control, Frame};
 use crate::period::{SLIDE, SLIDE_STEP};
 
+fn filter(filter: Filter) -> StoreFilter {
+    match filter {
+        Filter::All => StoreFilter::All,
+        Filter::Installed => StoreFilter::Installed,
+        Filter::Updates => StoreFilter::Updates,
+        Filter::New => StoreFilter::New,
+        Filter::Essentials => StoreFilter::Essentials,
+        Filter::NotInstalled => StoreFilter::NotInstalled,
+        Filter::PlayLater => StoreFilter::PlayLater,
+    }
+}
+
 impl State {
+    /// Switches to `tab`'s section, if a store tab.
+    pub fn enter_tab(&mut self, tab: Tab) {
+        match tab {
+            Tab::Homebrew => self.enter(StoreSection::Homebrew),
+            Tab::Store => self.enter(StoreSection::Games),
+            _ => {}
+        }
+    }
+
+    /// Cancels active store workers when leaving Store or Homebrew.
+    pub fn leave_tab(&mut self, leaving: Tab) {
+        self.shots.close();
+        if leaving == Tab::Store {
+            self.games.close_search();
+            self.media.cancel();
+            self.retro.cancel_load();
+        }
+    }
+
+    /// Whether cross-platform bookmarks should load on this page.
+    pub(super) fn should_load_bookmarks(&self) -> bool {
+        self.section == StoreSection::Games
+            && (self.retro.is_retro()
+                || matches!(self.page, Page::Values { of: Choice::Platform | Choice::MorePlatforms, .. }))
+    }
+
     /// Whether the active Store platform uses the retro catalog.
     pub(super) fn is_retro(&self) -> bool {
         self.section == StoreSection::Games && self.retro.is_retro()
     }
 
-    /// Switches Store to `platform` and resets filter slide state.
+    /// Switches Store to `platform`, preserving Play later when bookmarked.
     pub(super) fn set_platform(&mut self, platform: StorePlatform) {
+        let was_later = if self.is_retro() {
+            self.retro.shelf == RetroShelf::PlayLater
+        } else {
+            self.games.chosen.filter == Filter::PlayLater
+        };
         self.retro.set_platform(platform);
+        if was_later && self.retro.bookmarks().count_for_store_platform(platform) > 0 {
+            if platform.uses_native_kgg5() {
+                self.games.chosen.filter = Filter::PlayLater;
+            } else {
+                self.retro.shelf = RetroShelf::PlayLater;
+                self.retro.rebuild();
+            }
+        }
         self.rest_filters();
     }
 

@@ -1,9 +1,10 @@
 //! On-demand Details descriptions and dual-screen Store game screenshots.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use server::catalog::Listed;
+use server::lock::LockExt;
 use server::store::catalog::sync::WebFetcher;
 use server::store::catalog::sync::loader::{DescOutcome, ShotsOutcome, load_description, load_game_shots, stop_on};
 use server::store::catalog::{RetroMedia, ShotSources, StorePlatform, resolve_shots};
@@ -40,10 +41,10 @@ pub struct ShotsRequest {
 /// Off-thread loader for Store game descriptions and screenshots.
 #[derive(Default)]
 pub struct GameMedia {
-    /// Moved into the worker during lookup to avoid locks.
-    shards: Option<ShardCache>,
+    /// Locked off-thread so `NoThread` keeps cached shards.
+    shards: Arc<Mutex<Option<ShardCache>>>,
     desc: Option<(DescRequest, Option<DescOutcome>)>,
-    desc_lane: Lane<(DescRequest, DescOutcome, ShardCache)>,
+    desc_lane: Lane<(DescRequest, DescOutcome)>,
     desc_stop: Arc<AtomicBool>,
     shots: Option<(ShotsRequest, Option<ShotsOutcome>)>,
     shots_lane: Lane<(ShotsRequest, ShotsOutcome)>,
@@ -75,13 +76,20 @@ fn code4_of(id: u64, product: Option<&str>) -> Option<String> {
 }
 
 impl GameMedia {
+    /// Cancels description and screenshot fetches on leaving Store.
+    pub(super) fn cancel(&mut self) {
+        self.desc_stop.store(true, Ordering::Release);
+        self.shots_stop.store(true, Ordering::Release);
+        self.desc = None;
+        self.shots = None;
+    }
+
     #[optimize(size)]
     fn follow_desc(&mut self, app: &App, active: Option<DescRequest>) {
-        if let Some((req, outcome, cache)) = self.desc_lane.take() {
-            self.shards = Some(cache);
-            if self.desc.as_ref().is_some_and(|(cur, _)| *cur == req) {
-                self.desc = Some((req, Some(outcome)));
-            }
+        if let Some((req, outcome)) = self.desc_lane.take()
+            && self.desc.as_ref().is_some_and(|(cur, _)| *cur == req)
+        {
+            self.desc = Some((req, Some(outcome)));
         }
         let Some(req) = active else {
             self.desc_stop.store(true, Ordering::Release);
@@ -100,11 +108,12 @@ impl GameMedia {
         let sd = app.sd.clone();
         let plat = app.plat.clone();
         let sync = platforms::store_sync();
-        let mut cache = self.shards.take().unwrap_or_default();
+        let shards = self.shards.clone();
         let job_req = req.clone();
         let job = move || {
             let stop_check = stop_on(&stop);
             let web = WebFetcher::from_system(plat.as_ref());
+            let mut cache = shards.locked().take().unwrap_or_default();
             let outcome = load_description(
                 &sync,
                 sd.as_ref(),
@@ -115,7 +124,8 @@ impl GameMedia {
                 job_req.product.as_deref(),
                 &stop_check,
             );
-            (job_req, outcome, cache)
+            *shards.locked() = Some(cache);
+            (job_req, outcome)
         };
         if self.desc_lane.start(app, job) {
             self.desc = Some((req, None));
@@ -205,6 +215,11 @@ impl GameMedia {
 
     pub fn shots_outcome(&self) -> Option<&ShotsOutcome> {
         self.shots.as_ref().and_then(|(_, outcome)| outcome.as_ref())
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_desc_stopped(&self) -> bool {
+        self.desc_stop.load(Ordering::Acquire)
     }
 }
 

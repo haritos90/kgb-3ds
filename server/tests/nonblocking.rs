@@ -48,7 +48,7 @@ const SKIPPED_FUNCTIONS: &[(&str, &str)] = &[
     ("app/src/run.rs", "start"),
     ("app/src/update.rs", "leave_note"),
     ("app/src/nav/jobs/options.rs", "forget_off_thread"),
-    ("app/src/nav/store/retro.rs", "keep_bookmarks"),
+    ("app/src/nav/store/retro_marks.rs", "keep"),
     ("app/src/nav/system/clocks/work.rs", "apply_change"),
     ("app/src/nav/system/emu_prefs.rs", "load"),
     ("app/src/nav/system/emu_prefs.rs", "save_worker"),
