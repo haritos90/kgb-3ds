@@ -246,3 +246,27 @@ fn detail_lists_only_verified_offload_candidates_and_returns_on_b() {
     let (back_top, _) = bench.screens();
     assert!(matches!(back_top.body, Top::System(_)));
 }
+
+#[test]
+fn prepare_skips_candidates_until_limits_page_requests_them() {
+    let bench = on("limits_lazy_candidates", Tab::System);
+    let mut rom_icon = game(sd_id(20), Media::Sd, "Pixel Quest");
+    rom_icon.starts = Some(Arc::new(Starts {
+        path: "/roms/snes/pixel_quest.sfc".into(),
+        is_there: Some(true),
+        code: String::new(),
+        runner: Runner::Core(CoreInfo { key: "snes9x2010".into(), version: None, mode: CoreMode::Own }),
+    }));
+    populate(&bench, &[rom_icon], false);
+
+    let mut limits = super::Limits::default();
+    limits.prepare(&bench.app, false);
+    assert_eq!(limits.home.map(|count| count.now), Some(1));
+    assert!(limits.candidates.is_empty(), "menu-only prepare must not build candidates");
+    assert_eq!(limits.candidates_stamp, None);
+
+    limits.prepare(&bench.app, true);
+    assert_eq!(limits.candidates.len(), 1);
+    assert_eq!(limits.candidates[0].name, "Pixel Quest");
+    assert_eq!(limits.candidates_stamp, Some(bench.app.plat.titles_stamp()));
+}

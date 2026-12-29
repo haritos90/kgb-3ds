@@ -293,7 +293,9 @@ impl State {
         self.pending.prepare(frame.app);
         self.tickets.prepare(frame.app, self.page == Page::Tickets);
         self.mods.prepare(frame.app, self.page == Page::Mods);
-        self.limits.prepare(frame.app);
+        if matches!(self.page, Page::Menu | Page::Tickets | Page::Mods | Page::Limits) {
+            self.limits.prepare(frame.app, self.page == Page::Limits);
+        }
         match self.page {
             Page::Menu => self.menu.fit(items(frame).len(), MENU_WINDOW),
             Page::Updates => self.updates.prepare(frame.app),

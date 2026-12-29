@@ -1,8 +1,9 @@
 //! HOME Menu and DSiWare slot gauges, summary, and detail page.
 
 use server::emu::limits::{
-    self, Count, DSIWARE_LIMIT, DSIWARE_NEAR, HOME_MENU_LIMIT, HOME_MENU_NEAR, Level, Packaging,
+    self, Candidate, Count, DSIWARE_LIMIT, DSIWARE_NEAR, HOME_MENU_LIMIT, HOME_MENU_NEAR, Level, Packaging,
 };
+use server::platform::{Media, Title};
 use ui::Label;
 use ui::model::{Bottom, Fact, Gauge, Key, List, Menu, MenuRow, Opens, Readings, Tone, Top};
 use ui::screens::MENU_WINDOW;
@@ -33,6 +34,7 @@ impl CandidateKind {
 
 struct CandidateRow {
     title_id: u64,
+    media: Media,
     name: String,
     kind: CandidateKind,
 }
@@ -40,7 +42,8 @@ struct CandidateRow {
 /// Cached non-blocking snapshot of HOME Menu and DSiWare slot limits.
 #[derive(Default)]
 pub(super) struct Limits {
-    stamp: Option<u32>,
+    budget_stamp: Option<u32>,
+    candidates_stamp: Option<u32>,
     home: Option<Count>,
     dsiware: Option<Count>,
     candidates: Vec<CandidateRow>,
@@ -132,6 +135,42 @@ fn line(name: String, value: String) -> MenuRow {
     MenuRow { name, value, note: String::new(), tone: Tone::Muted, opens: Opens::Nothing, is_enabled: true }
 }
 
+#[optimize(size)]
+fn collect_candidates(titles: &[Title]) -> Vec<CandidateRow> {
+    let mut rows: Vec<CandidateRow> = Vec::new();
+    for title in titles {
+        let Some(media) = title.media else { continue };
+        let packaging = limits::packaging_of(title);
+        let has_backing_rom = title.starts.as_deref().is_some_and(|starts| starts.is_there == Some(true));
+        if !limits::is_offload_eligible(&Candidate { title, packaging, has_backing_rom }) {
+            continue;
+        }
+        if rows.iter().any(|row| row.title_id == title.id && row.media == media) {
+            continue;
+        }
+        let name = if title.name.is_empty() { format!("{:016X}", title.id) } else { title.name.clone() };
+        let kind = if limits::is_dsiware_slot(title) {
+            CandidateKind::DsiWareForwarder
+        } else if packaging == Packaging::RomOutsideForwarder {
+            CandidateKind::Forwarder
+        } else {
+            CandidateKind::RomIcon
+        };
+        rows.push(CandidateRow { title_id: title.id, media, name, kind });
+    }
+    for mut index in 1..rows.len() {
+        while index > 0 {
+            let (prev, curr) = (&rows[index - 1], &rows[index]);
+            if prev.name.cmp(&curr.name).then(prev.title_id.cmp(&curr.title_id)).is_le() {
+                break;
+            }
+            rows.swap(index - 1, index);
+            index -= 1;
+        }
+    }
+    rows
+}
+
 impl Limits {
     /// Opens the detail page scrolled to the top.
     pub fn open(&mut self) {
@@ -140,56 +179,39 @@ impl Limits {
 
     /// Refreshes cached counts from already-scanned titles without blocking.
     #[optimize(size)]
-    pub fn prepare(&mut self, app: &App) {
+    pub fn prepare(&mut self, app: &App, wants_candidates: bool) {
         if !app.plat.knows_titles() {
-            self.stamp = None;
+            self.budget_stamp = None;
+            self.candidates_stamp = None;
             self.home = None;
             self.dsiware = None;
             self.candidates.clear();
             return;
         }
         let stamp = app.plat.titles_stamp();
-        if self.stamp == Some(stamp) {
+        let need_budget = self.budget_stamp != Some(stamp);
+        let need_candidates = wants_candidates && self.candidates_stamp != Some(stamp);
+        if !need_budget && !need_candidates {
             return;
         }
         let refreshed = app.plat.with_known_titles_now(|titles, is_whole| {
-            let budget = limits::budget(titles, &[]);
-            let mut candidates: Vec<CandidateRow> = limits::offload_candidates_of(titles)
-                .into_iter()
-                .map(|candidate| {
-                    let title = titles
-                        .iter()
-                        .find(|title| title.id == candidate.title_id && title.media == Some(candidate.media));
-                    let name = title
-                        .filter(|title| !title.name.is_empty())
-                        .map_or_else(|| format!("{:016X}", candidate.title_id), |title| title.name.clone());
-                    let kind = if candidate.frees_dsiware {
-                        CandidateKind::DsiWareForwarder
-                    } else if title.is_some_and(|title| limits::packaging_of(title) == Packaging::RomOutsideForwarder) {
-                        CandidateKind::Forwarder
-                    } else {
-                        CandidateKind::RomIcon
-                    };
-                    CandidateRow { title_id: candidate.title_id, name, kind }
-                })
-                .collect();
-            for mut index in 1..candidates.len() {
-                while index > 0 {
-                    let (prev, curr) = (&candidates[index - 1], &candidates[index]);
-                    if prev.name.cmp(&curr.name).then(prev.title_id.cmp(&curr.title_id)).is_le() {
-                        break;
-                    }
-                    candidates.swap(index - 1, index);
-                    index -= 1;
-                }
-            }
-            (budget.home, is_whole.then_some(budget.dsiware), candidates)
+            let budget = need_budget.then(|| {
+                let counted = limits::budget(titles, &[]);
+                (counted.home, is_whole.then_some(counted.dsiware))
+            });
+            let candidates = need_candidates.then(|| collect_candidates(titles));
+            (budget, candidates)
         });
-        if let Some((home, dsiware, candidates)) = refreshed {
-            self.stamp = Some(stamp);
-            self.home = Some(home);
-            self.dsiware = dsiware;
-            self.candidates = candidates;
+        if let Some((budget, candidates)) = refreshed {
+            if let Some((home, dsiware)) = budget {
+                self.budget_stamp = Some(stamp);
+                self.home = Some(home);
+                self.dsiware = dsiware;
+            }
+            if let Some(candidates) = candidates {
+                self.candidates_stamp = Some(stamp);
+                self.candidates = candidates;
+            }
         }
     }
 

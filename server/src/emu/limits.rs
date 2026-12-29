@@ -153,6 +153,11 @@ fn is_dsiware_installed(title: &Title) -> bool {
     title.media == Some(Media::Nand) && Kind::of(title.id) == Kind::DsiWare
 }
 
+/// Whether `title` occupies one of 40 NAND DSiWare slots.
+pub fn is_dsiware_slot(title: &Title) -> bool {
+    is_dsiware_installed(title)
+}
+
 /// Computes HOME Menu and DSiWare counts before and after `incoming`.
 #[optimize(size)]
 pub fn budget(titles: &[Title], incoming: &[Incoming]) -> Budget {
