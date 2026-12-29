@@ -2,6 +2,13 @@
 
 Newest first. Each release adds a section with one short line per change a player can see.
 
+## 0.42.0
+
+- Store: 3DS, DS, and DSi game descriptions now load reliably on the first lookup, and screenshots wait cleanly until ready instead of flashing "No screenshots available"
+- Store: published retro platforms now show gameplay screenshots, title screens, and box art alongside signed RetroAchievements rankings, Popular sorting, and automatic Store index refreshes
+- Navigation: the bottom tab bar now gives all seven tabs equal width with Homebrew shortened to Brew on the bar, and the mobile web page tab bar keeps icons, badges, and labels aligned
+- Banner: fixed the KGB Morse HOME Menu jingle to stereo sound, refreshed the title database on updates, and added a launch check for the installed banner
+
 ## 0.41.0
 
 - Store: uncached retro platform catalogs now download automatically when you visit them, with clear offline and retry feedback, alongside live signed 3DS and DSi descriptions and dual-screen screenshots
