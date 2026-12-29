@@ -5,7 +5,7 @@ use std::fmt;
 use std::io;
 
 use super::super::super::extras::ExtrasError;
-use crate::failure::Failure;
+use crate::failure::{Failure, Fault};
 use crate::homebrew::fetch::FetchError;
 
 /// Why a verified store catalog sync step failed.
@@ -37,6 +37,27 @@ impl SyncError {
             SyncError::Network(_) => "network",
             SyncError::Extras(err) => err.key(),
             SyncError::Io(_) => "io",
+        }
+    }
+
+    /// Structured failure cause for KGB's log.
+    #[optimize(size)]
+    pub fn fault(&self) -> Fault {
+        match self {
+            SyncError::InvalidInput => Failure::InvalidRequest.into(),
+            SyncError::UnsafeUrl => Failure::LinkInvalid.into(),
+            SyncError::NotPublished => Failure::NotFound.into(),
+            SyncError::Rollback => Failure::ListOlder.into(),
+            SyncError::Cancelled => Failure::Cancelled.into(),
+            SyncError::TooLarge | SyncError::Extras(ExtrasError::TooLarge) => Failure::ReplyTooLarge.into(),
+            SyncError::HttpStatus(status) => Fault::answered(None, u32::from(*status)),
+            SyncError::Network(inner) => inner.fault(),
+            SyncError::Extras(ExtrasError::BadSignature) => Failure::PublishedSignatureWrong.into(),
+            SyncError::Extras(ExtrasError::HashMismatch) => Failure::HashMismatch.into(),
+            SyncError::Extras(other) => {
+                Fault { failure: Failure::PublishedUnreadable, detail: Some(other.key().into()) }
+            }
+            SyncError::Io(err) => Fault::of_io(err),
         }
     }
 }

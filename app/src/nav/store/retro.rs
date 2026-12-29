@@ -1,9 +1,10 @@
 //! Retro Store catalog state, background loader, shelves, and cross-platform bookmarks.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
 
+use server::state::Note;
 use server::store::catalog::sync::WebFetcher;
 use server::store::catalog::sync::loader::{PlatformBundle, PlatformLoad, load_platform_catalog, stop_on};
 use server::store::catalog::{
@@ -20,6 +21,17 @@ use crate::app::App;
 use crate::language;
 use crate::nav::RowCursor;
 use crate::nav::lane::Lane;
+
+static RETRO_TURN: AtomicU32 = AtomicU32::new(0);
+
+/// Monotonic turn bumped on retro catalog load transitions.
+pub fn turn() -> u32 {
+    RETRO_TURN.load(Ordering::Acquire)
+}
+
+fn bump_turn() {
+    RETRO_TURN.fetch_add(1, Ordering::Release);
+}
 
 /// Active shelf on a retro platform.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,14 +145,14 @@ impl Retro {
     }
 
     /// Drains any finished catalog load without starting a new one.
-    pub fn drain_load(&mut self) {
-        self.take_load();
+    pub fn drain_load(&mut self, app: &App) {
+        self.take_load(app);
     }
 
     #[optimize(size)]
     pub fn follow(&mut self, app: &App, can_start: bool, load_bookmarks: bool) {
         self.follow_bookmarks(app, load_bookmarks);
-        self.take_load();
+        self.take_load(app);
         if !can_start || !self.is_retro() {
             return;
         }
@@ -179,27 +191,24 @@ impl Retro {
         }
         let job = move || {
             let stop_check = stop_on(&stop);
-            let loaded = if force_network {
-                let web = WebFetcher::from_system(plat.as_ref());
-                load_platform_catalog(&sync, sd.as_ref(), Some(&web), platform, true, &stop_check)
-            } else {
-                load_platform_catalog(&sync, sd.as_ref(), None, platform, false, &stop_check)
-            };
+            let web = WebFetcher::from_system(plat.as_ref());
+            let loaded = load_platform_catalog(&sync, sd.as_ref(), Some(&web), platform, force_network, &stop_check);
             (token, platform, loaded)
         };
-        if !self.lane.start(app, job) {
-            if has_ready {
-                self.refresh = prev_refresh;
-            } else {
-                self.state = LoadState::Idle;
-                self.sync_empty_counts();
-            }
+        if self.lane.start(app, job) {
+            bump_turn();
+        } else if has_ready {
+            self.refresh = prev_refresh;
+        } else {
+            self.state = LoadState::Idle;
+            self.sync_empty_counts();
         }
     }
 
     #[optimize(size)]
-    fn take_load(&mut self) {
+    fn take_load(&mut self, app: &App) {
         let Some((token, platform, loaded)) = self.lane.take() else { return };
+        bump_turn();
         if token != self.load_gen || platform != self.platform {
             return;
         }
@@ -228,7 +237,8 @@ impl Retro {
                     self.sync_empty_counts();
                 }
             }
-            PlatformLoad::Failed => {
+            PlatformLoad::Failed(fault) => {
+                app.state.log(Note::games_check_failed(fault));
                 if has_ready {
                     self.refresh = Some(StoreCheck::Failed);
                 } else {
@@ -287,7 +297,8 @@ impl Retro {
             return refresh;
         }
         match self.state {
-            LoadState::Idle | LoadState::Loading(_) => StoreCheck::Reading,
+            LoadState::Idle => StoreCheck::Reading,
+            LoadState::Loading(_) => StoreCheck::Checking,
             LoadState::Ready(_) => StoreCheck::Current,
             LoadState::NotDownloaded(_) => StoreCheck::NotDownloaded,
             LoadState::Offline(_) => StoreCheck::Offline,

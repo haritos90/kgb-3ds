@@ -126,6 +126,13 @@ impl State {
                     StoreSection::Games => out.push(Control::listed(&[PLATFORM.key], PLATFORM.label)),
                     StoreSection::Homebrew => {}
                 }
+                if self.is_retro() && !self.retro.is_busy() {
+                    if self.retro.can_download() {
+                        out.push(Control::listed(&[DOWNLOAD.key], DOWNLOAD.label));
+                    } else if self.retro.can_retry() {
+                        out.push(Control::listed(&[RETRY.key], RETRY.label));
+                    }
+                }
                 if self.chosen().search.is_active() {
                     out.push(Control::named(&[Key::B], Label::ControlClearSearch));
                 }

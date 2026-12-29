@@ -164,12 +164,13 @@ pub struct State {
     has_published: bool,
 }
 
-/// Moves with the checks, and with Play later wherever changed.
+/// Moves with the checks, retro loads, and Play later.
 pub fn stamp(app: &App, shown: Stamp) -> Stamp {
     let shown = shown
         .with(u64::from(app.homebrew.stamp()))
         .with(u64::from(play_later::turn()))
-        .with(u64::from(bookmarks::turn()));
+        .with(u64::from(bookmarks::turn()))
+        .with(u64::from(retro::turn()));
     shown.with_hashed(&added::listed(app))
 }
 
@@ -250,7 +251,7 @@ impl State {
         self.work.follow(app);
         self.follow_stores(app);
         self.games.follow_marks(app);
-        self.retro.drain_load();
+        self.retro.drain_load(app);
         self.retro.follow_bookmarks(app, false);
         let region = app.plat.region().and_then(|at| CODES.get(usize::from(at)).copied());
         app.state.shelf().publish(Share {

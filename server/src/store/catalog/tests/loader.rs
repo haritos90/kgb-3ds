@@ -19,6 +19,7 @@ use super::super::sync::{StoreFetcher, StoreSources, StoreSync, SyncError};
 use super::super::{RetroMedia, RetroRow, RetroTable, StorePlatform, resolve_desc_shard};
 use super::mock::MockFs;
 use crate::bytes::hex;
+use crate::failure::Failure;
 use crate::homebrew::fetch::FetchError;
 use crate::storage::PLAY_LATER_FILE;
 
@@ -147,17 +148,15 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
     );
     let never = || false;
 
-    // Uncached platform without force_network reports NotDownloaded without network calls.
-    let empty = StubFetcher::new();
-    let initial = load_platform_catalog(&sync, &fs, Some(&empty), StorePlatform::Gba, false, &never);
+    // Uncached platform without fetcher reports NotDownloaded.
+    let initial = load_platform_catalog(&sync, &fs, None, StorePlatform::Gba, false, &never);
     assert!(matches!(initial, PlatformLoad::NotDownloaded));
-    assert_eq!(empty.call_count(), 0);
 
-    // Offline network returns Offline cleanly.
+    // Uncached platform auto-fetch while offline returns Offline cleanly.
     let mut offline = StubFetcher::new();
     offline.set_err(format!("{EXTRAS_BASE}/store.index.tsv"), FetchError::NoNetwork);
     offline.set_err(format!("{RETRO_BASE}/tables/index.tsv"), FetchError::NoNetwork);
-    let off = load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Gba, true, &never);
+    let off = load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Gba, false, &never);
     assert!(matches!(off, PlatformLoad::Offline));
 
     // Seed verified online payload + custom collection on SD.
@@ -214,8 +213,9 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
     online.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
     online.set(format!("{RETRO_BASE}/tables/gba.tsv.gz"), gba_gz);
 
+    // Auto-fetch on cache miss downloads GBA, ranks, and collections.
     let PlatformLoad::Ready(bundle) =
-        load_platform_catalog(&sync, &fs, Some(&online), StorePlatform::Gba, true, &never)
+        load_platform_catalog(&sync, &fs, Some(&online), StorePlatform::Gba, false, &never)
     else {
         panic!("expected Ready bundle");
     };
@@ -234,6 +234,49 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
     assert_eq!(zero_net.call_count(), 0);
     assert_eq!(cached.view.len(), 2);
     assert_eq!(cached.collections.len(), 2);
+
+    // Unpublished platform returns NotDownloaded without error.
+    let missing = load_platform_catalog(&sync, &fs, Some(&online), StorePlatform::PlayStation, false, &never);
+    assert!(matches!(missing, PlatformLoad::NotDownloaded));
+
+    // Offline console visiting uncached SNES reports Offline despite cached index.
+    let off_snes = load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Snes, false, &never);
+    assert!(matches!(off_snes, PlatformLoad::Offline));
+}
+
+#[test]
+fn platform_loader_preserves_http_and_signature_failure_causes() {
+    let fs = MockFs::new();
+    let retro_pair = KeyPair::from_seed(Seed::new([0x33; Seed::BYTES]));
+    let sync = StoreSync::new(
+        StoreSources {
+            extras_base_url: EXTRAS_BASE.into(),
+            retro_base_url: RETRO_BASE.into(),
+            extras_pubkey: None,
+            retro_pubkey: *retro_pair.pk,
+        },
+        StoreCacheFs::new("/3ds/kgb/store").unwrap(),
+    );
+    let never = || false;
+
+    let mut broken = StubFetcher::new();
+    broken.set_err(format!("{RETRO_BASE}/tables/index.tsv"), FetchError::Status(500, None));
+    let PlatformLoad::Failed(fault) =
+        load_platform_catalog(&sync, &fs, Some(&broken), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected Failed outcome");
+    };
+    assert_eq!(fault.failure, Failure::SiteAnswered);
+
+    let mut bad_sig = StubFetcher::new();
+    bad_sig.set(format!("{RETRO_BASE}/tables/index.tsv"), b"table\trows\tsha256\tbytes\tpacked\n".to_vec());
+    bad_sig.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), vec![0u8; 64]);
+    let PlatformLoad::Failed(sig_fault) =
+        load_platform_catalog(&sync, &fs, Some(&bad_sig), StorePlatform::Gba, false, &never)
+    else {
+        panic!("expected signature Failed outcome");
+    };
+    assert_eq!(sig_fault.failure, Failure::PublishedSignatureWrong);
 }
 
 fn seed_desc_and_shots_fetcher(pair: &KeyPair, target: &crate::store::catalog::DescShardTarget) -> StubFetcher {

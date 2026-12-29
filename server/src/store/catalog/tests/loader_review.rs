@@ -218,7 +218,14 @@ fn multi_table_ranks_and_shard_candidates_fall_back_across_sub_platforms() {
     net.set(format!("{RETRO_BASE}/tables/nes.tsv.gz"), nes_gz);
     net.set(format!("{RETRO_BASE}/tables/fds.tsv.gz"), fds_gz);
 
-    let PlatformLoad::Ready(bundle) = load_platform_catalog(&sync, &fs, Some(&net), StorePlatform::Nes, true, &never)
+    // Caching FDS first still auto-fetches missing NES table for NES.
+    let PlatformLoad::Ready(fds_only) =
+        load_platform_catalog(&sync, &fs, Some(&net), StorePlatform::Fds, false, &never)
+    else {
+        panic!("expected Ready FDS bundle");
+    };
+    assert_eq!(fds_only.view.len(), 1);
+    let PlatformLoad::Ready(bundle) = load_platform_catalog(&sync, &fs, Some(&net), StorePlatform::Nes, false, &never)
     else {
         panic!("expected Ready NES+FDS bundle");
     };

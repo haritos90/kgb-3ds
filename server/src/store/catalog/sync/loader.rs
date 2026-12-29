@@ -8,6 +8,7 @@ use super::super::super::extras::ranks::RanksTable;
 use super::super::{CatalogView, RetroTable, StorePlatform};
 pub use super::media::{DescOutcome, ShotsOutcome, load_description, load_game_shots};
 use super::{StoreFetcher, StoreSync, SyncError};
+use crate::failure::Fault;
 use crate::homebrew::fetch::FetchError;
 use crate::platform::Fs;
 
@@ -25,7 +26,7 @@ pub enum PlatformLoad {
     Ready(PlatformBundle),
     NotDownloaded,
     Offline,
-    Failed,
+    Failed(Fault),
     Cancelled,
 }
 
@@ -88,7 +89,14 @@ pub fn load_platform_catalog(
         return PlatformLoad::Cancelled;
     }
     if !force_network {
-        return load_cached_platform(sync, fs, platform, stop);
+        match load_cached_platform(sync, fs, platform, stop) {
+            PlatformLoad::NotDownloaded => {}
+            other => return other,
+        }
+        let Some(web) = fetcher else {
+            return PlatformLoad::NotDownloaded;
+        };
+        return sync_platform(sync, fs, web, platform, stop);
     }
     let Some(web) = fetcher else {
         return PlatformLoad::Offline;
@@ -115,8 +123,12 @@ fn load_cached_platform(
         if stop() {
             return PlatformLoad::Cancelled;
         }
-        if let Ok(Some(table)) = sync.load_cached_retro_table(fs, &retro_index, sys) {
-            tables.push(table);
+        if retro_index.entry(sys).is_none() {
+            continue;
+        }
+        match sync.load_cached_retro_table(fs, &retro_index, sys) {
+            Ok(Some(table)) => tables.push(table),
+            _ => return PlatformLoad::NotDownloaded,
         }
     }
     if stop() {
@@ -171,11 +183,7 @@ fn sync_platform(
     }
     let retro_index = match sync.refresh_retro_index_pinned(fs, fetcher, stop) {
         Ok(idx) => idx,
-        Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
-        Err(err) => match sync.load_cached_retro_index(fs).ok().flatten() {
-            Some(cached) => cached,
-            None => return classify_load_err(&err),
-        },
+        Err(err) => return classify_load_err(&err),
     };
     let mut tables = Vec::new();
     let mut last_err = None;
@@ -230,7 +238,7 @@ fn classify_load_err(err: &SyncError) -> PlatformLoad {
     match err {
         SyncError::Cancelled => PlatformLoad::Cancelled,
         other if is_offline(other) => PlatformLoad::Offline,
-        _ => PlatformLoad::Failed,
+        other => PlatformLoad::Failed(other.fault()),
     }
 }
 

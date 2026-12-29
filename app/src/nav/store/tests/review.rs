@@ -2,9 +2,12 @@
 
 use std::sync::atomic::Ordering;
 
+use server::host::{Served, Site};
+use server::message::Message;
 use server::store::catalog::cache_fs::{BOOKMARKS_FILE, StoreCacheFs};
 use server::store::catalog::sync::StoreSources;
 use server::store::catalog::{BookmarkKey, StorePlatform};
+use ui::model::controls::store::RETRY;
 use ui::model::{Key, Standing, StoreCheck, StoreFilter, Tab, Touch};
 
 use super::games::gamed;
@@ -89,8 +92,6 @@ fn stale_cancelled_load_never_wedges_cached_platform_and_drains_on_3ds() {
     let mut bench = gamed("store-review-stale");
     seed_gba_online(&bench);
     choose_platform(&mut bench, "GBA");
-    list(&mut bench);
-    bench.press(Key::X);
     assert_eq!(list(&mut bench).rows.total, 3);
 
     // Hold GBA refresh while switching platforms.
@@ -138,8 +139,6 @@ fn retro_play_later_empty_state_picker_counts_and_cross_platform_jump() {
 
     // Loaded GBA with zero bookmarks stays un-narrowed.
     choose_platform(&mut bench, "GBA");
-    list(&mut bench);
-    bench.press(Key::X);
     let ready = list(&mut bench);
     let later_idx = ready.shelves.len() - 1;
     bench.tap(Touch::Filter(later_idx));
@@ -183,16 +182,12 @@ fn ps1_dotted_serial_bookmarks_empty_shelves_and_collection_keys_work() {
 
     // Dotted PS1 key bookmarks and persists to bookmarks.txt.
     choose_platform(&mut bench, "PS1");
-    list(&mut bench);
-    bench.press(Key::X);
     assert_eq!(list(&mut bench).rows.rows[0].name, "Granite Arc");
     option(&mut bench, "Add to Play later");
     assert_eq!(list(&mut bench).rows.rows[0].standing, Standing::Listed);
 
     // Empty GB table keeps shelf names and counts equal.
     choose_platform(&mut bench, "GB");
-    list(&mut bench);
-    bench.press(Key::X);
     let empty_gb = list(&mut bench);
     assert_eq!(empty_gb.shelves, ["All", "Play later"]);
     assert_eq!(empty_gb.counts, [0, 0]);
@@ -207,8 +202,6 @@ fn ps1_dotted_serial_bookmarks_empty_shelves_and_collection_keys_work() {
         bench.press(Key::Down);
     }
     bench.press(Key::A);
-    list(&mut bench);
-    bench.press(Key::X);
     assert_eq!(list(&mut bench).rows.total, 1);
     let info = details(&mut bench);
     assert_eq!(value(&info, "CRC Classics"), Some("#1 · Matched by size."));
@@ -224,8 +217,6 @@ fn cached_search_counts_homebrew_skip_and_unreadable_bookmarks() {
     let mut bench = gamed("store-review-perf");
     seed_gba_online(&bench);
     choose_platform(&mut bench, "GBA");
-    list(&mut bench);
-    bench.press(Key::X);
     assert_eq!(list(&mut bench).rows.total, 3);
 
     // Cached shelf counts update accurately for live search.
@@ -293,4 +284,74 @@ fn leaving_store_cancels_media_and_no_thread_keeps_shard_cache() {
     let again = detail_lines(&mut bench).join(" ");
     assert!(again.contains("Sunlit trails wind across the amber cliffs."), "{again}");
     assert_eq!(bench.fake.host.sites.asked().len(), asked_before);
+}
+
+#[test]
+fn retro_stamp_moves_when_tick_drains_load_and_logs_failures() {
+    let mut bench = gamed("store-review-stamp");
+    seed_gba_online(&bench);
+
+    // Hold GBA auto-fetch, drain via tick, verify stamp moves.
+    bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = bench.fake.lane_pause.hold();
+    choose_platform(&mut bench, "GBA");
+    let Top::Store(loading) = bench.screens().0.body else { panic!("not Store list") };
+    assert_eq!(loading.check, StoreCheck::Checking);
+    let stamp_before = bench.nav.pace(&bench.app, &bench.view);
+    drop(held);
+    bench.fake.workers.settle();
+    bench.nav.tick(&bench.app, true);
+    let stamp_after = bench.nav.pace(&bench.app, &bench.view);
+    assert_ne!(stamp_after, stamp_before);
+    bench.fake.lanes_apart.store(false, Ordering::Relaxed);
+    let loaded = list(&mut bench);
+    assert_eq!((loaded.check, loaded.rows.total), (StoreCheck::Current, 3));
+
+    // Leaving Store mid-load cancels and resumes cleanly on return.
+    let mut cancel_bench = gamed("store-review-cancel");
+    seed_extra_platforms(&cancel_bench);
+    cancel_bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = cancel_bench.fake.lane_pause.hold();
+    choose_platform(&mut cancel_bench, "PS1");
+    let Top::Store(ps1_loading) = cancel_bench.screens().0.body else { panic!("not Store list") };
+    assert_eq!(ps1_loading.check, StoreCheck::Checking);
+    cancel_bench.tap(Touch::Tab(Tab::Home));
+    drop(held);
+    cancel_bench.fake.workers.settle();
+    cancel_bench.fake.lanes_apart.store(false, Ordering::Relaxed);
+    cancel_bench.tap(Touch::Tab(Tab::Store));
+    let ps1 = list(&mut cancel_bench);
+    assert_eq!((ps1.check, ps1.rows.total), (StoreCheck::Current, 1));
+
+    // Real sync error lands on Failed, offers Retry, logs once.
+    let mut fail_bench = gamed("store-review-fail");
+    let retro_url = format!("{}/tables/index.tsv", StoreSources::production().retro_base_url);
+    fail_bench.fake.host.sites.serve(&retro_url, Site::File(Served { busy: usize::MAX, ..Served::default() }));
+    fail_bench.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = fail_bench.fake.lane_pause.hold();
+    choose_platform(&mut fail_bench, "SNES");
+    fail_bench.screens();
+    let fail_stamp_before = fail_bench.nav.pace(&fail_bench.app, &fail_bench.view);
+    drop(held);
+    fail_bench.fake.workers.settle();
+    fail_bench.nav.tick(&fail_bench.app, true);
+    assert_ne!(fail_bench.nav.pace(&fail_bench.app, &fail_bench.view), fail_stamp_before);
+    fail_bench.fake.lanes_apart.store(false, Ordering::Relaxed);
+    assert_eq!(list(&mut fail_bench).check, StoreCheck::Failed);
+    assert_eq!(panel(&mut fail_bench).actions[1].binding, RETRY);
+    let hints = fail_bench.screens().0.hints;
+    assert!(hints.iter().any(|hint| hint.keys.as_ref() == [Key::X] && hint.label == "Retry"), "{hints:?}");
+    let locale = crate::language::locale();
+    let logged: Vec<String> = fail_bench.app.state.with_log_since(0, |fresh| {
+        fresh
+            .lines
+            .filter(|line| line.note.message == Message::GamesCheckFailed)
+            .map(|line| line.text(locale))
+            .collect()
+    });
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0].contains("503"), "{logged:?}");
+    let asked_after_fail = fail_bench.fake.host.sites.asked().len();
+    fail_bench.screens_at_rest();
+    assert_eq!(fail_bench.fake.host.sites.asked().len(), asked_after_fail);
 }

@@ -218,32 +218,27 @@ fn primary_and_secondary_platform_picker_keep_exact_order_and_old_3ds_hints() {
 }
 
 #[test]
-fn ds_and_retro_load_lazily_and_handle_offline() {
-    let mut bench = gamed("store-retro-lazy");
-    choose_platform(&mut bench, "DS & DSi");
-    let ds = list(&mut bench);
-    assert_eq!((ds.title.as_str(), ds.check), ("DS & DSi", StoreCheck::NotDownloaded));
-    assert_eq!(ds.shelves, ["All", "Play later"]);
-    assert!(bench.fake.host.sites.asked().is_empty());
-
-    // Switching to uncached GBA shows NotDownloaded with zero network calls.
-    choose_platform(&mut bench, "GBA");
-    let uncached = list(&mut bench);
-    assert_eq!((uncached.title.as_str(), uncached.check), ("GBA", StoreCheck::NotDownloaded));
-    assert!(bench.fake.host.sites.asked().is_empty());
-    assert_eq!(panel(&mut bench).actions[1].binding, DOWNLOAD);
-
-    // Pressing X online downloads GBA table, ranks, and collections.
+fn retro_autofetches_on_visit_caches_and_handles_offline_and_unpublished() {
+    let mut bench = gamed("store-retro-autofetch");
     seed_gba_online(&bench);
-    bench.press(Key::X);
+    assert!(bench.fake.host.sites.asked().is_empty());
+
+    // Visiting uncached GBA online auto-fetches only GBA without X.
+    choose_platform(&mut bench, "GBA");
     let ready = list(&mut bench);
-    assert_eq!((ready.check, ready.has_table, ready.rows.total), (StoreCheck::Current, true, 3));
+    assert_eq!(
+        (ready.title.as_str(), ready.check, ready.has_table, ready.rows.total),
+        ("GBA", StoreCheck::Current, true, 3)
+    );
     assert_eq!(ready.rows.rows[0].name, "Cobalt Drift");
     assert_eq!(ready.rows.rows[0].detail, "Pop #1");
     assert_eq!(ready.rows.rows[0].platform, "RA");
+    let asked = bench.fake.host.sites.asked();
+    assert!(asked.iter().any(|url| url.ends_with("/tables/gba.tsv.gz")));
+    assert!(!asked.iter().any(|url| url.ends_with("/tables/snes.tsv.gz") || url.ends_with("/tables/nds.tsv.gz")));
 
-    // Re-entering GBA reads SD cache with zero network calls.
-    let asked_before = bench.fake.host.sites.asked().len();
+    // Re-entering cached GBA reads SD cache with zero network calls.
+    let asked_before = asked.len();
     choose_platform(&mut bench, "3DS");
     list(&mut bench);
     choose_platform(&mut bench, "GBA");
@@ -251,7 +246,19 @@ fn ds_and_retro_load_lazily_and_handle_offline() {
     assert_eq!((cached.check, cached.rows.total), (StoreCheck::Current, 3));
     assert_eq!(bench.fake.host.sites.asked().len(), asked_before);
 
-    // Offline console attempting uncached SNES shows Offline and offers Retry.
+    // Unpublished platform lands on NotDownloaded with X Download hint.
+    choose_platform(&mut bench, "DS & DSi");
+    let ds = list(&mut bench);
+    assert_eq!((ds.title.as_str(), ds.check), ("DS & DSi", StoreCheck::NotDownloaded));
+    assert_eq!(ds.shelves, ["All", "Play later"]);
+    assert_eq!(panel(&mut bench).actions[1].binding, DOWNLOAD);
+    let top_hints = bench.screens().0.hints;
+    assert!(top_hints.iter().any(|hint| hint.keys.as_ref() == [Key::X] && hint.label == "Download"), "{top_hints:?}");
+    let after_unpub = bench.fake.host.sites.asked().len();
+    bench.screens_at_rest();
+    assert_eq!(bench.fake.host.sites.asked().len(), after_unpub);
+
+    // Offline console visiting uncached SNES lands on Offline immediately.
     let mut offline_fake = Fake::new();
     offline_fake.host.web_error = Some(FetchError::NoNetwork);
     let mut off = Bench::on_console("store-retro-offline", &unchecked(), offline_fake);
@@ -259,10 +266,13 @@ fn ds_and_retro_load_lazily_and_handle_offline() {
     off.tap(Touch::Tab(Tab::Store));
     list(&mut off);
     choose_platform(&mut off, "SNES");
-    assert_eq!(list(&mut off).check, StoreCheck::NotDownloaded);
-    off.press(Key::X);
     assert_eq!(list(&mut off).check, StoreCheck::Offline);
     assert_eq!(panel(&mut off).actions[1].binding, RETRY);
+    let off_hints = off.screens().0.hints;
+    assert!(off_hints.iter().any(|hint| hint.keys.as_ref() == [Key::X] && hint.label == "Retry"), "{off_hints:?}");
+    let after_off = off.fake.host.sites.asked().len();
+    off.screens_at_rest();
+    assert_eq!(off.fake.host.sites.asked().len(), after_off);
 }
 
 #[test]
@@ -270,8 +280,6 @@ fn discovery_shelves_sorts_live_search_and_collection_attribution() {
     let mut bench = gamed("store-retro-discovery");
     seed_gba_online(&bench);
     choose_platform(&mut bench, "GBA");
-    list(&mut bench);
-    bench.press(Key::X);
     let ready = list(&mut bench);
     assert_eq!(
         ready.shelves,
@@ -326,8 +334,6 @@ fn cross_platform_play_later_bookmarks_persist_and_migrate_legacy() {
     bench.app.sd.write_all(LEGACY_PLAY_LATER_TXT, b"0004000000055D00\n").unwrap();
     seed_gba_online(&bench);
     choose_platform(&mut bench, "GBA");
-    list(&mut bench);
-    bench.press(Key::X);
     list(&mut bench);
 
     // Bookmark Cobalt Drift on GBA.

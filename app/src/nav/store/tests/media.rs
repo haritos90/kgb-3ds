@@ -248,8 +248,6 @@ fn browsing_preloads_no_descriptions_and_details_uses_on_demand_sd_cache() {
     seed_extras_online(&reopened);
     choose_platform(&mut reopened, "GBA");
     list(&mut reopened);
-    reopened.press(Key::X);
-    list(&mut reopened);
     assert!(!reopened.fake.host.sites.asked().iter().any(|url| url.contains("/desc/gba/")));
     while card(&mut reopened).name() != "Cobalt Drift" {
         reopened.press(Key::Down);
@@ -278,10 +276,8 @@ fn x_opens_dual_screen_3ds_and_dsi_screenshots_on_both_screens() {
     bench.press(Key::B);
     assert!(matches!(bench.screens().1.body, Bottom::StorePanel(_)));
 
-    // Download NDS+DSi retro tables and check ShotLayout::Ds split.
+    // Auto-fetch NDS+DSi retro tables and check ShotLayout::Ds split.
     choose_platform(&mut bench, "DS & DSi");
-    list(&mut bench);
-    bench.press(Key::X);
     let ds = list(&mut bench);
     assert_eq!(ds.rows.total, 2);
     assert!(ds.rows.rows.iter().any(|row| row.name == "Starlight Chrono"));
