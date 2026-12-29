@@ -303,6 +303,7 @@ fn rom_folder_to_standalone_persists_pref_and_missing_kct_fails_cleanly() {
     let gameyob = title_with_id(StandaloneEmu::GameYob.title_ids()[0], "CTR-P-GYOB");
     fake.host.add_title(gameyob.clone());
     let mut bench = Bench::on_console("la-rom-standalone", &answered(), fake);
+    bench.app = bench.app.with_core_source(crate::tests::cores::CORES_TEST_URL, None);
     put(bench.app.sd.as_ref(), GB_ROM, b"GB-ROM");
     let build = Build { id: gameyob.id, media: Media::Sd, version: 0, size: gameyob.size };
     bench.fake.listing().list(&Shelf(vec![build]), None).unwrap();

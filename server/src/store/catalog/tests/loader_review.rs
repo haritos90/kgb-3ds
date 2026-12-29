@@ -18,7 +18,7 @@ use super::super::{RetroMedia, StorePlatform};
 use super::mock::MockFs;
 use crate::bytes::hex;
 use crate::homebrew::fetch::FetchError;
-use crate::signature::{GAMES_KEY, RETRO_KEY};
+use crate::signature::{EXTRAS_KEY, GAMES_KEY, RETRO_KEY};
 
 const SAMPLE_COMMIT: &str = "657f94d9c57ffab3fd653d11ac0364120f9ddb35";
 const EXTRAS_BASE: &str = "https://example.org/extras";
@@ -91,22 +91,25 @@ fn manifest_with_shard(platform: &str, bucket: u8, raw: &str, packed: &[u8]) -> 
 }
 
 #[test]
-fn production_sources_pin_retro_key_and_fail_closed_without_extras_key() {
+fn production_sources_pin_extras_and_retro_keys_and_unkeyed_extras_fail_closed() {
     let prod = StoreSources::production();
     assert_eq!(prod.extras_base_url, EXTRAS_BASE_URL);
+    assert_eq!(prod.extras_base_url, "https://raw.githubusercontent.com/haritos90/kgb-store-extras/main");
     assert_eq!(prod.retro_base_url, RETRO_BASE_URL);
-    assert_eq!(prod.extras_pubkey, None);
+    assert_eq!(prod.extras_pubkey, Some(EXTRAS_KEY.0));
     assert_eq!(prod.retro_pubkey, RETRO_KEY.0);
+    assert_ne!(prod.extras_pubkey, Some(GAMES_KEY.0));
+    assert_ne!(prod.extras_pubkey, Some(RETRO_KEY.0));
     assert_ne!(prod.retro_pubkey, GAMES_KEY.0);
 
-    // Unpublished extras fail closed with zero network requests.
+    // Explicit unkeyed extras fail closed with zero network requests.
     let fs = MockFs::new();
-    let sync = StoreSync::new(prod, StoreCacheFs::default());
+    let unkeyed = StoreSync::new(StoreSources::with_keys(None, RETRO_KEY.0), StoreCacheFs::default());
     let fetcher = MapFetcher::new();
     let never = || false;
-    assert!(matches!(sync.refresh_index(&fs, &fetcher, &never), Err(SyncError::NotPublished)));
-    assert!(sync.load_cached_index(&fs).unwrap().is_none());
-    assert!(sync.pinned_retro_index_sha256(&fs).unwrap().is_none());
+    assert!(matches!(unkeyed.refresh_index(&fs, &fetcher, &never), Err(SyncError::NotPublished)));
+    assert!(unkeyed.load_cached_index(&fs).unwrap().is_none());
+    assert!(unkeyed.pinned_retro_index_sha256(&fs).unwrap().is_none());
     assert_eq!(fetcher.call_count(), 0);
 
     // Retro tables still sync cleanly when extras_pubkey is None.

@@ -31,10 +31,14 @@ pub struct CoreSourceConfig {
 }
 
 impl CoreSourceConfig {
-    /// Production source; fails closed until a signing key ships.
+    /// Production core template source with pinned verifying key.
     #[optimize(size)]
     pub fn production() -> CoreSourceConfig {
-        CoreSourceConfig { base_url: CORES_BASE_URL.to_string(), pubkey: CORES_KEY, cache: CoreCacheFs::default_root() }
+        CoreSourceConfig {
+            base_url: CORES_BASE_URL.to_string(),
+            pubkey: Some(CORES_KEY),
+            cache: CoreCacheFs::default_root(),
+        }
     }
 
     /// Builds a validated `CoreSync` when a key is configured.

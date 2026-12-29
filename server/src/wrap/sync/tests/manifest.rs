@@ -195,10 +195,12 @@ fn failed_manifest_write_never_tears_cache_or_disables_rollback() {
 }
 
 #[test]
-fn production_cores_url_is_safe_and_key_fails_closed() {
+fn production_cores_url_is_safe_and_key_is_pinned() {
     assert!(is_safe_core_url(CORES_BASE_URL));
-    assert!(CoreSync::new(CORES_BASE_URL, [1u8; 32], CoreCacheFs::default_root()).is_ok());
-    assert_eq!(signature::CORES_KEY, None);
+    assert_eq!(CORES_BASE_URL, "https://github.com/haritos90/kgb-cores/releases/latest/download");
+    assert!(CoreSync::new(CORES_BASE_URL, signature::CORES_KEY.0, CoreCacheFs::default_root()).is_ok());
+    assert_ne!(signature::CORES_KEY, signature::RELEASE_KEY);
+    assert_ne!(signature::CORES_KEY, signature::EXTRAS_KEY);
 }
 
 #[test]

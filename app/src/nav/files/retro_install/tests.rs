@@ -4,6 +4,7 @@ mod fixtures;
 mod hardening;
 mod held;
 mod support;
+mod sync;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

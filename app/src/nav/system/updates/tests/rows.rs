@@ -64,7 +64,7 @@ fn kgbs_answer_shows_while_the_tables_are_still_checked() {
         bench.press(Button::Down);
         assert_eq!(a_hint(&mut bench), None, "{table} is checked already");
     }
-    assert_eq!(ended(&bench), [Subject::Check(Check::App)]);
+    assert_eq!(ended(&bench), [Subject::Check(Check::App), Subject::Title("Core templates".into())]);
 }
 
 #[test]
@@ -74,7 +74,10 @@ fn x_checks_all_that_is_free_also_while_kgb_downloads() {
     assert_eq!((shown.header, shown.note.as_str()), (Some(Command::new(Button::X, "Check all")), ""));
     bench.app.homebrew.mark_downloading(NEWER);
     bench.tap(Touch::Key(Button::X));
-    assert_eq!(ended(&bench), [Check::List, Check::Games].map(Subject::Check));
+    assert_eq!(
+        ended(&bench),
+        [Subject::Check(Check::List), Subject::Check(Check::Games), Subject::Title("Core templates".into())]
+    );
     assert_eq!(shown_on(&mut bench, "KGB"), ("Downloading 99.0.0 · 0%".into(), Tone::Good));
 }
 

@@ -149,8 +149,15 @@ pub(super) fn wait_cores_free(bench: &mut Bench) {
 
 #[test]
 fn unkeyed_core_templates_row_is_disabled_and_quiet_on_a_and_x() {
+    let prod = crate::nav::CoreSourceConfig::production();
+    assert_eq!(prod.base_url, server::wrap::sync::CORES_BASE_URL);
+    assert_eq!(prod.pubkey, Some(server::signature::CORES_KEY));
+    assert!(prod.sync().unwrap().is_some());
+
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() };
     let mut bench = bench_with("cores-unkeyed", &settings, full_site(server::VERSION, &other()));
+    bench.app = bench.app.with_core_source(CORES_TEST_URL, None);
+    assert!(bench.app.core_source.sync().unwrap().is_none());
     online(&bench);
     goto_cores_row(&mut bench);
     let row = menu(&mut bench).rows.rows.into_iter().find(|row| row.name == "Core templates").unwrap();

@@ -37,8 +37,10 @@ fn the_release_key_is_the_published_one() {
 fn each_table_has_a_key_of_its_own() {
     assert_eq!(hex(&TABLE_KEY.0), "8D380C04E64F53FE48B861E198F74A7445C5E32A07D182363134448D46711517");
     assert_eq!(hex(&GAMES_KEY.0), "AE370DE0CD1E0D6D083B7ADDCDFACB74A0BFD5172C8C4D417ADAE745A531BFB8");
+    assert_eq!(hex(&EXTRAS_KEY.0), "163CD684CB1104D78E227A23263BCD2CF72C49005B85BB1FD19128E7F081C3C4");
+    assert_eq!(hex(&CORES_KEY.0), "1D748E80FC1B31FE086581B8A43AC5EF5D53716078B80AAEBBA9FF62EE4AE64C");
     assert_eq!(KEYS, Keys { release: RELEASE_KEY, table: TABLE_KEY, games: GAMES_KEY });
-    for key in [TABLE_KEY, GAMES_KEY] {
+    for key in [TABLE_KEY, GAMES_KEY, EXTRAS_KEY, RETRO_KEY, CORES_KEY] {
         assert!(!key.has_signed(SIGNED, &bytes(SIGNATURE)));
         assert!(!key.has_signed(SIGNED, &stand_in_signature(SIGNED)));
     }

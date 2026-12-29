@@ -29,7 +29,7 @@ use super::cache_fs::{StoreCacheFs, is_valid_platform_key, read_bounded, remove_
 use super::url::is_safe_https_url;
 use super::{DescShardTarget, MAX_RETRO_PACKED_BYTES, RetroTable, sanitize_safe_key};
 use crate::platform::Fs;
-use crate::signature::{Key, RETRO_KEY};
+use crate::signature::{EXTRAS_KEY, Key, RETRO_KEY};
 
 /// Published base URL for optional Store extras.
 pub const EXTRAS_BASE_URL: &str = "https://raw.githubusercontent.com/haritos90/kgb-store-extras/main";
@@ -51,10 +51,10 @@ pub struct StoreSources {
 }
 
 impl StoreSources {
-    /// Production catalog sources (`retro-games-info` pinned; extras fail closed until published).
+    /// Production catalog sources with pinned extras and retro keys.
     #[optimize(size)]
     pub fn production() -> StoreSources {
-        StoreSources::with_keys(None, RETRO_KEY.0)
+        StoreSources::with_keys(Some(EXTRAS_KEY.0), RETRO_KEY.0)
     }
 
     /// Published catalog base URLs paired with explicit per-repo verifying keys.

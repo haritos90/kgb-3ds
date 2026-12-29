@@ -438,7 +438,7 @@ impl State {
             && !entry.is_folder
         {
             let handled = if self.installs_here() && self.is_retro(entry) {
-                retro_install::try_install(frame.app, &self.dir, entry, path)
+                retro_install::try_install(frame, &self.dir, entry, path)
             } else if kinds::is_homebrew(&entry.name) {
                 super::work::place(frame.app, path.clone());
                 true

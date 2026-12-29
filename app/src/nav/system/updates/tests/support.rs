@@ -63,3 +63,15 @@ pub(super) fn full_site(version: &str, rows: &str) -> Served {
     let release = site(version, &package(), &stand_in());
     [release, table_site(rows, &table_signer()), games_site(&games, &games_signer())].concat()
 }
+
+/// Points `bench` at a signed single-core test manifest.
+pub(super) fn with_test_cores(mut bench: crate::tests::Bench) -> crate::tests::Bench {
+    use crate::tests::cores::{
+        CORES_TEST_URL, build_kct, cores_pubkey, manifest_row, serve_core_files, signed_manifest,
+    };
+    bench.app = bench.app.with_core_source(CORES_TEST_URL, Some(cores_pubkey()));
+    let gb = build_kct("gambatte", 2, false, "gb,gbc");
+    let (tsv, sig) = signed_manifest(1_800_000_900, &[manifest_row("gambatte", &gb, "gambatte.kct", true, "gb,gbc")]);
+    serve_core_files(&bench.fake, tsv, sig, &[("gambatte.kct", gb.bytes)]);
+    bench
+}

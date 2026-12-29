@@ -15,15 +15,24 @@ use server::platform::{Entry, Fs, Media, Title, Worker};
 use server::retroarch::System;
 use server::state::{self, JobEnd, Note, Reach, State, Subject};
 use server::toast::Toast;
-use server::wrap::sync::jobs::{BuildWrapperOutcome, BuildWrapperRequest, install_wrapper_with_certs};
+use server::wrap::sync::WebCoreFetcher;
+use server::wrap::sync::jobs::{
+    BuildWrapperOutcome, BuildWrapperRequest, CoreTemplateSource, install_wrapper_with_source,
+};
 use ui::Label;
 
 use super::work;
 use crate::app::App;
 use crate::language;
 use crate::nav::system::WorkGuard;
-use crate::nav::{Refusals, Signals};
+use crate::nav::{CoreSourceConfig, Frame, Refusals, Signals};
 use crate::platform::Platform;
+
+/// Core template source paired with live network availability.
+struct LiveCore {
+    source: Box<CoreSourceConfig>,
+    has_wifi: bool,
+}
 
 /// Releases single-flight gate, work guard, and wakes UI on drop.
 struct RunGuard {
@@ -82,12 +91,12 @@ pub(super) fn target_for(app: &App, dir: &str, entry: &Entry) -> Option<RetroTar
 /// Starts a retro ROM install when `entry` is actionable.
 #[inline(never)]
 #[optimize(size)]
-pub(super) fn try_install(app: &App, dir: &str, entry: &Entry, path: &str) -> bool {
-    let Some((system, plan)) = plan_for_entry(app, dir, entry) else { return false };
+pub(super) fn try_install(frame: &Frame, dir: &str, entry: &Entry, path: &str) -> bool {
+    let Some((system, plan)) = plan_for_entry(frame.app, dir, entry) else { return false };
     if !plan.is_actionable() {
         return false;
     }
-    install(app, path.to_string(), system, plan)
+    install(frame.app, path.to_string(), system, plan, frame.status.has_wifi)
 }
 
 /// Summarizes `plan` for the Files Options Install cell.
@@ -219,15 +228,28 @@ fn install_wrapper_step(
     plat: &dyn Platform,
     state: &Arc<State>,
     refusals: &Refusals,
+    core: &LiveCore,
     req: &BuildWrapperRequest<'_>,
     copied_rom: bool,
 ) -> Option<BuildWrapperOutcome> {
-    match install_wrapper_with_certs(sd, plat, plat, state, req, None, || plat.cert_chain()) {
+    let sync = match core.source.sync() {
+        Ok(sync) => sync,
+        Err(fail) => {
+            refuse_wrapper(plat, state, refusals, &req.short_name, fail.into(), copied_rom);
+            return None;
+        }
+    };
+    let fetcher = WebCoreFetcher::new(plat);
+    let template_source = match sync.as_ref() {
+        Some(sync) => CoreTemplateSource::Live { sync, fetcher: &fetcher, allow_network: core.has_wifi },
+        None => CoreTemplateSource::LocalCache,
+    };
+    match install_wrapper_with_source(sd, plat, plat, state, req, &template_source, || plat.cert_chain()) {
         Ok(outcome) => Some(outcome),
         Err(err) => {
             // Keep any copied ROM intact when wrapper building fails.
             if err.failure != Failure::Cancelled && !state.is_closing() {
-                refusals.because(Toast::NotStarted, err.failure);
+                refusals.because(Toast::NotStarted, err.fault);
             }
             if (copied_rom || err.titles_changed) && !state.is_closing() {
                 plat.recheck_games();
@@ -240,7 +262,7 @@ fn install_wrapper_step(
 /// Copies a retro ROM and builds its HOME Menu icon.
 #[inline(never)]
 #[optimize(size)]
-pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroInstallPlan) -> bool {
+pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroInstallPlan, has_wifi: bool) -> bool {
     if !plan.is_actionable() || app.state.is_closing() {
         return false;
     }
@@ -263,6 +285,7 @@ pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroIn
         app.emu_prefs.sync_handle(),
         app.installer_opener(),
     );
+    let live_core = LiveCore { source: app.core_source.clone(), has_wifi };
     let guard =
         RunGuard { busy: app.retro_install_busy.clone(), signals: app.signals, work: Some(emu_sync.begin_work()) };
     let is_new_3ds = app.plat.is_new_3ds();
@@ -324,7 +347,9 @@ pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroIn
             is_new_3ds,
             cert_chain: &[],
         };
-        if let Some(outcome) = install_wrapper_step(sd.as_ref(), plat.as_ref(), &state, &refusals, &req, copied_rom) {
+        if let Some(outcome) =
+            install_wrapper_step(sd.as_ref(), plat.as_ref(), &state, &refusals, &live_core, &req, copied_rom)
+        {
             emu_sync.merge_game(sd.as_ref(), &state, &plan.dest_path, target, &outcome.prefs, turn_before);
             plat.recheck_games();
         }

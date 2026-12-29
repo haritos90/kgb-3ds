@@ -82,7 +82,8 @@ impl CertPlat {
         let fake = Arc::new(raw);
         let hooks = PlatHooks::new();
         let plat: Arc<dyn Platform> = Arc::new(CertPlat { fake: fake.clone(), hooks: hooks.clone(), with_certs });
-        (Bench::with(App::new(plat, sd), fake), hooks)
+        let app = App::new(plat, sd).with_core_source(crate::tests::cores::CORES_TEST_URL, None);
+        (Bench::with(app, fake), hooks)
     }
 }
 

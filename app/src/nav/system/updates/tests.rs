@@ -104,15 +104,14 @@ fn opening_updates_shows_facts_and_never_starts_work_or_reads_sd() {
     }
     assert_eq!(
         (fact(&rows, "Core templates").value.as_str(), fact(&rows, "Core templates").tone),
-        ("Unavailable", Tone::Muted)
+        ("Never", Tone::Muted)
     );
     let names: Vec<_> = shown.rows.rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["KGB", "Homebrew", "Game library", "Core templates", "KGB updates", "Check homebrew at start"]);
     assert_eq!(shown.rows.total, 7);
-    for name in ["KGB", "Homebrew", "Game library"] {
+    for name in ["KGB", "Homebrew", "Game library", "Core templates"] {
         assert_eq!(shown_on(&mut bench, name), ("Never checked".into(), Tone::Muted));
     }
-    assert_eq!(shown_on(&mut bench, "Core templates"), ("Unavailable".into(), Tone::Muted));
     assert_eq!(a_hint(&mut bench).as_deref(), Some("Check"));
     // Installed date follows the date format setting.
     bench.app.update_settings(|current| current.date = DateFormat::DayMonthYear);
@@ -126,7 +125,8 @@ fn opening_updates_shows_facts_and_never_starts_work_or_reads_sd() {
 #[test]
 fn manual_check_runs_every_check_even_when_start_checks_are_off() {
     let settings = Settings { app_check: AppUpdates::Off, has_list_check: false, has_games_check: false, ..answered() };
-    let mut bench = bench_with("updates-both-off", &settings, full_site(server::VERSION, &other()));
+    let mut bench =
+        support::with_test_cores(bench_with("updates-both-off", &settings, full_site(server::VERSION, &other())));
     online(&bench);
     open_updates(&mut bench);
     bench.press(Button::X);
@@ -140,7 +140,8 @@ fn manual_check_runs_every_check_even_when_start_checks_are_off() {
             _ => None,
         })
         .collect();
-    let done = Check::ALL.map(|check| (Subject::Check(check), JobEnd::Done));
+    let mut done: Vec<_> = Check::ALL.into_iter().map(|check| (Subject::Check(check), JobEnd::Done)).collect();
+    done.push((Subject::Title("Core templates".into()), JobEnd::Done));
     assert_eq!(checks, done, "each check is a job of its own");
     let app_at = bench.app.homebrew.last_checked(Check::App).expect("app check time kept");
     let list_at = bench.app.homebrew.last_checked(Check::List).expect("list check time kept");
