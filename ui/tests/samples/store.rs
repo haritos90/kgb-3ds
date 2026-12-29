@@ -91,12 +91,16 @@ impl Listing {
     }
 }
 
-/// The key line: Options, Store or Platform, and Clear search.
+/// The key line: Options, then Clear search or Store/Platform.
 fn list_hints(section: StoreSection, is_searched: bool) -> Vec<Hint> {
     let hint = |key: Key, label: Label| Hint::new(vec![key], text(label));
-    let switch = if section == StoreSection::Homebrew { STORE } else { PLATFORM };
-    let clear = is_searched.then(|| hint(Key::B, Label::ControlClearSearch));
-    [hint(OPTIONS.key, OPTIONS.label), hint(switch.key, switch.label)].into_iter().chain(clear).collect()
+    let second = if is_searched {
+        hint(Key::B, Label::ControlClearSearch)
+    } else {
+        let switch = if section == StoreSection::Homebrew { STORE } else { PLATFORM };
+        hint(switch.key, switch.label)
+    };
+    vec![hint(OPTIONS.key, OPTIONS.label), second]
 }
 
 /// The bottom line while a menu or View is open.

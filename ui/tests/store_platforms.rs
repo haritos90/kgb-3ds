@@ -4,13 +4,18 @@
 mod support;
 
 use support::*;
-use ui::canvas::record;
+use ui::canvas::record::{self, Loss};
 use ui::lang::Label;
+use ui::model::controls::screenshot;
 use ui::model::controls::store::{DOWNLOAD, PLATFORM, RETRY};
-use ui::model::{Bottom, Focus, Key, StoreCheck, StoreItem, Top, Touch};
-use ui::screens::{redraw_bottom, redraw_top, store_shelf_chips_rest, store_shelf_pills_rest, store_titled_pills_rest};
+use ui::model::{Bottom, Focus, Hint, Key, StoreCheck, StoreItem, Top, TopScreen, Touch};
+use ui::palette::{Theme, ThemePalette};
+use ui::screens::{
+    TOP, draw_top, redraw_bottom, redraw_top, store_shelf_chips_rest, store_shelf_pills_rest, store_titled_pills_rest,
+};
+use ui::{Canvas, Language};
 
-fn drawn_words(draw: impl FnOnce() -> ui::Canvas) -> Vec<String> {
+fn drawn_words(draw: impl FnOnce() -> Canvas) -> Vec<String> {
     record::start();
     draw();
     record::finish_with_texts().1.into_iter().map(|drawn| drawn.text).collect()
@@ -107,4 +112,58 @@ fn uncached_and_offline_retro_states_report_cleanly_and_redraw_rows_alone() {
     let mut canvas = top(&shown);
     assert!(redraw_top(&mut canvas, &shown, &next));
     assert_same(&canvas, &top(&next), (0, 0, 400, 240));
+}
+
+#[test]
+fn retro_and_search_top_hints_never_drop_in_default_or_pseudo() {
+    let check_screen = |screen: &TopScreen, lang: Language, required: &[Label]| {
+        for shot in [None, Some(screenshot::ZL_ZR)] {
+            let shown = TopScreen { screenshot: shot, ..screen.clone() };
+            for theme in [Theme::Dark, Theme::Light] {
+                let mut canvas = Canvas::new(TOP.0, TOP.1);
+                canvas.set_palette(theme.palette());
+                canvas.set_language(lang);
+                record::start();
+                draw_top(&mut canvas, &shown);
+                let (clips, drawn) = record::finish_with_texts();
+                let words: Vec<&str> = drawn.iter().map(|item| item.text.as_str()).collect();
+                for &label in required {
+                    let want = lang.text(label);
+                    assert!(words.contains(&want), "{lang:?} {theme:?} shot={shot:?}: missing {want:?} in {words:?}");
+                }
+                let dropped: Vec<&str> =
+                    clips.iter().filter(|clip| clip.loss == Loss::Dropped).map(|clip| clip.whole.as_str()).collect();
+                let shot_text = lang.text(Label::HintScreenshot);
+                if lang == Language::DEFAULT {
+                    assert!(dropped.is_empty(), "{theme:?} shot={shot:?}: dropped {dropped:?}");
+                } else {
+                    assert!(
+                        dropped.iter().all(|text| *text == shot_text),
+                        "{lang:?} {theme:?} shot={shot:?}: dropped non-screenshot hints {dropped:?}"
+                    );
+                }
+            }
+        }
+    };
+
+    for lang in [Language::DEFAULT, Language::PSEUDO] {
+        samples::texts::set_language(lang);
+        for (name, action) in
+            [("store-retro-not-downloaded", Label::ControlDownload), ("store-retro-offline", Label::ControlRetry)]
+        {
+            let base = sample_top(name);
+            check_screen(&base, lang, &[action, Label::HintPlatform, Label::HintTabs]);
+            let searched = TopScreen {
+                hints: vec![
+                    Hint::new(vec![Key::X], lang.text(action)),
+                    Hint::new(vec![Key::B], lang.text(Label::ControlClearSearch)),
+                ],
+                ..base
+            };
+            check_screen(&searched, lang, &[action, Label::ControlClearSearch, Label::HintTabs]);
+        }
+        let games_search = sample_top("store-games-search");
+        check_screen(&games_search, lang, &[Label::ControlOptions, Label::ControlClearSearch, Label::HintTabs]);
+    }
+    samples::texts::set_language(Language::DEFAULT);
 }

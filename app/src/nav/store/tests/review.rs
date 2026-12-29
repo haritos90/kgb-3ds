@@ -355,3 +355,68 @@ fn retro_stamp_moves_when_tick_drains_load_and_logs_failures() {
     fail_bench.screens_at_rest();
     assert_eq!(fail_bench.fake.host.sites.asked().len(), asked_after_fail);
 }
+
+#[test]
+fn closing_blocks_and_cancels_retro_autofetch_and_turns_bump_on_transitions() {
+    use crate::nav::store::retro;
+
+    // Closing blocks both auto-fetch on visit and manual start_load.
+    let mut blocked = gamed("store-review-closing-block");
+    seed_gba_online(&blocked);
+    assert!(blocked.app.state.begin_closing());
+    let turn_before_plat = retro::turn();
+    choose_platform(&mut blocked, "GBA");
+    assert_ne!(retro::turn(), turn_before_plat);
+    blocked.screens();
+    assert!(blocked.fake.host.sites.asked().is_empty());
+    assert!(!blocked.nav.store.retro.is_busy() && !blocked.nav.store.retro.has_table());
+    blocked.nav.store.retro.start_load(&blocked.app, true);
+    assert!(blocked.fake.host.sites.asked().is_empty());
+    assert!(!blocked.nav.store.retro.is_busy());
+
+    // Closing cancels in-flight retro load before network or writes.
+    let mut inflight = gamed("store-review-closing-inflight");
+    seed_gba_online(&inflight);
+    inflight.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = inflight.fake.lane_pause.hold();
+    choose_platform(&mut inflight, "GBA");
+    inflight.screens();
+    assert!(inflight.nav.store.retro.is_busy());
+    assert!(inflight.app.state.begin_closing());
+    drop(held);
+    inflight.fake.workers.settle();
+    inflight.nav.tick(&inflight.app, true);
+    inflight.fake.lanes_apart.store(false, Ordering::Relaxed);
+    assert!(inflight.fake.host.sites.asked().is_empty());
+    assert!(inflight.app.sd.read_all(&StoreCacheFs::default().retro_index_path()).is_err());
+    assert!(!inflight.nav.store.retro.is_busy() && !inflight.nav.store.retro.has_table());
+
+    // Leaving Store bumps turn when cancelling an active load.
+    let mut turns = gamed("store-review-turns");
+    seed_gba_online(&turns);
+    turns.fake.lanes_apart.store(true, Ordering::Relaxed);
+    let held = turns.fake.lane_pause.hold();
+    choose_platform(&mut turns, "GBA");
+    turns.screens();
+    assert!(turns.nav.store.retro.is_busy());
+    let spawns = turns.fake.lane_spawns.load(Ordering::Acquire);
+    turns.press(Key::X);
+    assert_eq!(turns.fake.lane_spawns.load(Ordering::Acquire), spawns);
+    let turn_before_cancel = retro::turn();
+    turns.tap(Touch::Tab(Tab::Home));
+    assert_ne!(retro::turn(), turn_before_cancel);
+    drop(held);
+    turns.fake.workers.settle();
+    turns.fake.lanes_apart.store(false, Ordering::Relaxed);
+
+    // Failed lane spawn rolls back to Idle and bumps turn.
+    turns.tap(Touch::Tab(Tab::Store));
+    choose_platform(&mut turns, "SNES");
+    assert_eq!(list(&mut turns).check, StoreCheck::NotDownloaded);
+    turns.fake.is_full.store(true, Ordering::Relaxed);
+    let turn_before_rollback = retro::turn();
+    turns.press(Key::X);
+    assert_ne!(retro::turn(), turn_before_rollback);
+    assert_eq!(turns.nav.store.retro.check(), StoreCheck::Reading);
+    turns.fake.is_full.store(false, Ordering::Relaxed);
+}

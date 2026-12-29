@@ -130,6 +130,7 @@ impl Retro {
         self.shelves.clear();
         self.state = LoadState::Idle;
         self.sync_empty_counts();
+        bump_turn();
     }
 
     /// Cancels any active catalog load when leaving Store.
@@ -137,10 +138,14 @@ impl Retro {
     pub fn cancel_load(&mut self) {
         self.stop.store(true, Ordering::Release);
         self.load_gen = self.load_gen.wrapping_add(1);
-        self.refresh = None;
-        if matches!(self.state, LoadState::Loading(_)) {
+        let cleared_refresh = self.refresh.take().is_some();
+        let cleared_loading = matches!(self.state, LoadState::Loading(_));
+        if cleared_loading {
             self.state = LoadState::Idle;
             self.sync_empty_counts();
+        }
+        if cleared_refresh || cleared_loading {
+            bump_turn();
         }
     }
 
@@ -153,7 +158,7 @@ impl Retro {
     pub fn follow(&mut self, app: &App, can_start: bool, load_bookmarks: bool) {
         self.follow_bookmarks(app, load_bookmarks);
         self.take_load(app);
-        if !can_start || !self.is_retro() {
+        if !can_start || !self.is_retro() || app.state.is_closing() {
             return;
         }
         let needs_load = match &self.state {
@@ -171,7 +176,7 @@ impl Retro {
 
     #[optimize(size)]
     pub fn start_load(&mut self, app: &App, force_network: bool) {
-        if !self.is_retro() || !self.lane.is_free() {
+        if !self.is_retro() || !self.lane.is_free() || app.state.is_closing() {
             return;
         }
         let platform = self.platform;
@@ -179,7 +184,8 @@ impl Retro {
         self.stop = Arc::new(AtomicBool::new(false));
         self.load_gen = self.load_gen.wrapping_add(1);
         let token = self.load_gen;
-        let (stop, sd, plat, sync) = (self.stop.clone(), app.sd.clone(), app.plat.clone(), platforms::store_sync());
+        let (stop, sd, plat, state, sync) =
+            (self.stop.clone(), app.sd.clone(), app.plat.clone(), app.state.clone(), platforms::store_sync());
         let has_ready = matches!(self.state, LoadState::Ready(ref bundle) if bundle.view.platform() == platform);
         let prev_refresh = self.refresh;
         if has_ready {
@@ -190,7 +196,7 @@ impl Retro {
             self.sync_empty_counts();
         }
         let job = move || {
-            let stop_check = stop_on(&stop);
+            let stop_check = stop_on(&stop, Some(state.as_ref()));
             let web = WebFetcher::from_system(plat.as_ref());
             let loaded = load_platform_catalog(&sync, sd.as_ref(), Some(&web), platform, force_network, &stop_check);
             (token, platform, loaded)
@@ -202,6 +208,7 @@ impl Retro {
         } else {
             self.state = LoadState::Idle;
             self.sync_empty_counts();
+            bump_turn();
         }
     }
 

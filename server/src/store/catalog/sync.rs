@@ -149,7 +149,6 @@ impl StoreSync {
 
     /// Downloads, verifies and caches `tables/index.tsv` with optional SHA-256 pin.
     #[optimize(size)]
-    #[inline(never)]
     pub fn refresh_retro_index(
         &self,
         fs: &dyn Fs,
@@ -157,8 +156,22 @@ impl StoreSync {
         expected_sha256: Option<[u8; 32]>,
         stop: &dyn Fn() -> bool,
     ) -> Result<RetroIndex, SyncError> {
+        self.refresh_retro_index_opt(fs, fetcher, expected_sha256, true, stop)
+    }
+
+    #[optimize(size)]
+    #[inline(never)]
+    fn refresh_retro_index_opt(
+        &self,
+        fs: &dyn Fs,
+        fetcher: &dyn StoreFetcher,
+        expected_sha256: Option<[u8; 32]>,
+        allow_cached_pin: bool,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<RetroIndex, SyncError> {
         check_stop(stop)?;
-        if let Some(want) = expected_sha256
+        if allow_cached_pin
+            && let Some(want) = expected_sha256
             && let Some(cached) = read_signed_bundle(fs, &self.cache.retro_index_path())?
             && sha256_matches(&cached.body, &want)
             && let Some(parsed) = parse_retro_index_opt(&cached, self.sources.retro_pubkey)
@@ -189,7 +202,7 @@ impl StoreSync {
     ) -> Result<RetroIndex, SyncError> {
         check_stop(stop)?;
         let expected = self.pinned_retro_index_sha256(fs)?;
-        self.refresh_retro_index(fs, fetcher, expected, stop)
+        self.refresh_retro_index_opt(fs, fetcher, expected, true, stop)
     }
 
     /// Ensures a verified retro platform table from cache or network.

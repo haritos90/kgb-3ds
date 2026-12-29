@@ -363,3 +363,65 @@ fn cross_platform_play_later_bookmarks_persist_and_migrate_legacy() {
     assert_eq!((shown.title.as_str(), shown.summary.as_str()), ("GBA", "Rating ↓"));
     assert!(shown.rows.rows.iter().any(|row| row.name == "Cobalt Drift" && row.standing == Standing::Listed));
 }
+
+#[test]
+fn retro_panel_top_hints_render_without_dropping_with_and_without_search() {
+    use ui::Canvas;
+    use ui::canvas::record::{self, Loss};
+    use ui::model::TopScreen;
+    use ui::palette::{Theme, ThemePalette};
+    use ui::screens::{TOP, draw_top};
+
+    let assert_hints_drawn = |screen: &TopScreen, want: &[&str]| {
+        for theme in [Theme::Dark, Theme::Light] {
+            let mut canvas = Canvas::new(TOP.0, TOP.1);
+            canvas.set_palette(theme.palette());
+            record::start();
+            draw_top(&mut canvas, screen);
+            let (clips, drawn) = record::finish_with_texts();
+            let words: Vec<&str> = drawn.iter().map(|item| item.text.as_str()).collect();
+            for label in want {
+                assert!(words.contains(label), "{theme:?}: missing {label:?} in {words:?}");
+            }
+            let dropped: Vec<&str> =
+                clips.iter().filter(|clip| clip.loss == Loss::Dropped).map(|clip| clip.whole.as_str()).collect();
+            assert!(dropped.is_empty(), "{theme:?}: dropped hints {dropped:?}");
+        }
+    };
+
+    // Unpublished retro shows X Download beside Platform or Clear search.
+    let mut bench = gamed("store-retro-hints-unpub");
+    seed_gba_online(&bench);
+    choose_platform(&mut bench, "DS & DSi");
+    assert_eq!(list(&mut bench).check, StoreCheck::NotDownloaded);
+    let top = bench.screens().0;
+    let labels: Vec<&str> = top.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(labels, ["Download", "Platform"]);
+    assert_hints_drawn(&top, &["Download", "Platform", "Tabs"]);
+
+    search(&mut bench, "cobalt");
+    let searched_top = bench.screens().0;
+    let searched_labels: Vec<&str> = searched_top.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(searched_labels, ["Download", "Clear search"]);
+    assert_hints_drawn(&searched_top, &["Download", "Clear search", "Tabs"]);
+
+    // Offline retro shows X Retry beside Platform or Clear search.
+    let mut offline_fake = Fake::new();
+    offline_fake.host.web_error = Some(FetchError::NoNetwork);
+    let mut off = Bench::on_console("store-retro-hints-offline", &unchecked(), offline_fake);
+    settle(&mut off);
+    off.tap(Touch::Tab(Tab::Store));
+    list(&mut off);
+    choose_platform(&mut off, "SNES");
+    assert_eq!(list(&mut off).check, StoreCheck::Offline);
+    let off_top = off.screens().0;
+    let off_labels: Vec<&str> = off_top.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(off_labels, ["Retry", "Platform"]);
+    assert_hints_drawn(&off_top, &["Retry", "Platform", "Tabs"]);
+
+    search(&mut off, "ridge");
+    let off_search = off.screens().0;
+    let off_search_labels: Vec<&str> = off_search.hints.iter().map(|hint| hint.label.as_ref()).collect();
+    assert_eq!(off_search_labels, ["Retry", "Clear search"]);
+    assert_hints_drawn(&off_search, &["Retry", "Clear search", "Tabs"]);
+}

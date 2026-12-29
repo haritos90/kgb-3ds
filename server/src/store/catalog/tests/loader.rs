@@ -132,34 +132,19 @@ fn cache_fs_migrates_legacy_play_later_txt_and_bumps_bookmark_turn() {
     assert!(!removed.contains(&gba) && removed.contains(&tsv_ctr));
 }
 
-#[test]
-fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_offline() {
-    let fs = MockFs::new();
-    let extras_pair = KeyPair::from_seed(Seed::new([0x31; Seed::BYTES]));
-    let retro_pair = KeyPair::from_seed(Seed::new([0x32; Seed::BYTES]));
-    let sync = StoreSync::new(
+fn make_sync(extras: Option<&KeyPair>, retro: &KeyPair) -> StoreSync {
+    StoreSync::new(
         StoreSources {
             extras_base_url: EXTRAS_BASE.into(),
             retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: Some(*extras_pair.pk),
-            retro_pubkey: *retro_pair.pk,
+            extras_pubkey: extras.map(|pair| *pair.pk),
+            retro_pubkey: *retro.pk,
         },
         StoreCacheFs::new("/3ds/kgb/store").unwrap(),
-    );
-    let never = || false;
+    )
+}
 
-    // Uncached platform without fetcher reports NotDownloaded.
-    let initial = load_platform_catalog(&sync, &fs, None, StorePlatform::Gba, false, &never);
-    assert!(matches!(initial, PlatformLoad::NotDownloaded));
-
-    // Uncached platform auto-fetch while offline returns Offline cleanly.
-    let mut offline = StubFetcher::new();
-    offline.set_err(format!("{EXTRAS_BASE}/store.index.tsv"), FetchError::NoNetwork);
-    offline.set_err(format!("{RETRO_BASE}/tables/index.tsv"), FetchError::NoNetwork);
-    let off = load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Gba, false, &never);
-    assert!(matches!(off, PlatformLoad::Offline));
-
-    // Seed verified online payload + custom collection on SD.
+fn seed_gba_fetcher(extras_pair: &KeyPair, retro_pair: &KeyPair) -> StubFetcher {
     let gba_tsv = "key\tname\tregion\tyear\tpublisher\tis_hack\n\
                    gba-1\tCobalt Drift\tUSA\t2004\tHarbor Labs\t0\n\
                    gba-2\tAmber Ridge\tEUR\t2001\tQuarrix\t0\n";
@@ -199,11 +184,6 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
     );
     let store_sig = extras_pair.sk.sign(store_idx.as_bytes(), None);
 
-    let custom_tsv = "kgb-collections\t1\n\
-                      C\tuser-gba\tgba\tcustom\tLate Night GBA\tHarbor Club\thttps://example.org/u\t1\n\
-                      M\tuser-gba\t1\tgba-2\tQuiet classic.\n";
-    fs.seed_file(&sync.cache().custom_collection_path("late-night").unwrap(), custom_tsv.as_bytes());
-
     let mut online = StubFetcher::new();
     online.set(format!("{EXTRAS_BASE}/store.index.tsv"), store_idx.into_bytes());
     online.set(format!("{EXTRAS_BASE}/store.index.tsv.sig"), store_sig.as_ref().to_vec());
@@ -212,6 +192,34 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
     online.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes());
     online.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
     online.set(format!("{RETRO_BASE}/tables/gba.tsv.gz"), gba_gz);
+    online
+}
+
+#[test]
+fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_offline() {
+    let fs = MockFs::new();
+    let extras_pair = KeyPair::from_seed(Seed::new([0x31; Seed::BYTES]));
+    let retro_pair = KeyPair::from_seed(Seed::new([0x32; Seed::BYTES]));
+    let sync = make_sync(Some(&extras_pair), &retro_pair);
+    let never = || false;
+
+    // Uncached platform without fetcher reports NotDownloaded.
+    let initial = load_platform_catalog(&sync, &fs, None, StorePlatform::Gba, false, &never);
+    assert!(matches!(initial, PlatformLoad::NotDownloaded));
+
+    // Uncached platform auto-fetch while offline returns Offline cleanly.
+    let mut offline = StubFetcher::new();
+    offline.set_err(format!("{EXTRAS_BASE}/store.index.tsv"), FetchError::NoNetwork);
+    offline.set_err(format!("{RETRO_BASE}/tables/index.tsv"), FetchError::NoNetwork);
+    let off = load_platform_catalog(&sync, &fs, Some(&offline), StorePlatform::Gba, false, &never);
+    assert!(matches!(off, PlatformLoad::Offline));
+
+    // Seed verified online payload + custom collection on SD.
+    let custom_tsv = "kgb-collections\t1\n\
+                      C\tuser-gba\tgba\tcustom\tLate Night GBA\tHarbor Club\thttps://example.org/u\t1\n\
+                      M\tuser-gba\t1\tgba-2\tQuiet classic.\n";
+    fs.seed_file(&sync.cache().custom_collection_path("late-night").unwrap(), custom_tsv.as_bytes());
+    let online = seed_gba_fetcher(&extras_pair, &retro_pair);
 
     // Auto-fetch on cache miss downloads GBA, ranks, and collections.
     let PlatformLoad::Ready(bundle) =
@@ -248,15 +256,7 @@ fn platform_loader_reads_cache_first_syncs_with_custom_collections_and_reports_o
 fn platform_loader_preserves_http_and_signature_failure_causes() {
     let fs = MockFs::new();
     let retro_pair = KeyPair::from_seed(Seed::new([0x33; Seed::BYTES]));
-    let sync = StoreSync::new(
-        StoreSources {
-            extras_base_url: EXTRAS_BASE.into(),
-            retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: None,
-            retro_pubkey: *retro_pair.pk,
-        },
-        StoreCacheFs::new("/3ds/kgb/store").unwrap(),
-    );
+    let sync = make_sync(None, &retro_pair);
     let never = || false;
 
     let mut broken = StubFetcher::new();
@@ -277,6 +277,84 @@ fn platform_loader_preserves_http_and_signature_failure_causes() {
         panic!("expected signature Failed outcome");
     };
     assert_eq!(sig_fault.failure, Failure::PublishedSignatureWrong);
+}
+
+#[test]
+fn outage_bypasses_stale_pin_and_optional_extras_errors_degrade_cleanly() {
+    let fs = MockFs::new();
+    let extras_pair = KeyPair::from_seed(Seed::new([0x35; Seed::BYTES]));
+    let retro_pair = KeyPair::from_seed(Seed::new([0x36; Seed::BYTES]));
+    let sync = make_sync(Some(&extras_pair), &retro_pair);
+    let never = || false;
+
+    // Cache GBA along with a pinned store.index.signed.
+    let online = seed_gba_fetcher(&extras_pair, &retro_pair);
+    assert!(matches!(
+        load_platform_catalog(&sync, &fs, Some(&online), StorePlatform::Gba, false, &never),
+        PlatformLoad::Ready(_)
+    ));
+
+    // HTTP 503 fails forced GBA and uncached SNES.
+    let mut outage = StubFetcher::new();
+    outage.set_err(format!("{EXTRAS_BASE}/store.index.tsv"), FetchError::Status(503, None));
+    outage.set_err(format!("{RETRO_BASE}/tables/index.tsv"), FetchError::Status(503, None));
+    for (plat, force) in [(StorePlatform::Gba, true), (StorePlatform::Snes, false)] {
+        let PlatformLoad::Failed(fault) = load_platform_catalog(&sync, &fs, Some(&outage), plat, force, &never) else {
+            panic!("expected Failed for {plat:?} during 503 outage");
+        };
+        assert_eq!(fault.failure, Failure::SiteAnswered);
+    }
+
+    // Optional extras 500, TimedOut, or DNS still yields Ready.
+    let degraded_errs = [
+        FetchError::Status(500, None),
+        FetchError::TimedOut,
+        FetchError::Unresolved(crate::net::dns::Failure::NotFound),
+    ];
+    for extras_err in degraded_errs {
+        let fresh_fs = MockFs::new();
+        let mut degraded = seed_gba_fetcher(&extras_pair, &retro_pair);
+        degraded.set_err(format!("{EXTRAS_BASE}/store.index.tsv"), extras_err);
+        let PlatformLoad::Ready(bundle) =
+            load_platform_catalog(&sync, &fresh_fs, Some(&degraded), StorePlatform::Gba, false, &never)
+        else {
+            panic!("expected Ready despite optional extras failure");
+        };
+        assert_eq!(bundle.view.len(), 2);
+    }
+}
+
+#[test]
+fn partial_arcade_publication_revisit_reads_cache_with_zero_requests() {
+    let fs = MockFs::new();
+    let retro_pair = KeyPair::from_seed(Seed::new([0x37; Seed::BYTES]));
+    let sync = make_sync(None, &retro_pair);
+    let never = || false;
+
+    let fbneo_tsv = "key\tname\tregion\tyear\tpublisher\tis_hack\nfb-1\tHarbor Run\tUSA\t1994\tQuarrix\t0\n";
+    let fbneo_gz = pack_gzip(fbneo_tsv.as_bytes());
+    let retro_idx = format!(
+        "table\trows\tsha256\tbytes\tpacked\nfbneo\t1\t{}\t{}\t{}\n",
+        sha_hex(fbneo_tsv.as_bytes()),
+        fbneo_tsv.len(),
+        fbneo_gz.len()
+    );
+    let retro_sig = retro_pair.sk.sign(retro_idx.as_bytes(), None);
+    let mut online = StubFetcher::new();
+    online.set(format!("{RETRO_BASE}/tables/index.tsv"), retro_idx.into_bytes());
+    online.set(format!("{RETRO_BASE}/tables/index.tsv.sig"), retro_sig.as_ref().to_vec());
+    online.set(format!("{RETRO_BASE}/tables/fbneo.tsv.gz"), fbneo_gz);
+
+    let zero_net = StubFetcher::new();
+    for web in [&online, &zero_net] {
+        let PlatformLoad::Ready(bundle) =
+            load_platform_catalog(&sync, &fs, Some(web), StorePlatform::Arcade, false, &never)
+        else {
+            panic!("expected Ready for partial Arcade");
+        };
+        assert_eq!(bundle.view.len(), 1);
+    }
+    assert_eq!(zero_net.call_count(), 0);
 }
 
 fn seed_desc_and_shots_fetcher(pair: &KeyPair, target: &crate::store::catalog::DescShardTarget) -> StubFetcher {
@@ -343,63 +421,27 @@ fn description_and_dual_screen_shot_loaders_use_cache_and_platform_layouts() {
     let fs = MockFs::new();
     let extras_pair = KeyPair::from_seed(Seed::new([0x42; Seed::BYTES]));
     let retro_pair = KeyPair::from_seed(Seed::new([0x43; Seed::BYTES]));
-    let sync = StoreSync::new(
-        StoreSources {
-            extras_base_url: EXTRAS_BASE.into(),
-            retro_base_url: RETRO_BASE.into(),
-            extras_pubkey: Some(*extras_pair.pk),
-            retro_pubkey: *retro_pair.pk,
-        },
-        StoreCacheFs::new("/3ds/kgb/store").unwrap(),
-    );
+    let sync = make_sync(Some(&extras_pair), &retro_pair);
     let never = || false;
     let target = resolve_desc_shard(StorePlatform::ThreeDs, "0004000000010200", Some("CTR-P-ABCE"), None).unwrap();
     let fetcher = seed_desc_and_shots_fetcher(&extras_pair, &target);
 
-    let mut ram = ShardCache::new();
-    let DescOutcome::Found(entry) = load_description(
-        &sync,
-        &fs,
-        &fetcher,
-        &mut ram,
-        StorePlatform::ThreeDs,
-        "0004000000010200",
-        Some("CTR-P-ABCE"),
-        &never,
-    ) else {
-        panic!("expected description");
-    };
-    assert_eq!(entry.description.unwrap().text, "Lantern harbor tale.");
-
-    // Fresh RAM cache still hits SD LRU without network.
-    let mut fresh_ram = ShardCache::new();
+    let (id, prod) = ("0004000000010200", Some("CTR-P-ABCE"));
     let zero_net = StubFetcher::new();
-    let DescOutcome::Found(from_sd) = load_description(
-        &sync,
-        &fs,
-        &zero_net,
-        &mut fresh_ram,
-        StorePlatform::ThreeDs,
-        "0004000000010200",
-        Some("CTR-P-ABCE"),
-        &never,
-    ) else {
-        panic!("expected SD cached description");
-    };
+    for web in [&fetcher, &zero_net] {
+        let mut ram = ShardCache::new();
+        let DescOutcome::Found(entry) =
+            load_description(&sync, &fs, web, &mut ram, StorePlatform::ThreeDs, id, prod, &never)
+        else {
+            panic!("expected description");
+        };
+        assert_eq!(entry.description.unwrap().text, "Lantern harbor tale.");
+    }
     assert_eq!(zero_net.call_count(), 0);
-    assert_eq!(from_sd.description.unwrap().text, "Lantern harbor tale.");
 
-    let ShotsOutcome::Ready(ctr) = load_game_shots(
-        &sync,
-        &fs,
-        &fetcher,
-        StorePlatform::ThreeDs,
-        "0004000000010200",
-        None,
-        None,
-        RetroMedia::default(),
-        &never,
-    ) else {
+    let ShotsOutcome::Ready(ctr) =
+        load_game_shots(&sync, &fs, &fetcher, StorePlatform::ThreeDs, id, None, None, RetroMedia::default(), &never)
+    else {
         panic!("expected 3DS shots");
     };
     assert_eq!(ctr.len(), 2);
@@ -429,7 +471,12 @@ fn stop_on_reflects_atomic_flag_and_cancels_platform_load() {
     use super::super::sync::loader::stop_on;
 
     let flag = AtomicBool::new(false);
-    let check = stop_on(&flag);
+    let state = crate::state::State::new(crate::config::Settings::default());
+    let check = stop_on(&flag, Some(state.as_ref()));
+    assert!(!check());
+    state.begin_closing();
+    assert!(check());
+    state.reopen();
     assert!(!check());
     flag.store(true, Ordering::Release);
     assert!(check());

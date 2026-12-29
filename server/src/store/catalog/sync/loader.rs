@@ -11,6 +11,7 @@ use super::{StoreFetcher, StoreSync, SyncError};
 use crate::failure::Fault;
 use crate::homebrew::fetch::FetchError;
 use crate::platform::Fs;
+use crate::state::State;
 
 /// Loaded retro platform catalog and matching collections.
 #[derive(Clone, Debug)]
@@ -59,10 +60,10 @@ impl StoreSync {
     }
 }
 
-/// Builds a shared cancellation check from `stop`.
+/// Builds a shared cancellation check from `stop` and `closing`.
 #[optimize(size)]
-pub fn stop_on(stop: &AtomicBool) -> impl Fn() -> bool + '_ {
-    move || stop.load(Ordering::Acquire)
+pub fn stop_on<'a>(stop: &'a AtomicBool, closing: Option<&'a State>) -> impl Fn() -> bool + 'a {
+    move || stop.load(Ordering::Acquire) || closing.is_some_and(State::is_closing)
 }
 
 /// Whether `err` indicates no network or unreachable connectivity.
@@ -171,17 +172,23 @@ fn sync_platform(
     if stop() {
         return PlatformLoad::Cancelled;
     }
-    let store_index = match sync.refresh_index(fs, fetcher, stop) {
-        Ok(idx) => Some(idx),
+    let (store_index, refreshed_extras) = match sync.refresh_index(fs, fetcher, stop) {
+        Ok(idx) => (Some(idx), true),
         Err(SyncError::Cancelled) => return PlatformLoad::Cancelled,
-        Err(ref err) if is_offline(err) => return PlatformLoad::Offline,
-        Err(SyncError::NotPublished) => None,
-        Err(_) => sync.load_cached_index(fs).ok().flatten(),
+        Err(SyncError::Network(ref inner)) if matches!(inner.as_ref(), FetchError::NoNetwork) => {
+            return PlatformLoad::Offline;
+        }
+        Err(SyncError::NotPublished) => (None, false),
+        Err(_) => (sync.load_cached_index(fs).ok().flatten(), false),
     };
     if stop() {
         return PlatformLoad::Cancelled;
     }
-    let retro_index = match sync.refresh_retro_index_pinned(fs, fetcher, stop) {
+    let expected_pin = match sync.pinned_retro_index_sha256(fs) {
+        Ok(pin) => pin,
+        Err(err) => return classify_load_err(&err),
+    };
+    let retro_index = match sync.refresh_retro_index_opt(fs, fetcher, expected_pin, refreshed_extras, stop) {
         Ok(idx) => idx,
         Err(err) => return classify_load_err(&err),
     };

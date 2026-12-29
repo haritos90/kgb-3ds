@@ -437,7 +437,10 @@ impl State {
             self.page = Page::View { at: RowCursor::default() };
         } else if keys.is_pressed(OPTIONS.key) {
             self.open_options(app);
-        } else if keys.is_pressed(SHOTS.key) && self.is_retro() && (self.retro.can_download() || self.retro.can_retry())
+        } else if keys.is_pressed(SHOTS.key)
+            && self.is_retro()
+            && !self.retro.is_busy()
+            && (self.retro.can_download() || self.retro.can_retry())
         {
             self.retro.start_load(app, true);
         } else if keys.is_pressed(SHOTS.key) && self.has_shots_target() {

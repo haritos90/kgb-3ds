@@ -99,7 +99,7 @@ impl GameMedia {
         if self.desc.as_ref().is_some_and(|(cur, _)| *cur == req) {
             return;
         }
-        if !self.desc_lane.is_free() {
+        if !self.desc_lane.is_free() || app.state.is_closing() {
             self.desc_stop.store(true, Ordering::Release);
             return;
         }
@@ -107,11 +107,12 @@ impl GameMedia {
         let stop = self.desc_stop.clone();
         let sd = app.sd.clone();
         let plat = app.plat.clone();
+        let state = app.state.clone();
         let sync = platforms::store_sync();
         let shards = self.shards.clone();
         let job_req = req.clone();
         let job = move || {
-            let stop_check = stop_on(&stop);
+            let stop_check = stop_on(&stop, Some(state.as_ref()));
             let web = WebFetcher::from_system(plat.as_ref());
             let mut cache = shards.locked().take().unwrap_or_default();
             let outcome = load_description(
@@ -157,16 +158,16 @@ impl GameMedia {
             self.shots = Some((req, Some(ShotsOutcome::Ready(list))));
             return;
         }
-        if !self.shots_lane.is_free() {
+        if !self.shots_lane.is_free() || app.state.is_closing() {
             self.shots_stop.store(true, Ordering::Release);
             return;
         }
         self.shots_stop = Arc::new(AtomicBool::new(false));
-        let (stop, sd, plat, sync) =
-            (self.shots_stop.clone(), app.sd.clone(), app.plat.clone(), platforms::store_sync());
+        let (stop, sd, plat, state, sync) =
+            (self.shots_stop.clone(), app.sd.clone(), app.plat.clone(), app.state.clone(), platforms::store_sync());
         let job_req = req.clone();
         let job = move || {
-            let stop_check = stop_on(&stop);
+            let stop_check = stop_on(&stop, Some(state.as_ref()));
             let web = WebFetcher::from_system(plat.as_ref());
             let retro = RetroMedia { box_url: job_req.box_url.as_deref(), snap_url: job_req.snap_url.as_deref() };
             let outcome = load_game_shots(

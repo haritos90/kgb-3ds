@@ -118,23 +118,28 @@ impl State {
         let choose = Control::hint(&[Key::A], language::text(Label::HintChoose));
         match self.page {
             Page::Panel => {
-                let mut out = vec![Control::bound(&OPTIONS)];
-                match self.section {
-                    StoreSection::Homebrew if self.sections() > 1 => {
-                        out.push(Control::listed(&[STORE.key], STORE.label));
-                    }
-                    StoreSection::Games => out.push(Control::listed(&[PLATFORM.key], PLATFORM.label)),
-                    StoreSection::Homebrew => {}
-                }
-                if self.is_retro() && !self.retro.is_busy() {
+                let first = if self.is_retro() && !self.retro.has_table() && !self.retro.is_busy() {
                     if self.retro.can_download() {
-                        out.push(Control::listed(&[DOWNLOAD.key], DOWNLOAD.label));
+                        Control::listed(&[DOWNLOAD.key], DOWNLOAD.label)
                     } else if self.retro.can_retry() {
-                        out.push(Control::listed(&[RETRY.key], RETRY.label));
+                        Control::listed(&[RETRY.key], RETRY.label)
+                    } else {
+                        Control::bound(&OPTIONS)
                     }
-                }
+                } else {
+                    Control::bound(&OPTIONS)
+                };
+                let mut out = vec![first];
                 if self.chosen().search.is_active() {
                     out.push(Control::named(&[Key::B], Label::ControlClearSearch));
+                } else {
+                    match self.section {
+                        StoreSection::Homebrew if self.sections() > 1 => {
+                            out.push(Control::listed(&[STORE.key], STORE.label));
+                        }
+                        StoreSection::Games => out.push(Control::listed(&[PLATFORM.key], PLATFORM.label)),
+                        StoreSection::Homebrew => {}
+                    }
                 }
                 out
             }
