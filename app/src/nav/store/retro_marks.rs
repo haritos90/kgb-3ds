@@ -51,12 +51,10 @@ impl BookmarkSync {
             BookmarkOutcome::Updated(updated) => {
                 self.set = updated;
                 for (key, wanted) in &self.queue {
-                    if *wanted {
-                        if self.set.add(key.clone()).is_err() {
-                            continue;
-                        }
-                    } else {
+                    if !*wanted {
                         self.set.remove(key);
+                    } else if self.set.add(key.clone()).is_err() {
+                        // Keep replaying later queued removals when full.
                     }
                 }
                 self.loaded = true;

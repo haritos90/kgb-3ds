@@ -136,7 +136,7 @@ fn load_cached_platform(
     let mut cols = store_index
         .as_ref()
         .and_then(|idx| sync.load_cached_collections(fs, idx).ok().flatten())
-        .map_or_else(Vec::new, |loaded| loaded.into_vec());
+        .map_or_else(Vec::new, super::super::super::extras::collections::Collections::into_vec);
     if stop() {
         return PlatformLoad::Cancelled;
     }

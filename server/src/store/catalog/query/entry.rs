@@ -124,7 +124,7 @@ impl<'a> CatalogEntryRef<'a> {
             && !crc.is_empty()
             && self.row.key().eq_ignore_ascii_case(crc)
             && size_str.bytes().all(|byte| byte.is_ascii_digit())
-            && size_str.parse::<u64>().ok().is_some_and(|size| self.row.size() == Some(size))
+            && size_str.parse::<u64>().is_ok_and(|size| self.row.size() == Some(size))
         {
             return true;
         }
