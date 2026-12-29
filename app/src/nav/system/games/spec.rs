@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use server::emu::prefs::{LaunchTarget, Prefs, SystemOverride};
 use server::emu::{
-    Achievements, ConsoleModel, GlobalDefault, InstallMode, Plan, StandaloneEmu, Support, default_plan, detect,
-    fallback_retroarch_core,
+    Achievements, ConsoleModel, GlobalDefault, InstallMode, Old3dsTier, Plan, StandaloneEmu, Support, core_old3ds_tier,
+    default_plan, detect, fallback_retroarch_core, standalones_for,
 };
 use server::retroarch::Core;
 use ui::Label;
@@ -16,25 +16,6 @@ use crate::language;
 /// Global install modes offered in picker order.
 pub(super) const MODES: [GlobalDefault; 3] =
     [GlobalDefault::HomeIcon, GlobalDefault::RomFolder, GlobalDefault::SharedCoreIcon];
-
-/// Hardware suitability of one RetroArch core on Old 3DS.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Old3dsTier {
-    Good,
-    Slow,
-    NewOnly,
-}
-
-/// One RetroArch core entry with Old 3DS compatibility tier.
-#[derive(Clone, Copy)]
-pub(super) struct CoreSpec {
-    pub key: &'static str,
-    pub old_3ds: Old3dsTier,
-}
-
-const fn core(key: &'static str, old_3ds: Old3dsTier) -> CoreSpec {
-    CoreSpec { key, old_3ds }
-}
 
 /// Display name of one emulated system row.
 #[derive(Clone, Copy)]
@@ -58,8 +39,7 @@ impl SystemName {
 pub(super) struct SystemSpec {
     pub name: SystemName,
     pub keys: &'static [&'static str],
-    pub cores: &'static [CoreSpec],
-    pub standalones: &'static [StandaloneEmu],
+    pub cores: &'static [&'static str],
 }
 
 /// Curated emulated systems exposed in `Settings > Games`.
@@ -67,80 +47,29 @@ pub(super) const SYSTEMS: [SystemSpec; 10] = [
     SystemSpec {
         name: SystemName::Single(Label::EmuSysGbGbc),
         keys: &["gb", "gbc"],
-        cores: &[
-            core("gambatte", Old3dsTier::Good),
-            core("gearboy", Old3dsTier::Good),
-            core("tgbdual", Old3dsTier::Good),
-        ],
-        standalones: &[StandaloneEmu::GameYob, StandaloneEmu::Mgba],
+        cores: &["gambatte", "gearboy", "tgbdual"],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysNes),
         keys: &["nes"],
-        cores: &[
-            core("fceumm", Old3dsTier::Slow),
-            core("quicknes", Old3dsTier::Good),
-            core("nestopia", Old3dsTier::Slow),
-        ],
-        standalones: &[StandaloneEmu::VirtuaNes],
+        cores: &["fceumm", "quicknes", "nestopia"],
     },
     SystemSpec {
         name: SystemName::Single(Label::EmuSysSnes),
         keys: &["snes"],
-        cores: &[
-            core("snes9x2010", Old3dsTier::NewOnly),
-            core("snes9x2005_plus", Old3dsTier::NewOnly),
-            core("snes9x2005", Old3dsTier::Slow),
-            core("snes9x2002", Old3dsTier::Slow),
-        ],
-        standalones: &[StandaloneEmu::Snes9x3ds],
+        cores: &["snes9x2010", "snes9x2005_plus", "snes9x2005", "snes9x2002"],
     },
-    SystemSpec {
-        name: SystemName::Single(Label::EmuSysMd),
-        keys: &["md"],
-        cores: &[core("genesis_plus_gx", Old3dsTier::Slow), core("picodrive", Old3dsTier::Good)],
-        standalones: &[StandaloneEmu::PicoDrive3ds],
-    },
+    SystemSpec { name: SystemName::Single(Label::EmuSysMd), keys: &["md"], cores: &["genesis_plus_gx", "picodrive"] },
     SystemSpec {
         name: SystemName::Pair(Label::SystemSms, Label::FormGg),
         keys: &["sms", "gg"],
-        cores: &[
-            core("genesis_plus_gx", Old3dsTier::Slow),
-            core("picodrive", Old3dsTier::Good),
-            core("smsplus", Old3dsTier::Good),
-        ],
-        standalones: &[],
+        cores: &["genesis_plus_gx", "picodrive", "smsplus"],
     },
-    SystemSpec {
-        name: SystemName::Single(Label::EmuSysPce),
-        keys: &["pce"],
-        cores: &[core("mednafen_pce_fast", Old3dsTier::Slow)],
-        standalones: &[StandaloneEmu::TemperPce],
-    },
-    SystemSpec {
-        name: SystemName::Single(Label::EmuSysVb),
-        keys: &["vb"],
-        cores: &[core("mednafen_vb", Old3dsTier::Slow)],
-        standalones: &[StandaloneEmu::RedViper],
-    },
-    SystemSpec {
-        name: SystemName::Single(Label::EmuSysPsx),
-        keys: &["psx"],
-        cores: &[core("pcsx_rearmed", Old3dsTier::NewOnly)],
-        standalones: &[],
-    },
-    SystemSpec {
-        name: SystemName::Single(Label::EmuSysN64),
-        keys: &["n64"],
-        cores: &[],
-        standalones: &[StandaloneEmu::DaedalusX64],
-    },
-    SystemSpec {
-        name: SystemName::Single(Label::EmuSysArcade),
-        keys: &["arcade"],
-        cores: &[core("fbneo", Old3dsTier::NewOnly)],
-        standalones: &[],
-    },
+    SystemSpec { name: SystemName::Single(Label::EmuSysPce), keys: &["pce"], cores: &["mednafen_pce_fast"] },
+    SystemSpec { name: SystemName::Single(Label::EmuSysVb), keys: &["vb"], cores: &["mednafen_vb"] },
+    SystemSpec { name: SystemName::Single(Label::EmuSysPsx), keys: &["psx"], cores: &["pcsx_rearmed"] },
+    SystemSpec { name: SystemName::Single(Label::EmuSysN64), keys: &["n64"], cores: &[] },
+    SystemSpec { name: SystemName::Single(Label::EmuSysArcade), keys: &["arcade"], cores: &["fbneo"] },
 ];
 
 /// Picker choice for one system override row.
@@ -262,10 +191,6 @@ pub(super) fn core_name(key: &str) -> Cow<'static, str> {
     }
 }
 
-pub(super) fn core_old3ds_tier(spec: &SystemSpec, key: &str) -> Option<Old3dsTier> {
-    spec.cores.iter().find(|entry| entry.key == key).map(|entry| entry.old_3ds)
-}
-
 pub(super) fn plan_runner(plan: &Plan) -> Cow<'static, str> {
     match plan.mode {
         InstallMode::Standalone(emu) => Cow::Borrowed(standalone_name(emu)),
@@ -313,14 +238,14 @@ pub(super) fn core_target(global: GlobalDefault, system_key: &str, core: &str) -
 #[optimize(size)]
 pub(super) fn choices_for(spec: &SystemSpec, model: ConsoleModel) -> Vec<SystemChoice> {
     let mut list = vec![SystemChoice::Auto];
-    list.extend(spec.standalones.iter().copied().map(SystemChoice::Standalone));
+    list.extend(standalones_for(spec.keys[0]).iter().copied().map(SystemChoice::Standalone));
     let before_cores = list.len();
     match model {
-        ConsoleModel::New3ds => list.extend(spec.cores.iter().map(|entry| SystemChoice::Core(entry.key))),
+        ConsoleModel::New3ds => list.extend(spec.cores.iter().copied().map(SystemChoice::Core)),
         ConsoleModel::Old3ds => {
             for tier in [Old3dsTier::Good, Old3dsTier::Slow] {
                 list.extend(
-                    spec.cores.iter().filter(|entry| entry.old_3ds == tier).map(|entry| SystemChoice::Core(entry.key)),
+                    spec.cores.iter().copied().filter(|key| core_old3ds_tier(key) == tier).map(SystemChoice::Core),
                 );
             }
         }
@@ -470,9 +395,9 @@ pub(super) fn system_note(spec: &SystemSpec, prefs: &Prefs, model: ConsoleModel,
     };
     let mut parts = Vec::new();
     if model == ConsoleModel::Old3ds
-        && let Some(tier) = plan.core_key().and_then(|key| core_old3ds_tier(spec, key))
+        && let Some(key) = plan.core_key()
     {
-        match tier {
+        match core_old3ds_tier(key) {
             Old3dsTier::Slow => parts.push(language::string(Label::EmuNoteSlowOld)),
             Old3dsTier::NewOnly => parts.push(language::string(Label::EmuCardUnsupportedOld)),
             Old3dsTier::Good => {}

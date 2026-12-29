@@ -6,16 +6,16 @@ mod spec;
 mod tests;
 
 use server::emu::prefs::{LaunchTarget, Prefs, SystemOverride};
-use server::emu::{ConsoleModel, GlobalDefault, default_plan};
+use server::emu::{ConsoleModel, GlobalDefault, Old3dsTier, core_old3ds_tier, default_plan};
 use ui::Label;
 use ui::model::{Bottom, Command, Key, Menu, MenuRow, Opens, Picker, Place, SettingHelp, Tone, Top};
 use ui::screens::MENU_WINDOW;
 
 use self::draft::PrefsDraft;
 use self::spec::{
-    DetectedCache, MODES, Old3dsTier, RowOverride, SYSTEMS, SystemChoice, SystemSpec, choices_for, core_name,
-    core_old3ds_tier, core_target, is_supported, mode_card_text, mode_option_text, mode_row_text, plan_runner,
-    row_override, selected_choice, standalone_name, system_note, system_value,
+    DetectedCache, MODES, RowOverride, SYSTEMS, SystemChoice, SystemSpec, choices_for, core_name, core_target,
+    is_supported, mode_card_text, mode_option_text, mode_row_text, plan_runner, row_override, selected_choice,
+    standalone_name, system_note, system_value,
 };
 use super::pick::{self, Picked};
 use crate::app::App;
@@ -366,7 +366,7 @@ impl Games {
                     })
                 }),
                 SystemChoice::Core(key)
-                    if model == ConsoleModel::Old3ds && core_old3ds_tier(spec, key) == Some(Old3dsTier::Slow) =>
+                    if model == ConsoleModel::Old3ds && core_old3ds_tier(key) == Old3dsTier::Slow =>
                 {
                     Some(language::string(Label::EmuStatusSlowOld))
                 }

@@ -47,29 +47,6 @@ pub fn emu_system_key(system: System, rom_path: &str) -> &'static str {
     if system == System::Nes && paths::has_extension(paths::name(rom_path), &["fds"]) { "fds" } else { system.key() }
 }
 
-/// Whether RetroArch `core_key` is usable on `model`.
-#[optimize(size)]
-fn is_core_allowed(core_key: &str, model: ConsoleModel) -> bool {
-    match model {
-        ConsoleModel::New3ds => true,
-        ConsoleModel::Old3ds => !matches!(core_key, "snes9x2010" | "snes9x" | "pcsx_rearmed" | "fbneo"),
-    }
-}
-
-/// Standalone emulators supporting `system` and `rom_path`.
-#[optimize(size)]
-fn standalones_for(system: System, rom_path: &str) -> &'static [StandaloneEmu] {
-    match system {
-        System::Vb => &[StandaloneEmu::RedViper],
-        System::Snes => &[StandaloneEmu::Snes9x3ds],
-        System::Pce => &[StandaloneEmu::TemperPce],
-        System::Nes if !paths::has_extension(paths::name(rom_path), &["fds"]) => &[StandaloneEmu::VirtuaNes],
-        System::Md | System::Sms | System::Gg => &[StandaloneEmu::PicoDrive3ds],
-        System::Gb | System::Gbc => &[StandaloneEmu::GameYob, StandaloneEmu::Mgba],
-        _ => &[],
-    }
-}
-
 /// Translation label naming standalone emulator `emu`.
 #[optimize(size)]
 pub fn standalone_label(emu: StandaloneEmu) -> Label {
@@ -172,7 +149,7 @@ fn allowed_cores(system: System, rom_path: &str, model: ConsoleModel) -> Vec<Cor
     let emu_key = emu_system_key(system, rom_path);
     let mut cores = Vec::new();
     for &core in system.cores() {
-        if (rom_path.is_empty() || core.takes(rom_path)) && is_core_allowed(core.key, model) {
+        if (rom_path.is_empty() || core.takes(rom_path)) && emu::is_core_allowed(core.key, model) {
             cores.push(core);
         }
     }
@@ -257,7 +234,7 @@ pub fn options_for(emulated: &EmulatedRow, titles: &[Title], prefs: &Prefs, mode
     if let Some(primary) = cores.first() {
         push_core_pair(&mut targets, primary.key);
     }
-    for &emu in standalones_for(emulated.system, &emulated.rom_path) {
+    for &emu in emu::standalones_for(emu_key) {
         if detect::installed(titles, emu).is_some() {
             targets.push(LaunchTarget::Standalone(emu));
         }

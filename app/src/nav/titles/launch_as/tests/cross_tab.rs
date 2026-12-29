@@ -1,16 +1,17 @@
 //! Cross-tab integration tests between Settings Games and Titles Launch as.
 
 use server::card;
-use server::emu::StandaloneEmu;
-use server::emu::prefs::{self, LaunchTarget, PREFS_FILE, SystemOverride};
+use server::emu::prefs::{self, LaunchTarget, PREFS_FILE, Prefs, SystemOverride};
+use server::emu::{ConsoleModel, StandaloneEmu};
 use server::lock::LockExt;
 use server::platform::{Media, Power};
-use server::retroarch::{self, Core};
+use server::retroarch::{self, Core, System};
 use server::titles::kept::Build;
 use ui::Label;
 use ui::model::{Bottom, Key, SettingHelp, Tab, Top, Touch};
 
-use super::{GB_ROM, SNES_ROM, menu_rows, put, title_with_id};
+use super::super::options::{EmulatedRow, mode_label, options_for};
+use super::{GB_ROM, MD_ROM, SNES_ROM, menu_rows, put, title_with_id};
 use crate::language;
 use crate::nav::tests::{confirm, prompt, words};
 use crate::nav::titles::launch::tests::{Shelf, pick};
@@ -267,4 +268,78 @@ fn settings_games_draft_preserves_concurrent_launch_as_override() {
     assert_eq!(live.system("snes"), SystemOverride::Concrete(LaunchTarget::Standalone(StandaloneEmu::Snes9x3ds)));
     let disk = prefs::load(bench.app.sd.as_ref()).unwrap();
     assert_eq!(disk, live);
+}
+
+#[test]
+fn settings_games_and_launch_as_agree_on_old_3ds_snes_and_picodrive_eligibility() {
+    let pico_id = StandaloneEmu::PicoDrive3ds.title_ids()[0];
+    let pico = title_with_id(pico_id, "CTR-P-PICO");
+
+    // Old 3DS SNES: both Settings and Launch as hide snes9x2005_plus.
+    let mut old_bench = Bench::old_3ds("cross-picker-parity", &answered());
+    old_bench.list_titles([pico_id], Media::Sd);
+    open_settings_games(&mut old_bench);
+    go_to_games_row(&mut old_bench, Label::EmuSysSnes);
+    old_bench.press(Key::A);
+    let Bottom::Menu(menu) = old_bench.screens().1.body else { panic!("expected SNES picker") };
+    let settings_snes = menu.picker.expect("picker open").options;
+    assert!(!settings_snes.iter().any(|opt| opt == "Snes9x 2010" || opt == "Snes9x 2005+"), "{settings_snes:?}");
+    assert!(settings_snes.iter().any(|opt| opt == "Snes9x 2005"));
+    old_bench.press(Key::B);
+
+    let snes_row =
+        EmulatedRow { rom_path: SNES_ROM.into(), name: "Lantern".into(), system: System::Snes, wrapper: None };
+    let la_snes = options_for(&snes_row, &[], &Prefs::default(), ConsoleModel::Old3ds).unwrap();
+    let la_snes_labels: Vec<String> = la_snes.targets.iter().map(|target| mode_label(target, System::Snes)).collect();
+    assert!(
+        !la_snes_labels.iter().any(|opt| opt.contains("Snes9x 2010") || opt.contains("Snes9x 2005+")),
+        "{la_snes_labels:?}"
+    );
+    assert!(la_snes_labels.iter().any(|opt| opt == "HOME icon (Snes9x 2005)"));
+
+    // Mega Drive offers PicoDrive3ds; SMS and Game Gear do not.
+    go_to_games_row(&mut old_bench, Label::EmuSysMd);
+    old_bench.press(Key::A);
+    let Bottom::Menu(md_menu) = old_bench.screens().1.body else { panic!("expected MD picker") };
+    let md_opts = md_menu.picker.expect("MD picker open").options;
+    let pico_name = language::text(Label::EmuAppPicodrive3ds);
+    assert!(md_opts.iter().any(|opt| opt == pico_name), "{md_opts:?}");
+    old_bench.press(Key::B);
+
+    let sms_gg_name =
+        language::fill(Label::EmuSysPair, &[language::text(Label::SystemSms), language::text(Label::FormGg)]);
+    for _ in 0..20 {
+        let (top, _) = old_bench.screens();
+        if matches!(&top.body, Top::Setting(SettingHelp { name, .. }) if name == &sms_gg_name) {
+            break;
+        }
+        old_bench.press(Key::Down);
+    }
+    old_bench.press(Key::A);
+    let Bottom::Menu(sms_menu) = old_bench.screens().1.body else { panic!("expected SMS/GG picker") };
+    let sms_opts = sms_menu.picker.expect("SMS/GG picker open").options;
+    assert!(!sms_opts.iter().any(|opt| opt == pico_name), "{sms_opts:?}");
+    old_bench.press(Key::B);
+
+    let md_row = EmulatedRow { rom_path: MD_ROM.into(), name: "Comet".into(), system: System::Md, wrapper: None };
+    let sms_row = EmulatedRow {
+        rom_path: "/roms/sms/Harbor.sms".into(),
+        name: "Harbor".into(),
+        system: System::Sms,
+        wrapper: None,
+    };
+    let gg_row = EmulatedRow {
+        rom_path: "/roms/gg/Lantern.gg".into(),
+        name: "Lantern".into(),
+        system: System::Gg,
+        wrapper: None,
+    };
+    let titles = std::slice::from_ref(&pico);
+    let la_md = options_for(&md_row, titles, &Prefs::default(), ConsoleModel::Old3ds).unwrap();
+    let la_sms = options_for(&sms_row, titles, &Prefs::default(), ConsoleModel::Old3ds).unwrap();
+    let la_gg = options_for(&gg_row, titles, &Prefs::default(), ConsoleModel::Old3ds).unwrap();
+    let sa_pico = LaunchTarget::Standalone(StandaloneEmu::PicoDrive3ds);
+    assert!(la_md.targets.contains(&sa_pico), "MD must offer PicoDrive3ds");
+    assert!(!la_sms.targets.contains(&sa_pico), "SMS must match Settings and omit PicoDrive3ds");
+    assert!(!la_gg.targets.contains(&sa_pico), "GG must not offer unsupported PicoDrive3ds");
 }

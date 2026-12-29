@@ -192,3 +192,23 @@ fn every_retroarch_table_system_has_a_default_plan() {
     assert_eq!(fallback_retroarch_core("vb", ConsoleModel::New3ds), Some("mednafen_vb"));
     assert_eq!(fallback_retroarch_core("n64", ConsoleModel::New3ds), None);
 }
+
+#[test]
+fn old_3ds_core_tiers_and_standalone_systems_stay_consistent() {
+    for core in ["snes9x2010", "snes9x2005_plus", "snes9x", "pcsx_rearmed", "fbneo"] {
+        assert_eq!(core_old3ds_tier(core), Old3dsTier::NewOnly, "{core}");
+        assert!(!is_core_allowed(core, ConsoleModel::Old3ds), "{core}");
+        assert!(is_core_allowed(core, ConsoleModel::New3ds), "{core}");
+    }
+    assert_eq!(core_old3ds_tier("snes9x2005"), Old3dsTier::Slow);
+    assert!(is_core_allowed("snes9x2005", ConsoleModel::Old3ds));
+    assert_eq!(core_old3ds_tier("picodrive"), Old3dsTier::Good);
+
+    assert_eq!(standalones_for("md"), &[StandaloneEmu::PicoDrive3ds]);
+    assert_eq!(standalones_for("sms"), &[]);
+    assert_eq!(standalones_for("gg"), &[]);
+    assert_eq!(standalones_for("nes"), &[StandaloneEmu::VirtuaNes]);
+    assert_eq!(standalones_for("fds"), &[]);
+    assert_eq!(standalones_for("gb"), &[StandaloneEmu::GameYob, StandaloneEmu::Mgba]);
+    assert_eq!(standalones_for("gbc"), &[StandaloneEmu::GameYob, StandaloneEmu::Mgba]);
+}

@@ -78,6 +78,49 @@ pub enum Support {
     UnsupportedOnOld3ds,
 }
 
+/// Hardware suitability of one RetroArch core on Old 3DS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Old3dsTier {
+    Good,
+    Slow,
+    NewOnly,
+}
+
+/// Old 3DS compatibility tier for RetroArch `core_key`.
+pub fn core_old3ds_tier(core_key: &str) -> Old3dsTier {
+    match core_key {
+        "snes9x2010" | "snes9x2005_plus" | "snes9x" | "pcsx_rearmed" | "fbneo" => Old3dsTier::NewOnly,
+        "fceumm"
+        | "nestopia"
+        | "snes9x2005"
+        | "snes9x2002"
+        | "genesis_plus_gx"
+        | "genesis_plus_gx_wide"
+        | "mednafen_pce_fast"
+        | "mednafen_vb" => Old3dsTier::Slow,
+        _ => Old3dsTier::Good,
+    }
+}
+
+/// Whether RetroArch `core_key` is usable on `model`.
+pub fn is_core_allowed(core_key: &str, model: ConsoleModel) -> bool {
+    model == ConsoleModel::New3ds || core_old3ds_tier(core_key) != Old3dsTier::NewOnly
+}
+
+/// Standalone 3DS emulators offered for `system_key`.
+pub fn standalones_for(system_key: &str) -> &'static [StandaloneEmu] {
+    match canonical_system_key(system_key) {
+        Some("vb") => &[StandaloneEmu::RedViper],
+        Some("snes") => &[StandaloneEmu::Snes9x3ds],
+        Some("pce") => &[StandaloneEmu::TemperPce],
+        Some("nes") => &[StandaloneEmu::VirtuaNes],
+        Some("md") => &[StandaloneEmu::PicoDrive3ds],
+        Some("gb" | "gbc") => &[StandaloneEmu::GameYob, StandaloneEmu::Mgba],
+        Some("n64") => &[StandaloneEmu::DaedalusX64],
+        _ => &[],
+    }
+}
+
 /// How an emulated game is installed and started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum InstallMode {
