@@ -116,6 +116,10 @@ impl Shots {
         let near = shots.iter().skip(self.at.saturating_sub(1)).take(KEPT);
         self.kept.extend(self.lane.take());
         self.kept.retain(|fetched| near.clone().any(|shot| shot.link == fetched.link && shot.layout == fetched.layout));
+        if app.state.is_closing() {
+            self.is_closed.store(true, Ordering::Release);
+            return;
+        }
         let next = shots.iter().skip(self.at).take(2);
         let Some(shot) = next.into_iter().find(|shot| self.view(shot).is_none()) else { return };
         if !self.lane.is_free() {
@@ -349,5 +353,21 @@ mod tests {
         assert!(shots.view(&list[1]).unwrap().as_ref().unwrap().screens.is_none());
         assert!(shots.view(&list[2]).unwrap().as_ref().unwrap().screens.is_some());
         assert!(shots.view(&list[3]).unwrap().as_ref().unwrap().screens.is_some());
+    }
+
+    #[test]
+    fn shots_follow_skips_fetches_while_closing() {
+        let bench = Bench::new("store-shots-closing", None);
+        let link = "https://example.com/gba.bmp".to_string();
+        bench.fake.serve(vec![(link.clone(), bmp_bytes(&solid(240, 160, SKY)))]);
+        let list = [Shot { link, caption: String::new(), layout: ShotLayout::Auto }];
+        assert!(bench.app.state.begin_closing());
+        let spawns = bench.fake.lane_spawns.load(Ordering::Acquire);
+        let mut shots = Shots::default();
+        shots.follow(&bench.app, &list);
+        assert!(shots.is_closed.load(Ordering::Acquire));
+        assert!(shots.view(&list[0]).is_none());
+        assert_eq!(bench.fake.lane_spawns.load(Ordering::Acquire), spawns);
+        assert!(bench.fake.host.sites.asked().is_empty());
     }
 }

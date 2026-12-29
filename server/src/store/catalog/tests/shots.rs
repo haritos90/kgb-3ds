@@ -7,8 +7,9 @@ use super::super::super::extras::ExtrasError;
 use super::super::super::extras::index::{ShotsTable, StoreIndex};
 use super::super::super::extras::shard::{ShotFolder, ShotPointer};
 use super::super::{
-    RetroMedia, RetroRow, RetroTable, ShotKind, ShotSources, StorePlatform, ThumbKinds, expand_dsdb_url,
-    layout_for_platform_key, resolve_desc_shard, resolve_desc_shard_for_key, resolve_shots, sanitize_safe_key,
+    CatalogView, ResolvedShot, RetroMedia, RetroRow, RetroTable, ShotKind, ShotSources, StorePlatform, ThumbKinds,
+    expand_dsdb_url, layout_for_platform_key, resolve_desc_shard, resolve_desc_shard_for_key, resolve_shots,
+    sanitize_safe_key,
 };
 use crate::bytes::hex;
 
@@ -255,18 +256,23 @@ fn desc_shard_resolver_matches_crc32_buckets_and_manifest_platforms() {
     assert_eq!(resolve_desc_shard_for_key("gba", "../evil", None), None);
 }
 
+fn libretro_shots(
+    platform: StorePlatform,
+    key: &str,
+    name: &str,
+    code4: Option<&str>,
+    source_table: Option<&str>,
+    thumb_kinds: ThumbKinds,
+) -> Vec<ResolvedShot> {
+    let retro = RetroMedia { name: Some(name), code4, source_table, thumb_kinds, ..RetroMedia::default() };
+    resolve_shots(platform, key, &ShotSources { retro, ..ShotSources::default() })
+}
+
 #[test]
 fn libretro_shots_sanitize_special_chars_and_percent_encode_names() {
     let all = ThumbKinds::parse("bts").unwrap();
     let title = "A&B*C/D:E`F\"G<H>I?J\\K|L (USA, Rev 1) 'go!' +1 #2 v1.1~_-\u{00E9}\u{65E5}";
-    let shots = resolve_shots(
-        StorePlatform::Gba,
-        "gba-1",
-        &ShotSources {
-            retro: RetroMedia { name: Some(title), thumb_kinds: all, ..RetroMedia::default() },
-            ..ShotSources::default()
-        },
-    );
+    let shots = libretro_shots(StorePlatform::Gba, "gba-1", title, None, None, all);
     let stem = "A_B_C_D_E_F_G_H_I_J_K_L%20%28USA%2C%20Rev%201%29%20%27go%21%27%20%2B1%20%232%20v1.1~_-%C3%A9%E6%97%A5";
     let base = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master";
     assert_eq!(shots.len(), 3);
@@ -278,14 +284,13 @@ fn libretro_shots_sanitize_special_chars_and_percent_encode_names() {
     assert_eq!((shots[2].kind, shots[2].layout), (ShotKind::BoxArt, ShotLayout::Auto));
 
     // Only requested folders appear in priority order.
-    let bt = ThumbKinds::parse("bt").unwrap();
-    let sub = resolve_shots(
+    let sub = libretro_shots(
         StorePlatform::Snes,
         "snes-1",
-        &ShotSources {
-            retro: RetroMedia { name: Some("Harbor Quest (USA)"), thumb_kinds: bt, ..RetroMedia::default() },
-            ..ShotSources::default()
-        },
+        "Harbor Quest (USA)",
+        None,
+        None,
+        ThumbKinds::parse("bt").unwrap(),
     );
     assert_eq!(sub.len(), 2);
     assert!(sub[0].url.ends_with(
@@ -302,19 +307,7 @@ fn libretro_shots_route_dsi_vs_nds_and_map_every_platform() {
     let all = ThumbKinds::parse("bts").unwrap();
     // H/K/Z codes route to the DSi repository.
     for code in ["H4AE", "K4GE", "Z2AT", "h1ab", "k9cd", "z0ef"] {
-        let shots = resolve_shots(
-            StorePlatform::DsAndDsi,
-            "dsi-1",
-            &ShotSources {
-                retro: RetroMedia {
-                    name: Some("Lantern Ridge"),
-                    code4: Some(code),
-                    thumb_kinds: all,
-                    ..RetroMedia::default()
-                },
-                ..ShotSources::default()
-            },
-        );
+        let shots = libretro_shots(StorePlatform::DsAndDsi, "dsi-1", "Lantern Ridge", Some(code), None, all);
         assert_eq!(shots.len(), 3, "{code}");
         assert!(shots[0].url.contains("/Nintendo_-_Nintendo_DSi/master/Named_Snaps/Lantern%20Ridge.png"), "{code}");
         assert_eq!((shots[0].kind, shots[0].layout), (ShotKind::Snap, ShotLayout::Ds));
@@ -323,30 +316,13 @@ fn libretro_shots_route_dsi_vs_nds_and_map_every_platform() {
     }
 
     // Fallback uses key when code4 is absent.
-    let key_dsi = resolve_shots(
-        StorePlatform::DsAndDsi,
-        "K4GE",
-        &ShotSources {
-            retro: RetroMedia {
-                name: Some("Lantern Ridge"),
-                thumb_kinds: ThumbKinds::parse("s").unwrap(),
-                ..RetroMedia::default()
-            },
-            ..ShotSources::default()
-        },
-    );
+    let snap_only = ThumbKinds::parse("s").unwrap();
+    let key_dsi = libretro_shots(StorePlatform::DsAndDsi, "K4GE", "Lantern Ridge", None, None, snap_only);
     assert!(key_dsi[0].url.contains("/Nintendo_-_Nintendo_DSi/master/Named_Snaps/"));
 
     // Standard DS codes and missing codes route to NDS.
     for code in [Some("A2DE"), Some("AMCE"), None] {
-        let shots = resolve_shots(
-            StorePlatform::DsAndDsi,
-            "nds-1",
-            &ShotSources {
-                retro: RetroMedia { name: Some("Vesper Vale"), code4: code, thumb_kinds: all, ..RetroMedia::default() },
-                ..ShotSources::default()
-            },
-        );
+        let shots = libretro_shots(StorePlatform::DsAndDsi, "nds-1", "Vesper Vale", code, None, all);
         assert_eq!(shots.len(), 3, "{code:?}");
         assert!(shots[0].url.contains("/Nintendo_-_Nintendo_DS/master/Named_Snaps/Vesper%20Vale.png"));
         assert_eq!(
@@ -355,7 +331,6 @@ fn libretro_shots_route_dsi_vs_nds_and_map_every_platform() {
         );
     }
 
-    let snap_only = ThumbKinds::parse("s").unwrap();
     let mapped = [
         (StorePlatform::Gba, Some("Nintendo_-_Game_Boy_Advance")),
         (StorePlatform::Gb, Some("Nintendo_-_Game_Boy")),
@@ -384,14 +359,7 @@ fn libretro_shots_route_dsi_vs_nds_and_map_every_platform() {
         (StorePlatform::SegaCd, None),
     ];
     for (platform, expected_repo) in mapped {
-        let shots = resolve_shots(
-            platform,
-            "k1",
-            &ShotSources {
-                retro: RetroMedia { name: Some("Pebble Fox"), thumb_kinds: snap_only, ..RetroMedia::default() },
-                ..ShotSources::default()
-            },
-        );
+        let shots = libretro_shots(platform, "k1", "Pebble Fox", None, None, snap_only);
         match expected_repo {
             Some(repo) => {
                 assert_eq!(shots.len(), 1, "{platform:?}");
@@ -405,6 +373,70 @@ fn libretro_shots_route_dsi_vs_nds_and_map_every_platform() {
             None => assert!(shots.is_empty(), "{platform:?}"),
         }
     }
+}
+
+#[test]
+fn merged_platforms_route_libretro_shots_by_source_table() {
+    let snap = ThumbKinds::parse("s").unwrap();
+    let row = |key: &str, name: &str, code: Option<&str>| RetroRow {
+        key: key.into(),
+        name: name.into(),
+        code: code.map(Into::into),
+        thumb_kinds: snap,
+        ..RetroRow::default()
+    };
+
+    // Merged Nes routes NES and FDS rows to distinct repos.
+    let nes_tbl = RetroTable::from_rows("nes", &[row("n1", "Amber Spire", None)]);
+    let fds_tbl = RetroTable::from_rows("fds", &[row("f1", "Copper Disk", None)]);
+    let nes_view = CatalogView::build(StorePlatform::Nes, &RetroTable::merged("nes", &[nes_tbl, fds_tbl]), None, &[]);
+    let nes_urls: Vec<String> = nes_view
+        .iter()
+        .map(|entry| {
+            let sources = ShotSources { retro: RetroMedia::from_entry(entry), ..ShotSources::default() };
+            resolve_shots(StorePlatform::Nes, entry.key(), &sources)[0].url.clone()
+        })
+        .collect();
+    assert!(nes_urls[0].contains("/Nintendo_-_Nintendo_Entertainment_System/master/Named_Snaps/Amber%20Spire.png"));
+    assert!(nes_urls[1].contains("/Nintendo_-_Family_Computer_Disk_System/master/Named_Snaps/Copper%20Disk.png"));
+
+    // Merged Arcade routes FBNeo to FBNeo and MAME2003/MAME2000 to MAME.
+    let fb_tbl = RetroTable::from_rows("fbneo", &[row("a1", "Harbor Run", None)]);
+    let m3_tbl = RetroTable::from_rows("mame2003", &[row("a2", "Pebble Circuit", None)]);
+    let m0_tbl = RetroTable::from_rows("mame2000", &[row("a3", "Boreal Strike", None)]);
+    let arc_merged = RetroTable::merged("arcade", &[fb_tbl, m3_tbl, m0_tbl]);
+    let arc_view = CatalogView::build(StorePlatform::Arcade, &arc_merged, None, &[]);
+    let arc_urls: Vec<String> = arc_view
+        .iter()
+        .map(|entry| {
+            let sources = ShotSources { retro: RetroMedia::from_entry(entry), ..ShotSources::default() };
+            resolve_shots(StorePlatform::Arcade, entry.key(), &sources)[0].url.clone()
+        })
+        .collect();
+    assert!(arc_urls[0].contains("/FBNeo_-_Arcade_Games/master/Named_Snaps/Harbor%20Run.png"));
+    assert!(arc_urls[1].contains("/MAME/master/Named_Snaps/Pebble%20Circuit.png"));
+    assert!(arc_urls[2].contains("/MAME/master/Named_Snaps/Boreal%20Strike.png"));
+
+    // Merged DsAndDsi prioritizes source_table over code4 prefix heuristic.
+    let nds_tbl = RetroTable::from_rows("nds", &[row("d1", "Tide Runner", Some("H9ZZ"))]);
+    let dsi_tbl = RetroTable::from_rows("dsi", &[row("d2", "Maple Orbit", Some("A9ZZ"))]);
+    let ds_view =
+        CatalogView::build(StorePlatform::DsAndDsi, &RetroTable::merged("ds", &[nds_tbl, dsi_tbl]), None, &[]);
+    let ds_urls: Vec<String> = ds_view
+        .iter()
+        .map(|entry| {
+            let sources = ShotSources { retro: RetroMedia::from_entry(entry), ..ShotSources::default() };
+            resolve_shots(StorePlatform::DsAndDsi, entry.key(), &sources)[0].url.clone()
+        })
+        .collect();
+    assert!(ds_urls[0].contains("/Nintendo_-_Nintendo_DS/master/Named_Snaps/Tide%20Runner.png"));
+    assert!(ds_urls[1].contains("/Nintendo_-_Nintendo_DSi/master/Named_Snaps/Maple%20Orbit.png"));
+
+    // Hacks source tables strip suffix to target their base repository.
+    let fds_hack = libretro_shots(StorePlatform::Nes, "fh1", "Copper Remix", None, Some("fds-hacks"), snap);
+    assert!(fds_hack[0].url.contains("/Nintendo_-_Family_Computer_Disk_System/master/Named_Snaps/"));
+    let mame_hack = libretro_shots(StorePlatform::Arcade, "mh1", "Circuit Remix", None, Some("mame2003-hacks"), snap);
+    assert!(mame_hack[0].url.contains("/MAME/master/Named_Snaps/"));
 }
 
 #[test]
@@ -424,15 +456,7 @@ fn libretro_shots_reject_unsafe_names_and_deduplicate_explicit_links() {
         "foo%5cbar",
         long_name.as_str(),
     ] {
-        let shots = resolve_shots(
-            StorePlatform::Gba,
-            "gba-1",
-            &ShotSources {
-                retro: RetroMedia { name: Some(bad), thumb_kinds: all, ..RetroMedia::default() },
-                ..ShotSources::default()
-            },
-        );
-        assert!(shots.is_empty(), "{bad:?}");
+        assert!(libretro_shots(StorePlatform::Gba, "gba-1", bad, None, None, all).is_empty(), "{bad:?}");
     }
 
     // Explicit URLs come first and deduplicate matching libretro links.

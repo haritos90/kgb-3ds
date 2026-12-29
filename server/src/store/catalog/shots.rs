@@ -8,7 +8,7 @@ use super::super::extras::shard::{
 use super::super::extras::{ExtrasError, is_commit_sha};
 use super::super::words::is_hidden;
 use super::url::is_safe_https_url;
-use super::{RetroRow, RetroRowRef, StorePlatform, ThumbKinds};
+use super::{CatalogEntryRef, RetroRow, RetroRowRef, StorePlatform, ThumbKinds};
 
 const MAX_KEY_LEN: usize = 64;
 const TITLE_ID_LEN: usize = 16;
@@ -49,6 +49,7 @@ pub struct RetroMedia<'a> {
     pub snap_url: Option<&'a str>,
     pub name: Option<&'a str>,
     pub code4: Option<&'a str>,
+    pub source_table: Option<&'a str>,
     pub thumb_kinds: ThumbKinds,
 }
 
@@ -60,6 +61,7 @@ impl<'a> RetroMedia<'a> {
             snap_url: row.snap_url.as_deref(),
             name: (!row.name.is_empty()).then_some(row.name.as_str()),
             code4: row.code.as_deref(),
+            source_table: None,
             thumb_kinds: row.thumb_kinds,
         }
     }
@@ -71,8 +73,15 @@ impl<'a> RetroMedia<'a> {
             snap_url: row.snap_url(),
             name: (!row.name().is_empty()).then_some(row.name()),
             code4: row.code(),
+            source_table: None,
             thumb_kinds: row.thumb_kinds(),
         }
+    }
+
+    /// Extracts media links and source table from `CatalogEntryRef`.
+    pub fn from_entry(entry: CatalogEntryRef<'a>) -> RetroMedia<'a> {
+        let source = entry.source_table();
+        RetroMedia { source_table: (!source.is_empty()).then_some(source), ..RetroMedia::from_ref(entry.row()) }
     }
 
     /// Whether any explicit link or thumbnail flag is present.
@@ -204,38 +213,63 @@ pub fn resolve_shots(platform: StorePlatform, key: &str, sources: &ShotSources<'
     out
 }
 
-/// Maps `platform` and optional DS code to `libretro-thumbnails` repo.
+/// Maps a retro source table key to `libretro-thumbnails` repo.
 #[optimize(size)]
-fn libretro_repo(platform: StorePlatform, key: &str, code4: Option<&str>) -> Option<&'static str> {
+fn libretro_repo_for_table(raw: &str) -> Option<&'static str> {
+    const MAP: &[(&str, &str)] = &[
+        ("fds", "Nintendo_-_Family_Computer_Disk_System"),
+        ("mame2003", "MAME"),
+        ("mame2000", "MAME"),
+        ("fbneo", "FBNeo_-_Arcade_Games"),
+        ("dsi", "Nintendo_-_Nintendo_DSi"),
+        ("nds", "Nintendo_-_Nintendo_DS"),
+        ("nes", "Nintendo_-_Nintendo_Entertainment_System"),
+        ("gba", "Nintendo_-_Game_Boy_Advance"),
+        ("gb", "Nintendo_-_Game_Boy"),
+        ("gbc", "Nintendo_-_Game_Boy_Color"),
+        ("snes", "Nintendo_-_Super_Nintendo_Entertainment_System"),
+        ("md", "Sega_-_Mega_Drive_-_Genesis"),
+        ("sms", "Sega_-_Master_System_-_Mark_III"),
+        ("gg", "Sega_-_Game_Gear"),
+        ("pce", "NEC_-_PC_Engine_-_TurboGrafx_16"),
+        ("psx", "Sony_-_PlayStation"),
+        ("vb", "Nintendo_-_Virtual_Boy"),
+        ("ngp", "SNK_-_Neo_Geo_Pocket"),
+        ("ngpc", "SNK_-_Neo_Geo_Pocket_Color"),
+        ("ws", "Bandai_-_WonderSwan"),
+        ("wsc", "Bandai_-_WonderSwan_Color"),
+        ("a2600", "Atari_-_2600"),
+        ("a7800", "Atari_-_7800"),
+        ("lynx", "Atari_-_Lynx"),
+        ("32x", "Sega_-_32X"),
+        ("sg1000", "Sega_-_SG-1000"),
+        ("n64", "Nintendo_-_Nintendo_64"),
+    ];
+    let base = if raw.len() > 6 && raw.as_bytes()[raw.len() - 6..].eq_ignore_ascii_case(b"-hacks") {
+        &raw[..raw.len() - 6]
+    } else {
+        raw
+    };
+    MAP.iter().find(|&&(key, _)| key.eq_ignore_ascii_case(base)).map(|&(_, repo)| repo)
+}
+
+/// Maps source table or platform to `libretro-thumbnails` repo.
+#[optimize(size)]
+fn libretro_repo(
+    platform: StorePlatform,
+    key: &str,
+    code4: Option<&str>,
+    source_table: Option<&str>,
+) -> Option<&'static str> {
+    if let Some(repo) = source_table.and_then(libretro_repo_for_table) {
+        return Some(repo);
+    }
     match platform {
         StorePlatform::DsAndDsi => {
             let code = code4.filter(|val| !val.is_empty()).unwrap_or(key);
             if is_dsi_code4(code) { Some("Nintendo_-_Nintendo_DSi") } else { Some("Nintendo_-_Nintendo_DS") }
         }
-        StorePlatform::Gba => Some("Nintendo_-_Game_Boy_Advance"),
-        StorePlatform::Gb => Some("Nintendo_-_Game_Boy"),
-        StorePlatform::Gbc => Some("Nintendo_-_Game_Boy_Color"),
-        StorePlatform::Nes => Some("Nintendo_-_Nintendo_Entertainment_System"),
-        StorePlatform::Fds => Some("Nintendo_-_Family_Computer_Disk_System"),
-        StorePlatform::Snes => Some("Nintendo_-_Super_Nintendo_Entertainment_System"),
-        StorePlatform::MegaDrive => Some("Sega_-_Mega_Drive_-_Genesis"),
-        StorePlatform::MasterSystem => Some("Sega_-_Master_System_-_Mark_III"),
-        StorePlatform::GameGear => Some("Sega_-_Game_Gear"),
-        StorePlatform::PcEngine => Some("NEC_-_PC_Engine_-_TurboGrafx_16"),
-        StorePlatform::PlayStation => Some("Sony_-_PlayStation"),
-        StorePlatform::Arcade => Some("FBNeo_-_Arcade_Games"),
-        StorePlatform::VirtualBoy => Some("Nintendo_-_Virtual_Boy"),
-        StorePlatform::NeoGeoPocket => Some("SNK_-_Neo_Geo_Pocket"),
-        StorePlatform::NeoGeoPocketColor => Some("SNK_-_Neo_Geo_Pocket_Color"),
-        StorePlatform::WonderSwan => Some("Bandai_-_WonderSwan"),
-        StorePlatform::WonderSwanColor => Some("Bandai_-_WonderSwan_Color"),
-        StorePlatform::Atari2600 => Some("Atari_-_2600"),
-        StorePlatform::Atari7800 => Some("Atari_-_7800"),
-        StorePlatform::AtariLynx => Some("Atari_-_Lynx"),
-        StorePlatform::Sega32x => Some("Sega_-_32X"),
-        StorePlatform::Sg1000 => Some("Sega_-_SG-1000"),
-        StorePlatform::N64 => Some("Nintendo_-_Nintendo_64"),
-        StorePlatform::ThreeDs | StorePlatform::SegaCd => None,
+        _ => platform.retro_table_keys().first().and_then(|table| libretro_repo_for_table(table)),
     }
 }
 
@@ -282,7 +316,7 @@ fn push_libretro_shots(
     if retro.thumb_kinds.is_empty() {
         return;
     }
-    let Some(repo) = libretro_repo(platform, key, retro.code4) else { return };
+    let Some(repo) = libretro_repo(platform, key, retro.code4, retro.source_table) else { return };
     let Some(name) = retro.name.and_then(encode_libretro_name) else { return };
     let folders = [
         (retro.thumb_kinds.has_snap(), "Named_Snaps", layout, ShotKind::Snap),

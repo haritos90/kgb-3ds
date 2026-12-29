@@ -13,6 +13,7 @@ mod options;
 mod placing;
 mod platforms;
 mod refresh;
+mod retro_shots;
 mod review;
 mod sections;
 mod shared;

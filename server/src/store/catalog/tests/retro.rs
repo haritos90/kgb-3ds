@@ -1,7 +1,7 @@
 //! Regression tests for real upstream retro tables and URL hardening.
 
 use super::super::super::extras::ExtrasError;
-use super::super::RetroTable;
+use super::super::{CatalogView, RetroRow, RetroTable, StorePlatform};
 
 #[test]
 fn real_upstream_cartridge_disc_arcade_and_hacks_headers_parse() {
@@ -96,4 +96,34 @@ fn retro_table_rejects_case_duplicate_keys_and_hardened_unsafe_urls() {
         let tsv = format!("key\tname\tsnap_url\na1\tCobalt\t{bad_url}\n");
         assert_eq!(RetroTable::parse_tsv("gba", &tsv), Err(ExtrasError::InvalidUrl), "{bad_url:?}");
     }
+}
+
+#[test]
+fn retro_table_tracks_per_row_source_table_across_merges_and_hacks() {
+    let row = |key: &str, name: &str| RetroRow { key: key.into(), name: name.into(), ..RetroRow::default() };
+
+    let single = RetroTable::from_rows("gba", &[row("g1", "Cobalt Drift")]);
+    assert_eq!(single.source_table(0), "gba");
+    assert_eq!(single.source_table(99), "gba");
+
+    // Empty base and duplicate keys preserve exact source ranges.
+    let empty_fb = RetroTable::from_rows("fbneo", &[]);
+    let fb = RetroTable::from_rows("fbneo", &[row("f1", "Harbor Run"), row("dup", "Shared One")]);
+    let m2003 = RetroTable::from_rows("mame2003", &[row("DUP", "Dup Skip"), row("m3", "Pebble Circuit")]);
+    let m2000 = RetroTable::from_rows("mame2000", &[row("m0", "Boreal Strike")]);
+    let merged = RetroTable::merged("arcade", &[empty_fb, fb, m2003, m2000]);
+    let sources: Vec<&str> = (0..merged.len()).map(|idx| merged.source_table(idx)).collect();
+    assert_eq!(sources, ["fbneo", "fbneo", "mame2003", "mame2000"]);
+    assert_eq!(merged.source_table(merged.len()), "arcade");
+
+    // CatalogEntryRef exposes the same per-row source table.
+    let view = CatalogView::build(StorePlatform::Arcade, &merged, None, &[]);
+    let entry_sources: Vec<&str> = view.iter().map(super::super::CatalogEntryRef::source_table).collect();
+    assert_eq!(entry_sources, ["fbneo", "fbneo", "mame2003", "mame2000"]);
+
+    // Nested merges and with_hacks preserve prior source spans.
+    let hacks = RetroTable::from_rows("fbneo-hacks", &[row("h1", "Harbor Remix")]);
+    let with_hacks = merged.with_hacks(&hacks);
+    let hack_sources: Vec<&str> = (0..with_hacks.len()).map(|idx| with_hacks.source_table(idx)).collect();
+    assert_eq!(hack_sources, ["fbneo", "fbneo", "mame2003", "mame2000", "fbneo-hacks"]);
 }

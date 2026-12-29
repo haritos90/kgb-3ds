@@ -87,6 +87,10 @@ impl<'a> CatalogEntryRef<'a> {
         self.row.thumb_kinds()
     }
 
+    pub fn source_table(self) -> &'a str {
+        self.view.table().source_table(self.index)
+    }
+
     pub fn pop_rank(self) -> Option<u32> {
         self.view.rank(self.index).pop_rank()
     }

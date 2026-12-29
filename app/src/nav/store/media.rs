@@ -35,6 +35,7 @@ pub struct ShotsRequest {
     pub key: String,
     pub name: Option<String>,
     pub code4: Option<String>,
+    pub source_table: Option<String>,
     pub box_url: Option<String>,
     pub snap_url: Option<String>,
     pub thumb_kinds: ThumbKinds,
@@ -47,6 +48,7 @@ impl ShotsRequest {
             snap_url: self.snap_url.as_deref(),
             name: self.name.as_deref(),
             code4: self.code4.as_deref(),
+            source_table: self.source_table.as_deref(),
             thumb_kinds: self.thumb_kinds,
         }
     }
@@ -154,7 +156,7 @@ impl GameMedia {
     }
 
     #[optimize(size)]
-    fn follow_shots(&mut self, app: &App, active: Option<ShotsRequest>) {
+    pub(super) fn follow_shots(&mut self, app: &App, active: Option<ShotsRequest>) {
         if let Some((req, outcome)) = self.shots_lane.take()
             && self.shots.as_ref().is_some_and(|(cur, _)| *cur == req)
         {
@@ -168,7 +170,13 @@ impl GameMedia {
         if self.shots.as_ref().is_some_and(|(cur, _)| *cur == req) {
             return;
         }
+        self.shots = None;
+        if app.state.is_closing() {
+            self.shots_stop.store(true, Ordering::Release);
+            return;
+        }
         if !matches!(req.platform, StorePlatform::ThreeDs | StorePlatform::DsAndDsi) {
+            self.shots_stop.store(true, Ordering::Release);
             let sources = ShotSources { retro: req.retro_media(), ..ShotSources::default() };
             let list = resolve_shots(req.platform, &req.key, &sources)
                 .into_iter()
@@ -177,7 +185,7 @@ impl GameMedia {
             self.shots = Some((req, Some(ShotsOutcome::Ready(list))));
             return;
         }
-        if !self.shots_lane.is_free() || app.state.is_closing() {
+        if !self.shots_lane.is_free() {
             self.shots_stop.store(true, Ordering::Release);
             return;
         }
@@ -313,6 +321,7 @@ impl State {
                     key: title_id::hex(*id).to_string(),
                     name: None,
                     code4,
+                    source_table: None,
                     box_url: None,
                     snap_url: None,
                     thumb_kinds: ThumbKinds::EMPTY,
@@ -323,11 +332,13 @@ impl State {
                 let row = entry.row();
                 let code4 = retro_code4(entry.code(), entry.product());
                 let name = (!entry.name().is_empty()).then(|| entry.name().to_string());
+                let source_table = (!entry.source_table().is_empty()).then(|| entry.source_table().to_string());
                 Some(ShotsRequest {
                     platform: *platform,
                     key: key.clone(),
                     name,
                     code4,
+                    source_table,
                     box_url: row.box_url().map(str::to_string),
                     snap_url: row.snap_url().map(str::to_string),
                     thumb_kinds: entry.thumb_kinds(),

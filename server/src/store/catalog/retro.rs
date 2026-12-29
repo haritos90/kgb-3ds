@@ -41,6 +41,7 @@ struct RetroTableInner {
     platform: Box<str>,
     arena: Box<str>,
     rows: Box<[PackedRetroRow]>,
+    sources: Box<[(Box<str>, usize)]>,
 }
 
 /// Compact lazily loaded per-platform retro catalog table.
@@ -87,6 +88,7 @@ impl RetroTable {
                 platform: platform.into().into_boxed_str(),
                 arena: arena.into_boxed_str(),
                 rows: packed.into_boxed_slice(),
+                sources: Box::default(),
             }),
         }
     }
@@ -104,6 +106,7 @@ impl RetroTable {
                 platform: platform.into(),
                 arena: arena.into_boxed_str(),
                 rows: rows.into_boxed_slice(),
+                sources: Box::default(),
             }),
         })
     }
@@ -137,6 +140,7 @@ impl RetroTable {
                     platform: platform.into(),
                     arena: Box::default(),
                     rows: Box::default(),
+                    sources: Box::default(),
                 }),
             },
             [one] => one.clone(),
@@ -147,6 +151,15 @@ impl RetroTable {
     /// Platform key this table belongs to.
     pub fn platform(&self) -> &str {
         &self.inner.platform
+    }
+
+    /// Source table key that contributed row `index`.
+    pub fn source_table(&self, index: usize) -> &str {
+        if self.inner.sources.is_empty() {
+            return &self.inner.platform;
+        }
+        let slot = self.inner.sources.partition_point(|&(_, end)| end <= index);
+        self.inner.sources.get(slot).map_or(&self.inner.platform, |(src, _)| src)
     }
 
     /// Number of rows stored in this table.
@@ -177,7 +190,12 @@ impl RetroTable {
 
     /// Approximate heap bytes occupied by this compact table.
     pub fn ram_bytes(&self) -> usize {
-        self.inner.platform.len() + self.inner.arena.len() + self.inner.rows.len() * size_of::<PackedRetroRow>()
+        let sources_bytes: usize =
+            self.inner.sources.iter().map(|(src, _)| size_of::<(Box<str>, usize)>() + src.len()).sum();
+        self.inner.platform.len()
+            + self.inner.arena.len()
+            + self.inner.rows.len() * size_of::<PackedRetroRow>()
+            + sources_bytes
     }
 }
 
@@ -190,6 +208,12 @@ pub(crate) fn cmp_ascii_lower(lhs: &str, rhs: &str) -> Ordering {
 fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack: bool) -> RetroTable {
     let mut arena = String::from(&*base.inner.arena);
     let mut rows = base.inner.rows.to_vec();
+    let mut sources: Vec<(Box<str>, usize)> = Vec::new();
+    if !base.inner.sources.is_empty() {
+        sources.extend(base.inner.sources.iter().cloned());
+    } else if !base.is_empty() {
+        sources.push((base.inner.platform.clone(), base.len()));
+    }
     let mut seen: Vec<usize> = (0..rows.len()).collect();
     heapsort_by(&mut seen, |lhs, rhs| {
         cmp_ascii_lower(rows[*lhs].field(&arena, F_KEY), rows[*rhs].field(&arena, F_KEY))
@@ -197,7 +221,7 @@ fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack
 
     for (table_pos, table) in extra.iter().enumerate() {
         let start_len = rows.len();
-        for row in table.iter() {
+        for (row_idx, row) in table.iter().enumerate() {
             if rows.len() >= MAX_RETRO_ROWS {
                 break;
             }
@@ -231,6 +255,15 @@ fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack
             if PackedRetroRow::push_into(&mut arena, &mut rows, &fields, &scalars).is_err() {
                 break;
             }
+            let src = table.source_table(row_idx);
+            let end = rows.len();
+            if let Some((last_src, last_end)) = sources.last_mut()
+                && &**last_src == src
+            {
+                *last_end = end;
+            } else {
+                sources.push((src.into(), end));
+            }
         }
         // Only rebuild the sorted index if more tables follow.
         if table_pos + 1 < extra.len() && rows.len() > start_len {
@@ -240,11 +273,15 @@ fn merge_into(platform: &str, base: &RetroTable, extra: &[RetroTable], mark_hack
             });
         }
     }
+    if sources.len() == 1 && &*sources[0].0 == platform {
+        sources.clear();
+    }
     RetroTable {
         inner: Arc::new(RetroTableInner {
             platform: platform.into(),
             arena: arena.into_boxed_str(),
             rows: rows.into_boxed_slice(),
+            sources: sources.into_boxed_slice(),
         }),
     }
 }

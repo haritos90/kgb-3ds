@@ -195,7 +195,7 @@ pub fn load_game_shots(
                 found = list;
             }
             StorePlatform::DsAndDsi => {
-                if let Some(code) = code4.or_else(|| (key.len() == 4).then_some(key)) {
+                if let Some(code) = code4.filter(|val| !val.is_empty()).or_else(|| (key.len() == 4).then_some(key)) {
                     let Some(list) = resolve_table_shots(
                         sync,
                         fs,
@@ -226,8 +226,8 @@ pub fn load_game_shots(
     }
     if retro.has_media() {
         let mut retro = retro;
-        if retro.code4.is_none() {
-            retro.code4 = code4;
+        if retro.code4.is_none_or(str::is_empty) {
+            retro.code4 = code4.filter(|val| !val.is_empty());
         }
         let sources = ShotSources { retro, ..ShotSources::default() };
         for extra in resolve_shots(platform, key, &sources) {

@@ -31,7 +31,7 @@ const GRASS: u32 = 0x40A040;
 const SUN: u32 = 0xE0A020;
 
 /// Valid RFC 1950 zlib stream using uncompressed DEFLATE stored blocks.
-fn pack_zlib(raw: &[u8]) -> Vec<u8> {
+pub(super) fn pack_zlib(raw: &[u8]) -> Vec<u8> {
     let mut out = vec![0x78, 0x01];
     let mut rest = raw;
     loop {
@@ -84,22 +84,6 @@ fn bmp_bytes(picture: &Picture) -> Vec<u8> {
     let mut file = Vec::new();
     bmp::write(picture, |row| file.write_all(row)).unwrap();
     file
-}
-
-fn png_solid(width: u32, height: u32, shade: u8) -> Vec<u8> {
-    let chunk = |tag: &[u8; 4], data: &[u8]| {
-        let crc = tag.iter().chain(data).fold(!0u32, |mut acc, &byte| {
-            acc ^= u32::from(byte);
-            (0..8).for_each(|_| acc = (acc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(acc & 1)));
-            acc
-        });
-        [&(data.len() as u32).to_be_bytes()[..], tag, data, &(!crc).to_be_bytes()].concat()
-    };
-    let ihdr = [&width.to_be_bytes()[..], &height.to_be_bytes(), &[8, 0, 0, 0, 0]].concat();
-    let mut row = vec![shade; width as usize + 1];
-    row[0] = 0;
-    let idat = pack_zlib(&row.repeat(height as usize));
-    [b"\x89PNG\r\n\x1a\n".as_slice(), &chunk(b"IHDR", &ihdr), &chunk(b"IDAT", &idat), &chunk(b"IEND", &[])].concat()
 }
 
 fn build_manifest(platform: &str, bucket: u8, raw_len: usize, packed: &[u8]) -> (String, Vec<u8>) {
@@ -394,6 +378,7 @@ fn why_no_game_shot_shows_loading_until_image_downloads() {
         key: "00040000000FC500".into(),
         name: None,
         code4: None,
+        source_table: None,
         box_url: None,
         snap_url: None,
         thumb_kinds: ThumbKinds::EMPTY,
@@ -437,61 +422,4 @@ fn why_no_game_shot_shows_loading_until_image_downloads() {
     bench.fake.lanes_apart.store(false, Ordering::Relaxed);
     let (top, bottom) = bench.screens_at_rest();
     assert!(matches!((&top.body, &bottom.body), (Top::Picture(_), Bottom::Shot(_))));
-}
-
-#[test]
-fn retro_games_resolve_libretro_png_shots_for_gba_nds_and_dsi() {
-    let _serial = RETRO_TURN_TEST.locked();
-    let mut bench = gamed("store-media-libretro");
-    let (_, dsi_url) = seed_extras_online(&bench);
-    let base = "https://raw.githubusercontent.com/libretro-thumbnails";
-    let lib = |repo, dir, name| format!("{base}/{repo}/master/{dir}/{name}.png");
-    let folders = ["Named_Snaps", "Named_Titles", "Named_Boxarts"];
-    let gba = folders.map(|dir| lib("Nintendo_-_Game_Boy_Advance", dir, "Cobalt%20Drift"));
-    let nds = folders.map(|dir| lib("Nintendo_-_Nintendo_DS", dir, "Starlight%20Chrono"));
-    let dsi_snap = lib("Nintendo_-_Nintendo_DSi", "Named_Snaps", "Cobalt%20Rally");
-    let (gba_png, ds_png, box_png) = (png_solid(240, 160, 0x80), png_solid(256, 384, 0x60), png_solid(256, 230, 0xA0));
-    let mut files = vec![(dsi_url, ds_png.clone()), (dsi_snap.clone(), ds_png.clone())];
-    for (set, img) in [(&gba, &gba_png), (&nds, &ds_png)] {
-        files.extend([(set[0].clone(), img.clone()), (set[1].clone(), img.clone()), (set[2].clone(), box_png.clone())]);
-    }
-    bench.fake.serve(files);
-    let shown = |case: &mut Bench| match case.screens_at_rest() {
-        (top, bot) if matches!(top.body, Top::Picture(_)) => Some(matches!(bot.body, Bottom::Shot(_))),
-        _ => None,
-    };
-
-    // GBA resolves Snap, Title, and BoxArt PNGs in priority order.
-    choose_platform(&mut bench, "GBA");
-    list(&mut bench);
-    bench.press(Key::X);
-    assert_eq!(shown(&mut bench), Some(false));
-    assert_eq!(bench.nav.store.media.shots().iter().map(|shot| shot.link.as_str()).collect::<Vec<_>>(), gba);
-    bench.press(Key::B);
-
-    // NDS splits Snaps and Titles; BoxArt stays Auto.
-    choose_platform(&mut bench, "DS & DSi");
-    list(&mut bench);
-    while card(&mut bench).name() != "Starlight Chrono" {
-        bench.press(Key::Down);
-    }
-    bench.press(Key::X);
-    assert_eq!(shown(&mut bench), Some(true));
-    let shots = bench.nav.store.media.shots();
-    assert_eq!(shots.iter().map(|shot| shot.link.as_str()).collect::<Vec<_>>(), nds);
-    let layouts: Vec<_> = shots.iter().map(|shot| shot.layout).collect();
-    assert_eq!(layouts, [ShotLayout::Ds, ShotLayout::Ds, ShotLayout::Auto]);
-    bench.press(Key::Right);
-    bench.press(Key::Right);
-    assert_eq!(shown(&mut bench), Some(false));
-    bench.press(Key::B);
-
-    // DSi appends Nintendo_DSi libretro snap after 3dsdb shot.
-    while card(&mut bench).name() != "Cobalt Rally" {
-        bench.press(Key::Down);
-    }
-    bench.press(Key::X);
-    assert_eq!(shown(&mut bench), Some(true));
-    let dsi = bench.nav.store.media.shots();
-    assert_eq!((dsi.len(), dsi[1].link.as_str(), dsi[1].layout), (2, dsi_snap.as_str(), ShotLayout::Ds));
 }
