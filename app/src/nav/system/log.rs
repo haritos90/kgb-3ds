@@ -151,6 +151,7 @@ impl State {
         if self.take_log_saved() { Effect::FilesChanged } else { Effect::None }
     }
 
+    #[inline(never)]
     pub(super) fn log_top(&self, frame: &Frame) -> Top {
         if let Some(column) = &self.log_reader {
             return Top::Reader(column.views().0);
@@ -164,6 +165,7 @@ impl State {
         })
     }
 
+    #[inline(never)]
     pub(super) fn log_bottom(&self, frame: &Frame) -> Bottom {
         if let Some(column) = &self.log_reader {
             return Bottom::Reader(column.views().1);

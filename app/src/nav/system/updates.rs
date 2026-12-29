@@ -322,23 +322,28 @@ impl Updates {
         action.map(|label| Control::named(&[Key::A], label)).into_iter().chain(always).collect()
     }
 
+    /// Whether the Homebrew row currently shows outdated app facts.
+    pub(super) fn shows_homebrew_outdated(&self, app: &App, updates: HomebrewUpdates) -> bool {
+        self.current(app) == Row::Check(Check::List)
+            && matches!(Known::of(app, Check::List, updates.count), Known::Outdated(..))
+    }
+
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn top(
         &self,
         frame: &Frame,
         defaults: Formats,
         updates: HomebrewUpdates,
-        outdated_apps: impl FnOnce() -> Vec<OutdatedApp>,
+        outdated_apps: &[OutdatedApp],
     ) -> Top {
         if let Some(page_row) = Self::setting_of(self.current(frame.app)) {
             let defaults = Settings::defaults(defaults);
             return setting_card(frame, page_row, Label::HeadUpdates, &frame.settings, &defaults);
         }
         let cores = frame.app.core_updates.view(frame.app);
-        let rows = if self.current(frame.app) == Row::Check(Check::List)
-            && matches!(Known::of(frame.app, Check::List, updates.count), Known::Outdated(..))
-        {
-            homebrew_facts(frame, &outdated_apps())
+        let rows = if self.shows_homebrew_outdated(frame.app, updates) {
+            homebrew_facts(frame, outdated_apps)
         } else if self.current(frame.app) == Row::Cores && cores.shows_breakdown() {
             cores.breakdown_facts(frame)
         } else {
@@ -348,6 +353,7 @@ impl Updates {
     }
 
     /// `updates` gives the homebrew count and openability.
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn bottom(&self, frame: &Frame, defaults: Formats, updates: HomebrewUpdates) -> Bottom {
         let (rows, settings, defaults) = (rows(frame.app), &frame.settings, Settings::defaults(defaults));

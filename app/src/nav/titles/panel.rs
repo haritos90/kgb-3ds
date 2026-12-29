@@ -290,6 +290,7 @@ impl State {
     }
 
     /// The card of a row; none for a section's.
+    #[inline(never)]
     fn card(&self, frame: &Frame, row: &Row) -> Option<TitleDetail> {
         let record = self.recorded(row);
         match row {
@@ -301,6 +302,7 @@ impl State {
         }
     }
 
+    #[inline(never)]
     pub fn top(&self, frame: &Frame) -> Top {
         match self.page {
             Page::Tickets => return self.tickets_top(),
@@ -389,7 +391,10 @@ impl State {
 
     #[optimize(speed)]
     fn panel_bottom(&self, frame: &Frame) -> Bottom {
-        let item = self.current_row().and_then(|row| self.card(frame, row));
+        let item = match self.current_row() {
+            Some(row) => self.card(frame, row),
+            None => None,
+        };
         let has_row = self.current_row().is_some();
         let place = rows::place(&self.shown, self.title.cursor());
         Bottom::TitlePanel(TitlePanel {

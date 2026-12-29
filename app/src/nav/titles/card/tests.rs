@@ -73,7 +73,7 @@ fn card_in(titles: Vec<Title>, gba: Option<GbaMode>) -> TitleDetail {
 /// The card by the games table's `facts`.
 fn card_by(facts: &Facts, titles: Vec<Title>, look: &Look, gba: Option<GbaMode>) -> TitleDetail {
     let family = &families(titles, facts)[0];
-    title_detail(title_offer(family, look, &News::default(), None, gba, None), family, look, DateFormat::default())
+    title_detail(&title_offer(family, look, &News::default(), None, gba, None), family, look, DateFormat::default())
 }
 
 fn value(detail: &TitleDetail, attribute: Attribute) -> CellValue {

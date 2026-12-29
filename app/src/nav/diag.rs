@@ -309,6 +309,7 @@ impl Diag {
         }
     }
 
+    #[inline(never)]
     pub fn top(&self, frame: &Frame, meter: &Meter) -> Top {
         match self.mode {
             Mode::Test => return Top::Pad(self.pad.clone()),
@@ -322,6 +323,7 @@ impl Diag {
         Top::Facts(self.page.as_ref().map_or_else(empty, |page| page.facts.clone()))
     }
 
+    #[inline(never)]
     pub fn bottom(&self, frame: &Frame, meter: &Meter) -> Bottom {
         match self.mode {
             Mode::Test => return Bottom::Pad(self.pad.clone()),

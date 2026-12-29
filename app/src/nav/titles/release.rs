@@ -186,6 +186,7 @@ impl State {
     }
 
     /// A `.3dsx` file: what its icon file and releases tell.
+    #[inline(never)]
     pub(super) fn file_card(
         &self,
         frame: &Frame,
@@ -195,7 +196,8 @@ impl State {
     ) -> TitleDetail {
         let release = self.release(news);
         let name = display(release, file.name()).to_string();
-        let offer = Offer::new(CardType::Homebrew)
+        let mut offer = Offer::new(CardType::Homebrew);
+        offer
             .said(Attribute::Type, Some(Label::TitleTypeHomebrew))
             .with(Attribute::Form, card::plain(card::file_form(Label::FormFile)))
             .said(Attribute::Via, Some(Label::ViaHbLauncher))

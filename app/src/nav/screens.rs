@@ -282,6 +282,7 @@ impl Nav {
     }
 
     /// What the open page offers: one list for both screens.
+    #[inline(never)]
     pub(super) fn controls(&self, frame: &Frame) -> Vec<Control> {
         if self.typing.is_some() {
             return typing::controls();
@@ -333,9 +334,15 @@ impl Nav {
             Tab::Files => self.files.top(frame),
             Tab::Music => self.music.top(frame),
             Tab::Homebrew | Tab::Store => self.store.top(frame),
-            Tab::System => self.system.top(frame, &self.meter, self.store.homebrew_updates(&self.titles), || {
-                self.store.homebrew_outdated(&self.titles)
-            }),
+            Tab::System => {
+                let updates = self.store.homebrew_updates(&self.titles);
+                let outdated = if self.system.needs_homebrew_outdated(frame.app, updates) {
+                    self.store.homebrew_outdated(&self.titles)
+                } else {
+                    Vec::new()
+                };
+                self.system.top(frame, &self.meter, updates, &outdated)
+            }
         }
     }
 
@@ -372,6 +379,7 @@ impl Nav {
     }
 
     /// Full-screen overlay taking over both screens, if active.
+    #[inline(never)]
     pub(super) fn overlay_screens(
         &mut self,
         frame: &Frame,
@@ -393,6 +401,7 @@ impl Nav {
     }
 
     /// Full-screen update or countdown takeover, if active.
+    #[inline(never)]
     pub(super) fn takeover_screens(
         &mut self,
         frame: &Frame,

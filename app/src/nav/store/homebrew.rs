@@ -322,6 +322,7 @@ impl State {
     }
 
     /// Outdated homebrew apps matching the Homebrew tab's Updates filter.
+    #[inline(never)]
     pub fn homebrew_outdated(&self, titles: &titles::State) -> Vec<OutdatedApp> {
         if !titles.is_table_ready() {
             return Vec::new();

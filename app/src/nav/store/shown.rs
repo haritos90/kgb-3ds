@@ -186,6 +186,7 @@ impl State {
         row.unwrap_or_default()
     }
 
+    #[inline(never)]
     pub fn top(&self, frame: &Frame) -> Top {
         match self.page {
             Page::Details { .. } => return self.details.top(),

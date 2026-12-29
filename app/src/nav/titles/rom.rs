@@ -88,6 +88,7 @@ impl State {
     }
 
     /// A game file: what its header, banner and launcher tell.
+    #[inline(never)]
     pub(super) fn rom_card(&self, frame: &Frame, rom: &Rom) -> TitleDetail {
         let via = self.rom_via(frame, rom);
         // open_agb_firm uses GBA hardware; DS runs natively; older systems emulate.
@@ -96,7 +97,8 @@ impl State {
             RomKind::Ds => (CardType::Ds, Some(Label::RunsNative)),
             RomKind::Retro(_) => (CardType::Older, Some(Label::RunsEmulated)),
         };
-        let offer = Offer::new(card)
+        let mut offer = Offer::new(card);
+        offer
             .said(Attribute::Type, Some(facts::type_label(TitleType::of_rom(rom))))
             .with(Attribute::Form, card::plain(card::file_form(form(rom))))
             .with(Attribute::Via, via)

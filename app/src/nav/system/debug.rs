@@ -152,6 +152,7 @@ fn line(row: usize) -> Line {
 }
 
 /// Speeds now, buffer sizes and socket counters.
+#[inline(never)]
 pub(super) fn top(frame: &Frame) -> Top {
     use server::http::{READ_WAITS, READS, WRITE_WAITS, WRITES};
     // From 0.0: an empty float sum would print as -0.0.
@@ -261,6 +262,7 @@ impl State {
         vec![Control::named(&[Key::A], act), Control::named(&[Key::B], Label::ControlBack)]
     }
 
+    #[inline(never)]
     pub(super) fn debug_bottom(&self, frame: &Frame) -> Bottom {
         let io = frame.app.io();
         let row = |name: String, value: String, tone: Tone, opens: Opens| MenuRow {

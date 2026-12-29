@@ -311,6 +311,7 @@ impl Games {
         if is_open { vec![Control::named(&[Key::A], Label::ControlChoose), back] } else { vec![back] }
     }
 
+    #[inline(never)]
     #[optimize(size)]
     pub fn top(&self, frame: &Frame) -> Top {
         let prefs = self.shown();
@@ -381,6 +382,7 @@ impl Games {
         build_picker(spec.name.text(), options, samples, selected, place)
     }
 
+    #[inline(never)]
     #[optimize(size)]
     pub fn bottom(&self, frame: &Frame) -> Bottom {
         let prefs = self.shown();

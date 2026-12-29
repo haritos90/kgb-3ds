@@ -333,6 +333,7 @@ impl Clocks {
         };
     }
 
+    #[inline(never)]
     pub fn top(&self, frame: &Frame) -> Top {
         let (date, time) = (frame.settings.date, frame.settings.time);
         let moment = |milliseconds: i64| clock::moment(milliseconds, date, time, language::current());
@@ -375,6 +376,7 @@ impl Clocks {
         Top::Readings(Readings { title: language::string(Label::HeadClocks), rows })
     }
 
+    #[inline(never)]
     pub fn bottom(&self, frame: &Frame) -> Bottom {
         let say = |zone, utc| clock::zone_name(zone, utc, language::current());
         let row = |i: usize| {

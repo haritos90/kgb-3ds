@@ -122,6 +122,7 @@ impl Mods {
         controls(self.can_remove())
     }
 
+    #[inline(never)]
     pub fn bottom(&self) -> Bottom {
         page(Label::HeadUnusedMods, self.unused.as_deref().map_or_default(summary), self.rows(), self.offset)
     }

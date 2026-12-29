@@ -131,6 +131,7 @@ impl Setup {
     }
 
     /// Both screens while a question waits.
+    #[inline(never)]
     pub fn screens(
         &self,
         frame: &Frame,

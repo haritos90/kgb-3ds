@@ -66,14 +66,20 @@ impl Offer {
         Offer { card, values: Vec::new(), parts: [Part::Absent; 3], is_recorded: [false; 2] }
     }
 
-    /// `value` for `attribute`.
-    pub(super) fn with(mut self, attribute: Attribute, value: CellValue) -> Offer {
+    #[inline(never)]
+    fn push(&mut self, attribute: Attribute, value: CellValue) {
         self.values.push((attribute, value));
+    }
+
+    /// `value` for `attribute`.
+    pub(super) fn with(&mut self, attribute: Attribute, value: CellValue) -> &mut Self {
+        self.push(attribute, value);
         self
     }
 
     /// The version of `record`, where nothing read tells one.
-    pub(super) fn recorded(mut self, Recorded { version, is_standing }: Recorded<'_>) -> Offer {
+    #[inline(never)]
+    pub(super) fn recorded(&mut self, Recorded { version, is_standing }: Recorded<'_>) -> &mut Self {
         let version = version.filter(|_| self.value(Attribute::Version) == dash());
         self.is_recorded = [version.is_some(), is_standing];
         let Some(version) = version else { return self };
@@ -93,12 +99,15 @@ impl Offer {
     }
 
     /// The words of `label`, when there is one.
-    pub(super) fn said(self, attribute: Attribute, label: Option<Label>) -> Offer {
-        self.with(attribute, label.map_or_else(dash, said))
+    #[inline(never)]
+    pub(super) fn said(&mut self, attribute: Attribute, label: Option<Label>) -> &mut Self {
+        self.push(attribute, label.map_or_else(dash, said));
+        self
     }
 
     /// The parts' states and values.
-    fn parts(mut self, family: &Family) -> Offer {
+    #[inline(never)]
+    fn parts(&mut self, family: &Family) -> &mut Self {
         self.parts = family.parts().map(panel::part);
         let [base, update, dlc] = self.parts;
         self.with(Attribute::Base, base_value(base))
@@ -139,7 +148,8 @@ impl Offer {
     }
 
     /// The card named `name`, without a line or other pills.
-    pub(super) fn detail(self, name: String, date: DateFormat) -> TitleDetail {
+    #[inline(never)]
+    pub(super) fn detail(&self, name: String, date: DateFormat) -> TitleDetail {
         TitleDetail {
             name,
             description: String::new(),
@@ -324,6 +334,7 @@ fn publisher(look: &Look, family: &Family) -> CellValue {
 }
 
 /// What the listing, tables and SD card tell; play aside.
+#[inline(never)]
 fn title_offer(
     family: &Family,
     look: &Look,
@@ -341,7 +352,8 @@ fn title_offer(
         None => String::new(),
     };
     let version = title_type::told_version(family, release).map_or_default(|version| version.to_string());
-    Offer::new(card)
+    let mut offer = Offer::new(card);
+    offer
         .said(Attribute::Type, Some(type_label(family, card, title_type, platform)))
         .said(Attribute::Form, title_form(family))
         .with(Attribute::Via, title_via(family, card, platform, gba, installed))
@@ -350,7 +362,8 @@ fn title_offer(
         .with(Attribute::Publisher, publisher(look, family))
         .with(Attribute::Code, plain(code))
         .with(Attribute::Version, plain(version))
-        .with(Attribute::Latest, newer(news.standing, release))
+        .with(Attribute::Latest, newer(news.standing, release));
+    offer
 }
 
 fn warned(label: Label) -> Line {
@@ -368,7 +381,8 @@ fn state(family: &Family) -> Option<Line> {
 }
 
 /// The card: name, line under it, pills and table.
-fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) -> TitleDetail {
+#[inline(never)]
+fn title_detail(offer: &Offer, family: &Family, look: &Look, date: DateFormat) -> TitleDetail {
     let is_app = family.class == Class::Homebrew;
     let name = if is_app { panel::app_name(look, family) } else { panel::full_name(look, family) };
     let description = if is_app { panel::app_description(look, &name) } else { String::new() };
@@ -384,6 +398,7 @@ fn title_detail(offer: Offer, family: &Family, look: &Look, date: DateFormat) ->
 
 impl State {
     /// A title's card, its play from the console's record.
+    #[inline(never)]
     pub(super) fn family_card(&self, frame: &Frame, family: &Family, news: &News, record: Recorded<'_>) -> TitleDetail {
         let (date, look) = (frame.settings.date, self.current_look());
         let game = family.base.as_ref().map(|game| game.id);
@@ -401,14 +416,15 @@ impl State {
                 })
                 .flatten()
         });
-        let offer = title_offer(family, look, news, release, self.cached.gba_mode, installed)
+        let mut offer = title_offer(family, look, news, release, self.cached.gba_mode, installed);
+        offer
             .recorded(record)
             .with(Attribute::PlayTime, plain(time.clone()))
             .with(Attribute::ScreenTime, plain(time))
             .with(Attribute::Launches, plain(launches))
             .with(Attribute::Last, last)
             .with(Attribute::Encryption, self.encryptions.value(family));
-        title_detail(offer, family, look, date)
+        title_detail(&offer, family, look, date)
     }
 }
 

@@ -121,6 +121,7 @@ impl State {
         label.map(|label| Control::named(&[Key::A], label)).into_iter().collect()
     }
 
+    #[inline(never)]
     #[optimize(speed)]
     pub(super) fn menu_top(&self, frame: &Frame, meter: &Meter) -> Top {
         let live = meter.live.as_ref();
@@ -183,6 +184,7 @@ impl State {
         Top::System(panels)
     }
 
+    #[inline(never)]
     #[optimize(speed)]
     pub(super) fn menu_bottom(&self, frame: &Frame) -> Bottom {
         let items = items(frame);

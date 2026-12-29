@@ -386,6 +386,7 @@ impl State {
         }
     }
 
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn setting_top(&self, frame: &Frame) -> Top {
         if let Some(top) = self.chooser_top(frame) {
@@ -401,6 +402,7 @@ impl State {
         setting_card(frame, page_row, page_row.row.group.label(), settings, &self.default_settings())
     }
 
+    #[inline(never)]
     #[optimize(size)]
     pub(super) fn setting_bottom(&self, frame: &Frame) -> Bottom {
         if let Some(bottom) = self.chooser_bottom(frame) {

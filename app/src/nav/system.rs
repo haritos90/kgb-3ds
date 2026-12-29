@@ -342,13 +342,19 @@ impl State {
         }
     }
 
+    /// Whether the Updates page currently shows the outdated homebrew list.
+    pub fn needs_homebrew_outdated(&self, app: &App, updates: crate::nav::store::HomebrewUpdates) -> bool {
+        self.page == Page::Updates && self.updates.shows_homebrew_outdated(app, updates)
+    }
+
+    #[inline(never)]
     #[optimize(size)]
     pub fn top(
         &self,
         frame: &Frame,
         meter: &Meter,
         updates: crate::nav::store::HomebrewUpdates,
-        outdated_apps: impl FnOnce() -> Vec<crate::nav::store::OutdatedApp>,
+        outdated_apps: &[crate::nav::store::OutdatedApp],
     ) -> Top {
         match self.page {
             Page::Menu | Page::Tickets | Page::Mods => self.menu_top(frame, meter),
@@ -363,6 +369,7 @@ impl State {
         }
     }
 
+    #[inline(never)]
     #[optimize(size)]
     pub fn bottom(&self, frame: &Frame, meter: &Meter, updates: crate::nav::store::HomebrewUpdates) -> Bottom {
         match self.page {

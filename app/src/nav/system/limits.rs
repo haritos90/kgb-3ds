@@ -432,6 +432,7 @@ impl Limits {
         move_row.into_iter().chain([scroll, Control::named(&[Key::B], Label::ControlBack)]).collect()
     }
 
+    #[inline(never)]
     #[optimize(size)]
     pub fn top(&self) -> Top {
         let thresholds = language::fill(
@@ -461,6 +462,7 @@ impl Limits {
         Top::Readings(Readings { title: language::string(Label::PanelHomeLimits), rows })
     }
 
+    #[inline(never)]
     #[optimize(size)]
     pub fn bottom(&self) -> Bottom {
         if let Some(notice) = self.offload.confirm_bottom() {

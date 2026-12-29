@@ -170,6 +170,7 @@ impl Tickets {
         controls(self.can_remove())
     }
 
+    #[inline(never)]
     pub fn bottom(&self) -> Bottom {
         let share = self.listed.as_ref().map(|listed| listed.share).filter(|share| share.now + share.later > 0);
         let note = share.map_or_default(|share| {
