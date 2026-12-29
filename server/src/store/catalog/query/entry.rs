@@ -1,6 +1,6 @@
 //! Owned and zero-copy borrowed joined catalog entries.
 
-use super::super::RetroRowRef;
+use super::super::{RetroRowRef, ThumbKinds};
 use super::CatalogView;
 
 /// One materialized catalog entry with rank and collection badges.
@@ -81,6 +81,10 @@ impl<'a> CatalogEntryRef<'a> {
 
     pub fn code(self) -> Option<&'a str> {
         self.row.code()
+    }
+
+    pub fn thumb_kinds(self) -> ThumbKinds {
+        self.row.thumb_kinds()
     }
 
     pub fn pop_rank(self) -> Option<u32> {

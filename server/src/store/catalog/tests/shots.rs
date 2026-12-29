@@ -7,8 +7,8 @@ use super::super::super::extras::ExtrasError;
 use super::super::super::extras::index::{ShotsTable, StoreIndex};
 use super::super::super::extras::shard::{ShotFolder, ShotPointer};
 use super::super::{
-    RetroMedia, ShotKind, ShotSources, StorePlatform, expand_dsdb_url, layout_for_platform_key, resolve_desc_shard,
-    resolve_desc_shard_for_key, resolve_shots, sanitize_safe_key,
+    RetroMedia, RetroRow, RetroTable, ShotKind, ShotSources, StorePlatform, ThumbKinds, expand_dsdb_url,
+    layout_for_platform_key, resolve_desc_shard, resolve_desc_shard_for_key, resolve_shots, sanitize_safe_key,
 };
 use crate::bytes::hex;
 
@@ -87,6 +87,7 @@ fn layout_provenance_and_shots_tables_resolve_3ds_dsi_and_retro_media() {
             retro: RetroMedia {
                 box_url: Some("https://example.org/box/bpee.png"),
                 snap_url: Some("https://example.org/snap/bpee.png"),
+                ..RetroMedia::default()
             },
             ..ShotSources::default()
         },
@@ -103,6 +104,7 @@ fn layout_provenance_and_shots_tables_resolve_3ds_dsi_and_retro_media() {
             retro: RetroMedia {
                 box_url: Some("https://example.org/box/amce.png"),
                 snap_url: Some("https://example.org/snap/amce.png"),
+                ..RetroMedia::default()
             },
             ..ShotSources::default()
         },
@@ -118,6 +120,7 @@ fn layout_provenance_and_shots_tables_resolve_3ds_dsi_and_retro_media() {
             retro: RetroMedia {
                 box_url: Some("http://example.org/insecure.png"),
                 snap_url: Some("https://192.168.1.20/local.png"),
+                ..RetroMedia::default()
             },
             ..ShotSources::default()
         },
@@ -250,4 +253,214 @@ fn desc_shard_resolver_matches_crc32_buckets_and_manifest_platforms() {
     assert_eq!(direct.pair(), ("nds", "87"));
     assert_eq!(resolve_desc_shard_for_key("../evil", "amce", None), None);
     assert_eq!(resolve_desc_shard_for_key("gba", "../evil", None), None);
+}
+
+#[test]
+fn libretro_shots_sanitize_special_chars_and_percent_encode_names() {
+    let all = ThumbKinds::parse("bts").unwrap();
+    let title = "A&B*C/D:E`F\"G<H>I?J\\K|L (USA, Rev 1) 'go!' +1 #2 v1.1~_-\u{00E9}\u{65E5}";
+    let shots = resolve_shots(
+        StorePlatform::Gba,
+        "gba-1",
+        &ShotSources {
+            retro: RetroMedia { name: Some(title), thumb_kinds: all, ..RetroMedia::default() },
+            ..ShotSources::default()
+        },
+    );
+    let stem = "A_B_C_D_E_F_G_H_I_J_K_L%20%28USA%2C%20Rev%201%29%20%27go%21%27%20%2B1%20%232%20v1.1~_-%C3%A9%E6%97%A5";
+    let base = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master";
+    assert_eq!(shots.len(), 3);
+    assert_eq!(shots[0].url, format!("{base}/Named_Snaps/{stem}.png"));
+    assert_eq!((shots[0].kind, shots[0].layout), (ShotKind::Snap, ShotLayout::Auto));
+    assert_eq!(shots[1].url, format!("{base}/Named_Titles/{stem}.png"));
+    assert_eq!((shots[1].kind, shots[1].layout), (ShotKind::Screenshot, ShotLayout::Auto));
+    assert_eq!(shots[2].url, format!("{base}/Named_Boxarts/{stem}.png"));
+    assert_eq!((shots[2].kind, shots[2].layout), (ShotKind::BoxArt, ShotLayout::Auto));
+
+    // Only requested folders appear in priority order.
+    let bt = ThumbKinds::parse("bt").unwrap();
+    let sub = resolve_shots(
+        StorePlatform::Snes,
+        "snes-1",
+        &ShotSources {
+            retro: RetroMedia { name: Some("Harbor Quest (USA)"), thumb_kinds: bt, ..RetroMedia::default() },
+            ..ShotSources::default()
+        },
+    );
+    assert_eq!(sub.len(), 2);
+    assert!(sub[0].url.ends_with(
+        "/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Titles/Harbor%20Quest%20%28USA%29.png"
+    ));
+    assert!(sub[1].url.ends_with(
+        "/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Harbor%20Quest%20%28USA%29.png"
+    ));
+    assert_eq!((sub[0].kind, sub[1].kind), (ShotKind::Screenshot, ShotKind::BoxArt));
+}
+
+#[test]
+fn libretro_shots_route_dsi_vs_nds_and_map_every_platform() {
+    let all = ThumbKinds::parse("bts").unwrap();
+    // H/K/Z codes route to the DSi repository.
+    for code in ["H4AE", "K4GE", "Z2AT", "h1ab", "k9cd", "z0ef"] {
+        let shots = resolve_shots(
+            StorePlatform::DsAndDsi,
+            "dsi-1",
+            &ShotSources {
+                retro: RetroMedia {
+                    name: Some("Lantern Ridge"),
+                    code4: Some(code),
+                    thumb_kinds: all,
+                    ..RetroMedia::default()
+                },
+                ..ShotSources::default()
+            },
+        );
+        assert_eq!(shots.len(), 3, "{code}");
+        assert!(shots[0].url.contains("/Nintendo_-_Nintendo_DSi/master/Named_Snaps/Lantern%20Ridge.png"), "{code}");
+        assert_eq!((shots[0].kind, shots[0].layout), (ShotKind::Snap, ShotLayout::Ds));
+        assert_eq!((shots[1].kind, shots[1].layout), (ShotKind::Screenshot, ShotLayout::Ds));
+        assert_eq!((shots[2].kind, shots[2].layout), (ShotKind::BoxArt, ShotLayout::Auto));
+    }
+
+    // Fallback uses key when code4 is absent.
+    let key_dsi = resolve_shots(
+        StorePlatform::DsAndDsi,
+        "K4GE",
+        &ShotSources {
+            retro: RetroMedia {
+                name: Some("Lantern Ridge"),
+                thumb_kinds: ThumbKinds::parse("s").unwrap(),
+                ..RetroMedia::default()
+            },
+            ..ShotSources::default()
+        },
+    );
+    assert!(key_dsi[0].url.contains("/Nintendo_-_Nintendo_DSi/master/Named_Snaps/"));
+
+    // Standard DS codes and missing codes route to NDS.
+    for code in [Some("A2DE"), Some("AMCE"), None] {
+        let shots = resolve_shots(
+            StorePlatform::DsAndDsi,
+            "nds-1",
+            &ShotSources {
+                retro: RetroMedia { name: Some("Vesper Vale"), code4: code, thumb_kinds: all, ..RetroMedia::default() },
+                ..ShotSources::default()
+            },
+        );
+        assert_eq!(shots.len(), 3, "{code:?}");
+        assert!(shots[0].url.contains("/Nintendo_-_Nintendo_DS/master/Named_Snaps/Vesper%20Vale.png"));
+        assert_eq!(
+            (shots[0].layout, shots[1].layout, shots[2].layout),
+            (ShotLayout::Ds, ShotLayout::Ds, ShotLayout::Auto)
+        );
+    }
+
+    let snap_only = ThumbKinds::parse("s").unwrap();
+    let mapped = [
+        (StorePlatform::Gba, Some("Nintendo_-_Game_Boy_Advance")),
+        (StorePlatform::Gb, Some("Nintendo_-_Game_Boy")),
+        (StorePlatform::Gbc, Some("Nintendo_-_Game_Boy_Color")),
+        (StorePlatform::Nes, Some("Nintendo_-_Nintendo_Entertainment_System")),
+        (StorePlatform::Fds, Some("Nintendo_-_Family_Computer_Disk_System")),
+        (StorePlatform::Snes, Some("Nintendo_-_Super_Nintendo_Entertainment_System")),
+        (StorePlatform::MegaDrive, Some("Sega_-_Mega_Drive_-_Genesis")),
+        (StorePlatform::MasterSystem, Some("Sega_-_Master_System_-_Mark_III")),
+        (StorePlatform::GameGear, Some("Sega_-_Game_Gear")),
+        (StorePlatform::PcEngine, Some("NEC_-_PC_Engine_-_TurboGrafx_16")),
+        (StorePlatform::PlayStation, Some("Sony_-_PlayStation")),
+        (StorePlatform::Arcade, Some("FBNeo_-_Arcade_Games")),
+        (StorePlatform::VirtualBoy, Some("Nintendo_-_Virtual_Boy")),
+        (StorePlatform::NeoGeoPocket, Some("SNK_-_Neo_Geo_Pocket")),
+        (StorePlatform::NeoGeoPocketColor, Some("SNK_-_Neo_Geo_Pocket_Color")),
+        (StorePlatform::WonderSwan, Some("Bandai_-_WonderSwan")),
+        (StorePlatform::WonderSwanColor, Some("Bandai_-_WonderSwan_Color")),
+        (StorePlatform::Atari2600, Some("Atari_-_2600")),
+        (StorePlatform::Atari7800, Some("Atari_-_7800")),
+        (StorePlatform::AtariLynx, Some("Atari_-_Lynx")),
+        (StorePlatform::Sega32x, Some("Sega_-_32X")),
+        (StorePlatform::Sg1000, Some("Sega_-_SG-1000")),
+        (StorePlatform::N64, Some("Nintendo_-_Nintendo_64")),
+        (StorePlatform::ThreeDs, None),
+        (StorePlatform::SegaCd, None),
+    ];
+    for (platform, expected_repo) in mapped {
+        let shots = resolve_shots(
+            platform,
+            "k1",
+            &ShotSources {
+                retro: RetroMedia { name: Some("Pebble Fox"), thumb_kinds: snap_only, ..RetroMedia::default() },
+                ..ShotSources::default()
+            },
+        );
+        match expected_repo {
+            Some(repo) => {
+                assert_eq!(shots.len(), 1, "{platform:?}");
+                assert_eq!(
+                    shots[0].url,
+                    format!(
+                        "https://raw.githubusercontent.com/libretro-thumbnails/{repo}/master/Named_Snaps/Pebble%20Fox.png"
+                    )
+                );
+            }
+            None => assert!(shots.is_empty(), "{platform:?}"),
+        }
+    }
+}
+
+#[test]
+fn libretro_shots_reject_unsafe_names_and_deduplicate_explicit_links() {
+    let all = ThumbKinds::parse("bts").unwrap();
+    let long_name = "a".repeat(420);
+    for bad in [
+        "",
+        "   ",
+        ".",
+        "..",
+        "bad\nline",
+        "bad\0null",
+        "bad\u{202E}bidi",
+        "foo%2ebar",
+        "foo%2fbar",
+        "foo%5cbar",
+        long_name.as_str(),
+    ] {
+        let shots = resolve_shots(
+            StorePlatform::Gba,
+            "gba-1",
+            &ShotSources {
+                retro: RetroMedia { name: Some(bad), thumb_kinds: all, ..RetroMedia::default() },
+                ..ShotSources::default()
+            },
+        );
+        assert!(shots.is_empty(), "{bad:?}");
+    }
+
+    // Explicit URLs come first and deduplicate matching libretro links.
+    let synth_snap = "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Snaps/Cinder%20Trail.png";
+    let custom_box = "https://example.org/box/cinder.png";
+    let row = RetroRow {
+        key: "gba-9".into(),
+        name: "Cinder Trail".into(),
+        snap_url: Some(synth_snap.into()),
+        box_url: Some(custom_box.into()),
+        thumb_kinds: all,
+        ..RetroRow::default()
+    };
+    let table = RetroTable::from_rows("gba", std::slice::from_ref(&row));
+    let from_row = resolve_shots(
+        StorePlatform::Gba,
+        &row.key,
+        &ShotSources { retro: RetroMedia::from_row(&row), ..ShotSources::default() },
+    );
+    let from_ref = resolve_shots(
+        StorePlatform::Gba,
+        &row.key,
+        &ShotSources { retro: RetroMedia::from_ref(table.row(0).unwrap()), ..ShotSources::default() },
+    );
+    assert_eq!(from_row, from_ref);
+    assert_eq!(from_row.len(), 4);
+    assert_eq!(from_row[0].url, synth_snap);
+    assert_eq!(from_row[1].url, custom_box);
+    assert!(from_row[2].url.ends_with("/Named_Titles/Cinder%20Trail.png"));
+    assert!(from_row[3].url.ends_with("/Named_Boxarts/Cinder%20Trail.png"));
 }

@@ -7,7 +7,7 @@ use server::catalog::Listed;
 use server::lock::LockExt;
 use server::store::catalog::sync::WebFetcher;
 use server::store::catalog::sync::loader::{DescOutcome, ShotsOutcome, load_description, load_game_shots, stop_on};
-use server::store::catalog::{RetroMedia, ShotSources, StorePlatform, resolve_shots};
+use server::store::catalog::{RetroMedia, ShotSources, StorePlatform, ThumbKinds, resolve_shots};
 use server::store::details::Shot;
 use server::store::extras::shard::ShardCache;
 use server::title_id;
@@ -33,9 +33,23 @@ pub struct DescRequest {
 pub struct ShotsRequest {
     pub platform: StorePlatform,
     pub key: String,
+    pub name: Option<String>,
     pub code4: Option<String>,
     pub box_url: Option<String>,
     pub snap_url: Option<String>,
+    pub thumb_kinds: ThumbKinds,
+}
+
+impl ShotsRequest {
+    fn retro_media(&self) -> RetroMedia<'_> {
+        RetroMedia {
+            box_url: self.box_url.as_deref(),
+            snap_url: self.snap_url.as_deref(),
+            name: self.name.as_deref(),
+            code4: self.code4.as_deref(),
+            thumb_kinds: self.thumb_kinds,
+        }
+    }
 }
 
 /// Off-thread loader for Store game descriptions and screenshots.
@@ -155,8 +169,7 @@ impl GameMedia {
             return;
         }
         if !matches!(req.platform, StorePlatform::ThreeDs | StorePlatform::DsAndDsi) {
-            let retro = RetroMedia { box_url: req.box_url.as_deref(), snap_url: req.snap_url.as_deref() };
-            let sources = ShotSources { retro, ..ShotSources::default() };
+            let sources = ShotSources { retro: req.retro_media(), ..ShotSources::default() };
             let list = resolve_shots(req.platform, &req.key, &sources)
                 .into_iter()
                 .map(server::store::catalog::ResolvedShot::into_shot)
@@ -175,7 +188,6 @@ impl GameMedia {
         let job = move || {
             let stop_check = stop_on(&stop, Some(state.as_ref()));
             let web = WebFetcher::from_system(plat.as_ref());
-            let retro = RetroMedia { box_url: job_req.box_url.as_deref(), snap_url: job_req.snap_url.as_deref() };
             let outcome = load_game_shots(
                 &sync,
                 sd.as_ref(),
@@ -184,7 +196,7 @@ impl GameMedia {
                 &job_req.key,
                 job_req.code4.as_deref(),
                 None,
-                retro,
+                job_req.retro_media(),
                 &stop_check,
             );
             (job_req, outcome)
@@ -299,21 +311,26 @@ impl State {
                 Some(ShotsRequest {
                     platform,
                     key: title_id::hex(*id).to_string(),
+                    name: None,
                     code4,
                     box_url: None,
                     snap_url: None,
+                    thumb_kinds: ThumbKinds::EMPTY,
                 })
             }
             Some(Target::Retro(platform, key)) => {
                 let entry = self.retro.find(key)?;
                 let row = entry.row();
                 let code4 = retro_code4(entry.code(), entry.product());
+                let name = (!entry.name().is_empty()).then(|| entry.name().to_string());
                 Some(ShotsRequest {
                     platform: *platform,
                     key: key.clone(),
+                    name,
                     code4,
                     box_url: row.box_url().map(str::to_string),
                     snap_url: row.snap_url().map(str::to_string),
+                    thumb_kinds: entry.thumb_kinds(),
                 })
             }
             _ => None,

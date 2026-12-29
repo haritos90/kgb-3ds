@@ -224,7 +224,11 @@ pub fn load_game_shots(
             _ => {}
         }
     }
-    if retro.snap_url.is_some() || retro.box_url.is_some() {
+    if retro.has_media() {
+        let mut retro = retro;
+        if retro.code4.is_none() {
+            retro.code4 = code4;
+        }
         let sources = ShotSources { retro, ..ShotSources::default() };
         for extra in resolve_shots(platform, key, &sources) {
             if !found.iter().any(|seen| seen.url == extra.url) {

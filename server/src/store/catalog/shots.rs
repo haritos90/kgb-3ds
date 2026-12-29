@@ -6,12 +6,16 @@ use super::super::extras::shard::{
     MAX_SHOTS, ShotFolder, ShotPointer, shard_bucket, shard_filename, shard_key, shard_lookup_key,
 };
 use super::super::extras::{ExtrasError, is_commit_sha};
+use super::super::words::is_hidden;
 use super::url::is_safe_https_url;
-use super::{RetroRow, RetroRowRef, StorePlatform};
+use super::{RetroRow, RetroRowRef, StorePlatform, ThumbKinds};
 
 const MAX_KEY_LEN: usize = 64;
 const TITLE_ID_LEN: usize = 16;
 const CODE4_LEN: usize = 4;
+const MAX_ENCODED_THUMB_LEN: usize = 424;
+const HEX_UPPER: &[u8; 16] = b"0123456789ABCDEF";
+const LIBRETRO_BASE: &str = "https://raw.githubusercontent.com/libretro-thumbnails";
 const DSDB_URL_TEMPLATE: &str =
     "https://raw.githubusercontent.com/ghost-land/3dsdb/{commit}/db/3ds/{folder}/{id}/screenshots/screenshot_{n}.jpg";
 
@@ -38,22 +42,42 @@ impl ResolvedShot {
     }
 }
 
-/// Optional box-art and snapshot pointers for a retro entry.
+/// Optional box-art, snapshot, and thumbnail metadata for retro entries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RetroMedia<'a> {
     pub box_url: Option<&'a str>,
     pub snap_url: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub code4: Option<&'a str>,
+    pub thumb_kinds: ThumbKinds,
 }
 
 impl<'a> RetroMedia<'a> {
-    /// Extracts optional media links from a `RetroRow`.
+    /// Extracts media links and thumbnail metadata from `RetroRow`.
     pub fn from_row(row: &'a RetroRow) -> RetroMedia<'a> {
-        RetroMedia { box_url: row.box_url.as_deref(), snap_url: row.snap_url.as_deref() }
+        RetroMedia {
+            box_url: row.box_url.as_deref(),
+            snap_url: row.snap_url.as_deref(),
+            name: (!row.name.is_empty()).then_some(row.name.as_str()),
+            code4: row.code.as_deref(),
+            thumb_kinds: row.thumb_kinds,
+        }
     }
 
-    /// Extracts optional media links from a borrowed `RetroRowRef`.
+    /// Extracts media links and thumbnail metadata from `RetroRowRef`.
     pub fn from_ref(row: RetroRowRef<'a>) -> RetroMedia<'a> {
-        RetroMedia { box_url: row.box_url(), snap_url: row.snap_url() }
+        RetroMedia {
+            box_url: row.box_url(),
+            snap_url: row.snap_url(),
+            name: (!row.name().is_empty()).then_some(row.name()),
+            code4: row.code(),
+            thumb_kinds: row.thumb_kinds(),
+        }
+    }
+
+    /// Whether any explicit link or thumbnail flag is present.
+    pub const fn has_media(self) -> bool {
+        self.snap_url.is_some() || self.box_url.is_some() || !self.thumb_kinds.is_empty()
     }
 }
 
@@ -176,7 +200,112 @@ pub fn resolve_shots(platform: StorePlatform, key: &str, sources: &ShotSources<'
     {
         push_unique(&mut out, box_art.into(), ShotLayout::Auto, ShotKind::BoxArt);
     }
+    push_libretro_shots(&mut out, platform, key, layout, sources.retro);
     out
+}
+
+/// Maps `platform` and optional DS code to `libretro-thumbnails` repo.
+#[optimize(size)]
+fn libretro_repo(platform: StorePlatform, key: &str, code4: Option<&str>) -> Option<&'static str> {
+    match platform {
+        StorePlatform::DsAndDsi => {
+            let code = code4.filter(|val| !val.is_empty()).unwrap_or(key);
+            if is_dsi_code4(code) { Some("Nintendo_-_Nintendo_DSi") } else { Some("Nintendo_-_Nintendo_DS") }
+        }
+        StorePlatform::Gba => Some("Nintendo_-_Game_Boy_Advance"),
+        StorePlatform::Gb => Some("Nintendo_-_Game_Boy"),
+        StorePlatform::Gbc => Some("Nintendo_-_Game_Boy_Color"),
+        StorePlatform::Nes => Some("Nintendo_-_Nintendo_Entertainment_System"),
+        StorePlatform::Fds => Some("Nintendo_-_Family_Computer_Disk_System"),
+        StorePlatform::Snes => Some("Nintendo_-_Super_Nintendo_Entertainment_System"),
+        StorePlatform::MegaDrive => Some("Sega_-_Mega_Drive_-_Genesis"),
+        StorePlatform::MasterSystem => Some("Sega_-_Master_System_-_Mark_III"),
+        StorePlatform::GameGear => Some("Sega_-_Game_Gear"),
+        StorePlatform::PcEngine => Some("NEC_-_PC_Engine_-_TurboGrafx_16"),
+        StorePlatform::PlayStation => Some("Sony_-_PlayStation"),
+        StorePlatform::Arcade => Some("FBNeo_-_Arcade_Games"),
+        StorePlatform::VirtualBoy => Some("Nintendo_-_Virtual_Boy"),
+        StorePlatform::NeoGeoPocket => Some("SNK_-_Neo_Geo_Pocket"),
+        StorePlatform::NeoGeoPocketColor => Some("SNK_-_Neo_Geo_Pocket_Color"),
+        StorePlatform::WonderSwan => Some("Bandai_-_WonderSwan"),
+        StorePlatform::WonderSwanColor => Some("Bandai_-_WonderSwan_Color"),
+        StorePlatform::Atari2600 => Some("Atari_-_2600"),
+        StorePlatform::Atari7800 => Some("Atari_-_7800"),
+        StorePlatform::AtariLynx => Some("Atari_-_Lynx"),
+        StorePlatform::Sega32x => Some("Sega_-_32X"),
+        StorePlatform::Sg1000 => Some("Sega_-_SG-1000"),
+        StorePlatform::N64 => Some("Nintendo_-_Nintendo_64"),
+        StorePlatform::ThreeDs | StorePlatform::SegaCd => None,
+    }
+}
+
+/// Sanitizes and percent-encodes a title for `libretro-thumbnails`.
+#[optimize(size)]
+fn encode_libretro_name(raw: &str) -> Option<String> {
+    if raw.trim().is_empty()
+        || raw == "."
+        || raw == ".."
+        || raw.len() > MAX_ENCODED_THUMB_LEN
+        || raw.chars().any(|ch| is_hidden(ch) || matches!(ch, '\u{2028}' | '\u{2029}'))
+    {
+        return None;
+    }
+    let mut encoded = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        let mapped = match byte {
+            b'&' | b'*' | b'/' | b':' | b'`' | b'"' | b'<' | b'>' | b'?' | b'\\' | b'|' => b'_',
+            other => other,
+        };
+        if mapped.is_ascii_alphanumeric() || matches!(mapped, b'.' | b'_' | b'~' | b'-') {
+            encoded.push(mapped as char);
+        } else {
+            encoded.push('%');
+            encoded.push(HEX_UPPER[usize::from(mapped >> 4)] as char);
+            encoded.push(HEX_UPPER[usize::from(mapped & 0x0F)] as char);
+        }
+        if encoded.len() > MAX_ENCODED_THUMB_LEN {
+            return None;
+        }
+    }
+    Some(encoded)
+}
+
+#[optimize(size)]
+#[inline(never)]
+fn push_libretro_shots(
+    out: &mut Vec<ResolvedShot>,
+    platform: StorePlatform,
+    key: &str,
+    layout: ShotLayout,
+    retro: RetroMedia<'_>,
+) {
+    if retro.thumb_kinds.is_empty() {
+        return;
+    }
+    let Some(repo) = libretro_repo(platform, key, retro.code4) else { return };
+    let Some(name) = retro.name.and_then(encode_libretro_name) else { return };
+    let folders = [
+        (retro.thumb_kinds.has_snap(), "Named_Snaps", layout, ShotKind::Snap),
+        (retro.thumb_kinds.has_title(), "Named_Titles", layout, ShotKind::Screenshot),
+        (retro.thumb_kinds.has_box(), "Named_Boxarts", ShotLayout::Auto, ShotKind::BoxArt),
+    ];
+    for (present, folder, shot_layout, kind) in folders {
+        if !present {
+            continue;
+        }
+        let mut url = String::with_capacity(LIBRETRO_BASE.len() + repo.len() + folder.len() + name.len() + 14);
+        url.push_str(LIBRETRO_BASE);
+        url.push('/');
+        url.push_str(repo);
+        url.push_str("/master/");
+        url.push_str(folder);
+        url.push('/');
+        url.push_str(&name);
+        url.push_str(".png");
+        if is_safe_https_url(&url) {
+            push_unique(out, url, shot_layout, kind);
+        }
+    }
 }
 
 /// Resolves on-demand description shard coordinates without preloading.
