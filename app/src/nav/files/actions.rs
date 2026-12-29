@@ -4,7 +4,7 @@ use server::ds;
 use server::file_type::{self, Viewer};
 use server::files::Weight;
 use server::paths::{self, MAX_NAME_UNITS};
-use server::platform::Entry;
+use server::platform::{Entry, Title};
 use server::retroarch::system::{self, System};
 use server::storage::{Change, OnClash, Storage};
 use server::undo::{self, Kind};
@@ -17,6 +17,7 @@ use super::clash::pasting;
 use super::looks::{Found, Item};
 use super::manager::{Clipboard, Typing};
 use super::prompts::{Undone, Unweighed};
+use super::retro_install::{self, RetroTarget};
 use super::{Ask, Effect, Frame, Keys, Origin, Page, State, kinds};
 use crate::nav::nand;
 use crate::nav::titles::Launch;
@@ -83,7 +84,7 @@ impl Action {
     /// Whether it asks a further question.
     fn opens_more(self, scope: &Scope) -> bool {
         match self {
-            Action::Install => !scope.copies(),
+            Action::Install => !scope.copies() && !scope.installs_retro(),
             _ => matches!(self, Action::Extract | Action::New),
         }
     }
@@ -149,7 +150,7 @@ enum Sole {
         starts: bool,
     },
     /// An older system's game on the SD card.
-    Retro,
+    Retro(Option<RetroTarget>),
     Archive,
     /// A cartridge image, where it may be converted.
     Image,
@@ -185,19 +186,30 @@ impl Scope {
 
     /// Whether Open launches the one `.3dsx` or game.
     fn launches(&self) -> bool {
-        matches!(self.sole, Some(Sole::Homebrew { is_on_sd: true, .. } | Sole::Ds { starts: true, .. } | Sole::Retro))
+        matches!(
+            self.sole,
+            Some(Sole::Homebrew { is_on_sd: true, .. } | Sole::Ds { starts: true, .. } | Sole::Retro(_))
+        )
     }
 
     /// Whether Install copies the one target into its folder.
     fn copies(&self) -> bool {
-        matches!(self.sole, Some(Sole::Homebrew { .. } | Sole::Ds { .. }))
+        matches!(self.sole, Some(Sole::Homebrew { .. } | Sole::Ds { .. } | Sole::Retro(Some(RetroTarget::Folder(_)))))
     }
 
-    /// The folder a lone game file may be copied into.
-    fn ds_folder(&self) -> Option<&str> {
+    /// Whether Install acts on a lone retro ROM.
+    fn installs_retro(&self) -> bool {
+        matches!(self.sole, Some(Sole::Retro(Some(_))))
+    }
+
+    /// Value shown in the Install cell for one game.
+    fn install_value(&self) -> String {
         match &self.sole {
-            Some(Sole::Ds { folder, .. }) => folder.as_deref(),
-            _ => None,
+            Some(Sole::Ds { folder: Some(folder), .. } | Sole::Retro(Some(RetroTarget::Folder(folder)))) => {
+                folder.clone()
+            }
+            Some(Sole::Retro(Some(RetroTarget::HomeMenu))) => language::string(Label::FlagHomeMenu),
+            _ => String::new(),
         }
     }
 
@@ -218,7 +230,8 @@ impl Scope {
             Action::Install => {
                 self.packages > 0
                     || matches!(self.sole, Some(Sole::Homebrew { is_placeable: true, .. }))
-                    || self.ds_folder().is_some()
+                    || matches!(self.sole, Some(Sole::Ds { folder: Some(_), .. }))
+                    || self.installs_retro()
             }
             Action::Extract => matches!(self.sole, Some(Sole::Archive | Sole::Image)),
             Action::New | Action::GoTo | Action::Refresh => true,
@@ -252,10 +265,12 @@ impl State {
         found.filter(|folder| !ds::holds(folder, &self.dir))
     }
 
-    fn scope(&self, frame: &Frame, from: Origin) -> Scope {
+    fn scope(&self, frame: &Frame, titles: Option<&[Title]>, from: Origin) -> Scope {
         let targets = self.targets(from);
         let sole = |one: &Entry| match kinds::action(one) {
-            _ if self.installs_here() && self.is_retro(one) => Sole::Retro,
+            _ if self.installs_here() && self.is_retro(one) => {
+                Sole::Retro(retro_install::target_for(frame.app, &self.dir, one, titles))
+            }
             Some(file_type::Action::CopyTo) if kinds::is_homebrew(&one.name) => {
                 Sole::Homebrew { is_placeable: self.places_homebrew(), is_on_sd: self.installs_here() }
             }
@@ -295,7 +310,7 @@ impl State {
             _ if scope.refuses(action) => language::string(Label::FilesReadOnly),
             Action::Paste => self.manager.clipboard.as_ref().map_or_default(Clipboard::label),
             Action::Install if scope.packages > 1 => kinds::packages(scope.packages as u64),
-            Action::Install => scope.ds_folder().map_or_default(str::to_string),
+            Action::Install => scope.install_value(),
             _ => String::new(),
         }
     }
@@ -308,7 +323,7 @@ impl State {
         }
         let cursor = step(cursor, ACTIONS.len(), COLUMNS, keys.up_down, keys.side);
         self.page = Page::Actions { cursor, from };
-        let scope = self.scope(frame, from);
+        let scope = self.scope(frame, None, from);
         let is_open = |i: &usize| ACTIONS.get(*i).is_some_and(|action| scope.allows(*action));
         let chosen = keys.row.filter(is_open).or(keys.is_pressed(Key::A).then_some(cursor).filter(is_open));
         let Some(i) = chosen else { return Effect::None };
@@ -427,19 +442,27 @@ impl State {
         Effect::None
     }
 
-    /// Installs packages; places a lone `.3dsx` or DS file.
+    /// Installs packages; places a lone `.3dsx`, DS or retro file.
     fn install(&mut self, frame: &Frame, targets: &[Entry], paths: &[String]) -> Effect {
         if let ([entry], [path]) = (targets, paths)
             && !entry.is_folder
-            && (kinds::is_homebrew(&entry.name) || self.ds_target(entry).is_some())
         {
-            if kinds::is_homebrew(&entry.name) {
-                super::work::place(frame.app, path.clone());
-            } else {
-                super::work::copy_ds(frame.app, path.clone());
+            let handled = (self.installs_here()
+                && self.is_retro(entry)
+                && retro_install::try_install(frame.app, &self.dir, entry, path))
+                || if kinds::is_homebrew(&entry.name) {
+                    super::work::place(frame.app, path.clone());
+                    true
+                } else if self.ds_target(entry).is_some() {
+                    super::work::copy_ds(frame.app, path.clone());
+                    true
+                } else {
+                    false
+                };
+            if handled {
+                self.unmark(paths);
+                return Effect::None;
             }
-            self.unmark(paths);
-            return Effect::None;
         }
         let chosen = targets.iter().zip(paths).filter(|(entry, _)| is_package(entry));
         let packages: Vec<String> = chosen.map(|(_, path)| path.clone()).collect();
@@ -451,8 +474,8 @@ impl State {
         super::ask_install(frame, packages, size, skipped, older)
     }
 
-    pub(super) fn actions_bottom(&self, frame: &Frame, cursor: usize, from: Origin) -> Bottom {
-        let scope = self.scope(frame, from);
+    pub(super) fn actions_bottom(&self, frame: &Frame, titles: &[Title], cursor: usize, from: Origin) -> Bottom {
+        let scope = self.scope(frame, Some(titles), from);
         let note = match (from, self.manager.marked.len()) {
             (Origin::List, 0) | (Origin::Picture, _) => self
                 .entries

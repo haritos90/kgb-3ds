@@ -185,6 +185,7 @@ CLOSURE_RULES = (
     ("<app::nav::files::work::measure::", "", "Measure", "Worker::Measure"),
     ("<app::nav::files::work::convert::", "", "Convert", "Worker::Convert"),
     ("<app::nav::files::work::copy_ds::", "", "Copy", "Worker::Copy"),
+    ("<app::nav::files::retro_install::install::", "", "Copy", "Worker::Copy"),
     ("<<server::install::Installer>::wake_worker::", "", "InstallQueue", "Worker::InstallQueue"),
     ("<<server::install::Installer>::start_cleanup::", "", "InstallQueue", "Worker::InstallQueue"),
     ("<server::api::files::extract::", "", "Extract", "Worker::Extract"),

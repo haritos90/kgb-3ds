@@ -42,7 +42,7 @@ fn background(app: &App, worker: Worker, job: &state::Job, run: Box<dyn FnOnce()
 }
 
 /// Runs a pressed job on a worker; says why not.
-fn begin(app: &App, worker: Worker, job: &state::Job, run: Box<dyn FnOnce() + Send>) -> bool {
+pub(super) fn begin(app: &App, worker: Worker, job: &state::Job, run: Box<dyn FnOnce() + Send>) -> bool {
     let started = background(app, worker, job, run);
     if !started {
         app.refusals.because(Toast::NotStarted, Failure::NoThread);
@@ -154,7 +154,7 @@ pub fn install(app: &App, line: Line) -> Result<(), Line> {
 }
 
 /// Refuses reading out of or writing into the undo space.
-fn refuses_undo(app: &App, places: &[&str], toast: Toast, note: fn(&str, Failure) -> Note) -> bool {
+pub(super) fn refuses_undo(app: &App, places: &[&str], toast: Toast, note: fn(&str, Failure) -> Note) -> bool {
     let Some(kept) = places.iter().find(|place| storage::is_undo(place)) else { return false };
     app.refusals.because(toast, Failure::UndoPrivate);
     app.state.log(note(paths::name(kept), Failure::UndoPrivate));

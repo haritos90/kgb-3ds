@@ -22,6 +22,7 @@ pub mod prompts;
 mod properties;
 mod queue;
 mod reading;
+mod retro_install;
 mod search;
 mod storages;
 mod text;
@@ -482,7 +483,7 @@ impl State {
         }
         match self.page {
             Page::List => Bottom::FilePanel(self.panel(frame, titles)),
-            Page::Actions { cursor, from } => self.actions_bottom(frame, cursor, from),
+            Page::Actions { cursor, from } => self.actions_bottom(frame, titles, cursor, from),
             Page::View { cursor, .. } => self.view_bottom(cursor),
             Page::Properties { from } => self.properties_bottom(frame, titles, from),
             Page::Picture => self.picture_bottom(),

@@ -1,0 +1,219 @@
+//! Off-thread retro ROM placement and HOME Menu icon installation.
+
+use std::sync::Arc;
+
+use server::emu::ConsoleModel;
+use server::emu::install_plan::{RetroInstallPlan, exceeds_home_limit, existing_wrapper_for, plan_retro_install};
+use server::emu::prefs::LaunchTarget;
+use server::failure::{Failure, Fault};
+use server::files::{self as jobs, Job};
+use server::paths;
+use server::platform::{Entry, Fs, Title, Worker};
+use server::retroarch::System;
+use server::state::{self, JobEnd, Note, Reach, State, Subject};
+use server::toast::Toast;
+use server::wrap::sync::jobs::{BuildWrapperRequest, install_wrapper_with_certs};
+use ui::Label;
+
+use super::work;
+use crate::app::App;
+use crate::language;
+use crate::nav::Refusals;
+use crate::platform::Platform;
+
+/// How a lone retro ROM installs from Files Options.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum RetroTarget {
+    /// Installs a HOME Menu icon, copying first if needed.
+    HomeMenu,
+    /// Copies the ROM into its system folder alone.
+    Folder(String),
+}
+
+/// Computes the install plan for `entry` against `titles`, without I/O.
+#[inline(never)]
+#[optimize(size)]
+fn plan_for_titles(app: &App, dir: &str, entry: &Entry, titles: &[Title]) -> Option<(System, RetroInstallPlan)> {
+    let path = paths::join(dir, &entry.name);
+    let system = System::of(&path)?;
+    let prefs = app.emu_prefs.current();
+    let model = ConsoleModel::from_is_new(app.plat.is_new_3ds());
+    let plan = plan_retro_install(&path, system, &prefs, model, titles)?;
+    Some((system, plan))
+}
+
+/// Computes the install plan for `entry` using live known titles.
+#[inline(never)]
+#[optimize(size)]
+pub(super) fn plan_for_entry(app: &App, dir: &str, entry: &Entry) -> Option<(System, RetroInstallPlan)> {
+    match app.plat.with_known_titles_now(|titles, _| plan_for_titles(app, dir, entry, titles)) {
+        Some(plan) => plan,
+        None => plan_for_titles(app, dir, entry, &[]),
+    }
+}
+
+/// Summarizes `entry`'s install target for Files Options, without I/O.
+#[inline(never)]
+#[optimize(size)]
+pub(super) fn target_for(app: &App, dir: &str, entry: &Entry, titles: Option<&[Title]>) -> Option<RetroTarget> {
+    let (_, plan) = match titles {
+        Some(known) => plan_for_titles(app, dir, entry, known)?,
+        None => plan_for_entry(app, dir, entry)?,
+    };
+    target_of(&plan)
+}
+
+/// Starts a retro ROM install when `entry` is actionable.
+#[inline(never)]
+#[optimize(size)]
+pub(super) fn try_install(app: &App, dir: &str, entry: &Entry, path: &str) -> bool {
+    let Some((system, plan)) = plan_for_entry(app, dir, entry) else { return false };
+    if !plan.is_actionable() {
+        return false;
+    }
+    install(app, path.to_string(), system, plan);
+    true
+}
+
+/// Summarizes `plan` for the Files Options Install cell.
+#[optimize(size)]
+fn target_of(plan: &RetroInstallPlan) -> Option<RetroTarget> {
+    if !plan.is_actionable() {
+        return None;
+    }
+    if plan.install_home_icon.is_some() && !plan.home_limit_exceeded {
+        return Some(RetroTarget::HomeMenu);
+    }
+    if plan.needs_copy {
+        return Some(RetroTarget::Folder(plan.dest_dir.clone()));
+    }
+    Some(RetroTarget::HomeMenu)
+}
+
+/// Copies `rom_path` into `dest_dir`; returns false to abort installation.
+#[inline(never)]
+#[optimize(size)]
+fn copy_rom_step(sd: &dyn Fs, state: &Arc<State>, refusals: &Refusals, rom_path: &str, dest_dir: &str) -> bool {
+    match jobs::copy_into_checked(sd, state, rom_path, dest_dir, Reach::Anywhere) {
+        JobEnd::Done => true,
+        JobEnd::Failed(fault) | JobEnd::Dropped(fault) | JobEnd::Warned(fault) => {
+            refusals.because(Toast::NotCopied, fault.failure);
+            false
+        }
+        JobEnd::Cancelled | JobEnd::Newer(_) | JobEnd::Ready => false,
+    }
+}
+
+/// Checks live titles against existing wrappers and the 300-title cap.
+#[inline(never)]
+#[optimize(size)]
+fn allow_wrapper_build(
+    plat: &dyn Platform,
+    state: &State,
+    refusals: &Refusals,
+    game_name: &str,
+    core_key: &str,
+    dest_path: &str,
+) -> bool {
+    let live_titles = match plat.titles(false) {
+        Ok(titles) => titles,
+        Err(err) => {
+            state.log(Note::install_refused(game_name, Fault::of_io(&err)));
+            refusals.because(Toast::NotStarted, Failure::of_io(&err));
+            return false;
+        }
+    };
+    if existing_wrapper_for(&live_titles, dest_path).is_some() {
+        return false;
+    }
+    if exceeds_home_limit(&live_titles, core_key, dest_path) {
+        let reason = language::string(Label::PromptHomeLimitTitle);
+        state.log(Note::install_refused(
+            game_name,
+            Fault { failure: Failure::StorageFull, detail: Some(reason.clone()) },
+        ));
+        refusals.toast(Toast::NotStarted, &[&reason]);
+        return false;
+    }
+    true
+}
+
+/// Copies a retro ROM and builds its HOME Menu icon.
+#[inline(never)]
+#[optimize(size)]
+pub(super) fn install(app: &App, rom_path: String, system: System, plan: RetroInstallPlan) {
+    if !plan.is_actionable() {
+        return;
+    }
+    if work::refuses_undo(app, &[&rom_path, &plan.dest_path], Toast::NotCopied, Note::copy_item_failed) {
+        return;
+    }
+    let (sd, plat, state, refusals, emu_sync) =
+        (app.sd.clone(), app.plat.clone(), app.state.clone(), app.refusals.clone(), app.emu_prefs.sync_handle());
+    let is_new_3ds = app.plat.is_new_3ds();
+    let file_name = paths::name(&plan.dest_path);
+    let stem = paths::stem(file_name);
+    let game_name = if stem.is_empty() { file_name.to_string() } else { stem.to_string() };
+    let publisher = language::string(system.name());
+    let job = if plan.needs_copy {
+        jobs::job(Job::Copy, std::slice::from_ref(&rom_path))
+    } else {
+        state::Job::new(state::Kind::Install, Subject::Title(game_name.clone()))
+    };
+    let run = Box::new(move || {
+        let mut copied_rom = false;
+        if plan.needs_copy {
+            if !copy_rom_step(sd.as_ref(), &state, &refusals, &rom_path, &plan.dest_dir) {
+                return;
+            }
+            copied_rom = true;
+        }
+        let Some(core_key) = plan.install_home_icon.as_deref() else {
+            if copied_rom {
+                plat.recheck_games();
+            }
+            return;
+        };
+        if !allow_wrapper_build(plat.as_ref(), &state, &refusals, &game_name, core_key, &plan.dest_path) {
+            if copied_rom {
+                plat.recheck_games();
+            }
+            return;
+        }
+        let turn_before = emu_sync.save_turn();
+        let target = LaunchTarget::HomeIcon { core: Some(core_key.to_string()) };
+        let req = BuildWrapperRequest {
+            rom_path: plan.dest_path.clone(),
+            short_name: game_name.clone(),
+            long_name: game_name,
+            publisher,
+            system_key: plan.emu_key,
+            core_key,
+            existing_title_id: None,
+            icon_rgb8: None,
+            is_new_3ds,
+            cert_chain: &[],
+        };
+        match install_wrapper_with_certs(sd.as_ref(), plat.as_ref(), plat.as_ref(), &state, &req, None, || {
+            plat.cert_chain()
+        }) {
+            Ok(outcome) => {
+                emu_sync.merge_game(sd.as_ref(), &state, &plan.dest_path, target, &outcome.prefs, turn_before);
+                plat.recheck_games();
+            }
+            Err(err) => {
+                // Keep any copied ROM intact when wrapper building fails.
+                if err.failure != Failure::Cancelled {
+                    refusals.because(Toast::NotStarted, err.failure);
+                }
+                if copied_rom || err.titles_changed {
+                    plat.recheck_games();
+                }
+            }
+        }
+    });
+    work::begin(app, Worker::Copy, &job, run);
+}
+
+#[cfg(test)]
+mod tests;
