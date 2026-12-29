@@ -22,6 +22,7 @@ control_when_done	home-options	option button
 count_folders	sweep-mods	note in the page header
 emu_note_unsupported_old	settings-games-old-unsupported	disabled row reason beside system name
 error_site_answered	updates-games-failed	cause beside the name of a check's row
+fact_cores	updates-cores-outdated	label in the updates card's table
 fact_launches	titles-panel	label in the title card's table
 fact_nand_free	home	label over a fact on the server's card
 fact_play_time	titles-panel	label in the title card's table
@@ -49,6 +50,7 @@ key_delete_to_end	editor-move	key on the Move page
 key_file_start	editor-move	key on the Move page
 key_line_start	editor-move	key on the Move page
 launch_as_home_icon	titles-launch-as-picker	picker row beside default mark
+menu_check_games	updates-games-failed	menu row beside its long error cause
 menu_home_limits	system-limits-near	menu row beside its slot summary tag
 menu_unused_mods	sweep-system	menu row beside its count
 menu_unused_tickets	sweep-tickets-waiting	page title beside its note

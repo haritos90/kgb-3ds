@@ -32,36 +32,39 @@ enum Known {
     Newer,
     /// The newer release's download failed.
     NotDownloaded(Label),
-    /// Installed homebrew with updates.
+    /// Installed homebrew or core templates with updates.
     Outdated,
+    Updating,
+    Unavailable,
     Failed(Label),
 }
 
-/// The page's three checks, and what else changes it.
+/// The page's four checks, and what else changes it.
 #[derive(Clone, Copy)]
 struct State {
     own: Known,
     list: Known,
     games: Known,
+    cores: Known,
     /// Checked on the day before, not today.
     is_old: bool,
     /// A downloaded release waits.
     is_ready: bool,
 }
 
-/// KGB's row, then the tables', checked today.
-const fn page(own: Known, list: Known, games: Known) -> State {
-    State { own, list, games, is_old: false, is_ready: false }
+/// KGB's row, the tables', and core templates, checked today.
+const fn page(own: Known, list: Known, games: Known, cores: Known) -> State {
+    State { own, list, games, cores, is_old: false, is_ready: false }
 }
 
-const NEVER: State = page(Known::Never, Known::Never, Known::Never);
-const CHECKING: State = page(Known::Checking, Known::Checking, Known::Checking);
-const CURRENT: State = page(Known::Current, Known::Current, Known::Current);
-const NEWER: State = page(Known::Newer, Known::Current, Known::Current);
-const READY: State = State { is_ready: true, ..page(Known::Checked, Known::Current, Known::Current) };
+const NEVER: State = page(Known::Never, Known::Never, Known::Never, Known::Never);
+const CHECKING: State = page(Known::Checking, Known::Checking, Known::Checking, Known::Checking);
+const CURRENT: State = page(Known::Current, Known::Current, Known::Current, Known::Current);
+const NEWER: State = page(Known::Newer, Known::Current, Known::Current, Known::Current);
+const READY: State = State { is_ready: true, ..page(Known::Checked, Known::Current, Known::Current, Known::Current) };
 
 const fn failed(cause: Label) -> State {
-    page(Known::Failed(cause), Known::Failed(cause), Known::Failed(cause))
+    page(Known::Failed(cause), Known::Failed(cause), Known::Failed(cause), Known::Failed(cause))
 }
 
 /// The release's download, by the app's name and version.
@@ -135,7 +138,7 @@ impl State {
         dates::with(&format!("{{{}}}, {CHECKED}", if self.is_old { "2026-11-24" } else { "2026-11-25" }))
     }
 
-    fn row(self, name: String, known: Known) -> MenuRow {
+    fn row(self, name: String, known: Known, opens_outdated: bool) -> MenuRow {
         let (value, tone) = match known {
             Known::Never => (text(Label::ValueNeverChecked), Tone::Muted),
             Known::Checking => (text(Label::ClocksChecking), Tone::Muted),
@@ -146,10 +149,12 @@ impl State {
             Known::Outdated => {
                 (language().counted_with(Label::ValueHomebrewFound, 3, &["3", &self.when()]), Tone::Good)
             }
+            Known::Updating => (text(Label::ValueCoresUpdating), Tone::Muted),
+            Known::Unavailable => (text(Label::ValueCoresUnavailable), Tone::Muted),
             Known::NotDownloaded(label) | Known::Failed(label) => (cause(label), Tone::Warn),
         };
-        let opens = if known == Known::Outdated { Opens::Page } else { Opens::Nothing };
-        menu_row(name, value, tone, opens)
+        let opens = if known == Known::Outdated && opens_outdated { Opens::Page } else { Opens::Nothing };
+        MenuRow { is_enabled: known != Known::Unavailable, ..menu_row(name, value, tone, opens) }
     }
 
     /// What A does on the first row.
@@ -181,6 +186,7 @@ fn facts(state: State) -> Vec<Fact> {
         .then(|| fact(Label::FactDownloaded, format!("3.9 MB · {}", dates::with("{2026-11-25}, 14:03")), Tone::Plain));
     let checked = |label: Label, known: Known, value: String| match known {
         Known::Never => fact(label, text(Label::SettingNever), Tone::Muted),
+        Known::Unavailable => fact(label, text(Label::ValueCoresUnavailable), Tone::Muted),
         Known::Failed(failure) => fact(label, cause(failure), Tone::Warn),
         _ => fact(label, value, Tone::Plain),
     };
@@ -190,6 +196,7 @@ fn facts(state: State) -> Vec<Fact> {
         checked(Label::FactChecked, state.own, at.clone()),
         checked(Label::FactHomebrew, state.list, fill(Label::ValueCheckedAt, &[&at])),
         checked(Label::FactGames, state.games, listed),
+        checked(Label::FactCores, state.cores, fill(Label::ValueCheckedAt, &[&at])),
     ];
     [installed].into_iter().chain(latest).chain(downloaded).chain(checks).collect()
 }
@@ -213,9 +220,10 @@ fn page_bottom(state: State, choice: Label, on: [bool; 2], cursor: usize, picker
     let install =
         state.is_ready.then(|| menu_row(text(Label::MenuInstallUpdate), own(VERSION), Tone::Good, Opens::Nothing));
     let checks = [
-        state.row(own(NAME), state.own),
-        state.row(text(Label::MenuCheckHomebrew), state.list),
-        state.row(text(Label::MenuCheckGames), state.games),
+        state.row(own(NAME), state.own, false),
+        state.row(text(Label::MenuCheckHomebrew), state.list, true),
+        state.row(text(Label::MenuCheckGames), state.games, false),
+        state.row(text(Label::MenuCheckCores), state.cores, false),
     ];
     let kgb = menu_row(text(Label::SettingAppCheck), text(choice), Tone::Accent, Opens::List);
     let at_start = |label: Label, is_on: bool| {
@@ -223,13 +231,15 @@ fn page_bottom(state: State, choice: Label, on: [bool; 2], cursor: usize, picker
         menu_row(text(label), String::new(), Tone::Accent, switch)
     };
     let tables = [at_start(Label::SettingListAtStart, on[0]), at_start(Label::SettingGamesAtStart, on[1])];
-    let rows: Vec<MenuRow> = install.into_iter().chain(checks).chain([kgb]).chain(tables).collect();
-    let total = rows.len();
+    let all_rows: Vec<MenuRow> = install.into_iter().chain(checks).chain([kgb]).chain(tables).collect();
+    let total = all_rows.len();
+    let first = cursor.saturating_sub(5).min(total.saturating_sub(6));
+    let rows = all_rows[first..(first + 6).min(total)].to_vec();
     let menu = Menu {
         title: text(Label::HeadUpdates),
         note: String::new(),
         has_back: true,
-        rows: List { rows, cursor: Some(cursor), first: 0, total },
+        rows: List { rows, cursor: Some(cursor - first), first, total },
         shift: 0,
         actions: Vec::new(),
         header: Some(Command::new(Key::X, text(Label::ControlCheckAll))),
@@ -302,20 +312,24 @@ fn choice_picker() -> Picker {
 const STATES: [(&str, State, Label); 18] = [
     ("updates-never", NEVER, Label::ValueDownload),
     ("updates-checking", CHECKING, Label::ValueDownload),
-    ("updates-found", page(Known::Newer, Known::Checking, Known::Checking), Label::ValueOff),
+    ("updates-found", page(Known::Newer, Known::Checking, Known::Checking, Known::Checking), Label::ValueOff),
     ("updates-newer", NEWER, Label::ValueOff),
-    ("updates-downloading", page(Known::Downloading, Known::Checking, Known::Checking), Label::ValueDownload),
+    (
+        "updates-downloading",
+        page(Known::Downloading, Known::Checking, Known::Checking, Known::Checking),
+        Label::ValueDownload,
+    ),
     ("updates-downloading-checked", State { own: Known::Downloading, ..CURRENT }, Label::ValueDownload),
     ("updates-current", CURRENT, Label::ValueDownload),
     (
         "updates-current-old",
-        State { is_old: true, ..page(Known::Checked, Known::Checked, Known::Checked) },
+        State { is_old: true, ..page(Known::Checked, Known::Checked, Known::Checked, Known::Checked) },
         Label::ValueOff,
     ),
     ("updates-outdated", State { list: Known::Outdated, ..CURRENT }, Label::ValueDownload),
     (
         "updates-outdated-old",
-        State { is_old: true, ..page(Known::Checked, Known::Outdated, Known::Checked) },
+        State { is_old: true, ..page(Known::Checked, Known::Outdated, Known::Checked, Known::Checked) },
         Label::ValueDownload,
     ),
     ("updates-failed", failed(Label::ErrorNoWifi), Label::ValueDownload),
@@ -350,10 +364,10 @@ fn failed_offline() -> JobDetail {
     ended(Kind::Check, &fill(Label::JobCheckApp, &[]), 1.0, (&text(Label::JobFailed), Tone::Warn), &words)
 }
 
-fn outdated_homebrew_top(apps: &[(&str, &str)], more: usize) -> TopScreen {
+fn outdated_list_top(head: Label, action: Label, items: &[(&str, &str)], more: usize) -> TopScreen {
     let at = CURRENT.moment();
-    let mut rows = vec![fact(Label::FactHomebrew, fill(Label::ValueCheckedAt, &[&at]), Tone::Plain)];
-    for (name, change) in apps {
+    let mut rows = vec![fact(head, fill(Label::ValueCheckedAt, &[&at]), Tone::Plain)];
+    for (name, change) in items {
         rows.push(Fact { label: own(name), value: own(change), tone: Tone::Good, mark: None });
     }
     if more > 0 {
@@ -366,10 +380,17 @@ fn outdated_homebrew_top(apps: &[(&str, &str)], more: usize) -> TopScreen {
     }
     let body = Top::Readings(Readings { title: text(Label::HeadUpdates), rows });
     let hints = vec![
-        Hint::new(vec![Key::A], text(Label::ControlOpen)),
+        Hint::new(vec![Key::A], text(action)),
         Hint::new(vec![Key::X], text(Label::ControlCheckAll)),
         Hint::new(vec![Key::B], text(Label::ControlBack)),
     ];
+    TopScreen { hints, ..top(body, &[]) }
+}
+
+fn cores_quiet_top(state: State) -> TopScreen {
+    let body = Top::Readings(Readings { title: text(Label::HeadUpdates), rows: facts(state) });
+    let hints =
+        vec![Hint::new(vec![Key::X], text(Label::ControlCheckAll)), Hint::new(vec![Key::B], text(Label::ControlBack))];
     TopScreen { hints, ..top(body, &[]) }
 }
 
@@ -409,8 +430,12 @@ pub fn tops() -> Vec<(&'static str, TopScreen)> {
         ("Moth Radio", "0.8.2 → 0.9.0"),
         ("Paper Comet", "1.1.0 → 1.1.3"),
     ];
-    all.push(("updates-homebrew-outdated", outdated_homebrew_top(&three, 0)));
-    all.push(("updates-homebrew-outdated-many", outdated_homebrew_top(&eight, 4)));
+    all.push(("updates-homebrew-outdated", outdated_list_top(Label::FactHomebrew, Label::ControlOpen, &three, 0)));
+    all.push(("updates-homebrew-outdated-many", outdated_list_top(Label::FactHomebrew, Label::ControlOpen, &eight, 4)));
+    let cores = [("Gambatte", "v1–v2 → v3 · 2 games"), ("Snes9x 2010", "v1 → v4 · 1 game")];
+    all.push(("updates-cores-outdated", outdated_list_top(Label::FactCores, Label::ControlUpdate, &cores, 0)));
+    all.push(("updates-cores-updating", cores_quiet_top(State { cores: Known::Updating, ..CURRENT })));
+    all.push(("updates-cores-unavailable", cores_quiet_top(State { cores: Known::Unavailable, ..CURRENT })));
     all.extend(STATES.iter().map(|(name, state, _)| (*name, page_top(*state))));
     all
 }
@@ -426,19 +451,25 @@ pub fn bottoms() -> Vec<(&'static str, BottomScreen)> {
         ("update-check-offline", lone(failed_offline())),
         ("updates-system", system_menu(false)),
         ("update-system", system_menu(true)),
-        ("updates-choice", page_bottom(CURRENT, Label::ValueDownload, BOTH, 3, None)),
-        ("updates-choice-list", page_bottom(CURRENT, Label::ValueDownload, BOTH, 3, Some(choice_picker()))),
-        ("updates-choice-install", page_bottom(CURRENT, Label::ValueInstall, BOTH, 3, None)),
-        ("updates-homebrew", page_bottom(CURRENT, Label::ValueInstall, BOTH, 4, None)),
-        ("updates-homebrew-off", page_bottom(CURRENT, Label::ValueDownload, [false, true], 4, None)),
-        ("updates-homebrew-never", page_bottom(NEVER, Label::ValueDownload, BOTH, 4, None)),
-        ("updates-games", page_bottom(CURRENT, Label::ValueDownload, BOTH, 5, None)),
-        ("updates-games-off", page_bottom(CURRENT, Label::ValueDownload, [true, false], 5, None)),
-        ("updates-games-never", page_bottom(NEVER, Label::ValueDownload, BOTH, 5, None)),
+        ("updates-choice", page_bottom(CURRENT, Label::ValueDownload, BOTH, 4, None)),
+        ("updates-choice-list", page_bottom(CURRENT, Label::ValueDownload, BOTH, 4, Some(choice_picker()))),
+        ("updates-choice-install", page_bottom(CURRENT, Label::ValueInstall, BOTH, 4, None)),
+        ("updates-homebrew", page_bottom(CURRENT, Label::ValueInstall, BOTH, 5, None)),
+        ("updates-homebrew-off", page_bottom(CURRENT, Label::ValueDownload, [false, true], 5, None)),
+        ("updates-homebrew-never", page_bottom(NEVER, Label::ValueDownload, BOTH, 5, None)),
+        ("updates-games", page_bottom(CURRENT, Label::ValueDownload, BOTH, 6, None)),
+        ("updates-games-off", page_bottom(CURRENT, Label::ValueDownload, [true, false], 6, None)),
+        ("updates-games-never", page_bottom(NEVER, Label::ValueDownload, BOTH, 6, None)),
     ];
     let outdated = State { list: Known::Outdated, ..CURRENT };
-    all.push(("updates-homebrew-outdated", page_bottom(outdated, Label::ValueDownload, BOTH, 1, None)));
-    all.push(("updates-homebrew-outdated-many", page_bottom(outdated, Label::ValueDownload, BOTH, 1, None)));
+    let cores_page = |cores| page_bottom(State { cores, ..CURRENT }, Label::ValueDownload, BOTH, 3, None);
+    all.extend([
+        ("updates-homebrew-outdated", page_bottom(outdated, Label::ValueDownload, BOTH, 1, None)),
+        ("updates-homebrew-outdated-many", page_bottom(outdated, Label::ValueDownload, BOTH, 1, None)),
+        ("updates-cores-outdated", cores_page(Known::Outdated)),
+        ("updates-cores-updating", cores_page(Known::Updating)),
+        ("updates-cores-unavailable", cores_page(Known::Unavailable)),
+    ]);
     all.extend(STATES.iter().map(|(name, state, choice)| (*name, page_bottom(*state, *choice, BOTH, 0, None))));
     all
 }
@@ -452,7 +483,7 @@ pub fn noted() -> Vec<(&'static str, Noted)> {
         tone,
     };
     let found = || fill(Label::ToastUpdateFound, &[VERSION]);
-    let arriving = page(Known::Downloading, Known::Checking, Known::Checking);
+    let arriving = page(Known::Downloading, Known::Checking, Known::Checking, Known::Checking);
     let failed_check = fill(Label::ToastNotChecked, &[NAME, &cause(Label::ErrorSiteAnswered)]);
     let lost = Label::ErrorConnectionClosed;
     let broken = State { own: Known::NotDownloaded(lost), ..CURRENT };
