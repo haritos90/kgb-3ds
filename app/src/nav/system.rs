@@ -127,6 +127,7 @@ impl State {
         self.games.close_pick();
         self.cancel_shrink();
         self.updates.close_pick();
+        self.limits.leave();
         self.chooser = None;
         self.debug_pick = None;
         // The log comes back at the line the reader showed.
@@ -145,6 +146,7 @@ impl State {
     /// Back to the menu, as the tab chosen again.
     pub fn go_to_menu(&mut self) {
         self.cancel_shrink();
+        self.limits.leave();
         self.page = Page::Menu;
     }
 
@@ -203,6 +205,7 @@ impl State {
     pub fn is_moving(&self) -> bool {
         matches!(self.page, Page::Debug | Page::Diag | Page::Clocks)
             || (self.page == Page::Log && !self.log_saving.is_free())
+            || (self.page == Page::Limits && self.limits.is_busy())
             || self.is_choosing_moving()
     }
 
@@ -215,7 +218,7 @@ impl State {
                 .with(app.state.device_count() as u64)
                 .with(u64::from(app.homebrew.stamp()))
                 .with(u64::from(app.plat.titles_stamp())),
-            Page::Limits => shown.with(u64::from(app.plat.titles_stamp())),
+            Page::Limits => self.limits.stamp(shown.with(u64::from(app.plat.titles_stamp()))),
             Page::Settings | Page::Games => {
                 shown.with(u64::from(app.plat.titles_stamp())).with(u64::from(app.emu_prefs.stamp()))
             }
@@ -284,7 +287,7 @@ impl State {
             Page::Tickets => self.tickets.input(frame.app, keys),
             Page::Mods => self.mods.input(frame, keys),
             Page::Limits => {
-                if !self.limits.input(keys) {
+                if !self.limits.input(frame, keys) {
                     self.page = Page::Menu;
                 }
                 Effect::None
@@ -298,7 +301,7 @@ impl State {
         self.pending.prepare(frame.app);
         self.tickets.prepare(frame.app, self.page == Page::Tickets);
         self.mods.prepare(frame.app, self.page == Page::Mods);
-        if matches!(self.page, Page::Menu | Page::Tickets | Page::Mods | Page::Limits) {
+        if matches!(self.page, Page::Menu | Page::Tickets | Page::Mods | Page::Limits) || self.limits.is_busy() {
             self.limits.prepare(frame.app, self.page == Page::Limits);
         }
         match self.page {
@@ -329,7 +332,7 @@ impl State {
             Page::Clocks => self.clocks.controls(),
             Page::Tickets => self.tickets.controls(),
             Page::Mods => self.mods.controls(),
-            Page::Limits => limits::Limits::controls(),
+            Page::Limits => self.limits.controls(),
         }
     }
 

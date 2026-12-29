@@ -1,53 +1,46 @@
 //! HOME Menu and DSiWare slot gauges, summary, and detail page.
 
-use server::emu::limits::{
-    self, Candidate, Count, DSIWARE_LIMIT, DSIWARE_NEAR, HOME_MENU_LIMIT, HOME_MENU_NEAR, Level, Packaging,
-};
-use server::platform::{Media, Title};
-use ui::Label;
-use ui::model::{Bottom, Fact, Gauge, Key, List, Menu, MenuRow, Opens, Readings, Tone, Top};
-use ui::screens::MENU_WINDOW;
-
-use crate::app::App;
-use crate::language;
-use crate::nav::{Control, Keys};
-
+mod offload;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CandidateKind {
-    RomIcon,
-    Forwarder,
-    DsiWareForwarder,
-}
+use server::emu::limits::{self, Count, DSIWARE_LIMIT, DSIWARE_NEAR, HOME_MENU_LIMIT, HOME_MENU_NEAR, Level};
+use ui::Label;
+use ui::model::{Bottom, Fact, Gauge, Key, List, Menu, MenuRow, Opens, Place, Readings, Tone, Top};
+use ui::pace::Stamp;
+use ui::screens::MENU_WINDOW;
 
-impl CandidateKind {
-    fn label(self) -> Label {
-        match self {
-            CandidateKind::RomIcon => Label::LimitsTagRomIcon,
-            CandidateKind::Forwarder => Label::LimitsTagForwarder,
-            CandidateKind::DsiWareForwarder => Label::LimitsTagDsiware,
-        }
-    }
-}
+use self::offload::{CandidateRow, Offload, collect_candidates};
+use crate::app::App;
+use crate::language;
+use crate::nav::{Control, Frame, Keys};
 
-struct CandidateRow {
-    title_id: u64,
-    media: Media,
-    name: String,
-    kind: CandidateKind,
-}
+/// Heading row above the offload candidates list.
+const OFFLOAD_HEADINGS: [usize; 1] = [0];
 
-/// Cached non-blocking snapshot of HOME Menu and DSiWare slot limits.
-#[derive(Default)]
+/// Cached non-blocking snapshot of HOME Menu and DSiWare limits.
 pub(super) struct Limits {
     budget_stamp: Option<u32>,
     candidates_stamp: Option<u32>,
     home: Option<Count>,
     dsiware: Option<Count>,
     candidates: Vec<CandidateRow>,
-    offset: i32,
+    place: Place,
+    offload: Offload,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            budget_stamp: None,
+            candidates_stamp: None,
+            home: None,
+            dsiware: None,
+            candidates: Vec::new(),
+            place: Place::headed(&OFFLOAD_HEADINGS),
+            offload: Offload::default(),
+        }
+    }
 }
 
 fn percent(now: usize, limit: usize) -> u8 {
@@ -135,57 +128,77 @@ fn line(name: String, value: String) -> MenuRow {
     MenuRow { name, value, note: String::new(), tone: Tone::Muted, opens: Opens::Nothing, is_enabled: true }
 }
 
-#[optimize(size)]
-fn collect_candidates(titles: &[Title]) -> Vec<CandidateRow> {
-    let mut rows: Vec<CandidateRow> = Vec::new();
-    for title in titles {
-        let Some(media) = title.media else { continue };
-        let packaging = limits::packaging_of(title);
-        let has_backing_rom = title.starts.as_deref().is_some_and(|starts| starts.is_there == Some(true));
-        if !limits::is_offload_eligible(&Candidate { title, packaging, has_backing_rom }) {
-            continue;
-        }
-        if rows.iter().any(|row| row.title_id == title.id && row.media == media) {
-            continue;
-        }
-        let name = if title.name.is_empty() { format!("{:016X}", title.id) } else { title.name.clone() };
-        let kind = if limits::is_dsiware_slot(title) {
-            CandidateKind::DsiWareForwarder
-        } else if packaging == Packaging::RomOutsideForwarder {
-            CandidateKind::Forwarder
-        } else {
-            CandidateKind::RomIcon
-        };
-        rows.push(CandidateRow { title_id: title.id, media, name, kind });
-    }
-    for mut index in 1..rows.len() {
-        while index > 0 {
-            let (prev, curr) = (&rows[index - 1], &rows[index]);
-            if prev.name.cmp(&curr.name).then(prev.title_id.cmp(&curr.title_id)).is_le() {
-                break;
-            }
-            rows.swap(index - 1, index);
-            index -= 1;
-        }
-    }
-    rows
-}
-
 impl Limits {
     /// Opens the detail page scrolled to the top.
     pub fn open(&mut self) {
-        self.offset = 0;
+        self.place = Place::headed(&OFFLOAD_HEADINGS);
+        self.offload.close_confirm();
     }
 
-    /// Refreshes cached counts from already-scanned titles without blocking.
+    /// Closes any open confirmation modal when leaving the page.
+    pub fn leave(&mut self) {
+        self.offload.close_confirm();
+    }
+
+    /// Whether a background offload job runs or awaits harvest.
+    pub fn is_busy(&self) -> bool {
+        self.offload.is_busy()
+    }
+
+    /// Adds live offload and modal state to the page stamp.
+    pub fn stamp(&self, shown: Stamp) -> Stamp {
+        self.offload.stamp(shown)
+    }
+
+    fn is_heading(&self, row: usize) -> bool {
+        !self.candidates.is_empty() && (row == 0 || row == self.candidates.len() + 1)
+    }
+
+    fn selected_candidate(&self) -> Option<&CandidateRow> {
+        let index = self.place.cursor().checked_sub(1)?;
+        self.candidates.get(index)
+    }
+
+    fn selected_actionable(&self) -> Option<&CandidateRow> {
+        if self.is_busy() {
+            return None;
+        }
+        self.selected_candidate().filter(|row| row.can_offload && row.rom_path.is_some())
+    }
+
+    fn fit_cursor(&mut self) {
+        let total = self.row_count();
+        if self.candidates.is_empty() {
+            let offset = MENU_WINDOW.clamp(self.place.offset(), total);
+            self.place = Place::headed(&OFFLOAD_HEADINGS);
+            self.place.scroll(Some(offset), total, MENU_WINDOW);
+            return;
+        }
+        let guidance_heading = self.candidates.len() + 1;
+        let mut cursor = self.place.cursor().min(total.saturating_sub(1));
+        if cursor == 0 {
+            cursor = 1;
+        } else if cursor == guidance_heading {
+            // Keep focus on the last candidate when one disappears.
+            cursor = self.candidates.len();
+        }
+        self.place.jump(cursor, total, MENU_WINDOW);
+    }
+
+    /// Refreshes cached counts and harvests offloads without blocking.
     #[optimize(size)]
     pub fn prepare(&mut self, app: &App, wants_candidates: bool) {
+        if self.offload.harvest(app) {
+            self.budget_stamp = None;
+            self.candidates_stamp = None;
+        }
         if !app.plat.knows_titles() {
             self.budget_stamp = None;
             self.candidates_stamp = None;
             self.home = None;
             self.dsiware = None;
             self.candidates.clear();
+            self.offload.close_confirm();
             return;
         }
         let stamp = app.plat.titles_stamp();
@@ -194,12 +207,13 @@ impl Limits {
         if !need_budget && !need_candidates {
             return;
         }
+        let own_id = app.plat.own_title().map(|(id, _)| id);
         let refreshed = app.plat.with_known_titles_now(|titles, is_whole| {
             let budget = need_budget.then(|| {
                 let counted = limits::budget(titles, &[]);
                 (counted.home, is_whole.then_some(counted.dsiware))
             });
-            let candidates = need_candidates.then(|| collect_candidates(titles));
+            let candidates = need_candidates.then(|| collect_candidates(titles, own_id));
             (budget, candidates)
         });
         if let Some((budget, candidates)) = refreshed {
@@ -211,6 +225,8 @@ impl Limits {
             if let Some(candidates) = candidates {
                 self.candidates_stamp = Some(stamp);
                 self.candidates = candidates;
+                self.offload.reconcile(&self.candidates);
+                self.fit_cursor();
             }
         }
     }
@@ -237,6 +253,7 @@ impl Limits {
         home.max(dsiware)
     }
 
+    #[inline(never)]
     #[optimize(size)]
     fn rows(&self) -> Vec<MenuRow> {
         let mut rows = Vec::new();
@@ -250,8 +267,24 @@ impl Limits {
             if self.candidates.is_empty() {
                 rows.push(quiet(language::string(Label::LimitsNoneMovable)));
             } else {
+                let busy = self.is_busy();
                 for candidate in &self.candidates {
-                    rows.push(line(candidate.name.clone(), language::string(candidate.kind.label())));
+                    let is_active = self.offload.is_active(candidate.title_id, candidate.media);
+                    let is_enabled = candidate.can_offload && !busy;
+                    let value = if is_active {
+                        language::string(Label::JobBusy)
+                    } else {
+                        language::string(candidate.kind.label())
+                    };
+                    let tone = if is_enabled { Tone::Good } else { Tone::Muted };
+                    rows.push(MenuRow {
+                        name: candidate.name.clone(),
+                        value,
+                        note: String::new(),
+                        tone,
+                        opens: Opens::Nothing,
+                        is_enabled,
+                    });
                 }
             }
         }
@@ -267,19 +300,80 @@ impl Limits {
         top + 4
     }
 
-    /// Scrolls the detail list; returns false on Back.
-    pub fn input(&mut self, keys: &Keys) -> bool {
+    /// Handles list navigation, offload confirmation, and Back.
+    #[optimize(size)]
+    pub fn input(&mut self, frame: &Frame, keys: &Keys) -> bool {
+        let had_confirm = self.offload.is_confirming();
+        self.prepare(frame.app, true);
+        // Drop input meant for a confirm notice that closed.
+        if had_confirm && !self.offload.is_confirming() {
+            return true;
+        }
+        if self.offload.is_confirming() {
+            if keys.is_pressed(Key::B) {
+                self.offload.close_confirm();
+            } else if keys.is_pressed(Key::Y)
+                && let Some(confirm) = self.offload.confirm.take()
+            {
+                self.offload.spawn(frame.app, confirm);
+            }
+            return true;
+        }
         if keys.is_pressed(Key::B) {
             return false;
         }
         let total = self.row_count();
-        self.offset = MENU_WINDOW.clamp(keys.scroll.unwrap_or(self.offset) + keys.up_down * MENU_WINDOW.pitch, total);
+        if self.candidates.is_empty() {
+            let offset =
+                MENU_WINDOW.clamp(keys.scroll.unwrap_or(self.place.offset()) + keys.up_down * MENU_WINDOW.pitch, total);
+            self.place.scroll(Some(offset), total, MENU_WINDOW);
+            return true;
+        }
+        let guidance_heading = self.candidates.len() + 1;
+        if keys.scroll.is_some() {
+            self.place.scroll(keys.scroll, total, MENU_WINDOW);
+            if self.place.cursor() == guidance_heading {
+                let whole = MENU_WINDOW.whole(self.place.offset(), total);
+                let fallback =
+                    if whole.contains(&(guidance_heading + 1)) { guidance_heading + 1 } else { self.candidates.len() };
+                self.place.jump(fallback, total, MENU_WINDOW);
+            }
+        }
+        if keys.up_down != 0 {
+            self.place.step(keys.up_down, total, MENU_WINDOW);
+            if self.place.cursor() == guidance_heading {
+                self.place.step(keys.up_down.signum(), total, MENU_WINDOW);
+            }
+        }
+        if let Some(i) = keys.row {
+            let at = (MENU_WINDOW.first(self.place.offset()) + i).min(total - 1);
+            if !self.is_heading(at) {
+                self.place.tap(i, total, MENU_WINDOW);
+                if let Some(index) = self.place.cursor().checked_sub(1)
+                    && let Some(row) = self.candidates.get(index)
+                {
+                    self.offload.open_confirm(row);
+                }
+            }
+            return true;
+        }
+        if keys.is_pressed(Key::A)
+            && let Some(index) = self.place.cursor().checked_sub(1)
+            && let Some(row) = self.candidates.get(index)
+        {
+            self.offload.open_confirm(row);
+        }
         true
     }
 
     #[optimize(size)]
-    pub fn controls() -> Vec<Control> {
-        vec![Control::named(&[Key::Up, Key::Down], Label::ControlScroll), Control::named(&[Key::B], Label::ControlBack)]
+    pub fn controls(&self) -> Vec<Control> {
+        if self.offload.is_confirming() {
+            return vec![Control::named(&[Key::Y], Label::ButtonMove), Control::named(&[Key::B], Label::ControlCancel)];
+        }
+        let move_row = self.selected_actionable().map(|_| Control::named(&[Key::A], Label::ButtonMove));
+        let scroll = Control::named(&[Key::Up, Key::Down], Label::ControlScroll);
+        move_row.into_iter().chain([scroll, Control::named(&[Key::B], Label::ControlBack)]).collect()
     }
 
     #[optimize(size)]
@@ -313,17 +407,23 @@ impl Limits {
 
     #[optimize(size)]
     pub fn bottom(&self) -> Bottom {
+        if let Some(notice) = self.offload.confirm_bottom() {
+            return notice;
+        }
         let all = self.rows();
         let total = all.len();
-        let offset = MENU_WINDOW.clamp(self.offset, total);
+        let offset = MENU_WINDOW.clamp(self.place.offset(), total);
         let touched = MENU_WINDOW.touched(offset, total);
         let first = touched.start;
+        let cursor = (!self.candidates.is_empty())
+            .then(|| self.place.cursor().checked_sub(first).filter(|&i| i < touched.len()))
+            .flatten();
         let rows = all.into_iter().skip(first).take(touched.len()).collect();
         Bottom::Menu(Menu {
             title: language::string(Label::HeadHomeLimits),
             note: String::new(),
             has_back: true,
-            rows: List { rows, cursor: None, first, total },
+            rows: List { rows, cursor, first, total },
             shift: MENU_WINDOW.shift(offset),
             actions: Vec::new(),
             header: None,

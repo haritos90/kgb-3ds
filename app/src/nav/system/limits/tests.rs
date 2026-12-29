@@ -1,9 +1,12 @@
+mod offload;
+mod plat;
+
 use std::io;
 use std::sync::Arc;
 
-use server::platform::{CoreInfo, CoreMode, Media, Named, Probed, Runner, Stage, Starts, Title};
+use server::platform::{CoreInfo, CoreMode, Fs, Media, Named, Probed, Runner, Stage, Starts, Title};
 use server::titles::kept::Build;
-use server::titles::listing::{Details, Found, TitleSource};
+use server::titles::listing::{Details, Found, Listing, TitleSource};
 use ui::Label;
 use ui::model::{Bottom, Key, Tab, Tone, Top};
 
@@ -54,30 +57,20 @@ impl TitleSource for Source {
     }
 }
 
-fn game(id: u64, media: Media, name: &str) -> Title {
+pub(super) fn game(id: u64, media: Media, name: &str) -> Title {
     Title { id, media: Some(media), name: name.into(), ..Title::default() }
 }
 
-fn sd_id(index: u32) -> u64 {
+pub(super) fn sd_id(index: u32) -> u64 {
     0x0004_0000_0020_0000 + (u64::from(index) << 8)
 }
 
-fn dsiware_id(index: u32) -> u64 {
+pub(super) fn dsiware_id(index: u32) -> u64 {
     0x0004_8004_0030_0000 + (u64::from(index) << 8)
 }
 
-fn populate(bench: &Bench, titles: &[Title], fail_nand: bool) {
-    for title in titles {
-        if let Some(starts) = title.starts.as_deref()
-            && starts.is_there == Some(true)
-            && !starts.path.is_empty()
-        {
-            bench.app.sd.mkdirs(server::paths::parent(&starts.path)).unwrap();
-            bench.app.sd.write_all(&starts.path, b"rom").unwrap();
-        }
-    }
+pub(super) fn populate_listing(listing: &Listing, sd: &dyn Fs, titles: &[Title], fail_nand: bool) {
     let source = Source { titles: titles.to_vec(), fail_nand };
-    let listing = bench.fake.listing();
     let _ = listing.list(&source, None);
     while let Some(task) = listing.next() {
         let found = if task.stage == Stage::Named {
@@ -92,7 +85,20 @@ fn populate(bench: &Bench, titles: &[Title], fail_nand: bool) {
         };
         let _ = listing.take(&task, found);
     }
-    listing.check_games(Some(bench.app.sd.as_ref()));
+    listing.check_games(Some(sd));
+}
+
+fn populate(bench: &Bench, titles: &[Title], fail_nand: bool) {
+    for title in titles {
+        if let Some(starts) = title.starts.as_deref()
+            && starts.is_there == Some(true)
+            && !starts.path.is_empty()
+        {
+            bench.app.sd.mkdirs(server::paths::parent(&starts.path)).unwrap();
+            bench.app.sd.write_all(&starts.path, b"rom").unwrap();
+        }
+    }
+    populate_listing(bench.fake.listing(), bench.app.sd.as_ref(), titles, fail_nand);
 }
 
 fn storage_panel(top: Top) -> ui::model::Panel {
@@ -103,7 +109,7 @@ fn storage_panel(top: Top) -> ui::model::Panel {
         .expect("storage and power panel")
 }
 
-fn open_limits(bench: &mut Bench) {
+pub(super) fn open_limits(bench: &mut Bench) {
     let target = language::text(Label::MenuHomeLimits);
     for _ in 0..20 {
         let (_, bottom) = bench.screens();
