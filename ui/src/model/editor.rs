@@ -1,11 +1,13 @@
 //! The text editor: the file above, its keys below.
 
 mod keys;
+mod spots;
 
 use super::List;
 use crate::lang::KeyboardId;
 
 pub use keys::{Capital, ENGLISH, HeldLetter, KeyRow, LETTERS, Letters, ROW_KEYS};
+pub use spots::Spots;
 
 /// A row of the file, as wide as the page.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -400,24 +402,18 @@ impl Keyboard {
     }
 
     /// Every spot, strip first, in the order taps number them.
-    #[optimize(size)]
-    pub fn spots(&self) -> std::vec::IntoIter<Spot> {
-        let mut out = Vec::new();
-        for at in 0..self.strip_keys().len() {
-            out.push(Spot::Strip(at));
-        }
-        if self.strip_line().is_some() {
-            out.push(Spot::Clear);
-        }
-        for at in 0..self.strip_words().len() {
-            out.push(Spot::Word(at));
-        }
-        for (row, keys) in self.rows().into_iter().enumerate() {
-            for index in 0..keys.keys.len() {
-                out.push(Spot::Key { row, index });
-            }
-        }
-        out.into_iter()
+    pub fn spots(&self) -> Spots {
+        Spots::of(self)
+    }
+
+    /// The spot at tap index `at`, without allocating.
+    pub fn spot_at(&self, at: usize) -> Option<Spot> {
+        Spots::of(self).at(at)
+    }
+
+    /// Tap index of `target`, if shown, without allocating.
+    pub fn spot_index(&self, target: Spot) -> Option<usize> {
+        Spots::of(self).index_of(target)
     }
 
     /// Off, once, locked, then off again; offers go.

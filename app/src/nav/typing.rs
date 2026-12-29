@@ -106,12 +106,12 @@ fn press(board: &mut Keyboard, keys: &Keys) -> Wants {
     for key in BUTTONS.into_iter().filter(|key| keys.is_pressed(*key)) {
         wants = wants.max(button(board, key));
     }
-    if let Some(spot) = keys.row.and_then(|row| board.spots().nth(row))
+    if let Some(spot) = keys.row.and_then(|row| board.spot_at(row))
         && let Some(action) = board.press(spot)
     {
         wants = wants.max(act(board, action));
     }
-    if let Some(spot) = keys.hold_row.and_then(|row| board.spots().nth(row)) {
+    if let Some(spot) = keys.hold_row.and_then(|row| board.spot_at(row)) {
         board.hold(spot);
     }
     wants

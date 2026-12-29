@@ -110,3 +110,37 @@ fn a_tap_presses_a_strip_key_and_the_strip_comes_first() {
     assert!(typing.spots().take(3).eq([Spot::Word(0), Spot::Word(1), Spot::Key { row: 0, index: 0 }]));
     assert_eq!(typing.spots().count(), 2 + 10 + 9 + 9 + 8 + 6);
 }
+
+#[test]
+fn spot_at_and_spot_index_match_spots_across_all_modes() {
+    let line = Some(LineField { text: "abc".into(), caret: 3, hint: "", most: 64 });
+    let words = vec!["alpha".into(), "beta".into()];
+    let mut held = Keyboard { line: line.clone(), words: words.clone(), ..Keyboard::default() };
+    held.held = Some('a');
+    let cases = [
+        Keyboard::default(),
+        Keyboard { vim: Some(VimBoard::Commands), words: words.clone(), ..Keyboard::default() },
+        Keyboard { vim: Some(VimBoard::Insert), words: words.clone(), ..Keyboard::default() },
+        Keyboard { line, words, ..Keyboard::default() },
+        Keyboard { page: KeyPage::Digits, ..Keyboard::default() },
+        Keyboard { page: KeyPage::Marks, ..Keyboard::default() },
+        Keyboard { page: KeyPage::Move, ..Keyboard::default() },
+        held,
+    ];
+    for board in &cases {
+        let spots: Spots = board.spots();
+        let all: Vec<Spot> = spots.collect();
+        for (index, &spot) in all.iter().enumerate() {
+            assert_eq!(board.spot_at(index), Some(spot));
+            assert_eq!(board.spot_index(spot), Some(index));
+        }
+        assert_eq!(board.spot_at(all.len()), None);
+        assert_eq!(board.spot_index(Spot::Strip(board.strip_keys().len())), None);
+        assert_eq!(board.spot_index(Spot::Word(board.strip_words().len())), None);
+        assert_eq!(board.spot_index(Spot::Key { row: ROW_KEYS, index: 0 }), None);
+        assert_eq!(board.spot_index(Spot::Key { row: 0, index: 99 }), None);
+        if board.strip_line().is_none() {
+            assert_eq!(board.spot_index(Spot::Clear), None);
+        }
+    }
+}
