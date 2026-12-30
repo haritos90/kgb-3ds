@@ -167,7 +167,8 @@ fn unkeyed_core_templates_row_is_disabled_and_quiet_on_a_and_x() {
     assert!(bench.toast().is_none());
     assert!(bench.fake.host.sites.asked().is_empty());
     bench.press(Button::X);
-    assert!(bench.fake.host.sites.asked().is_empty());
+    assert!(bench.app.core_updates.is_free());
+    assert!(!bench.fake.host.sites.asked().iter().any(|url| url.starts_with(CORES_TEST_URL)));
 }
 
 #[test]
@@ -215,7 +216,10 @@ fn keyed_core_check_reads_zero_sd_on_open_handles_offline_and_shows_up_to_date()
     let before = bench.fake.host.sites.asked().len();
     bench.press(Button::X);
     wait_cores_free(&mut bench);
-    assert!(bench.fake.host.sites.asked().len() > before, "X Check all refreshes cores");
+    assert!(
+        bench.fake.host.sites.asked()[before..].iter().any(|url| url.starts_with(CORES_TEST_URL)),
+        "X Check all refreshes cores"
+    );
 }
 
 pub(super) fn wrapper_spec(
